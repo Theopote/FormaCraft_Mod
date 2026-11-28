@@ -261,6 +261,8 @@ public final class ComponentPlanCompiler {
         GenerationCompileContext.install(GenerationCompileContext.fromPlan(
                 plan, typologyExclusivePlan, soleTypologyShell, exclusiveHosts, typologyHostParents));
         PatchOccupancyIndex patchOccupancy;
+        com.formacraft.common.generation.component.util.ProtectedVoidIndex.Snapshot voidSnapshot =
+                com.formacraft.common.generation.component.util.ProtectedVoidIndex.Snapshot.empty();
         try (var grants = com.formacraft.common.generation.component.util.JunctionGrantIndex.open();
              var voids = com.formacraft.common.generation.component.util.ProtectedVoidIndex.open();
              var geometry = com.formacraft.common.generation.component.util.BuildingGeometryContext.open()) {
@@ -287,10 +289,14 @@ public final class ComponentPlanCompiler {
                             selection.getKey(), selection.getValue().suite(), selection.getValue().selected().size(),
                             selection.getValue().unresolved().size());
                 }
+                // Emit CLEAR_AND_PROTECT REMOVEs before component generation (P0-03).
+                ComponentEmitPass.emitProtectedClearRemoves(plan, result);
                 patchOccupancy = ComponentEmitPass.compileComponents(plan, world, globalAnchor, allowAssemblyFacade, components, assemblyFacadeSlots,
                         slotMap, result, buildingVolumes, circulation, generatedSurfaces, flatRoofs, protectedMaterials, decorationRestrictions,
                         openingExpectations, authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
             }
+            // Capture before ThreadLocal scope closes (P0-04).
+            voidSnapshot = com.formacraft.common.generation.component.util.ProtectedVoidIndex.snapshot();
         } finally {
             GenerationCompileContext.install(previousCompileContext);
         }
@@ -341,7 +347,8 @@ public final class ComponentPlanCompiler {
             clearance.addAll(DeclaredInteriorOpeningCompiler.passageClearance(components, slotMap));
             PostProcessContext context = new PostProcessContext(plan, globalAnchor,
                     plan.anchor() == null ? new Vec3i(0, 0, 0) : plan.anchor(),
-                    buildingVolumes, clearance, generatedSurfaces, protectedMaterials, decorationRestrictions);
+                    buildingVolumes, clearance, generatedSurfaces, protectedMaterials, decorationRestrictions)
+                    .withProtectedVoidSnapshot(voidSnapshot);
             PostProcessPipeline pipeline;
             
             if (applyTerrainAdaptation && world != null && terrainSampler != null) {

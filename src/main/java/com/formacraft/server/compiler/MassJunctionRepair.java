@@ -53,6 +53,8 @@ final class MassJunctionRepair {
     }
 
     private static LlmPlan applyWithGrants(LlmPlan plan) {
+        // Drop prior compiler portals / omit stamps so recompile is idempotent (H21).
+        plan = invalidateDerived(plan);
         List<Component> out = new ArrayList<>(plan.components());
         boolean changed = false;
         List<Component> portals = new ArrayList<>();

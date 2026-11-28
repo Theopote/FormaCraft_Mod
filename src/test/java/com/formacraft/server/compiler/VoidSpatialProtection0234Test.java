@@ -293,7 +293,15 @@ class VoidSpatialProtection0234Test {
         LlmPlan repaired = ProtectedSpaceRepair.apply(planWithMeta(meta,
                 mass("v12", 0, 0, 0, 10, 10, 6, Map.of())));
         assertFalse(CompileCapabilityDiagnostics.hasGap());
-        Map<Vec3i, String> b = blocks(repaired);
+        List<BlockPatch> patches = compile(repaired);
+        BuildingSpatialAssertions.requireNonEmpty(patches);
+        assertTrue(patches.stream().anyMatch(p ->
+                        BlockPatch.REMOVE.equals(p.action())
+                                && p.dx() >= 3 && p.dx() < 6
+                                && p.dy() >= 1 && p.dy() < 4
+                                && p.dz() >= 3 && p.dz() < 6),
+                "CLEAR_AND_PROTECT must emit explicit REMOVE patches");
+        Map<Vec3i, String> b = PatchTestSnapshot.blocks(patches);
         assertTrue(BuildingSpatialAssertions.voidPreserved(b, 4, 2, 4));
     }
 
@@ -425,8 +433,11 @@ class VoidSpatialProtection0234Test {
             ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
                     "b", "h", ProtectedVoidIndex.Kind.STAIRWELL, ProtectedVoidIndex.Policy.RESERVE,
                     java.util.Set.of(key), java.util.Set.of("STAIR"), java.util.Set.of("s1"), "t"));
-            // Either covering space may allow; deny only when none allow.
-            assertFalse(ProtectedVoidIndex.deniesWriter(key, "s1", "STAIR"));
+            // P0-01: ANY covering deny wins — atrium PROTECT blocks even when stair RESERVE allows.
+            assertTrue(ProtectedVoidIndex.deniesWriter(key, "s1", "STAIR"));
+            assertTrue(ProtectedVoidIndex.deniesWriter(
+                    key, "s1", "h", ProtectedVoidIndex.SemanticRole.STAIR,
+                    ProtectedVoidIndex.WriteOp.PLACE));
         }
     }
 

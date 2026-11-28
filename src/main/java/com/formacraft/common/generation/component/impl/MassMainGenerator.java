@@ -436,8 +436,7 @@ public class MassMainGenerator implements ComponentGenerator {
                 if (!junctionCarve.isEmpty() && junctionCarve.contains(worldKey)) continue;
                 if (localKey != Long.MIN_VALUE && !protectedVoids.isEmpty()
                         && protectedVoids.contains(localKey)) continue;
-                if (com.formacraft.common.generation.component.util.ProtectedVoidIndex.isProtected(
-                        wx, wy, wz)) continue;
+                // Plan-space ProtectedVoidIndex is applied after slot shift in EmitPass (A4).
                 GeneratedSurfaceCapture.Role role = shellSurfaceRole(carveVoidKeys, v.x(), v.y(), v.z());
                 GeneratedSurfaceCapture.record(wx, wy, wz, role);
                 out.add(new BlockPatch(BlockPatch.PLACE, wx, wy, wz, wall));
@@ -570,11 +569,6 @@ public class MassMainGenerator implements ComponentGenerator {
                 int wz = origin.z() + z;
                 if (MassBooleanComposition.inPackRange3(wx, wy, wz)) {
                     long worldKey = MassBooleanComposition.pack3(wx, wy, wz);
-                    // Host-local protect stamps use origin-relative keys in protected_voids;
-                    // also skip when plan-space protect index is active.
-                    if (com.formacraft.common.generation.component.util.ProtectedVoidIndex.isProtected(wx, wy, wz)) {
-                        continue;
-                    }
                     if (protectedVoids.contains(worldKey)) continue;
                 }
                 out.add(new BlockPatch(
@@ -785,10 +779,13 @@ public class MassMainGenerator implements ComponentGenerator {
                                 && junctionOmit.contains(surfaceKey)) {
                             continue;
                         }
-                        if (com.formacraft.common.generation.component.util.ProtectedVoidIndex.isProtected(
-                                surfaceX, surfaceY, surfaceZ)) {
-                            continue;
-                        }
+                    }
+                    // Host-local protect only; plan-space index runs in EmitPass after slot shift.
+                    if (semantic.source() != null
+                            && MassBooleanComposition.inPackRange3(localX, y, localZ)
+                            && MassBooleanComposition.protectedVoidKeys(semantic.source())
+                            .contains(MassBooleanComposition.pack3(localX, y, localZ))) {
+                        continue;
                     }
                     if (x == 0 || z == 0 || x == currentWidth-1 || z == currentDepth-1
                             || isExteriorWallPosition(localX, localZ, footprint))
@@ -2089,9 +2086,7 @@ public class MassMainGenerator implements ComponentGenerator {
             int x = MassBooleanComposition.unpack3X(key);
             int y = MassBooleanComposition.unpack3Y(key);
             int z = MassBooleanComposition.unpack3Z(key);
-            if (com.formacraft.common.generation.component.util.ProtectedVoidIndex.isProtected(x, y, z)) {
-                continue;
-            }
+            // Floor places are plan-space keys from junction; EmitPass enforces ProtectedVoidIndex.
             out.add(new BlockPatch(BlockPatch.PLACE, x, y, z, floor));
         }
     }

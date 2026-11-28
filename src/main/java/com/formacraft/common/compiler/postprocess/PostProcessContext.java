@@ -4,6 +4,7 @@ import com.formacraft.common.llm.dto.LlmPlan;
 import com.formacraft.common.llm.dto.Vec3i;
 import com.formacraft.common.generation.component.util.ComponentFootprintUtil;
 import com.formacraft.common.generation.component.util.MassBooleanComposition;
+import com.formacraft.common.generation.component.util.ProtectedVoidIndex;
 import net.minecraft.util.math.BlockPos;
 import java.util.List;
 import java.util.Objects;
@@ -14,12 +15,16 @@ import java.util.Set;
  * <p>
  * {@link #authorizedWriteScope()} when non-null is the frozen spatial authority for the whole
  * pipeline (Phase 01.3 / P1-04) — processors must not rebuild scope from later PLACE seeds.
+ * <p>
+ * Phase 02.3.5: {@link #protectedVoidSnapshot()} carries immutable protect authority after
+ * ThreadLocal {@link ProtectedVoidIndex} scope closes (P0-04).
  */
 public record PostProcessContext(LlmPlan plan, BlockPos globalAnchor, Vec3i relativeAnchor,
                                  List<BuildingVolume> buildingVolumes, Set<BlockPos> protectedClearance,
                                  Set<BlockPos> generatedSurfaces, Set<BlockPos> protectedMaterials,
                                  Set<BlockPos> decorationRestrictions,
-                                 PostProcessWriteScope authorizedWriteScope) {
+                                 PostProcessWriteScope authorizedWriteScope,
+                                 ProtectedVoidIndex.Snapshot protectedVoidSnapshot) {
     /**
      * Compile-frame building volume with optional mass identity and lighting authority
      * (Phase 01 closeout P1-02). Prefer {@link #lightingAllowed()} over AABB guessing.
@@ -120,13 +125,23 @@ public record PostProcessContext(LlmPlan plan, BlockPos globalAnchor, Vec3i rela
             .map(BlockPos::toImmutable).collect(java.util.stream.Collectors.toUnmodifiableSet());
         generatedSurfaces = generatedSurfaces == null ? Set.of() : generatedSurfaces.stream()
             .map(BlockPos::toImmutable).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        protectedVoidSnapshot = protectedVoidSnapshot == null
+                ? ProtectedVoidIndex.Snapshot.empty() : protectedVoidSnapshot;
     }
 
     public PostProcessContext(LlmPlan plan, BlockPos globalAnchor, Vec3i relativeAnchor,
                               List<BuildingVolume> volumes, Set<BlockPos> clearance, Set<BlockPos> surfaces,
                               Set<BlockPos> materials, Set<BlockPos> decorationRestrictions) {
         this(plan, globalAnchor, relativeAnchor, volumes, clearance, surfaces, materials,
-                decorationRestrictions, null);
+                decorationRestrictions, null, ProtectedVoidIndex.Snapshot.empty());
+    }
+
+    public PostProcessContext(LlmPlan plan, BlockPos globalAnchor, Vec3i relativeAnchor,
+                              List<BuildingVolume> volumes, Set<BlockPos> clearance, Set<BlockPos> surfaces,
+                              Set<BlockPos> materials, Set<BlockPos> decorationRestrictions,
+                              PostProcessWriteScope authorizedWriteScope) {
+        this(plan, globalAnchor, relativeAnchor, volumes, clearance, surfaces, materials,
+                decorationRestrictions, authorizedWriteScope, ProtectedVoidIndex.Snapshot.empty());
     }
 
     public PostProcessContext(LlmPlan plan, BlockPos globalAnchor, Vec3i relativeAnchor,
@@ -153,7 +168,15 @@ public record PostProcessContext(LlmPlan plan, BlockPos globalAnchor, Vec3i rela
     /** Freeze spatial authority for the entire post-process pipeline (P1-04). */
     public PostProcessContext withAuthorizedWriteScope(PostProcessWriteScope scope) {
         return new PostProcessContext(plan, globalAnchor, relativeAnchor, buildingVolumes,
-                protectedClearance, generatedSurfaces, protectedMaterials, decorationRestrictions, scope);
+                protectedClearance, generatedSurfaces, protectedMaterials, decorationRestrictions,
+                scope, protectedVoidSnapshot);
+    }
+
+    /** Attach immutable protected-void snapshot for postprocess (02.3.5 P0-04). */
+    public PostProcessContext withProtectedVoidSnapshot(ProtectedVoidIndex.Snapshot snapshot) {
+        return new PostProcessContext(plan, globalAnchor, relativeAnchor, buildingVolumes,
+                protectedClearance, generatedSurfaces, protectedMaterials, decorationRestrictions,
+                authorizedWriteScope, snapshot == null ? ProtectedVoidIndex.Snapshot.empty() : snapshot);
     }
 
     public static PostProcessContext create(LlmPlan plan, BlockPos globalAnchor) {

@@ -36,14 +36,21 @@ public final class BuildingSpatialAssertions {
 
     public static boolean isAir(Map<Vec3i, String> blocks, int x, int y, int z) {
         String b = blocks.get(new Vec3i(x, y, z));
-        return b == null || b.isBlank() || b.toLowerCase(Locale.ROOT).contains("air");
+        if (b == null || b.isBlank()) return true;
+        String s = b.toLowerCase(Locale.ROOT);
+        // Exact air / void ids only — never substring (oak_stairs contains "air").
+        return s.equals("minecraft:air")
+                || s.equals("air")
+                || s.equals("minecraft:cave_air")
+                || s.equals("minecraft:void_air")
+                || s.endsWith(":air");
     }
 
     public static boolean isSolid(Map<Vec3i, String> blocks, int x, int y, int z) {
         String b = blocks.get(new Vec3i(x, y, z));
         if (b == null || b.isBlank()) return false;
         String s = b.toLowerCase(Locale.ROOT);
-        if (s.contains("air")) return false;
+        if (isAir(blocks, x, y, z)) return false;
         // Non-full collision / pass-through fixtures.
         if (s.contains("torch") || s.contains("lantern") || s.contains("button")
                 || s.contains("rail") || s.contains("sign") || s.contains("carpet")
@@ -125,9 +132,11 @@ public final class BuildingSpatialAssertions {
         boolean startOk = requireSupport
                 ? isWalkable(blocks, start.x(), start.y(), start.z())
                 : isPassableColumn(blocks, start.x(), start.y(), start.z());
-        if (!startOk && !(start.equals(goal) && isAir(blocks, start.x(), start.y(), start.z()))) {
-            return false;
-        }
+        boolean goalOk = requireSupport
+                ? isWalkable(blocks, goal.x(), goal.y(), goal.z())
+                : isPassableColumn(blocks, goal.x(), goal.y(), goal.z());
+        if (!startOk || !goalOk) return false;
+        if (blocks == null || blocks.isEmpty()) return false; // empty building never connects
         Set<Long> seen = new HashSet<>();
         ArrayDeque<Vec3i> q = new ArrayDeque<>();
         q.add(start);
@@ -140,15 +149,22 @@ public final class BuildingSpatialAssertions {
             for (int[] n : dirs) {
                 int nx = c.x() + n[0], ny = c.y() + n[1], nz = c.z() + n[2];
                 if (nx < x0 || nx >= x1 || ny < y0 || ny >= y1 || nz < z0 || nz >= z1) continue;
-                if (nx == goal.x() && ny == goal.y() && nz == goal.z()) {
-                    q.add(new Vec3i(nx, ny, nz));
-                    continue;
-                }
                 boolean ok = requireSupport
                         ? isWalkable(blocks, nx, ny, nz)
                         : isPassableColumn(blocks, nx, ny, nz);
                 if (!ok) continue;
                 q.add(new Vec3i(nx, ny, nz));
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasExplicitRemove(List<BlockPatch> patches, int x, int y, int z) {
+        if (patches == null) return false;
+        for (BlockPatch p : patches) {
+            if (p != null && BlockPatch.REMOVE.equals(p.action())
+                    && p.dx() == x && p.dy() == y && p.dz() == z) {
+                return true;
             }
         }
         return false;

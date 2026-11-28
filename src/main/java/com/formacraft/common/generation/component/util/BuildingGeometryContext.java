@@ -111,7 +111,16 @@ public final class BuildingGeometryContext {
             try {
                 domain = MassBooleanComposition.composeFromComponent(mass);
             } catch (IllegalArgumentException ignored) {
-                // Gap ownership stays with generate/fold callers; cache footprint-only.
+                // Gap ownership stays with generate/fold callers; fall through to footprint domain.
+            }
+        }
+        // Phase 02.3.5 Task B: always cache a domain so consumers share one occupancy authority.
+        if (domain == null && geom.footprint() != null && mass.dimensions() != null) {
+            try {
+                domain = MassBooleanComposition.domainFromFootprint(
+                        geom.footprint(), Math.max(1, mass.dimensions().height()), componentId);
+            } catch (IllegalArgumentException ignored) {
+                // leave null
             }
         }
         put(componentId, geom, origin, domain);

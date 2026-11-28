@@ -41,25 +41,35 @@ final class ProtectedSpaceRepair {
     }
 
     private static LlmPlan applyWithIndex(LlmPlan plan) {
+        // Drop prior compiler-derived protect stamps before rebuild (P1-07).
+        plan = stripDerivedProtect(plan);
         List<Component> components = plan.components() == null ? List.of() : plan.components();
         List<Map<String, Object>> descriptors = new ArrayList<>();
         collectPlanMeta(plan, descriptors);
         for (Component c : components) {
             collectComponent(c, descriptors);
         }
-        if (descriptors.isEmpty()) {
-            // Still fold CSG carve voids into host protect stamps for atrium carve paths.
-            return stampCsgCarveProtect(plan, components);
-        }
 
         List<Component> out = new ArrayList<>(components);
         Map<String, Integer> byId = indexById(out);
         boolean changed = false;
+        Set<String> seenIds = new LinkedHashSet<>();
         int idx = 0;
         for (Map<String, Object> desc : descriptors) {
             idx++;
             String id = str(desc.get("id"));
             if (id.isEmpty()) id = "void_" + idx;
+            if (!seenIds.add(id)) {
+                CapabilityGap gap = new CapabilityGap(
+                        "E_PROTECTED_SPACE_DUPLICATE_ID",
+                        "duplicate protected_space id=" + id,
+                        "plan_meta.protected_spaces",
+                        List.of("Use unique id per protected space")
+                );
+                CompileCapabilityDiagnostics.set(gap);
+                AssemblyCompileDiagnostics.set(gap);
+                return plan;
+            }
             String hostId = str(desc.get("host_id"));
             if (hostId.isEmpty()) hostId = str(desc.get("hostId"));
             Component host = hostId.isEmpty() ? null : find(out, hostId);
@@ -80,14 +90,38 @@ final class ProtectedSpaceRepair {
             if (host == null) continue;
 
             ProtectedVoidIndex.Kind kind = ProtectedVoidIndex.parseKind(str(desc.get("kind")));
-            ProtectedVoidIndex.Policy policy = ProtectedVoidIndex.parsePolicy(str(desc.get("policy")));
-            Set<Long> planCells = resolveCells(plan, host, desc, kind);
+            ProtectedVoidIndex.Policy policy = ProtectedVoidIndex.parsePolicyStrict(str(desc.get("policy")));
+            Set<Long> planCells;
+            try {
+                planCells = resolveCells(plan, host, desc, kind);
+            } catch (IllegalArgumentException budget) {
+                CapabilityGap gap = new CapabilityGap(
+                        "E_PROTECTED_SPACE_BUDGET",
+                        budget.getMessage() == null ? "protected space budget exceeded" : budget.getMessage(),
+                        "plan_meta.protected_spaces",
+                        List.of("Reduce box size", "Split into multiple spaces")
+                );
+                CompileCapabilityDiagnostics.set(gap);
+                AssemblyCompileDiagnostics.set(gap);
+                return plan;
+            }
             if (planCells.isEmpty()) {
                 CapabilityGap gap = new CapabilityGap(
                         "E_PROTECTED_SPACE_EMPTY",
                         "protected_space " + id + " resolved to zero plan-space cells",
                         "plan_meta.protected_spaces",
                         List.of("Provide box / footprint_ref / y-band / cells", "Or omit the descriptor")
+                );
+                CompileCapabilityDiagnostics.set(gap);
+                AssemblyCompileDiagnostics.set(gap);
+                return plan;
+            }
+            if (planCells.size() > ProtectedVoidIndex.MAX_CELLS_PER_SPACE) {
+                CapabilityGap gap = new CapabilityGap(
+                        "E_PROTECTED_SPACE_BUDGET",
+                        "protected_space " + id + " cells=" + planCells.size(),
+                        "plan_meta.protected_spaces",
+                        List.of("Reduce box size")
                 );
                 CompileCapabilityDiagnostics.set(gap);
                 AssemblyCompileDiagnostics.set(gap);
@@ -108,15 +142,28 @@ final class ProtectedSpaceRepair {
                 allowRoles = Set.of("COURTYARD_FLOOR", "LANDSCAPE", "PATH");
             }
 
-            ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
-                    id, idOf(host), kind, policy, planCells, allowRoles, allowIds,
-                    str(desc.get("provenance")).isEmpty() ? "protected_spaces" : str(desc.get("provenance"))
-            ));
+            try {
+                ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
+                        id, idOf(host), kind, policy, planCells, allowRoles, allowIds,
+                        str(desc.get("provenance")).isEmpty() ? "protected_spaces" : str(desc.get("provenance"))
+                ));
+            } catch (IllegalArgumentException budget) {
+                CapabilityGap gap = new CapabilityGap(
+                        "E_PROTECTED_SPACE_BUDGET",
+                        budget.getMessage() == null ? "protected space budget exceeded" : budget.getMessage(),
+                        "plan_meta.protected_spaces",
+                        List.of("Reduce total protected voxels")
+                );
+                CompileCapabilityDiagnostics.set(gap);
+                AssemblyCompileDiagnostics.set(gap);
+                return plan;
+            }
 
             int hi = byId.getOrDefault(idOf(host), -1);
             if (hi >= 0) {
-                Component stamped = stampHost(out.get(hi), planCells, kind, policy);
+                Component stamped = stampHost(plan, out.get(hi), planCells, kind, policy);
                 out.set(hi, stamped);
+                byId = indexById(out);
                 changed = true;
             }
             FormacraftMod.LOGGER.info(
@@ -124,13 +171,60 @@ final class ProtectedSpaceRepair {
                     id, kind, policy, planCells.size(), idOf(host));
         }
 
+        // Always merge automatic CSG carve voids (P1-02) — never skip when descriptors exist.
+        LlmPlan afterCsg = stampCsgCarveProtect(
+                PlanComponentRewrite.withComponents(plan, out), out);
+        out = new ArrayList<>(afterCsg.components() == null ? List.of() : afterCsg.components());
+        changed = changed || afterCsg != plan;
+
         Map<String, Object> meta = plan.planMeta() == null
                 ? new LinkedHashMap<>()
                 : new LinkedHashMap<>(plan.planMeta());
         meta.put("compiler_protected_spaces", ProtectedVoidIndex.toMetaList());
+        meta.put("compiler_clear_cells", new ArrayList<>(ProtectedVoidIndex.clearCells()));
         return changed || !ProtectedVoidIndex.toMetaList().isEmpty()
                 ? PlanComponentRewrite.withComponentsAndMeta(plan, out, meta)
                 : plan;
+    }
+
+    /** Remove prior compiler_* protect stamps so recompile does not accumulate (A7). */
+    private static LlmPlan stripDerivedProtect(LlmPlan plan) {
+        if (plan == null || plan.components() == null) return plan;
+        List<Component> out = new ArrayList<>();
+        boolean changed = false;
+        for (Component c : plan.components()) {
+            if (c == null || c.params() == null) {
+                out.add(c);
+                continue;
+            }
+            Map<String, Object> p = new HashMap<>(c.params());
+            boolean local = false;
+            for (String key : List.of(
+                    "compiler_protected_void_cells",
+                    "compiler_protected_void_kind",
+                    "compiler_protected_void_policy",
+                    "compiler_clear_cells"
+            )) {
+                if (p.remove(key) != null) local = true;
+            }
+            if (local) {
+                changed = true;
+                out.add(new Component(c.componentType(), c.slotId(), c.relativePosition(),
+                        c.dimensions(), c.features(), p));
+            } else {
+                out.add(c);
+            }
+        }
+        Map<String, Object> meta = plan.planMeta() == null
+                ? null : new LinkedHashMap<>(plan.planMeta());
+        if (meta != null) {
+            if (meta.remove("compiler_protected_spaces") != null) changed = true;
+            if (meta.remove("compiler_clear_cells") != null) changed = true;
+        }
+        if (!changed) return plan;
+        return meta == null
+                ? PlanComponentRewrite.withComponents(plan, out)
+                : PlanComponentRewrite.withComponentsAndMeta(plan, out, meta);
     }
 
     private static LlmPlan stampCsgCarveProtect(LlmPlan plan, List<Component> components) {
@@ -152,13 +246,18 @@ final class ProtectedSpaceRepair {
                 }
             }
             if (planCells.isEmpty()) continue;
+            // CSG carve is not always ATRIUM — keep GENERIC unless host already stamped atrium.
+            ProtectedVoidIndex.Kind kind = ProtectedVoidIndex.Kind.GENERIC_PROTECTED_VOID;
             String voidId = idOf(c) + "#csg_carve";
-            ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
-                    voidId, idOf(c), ProtectedVoidIndex.Kind.ATRIUM,
-                    ProtectedVoidIndex.Policy.PROTECT, planCells, Set.of(), Set.of(),
-                    "csg_carve_voids"));
-            out.set(i, stampHost(c, planCells, ProtectedVoidIndex.Kind.ATRIUM,
-                    ProtectedVoidIndex.Policy.PROTECT));
+            try {
+                ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
+                        voidId, idOf(c), kind,
+                        ProtectedVoidIndex.Policy.PROTECT, planCells, Set.of(), Set.of(),
+                        "csg_carve_voids"));
+            } catch (IllegalArgumentException ignored) {
+                continue;
+            }
+            out.set(i, stampHost(plan, c, planCells, kind, ProtectedVoidIndex.Policy.PROTECT));
             changed = true;
         }
         if (!changed) return plan;
@@ -166,41 +265,51 @@ final class ProtectedSpaceRepair {
                 ? new LinkedHashMap<>()
                 : new LinkedHashMap<>(plan.planMeta());
         meta.put("compiler_protected_spaces", ProtectedVoidIndex.toMetaList());
+        meta.put("compiler_clear_cells", new ArrayList<>(ProtectedVoidIndex.clearCells()));
         return PlanComponentRewrite.withComponentsAndMeta(plan, out, meta);
     }
 
+    /**
+     * Host-local keys = plan − slotAnchor − minCornerOrigin (A4).
+     * Never append into authored {@code protected_voids} (A7).
+     */
     private static Component stampHost(
-            Component host, Set<Long> planCells,
+            LlmPlan plan, Component host, Set<Long> planCells,
             ProtectedVoidIndex.Kind kind, ProtectedVoidIndex.Policy policy
     ) {
         Map<String, Object> p = new HashMap<>();
         if (host.params() != null) p.putAll(host.params());
-        // Host-local protect keys for MassMain floor/shell probes (= plan − relative when slot=0).
-        Vec3i rel = host.relativePosition() == null ? new Vec3i(0, 0, 0) : host.relativePosition();
+        Vec3i slot = slotOrigin(plan, host.slotId());
+        Vec3i origin = SpatialDomainQuery.originPlan(host, slot);
         Set<Long> hostLocal = new LinkedHashSet<>();
-        List<Map<String, Object>> voxelMaps = new ArrayList<>();
         for (long k : planCells) {
-            int x = MassBooleanComposition.unpack3X(k) - rel.x();
-            int y = MassBooleanComposition.unpack3Y(k) - rel.y();
-            int z = MassBooleanComposition.unpack3Z(k) - rel.z();
+            int x = MassBooleanComposition.unpack3X(k) - origin.x();
+            int y = MassBooleanComposition.unpack3Y(k) - origin.y();
+            int z = MassBooleanComposition.unpack3Z(k) - origin.z();
             if (MassBooleanComposition.inPackRange3(x, y, z)) {
                 hostLocal.add(MassBooleanComposition.pack3(x, y, z));
-                Map<String, Object> cell = new LinkedHashMap<>();
-                cell.put("x", x);
-                cell.put("y", y);
-                cell.put("z", z);
-                voxelMaps.add(cell);
             }
         }
-        // Compat: MassBooleanComposition.protectedVoidKeys reads protected_voids maps.
-        Object existing = p.get("protected_voids");
-        List<Object> merged = new ArrayList<>();
-        if (existing instanceof List<?> list) merged.addAll(list);
-        merged.addAll(voxelMaps);
-        p.put("protected_voids", merged);
+        // Merge compiler host-local cells across multiple spaces on same host.
+        Object prevCells = p.get("compiler_protected_void_cells");
+        if (prevCells instanceof List<?> list) {
+            for (Object o : list) {
+                if (o instanceof Number n) hostLocal.add(n.longValue());
+            }
+        }
         p.put("compiler_protected_void_cells", new ArrayList<>(hostLocal));
         p.put("compiler_protected_void_kind", kind.name());
         p.put("compiler_protected_void_policy", policy.name());
+        if (policy == ProtectedVoidIndex.Policy.CLEAR_AND_PROTECT) {
+            Set<Long> clear = new LinkedHashSet<>(planCells);
+            Object prevClear = p.get("compiler_clear_cells");
+            if (prevClear instanceof List<?> list) {
+                for (Object o : list) {
+                    if (o instanceof Number n) clear.add(n.longValue());
+                }
+            }
+            p.put("compiler_clear_cells", new ArrayList<>(clear));
+        }
         return new Component(host.componentType(), host.slotId(), host.relativePosition(),
                 host.dimensions(), host.features(), p);
     }
@@ -305,14 +414,16 @@ final class ProtectedSpaceRepair {
             int wallT = Math.max(1, intOf(host.params() == null ? null
                     : host.params().get("wall_thickness"), 1));
             int inset = desc.get("inset") == null ? wallT : Math.max(0, intOf(desc.get("inset"), wallT));
+            // COURTYARD kind: only the hole footprint (P0-06). contains() excludes the hole.
+            boolean courtyardHoleOnly = kind == ProtectedVoidIndex.Kind.COURTYARD
+                    && fp != null
+                    && fp.pattern() == ResolvedFootprint.PlanPattern.COURTYARD;
             for (int y = yMin; y < yMax; y++) {
                 for (int x = inset; x < w - inset; x++) {
                     for (int z = inset; z < d - inset; z++) {
-                        if (fp != null && !fp.contains(x, z)) continue;
-                        // Courtyard hole: only protect the hole cells when pattern is COURTYARD.
-                        if (fp != null && fp.pattern() == ResolvedFootprint.PlanPattern.COURTYARD
-                                && !fp.isCourtyardHole(x, z)
-                                && kind == ProtectedVoidIndex.Kind.COURTYARD) {
+                        if (courtyardHoleOnly) {
+                            if (!fp.isCourtyardHole(x, z)) continue;
+                        } else if (fp != null && !fp.contains(x, z)) {
                             continue;
                         }
                         int px = origin.x() + x;

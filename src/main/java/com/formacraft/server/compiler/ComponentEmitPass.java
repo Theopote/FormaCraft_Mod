@@ -31,6 +31,49 @@ import java.util.*;
 final class ComponentEmitPass {
     private ComponentEmitPass() {}
 
+    /**
+     * Emit plan-space REMOVE patches for CLEAR_AND_PROTECT cells before generation (P0-03).
+     * These REMOVEs are authorized by policy and must not be clipped by {@code deniesWriter}.
+     */
+    static void emitProtectedClearRemoves(LlmPlan plan, List<BlockPatch> result) {
+        if (result == null) return;
+        Set<Long> clear = new LinkedHashSet<>(
+                com.formacraft.common.generation.component.util.ProtectedVoidIndex.clearCells());
+        if (plan != null && plan.planMeta() != null) {
+            Object raw = plan.planMeta().get("compiler_clear_cells");
+            if (raw instanceof List<?> list) {
+                for (Object o : list) {
+                    if (o instanceof Number n) clear.add(n.longValue());
+                }
+            }
+        }
+        if (plan != null && plan.components() != null) {
+            for (Component c : plan.components()) {
+                if (c == null || c.params() == null) continue;
+                Object raw = c.params().get("compiler_clear_cells");
+                if (!(raw instanceof List<?> list)) continue;
+                for (Object o : list) {
+                    if (o instanceof Number n) clear.add(n.longValue());
+                }
+            }
+        }
+        for (long key : clear) {
+            if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                    .inPackRange3(
+                            com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3X(key),
+                            com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3Y(key),
+                            com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3Z(key))) {
+                continue;
+            }
+            result.add(new BlockPatch(
+                    BlockPatch.REMOVE,
+                    com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3X(key),
+                    com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3Y(key),
+                    com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3Z(key),
+                    "minecraft:air"));
+        }
+    }
+
     /** Compatibility for tests that do not collect roof-opening provenance. */
     static PatchOccupancyIndex compileComponents(
             LlmPlan plan,
@@ -498,10 +541,15 @@ final class ComponentEmitPass {
                             return !bridge || target == null || (!target.equals(ownerId) && !target.equals(ownerHost));
                         });
                     }
-                    // Phase 02.3.4: PROTECT voids clip unauthorized PLACE/REMOVE — soft skip, not abort.
+                    // Phase 02.3.5: op-aware protect clip — CLEAR REMOVE must not be self-denied.
                     if (com.formacraft.common.generation.component.util.ProtectedVoidIndex.isActive()) {
                         int before = shiftedPatches.size();
                         String writerId = ComponentPlanTypes.paramIdentity(c);
+                        String hostParam = ComponentPlanTypes.getParamString(c.params(), "host_id");
+                        final String writerHost = (hostParam == null || hostParam.isBlank())
+                                ? writerId : hostParam;
+                        final var role = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                .parseSemanticRole(normalizedType);
                         shiftedPatches.removeIf(p -> {
                             if (p == null) return false;
                             if (!com.formacraft.common.generation.component.util.MassBooleanComposition
@@ -510,11 +558,10 @@ final class ComponentEmitPass {
                             }
                             long key = com.formacraft.common.generation.component.util.MassBooleanComposition
                                     .pack3(p.dx(), p.dy(), p.dz());
-                            boolean placeOrClear = BlockPatch.PLACE.equals(p.action())
-                                    || BlockPatch.REMOVE.equals(p.action());
-                            return placeOrClear
-                                    && com.formacraft.common.generation.component.util.ProtectedVoidIndex
-                                    .deniesWriter(key, writerId, normalizedType);
+                            var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                    .parseWriteOp(p.action());
+                            return com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                    .deniesWriter(key, writerId, writerHost, role, op);
                         });
                         if (before != shiftedPatches.size()) {
                             AssemblyCompileDiagnostics.addSoftWarning("PROTECTED_VOID_CLIPPED",

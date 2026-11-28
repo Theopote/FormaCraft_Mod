@@ -162,7 +162,12 @@ public class PostProcessWriteScope {
         }
 
         private boolean isProtectedVoid(BlockPos p) {
-            // Compile-scoped index is authoritative when active (Phase 02.3.4 Task F).
+            // Prefer immutable snapshot (02.3.5) — ThreadLocal may already be closed.
+            var snap = ctx.protectedVoidSnapshot();
+            if (snap != null && !snap.isEmpty()
+                    && snap.isProtected(p.getX(), p.getY(), p.getZ())) {
+                return true;
+            }
             if (com.formacraft.common.generation.component.util.ProtectedVoidIndex.isProtected(
                     p.getX(), p.getY(), p.getZ())) {
                 return true;

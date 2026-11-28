@@ -285,21 +285,29 @@ public final class MassBooleanComposition {
      */
     public static Set<Long> protectedVoidKeys(Component component) {
         if (component == null || component.params() == null) return Set.of();
+        Set<Long> out = new LinkedHashSet<>();
+        // Preferred: compiler host-local packed keys (02.3.5 — do not use plan-space index here).
+        Object compilerCells = component.params().get("compiler_protected_void_cells");
+        if (compilerCells instanceof List<?> packed) {
+            for (Object o : packed) {
+                if (o instanceof Number n) out.add(n.longValue());
+            }
+        }
         Object raw = component.params().get("protected_voids");
         if (raw == null) raw = component.params().get("protectedVoids");
         if (raw == null) raw = component.params().get("stair_voids");
         if (raw == null) raw = component.params().get("stairVoids");
-        if (!(raw instanceof List<?> list) || list.isEmpty()) return Set.of();
-        Set<Long> out = new LinkedHashSet<>();
-        for (Object item : list) {
-            if (!(item instanceof Map<?, ?> m)) continue;
-            int x = intFrom(m.get("x"), 0);
-            int y = intFrom(m.get("y"), 0);
-            int z = intFrom(m.get("z"), 0);
-            if (!inPackRange3(x, y, z)) continue;
-            out.add(pack3(x, y, z));
+        if (raw instanceof List<?> list) {
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> m)) continue;
+                int x = intFrom(m.get("x"), 0);
+                int y = intFrom(m.get("y"), 0);
+                int z = intFrom(m.get("z"), 0);
+                if (!inPackRange3(x, y, z)) continue;
+                out.add(pack3(x, y, z));
+            }
         }
-        return Set.copyOf(out);
+        return out.isEmpty() ? Set.of() : Set.copyOf(out);
     }
 
     private static int intFrom(Object raw, int fallback) {
