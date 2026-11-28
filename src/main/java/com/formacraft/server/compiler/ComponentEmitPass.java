@@ -32,15 +32,20 @@ final class ComponentEmitPass {
     private ComponentEmitPass() {}
 
     /**
-     * Emit plan-space REMOVE patches for CLEAR_AND_PROTECT cells before generation.
-     * Cells are re-derived from the live index (ALL-deny overlap); raw plan_meta
-     * {@code compiler_clear_cells} is not trusted as sole authority (P0-04).
+     * Emit plan-space REMOVE for authorized CLEAR_AND_PROTECT cells (02.4.1 A3).
+     * Prefer calling after {@link PatchOccupancyIndex} exists so clears enter occupancy.
      */
     static void emitProtectedClearRemoves(LlmPlan plan, List<BlockPatch> result) {
+        emitProtectedClearRemoves(plan, result, null);
+    }
+
+    static void emitProtectedClearRemoves(
+            LlmPlan plan, List<BlockPatch> result, PatchOccupancyIndex occupancy
+    ) {
         if (result == null) return;
-        // Live clearCells() already filters via CLEAR_WRITER_ID + ALL covering spaces.
         Set<Long> clear = new LinkedHashSet<>(
-                com.formacraft.common.generation.component.util.ProtectedVoidIndex.clearCells());
+                com.formacraft.common.generation.component.util.ProtectedVoidIndex.authorizedClearCells());
+        String clearWriter = com.formacraft.common.generation.component.util.ProtectedVoidIndex.CLEAR_WRITER_ID;
         for (long key : clear) {
             int x = com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3X(key);
             int y = com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3Y(key);
@@ -49,8 +54,17 @@ final class ComponentEmitPass {
                     .inPackRange3(x, y, z)) {
                 continue;
             }
-            // Provenance: dedicated clear writer — ordinary components cannot claim this REMOVE.
-            result.add(new BlockPatch(BlockPatch.REMOVE, x, y, z, "minecraft:air"));
+            BlockPatch remove = new BlockPatch(BlockPatch.REMOVE, x, y, z, "minecraft:air");
+            result.add(remove);
+            if (occupancy != null) {
+                occupancy.recordClearRemove(new BlockPos(x, y, z));
+            }
+            if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
+                com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                        x, y, z, clearWriter, null,
+                        com.formacraft.common.generation.component.util.ProtectedVoidIndex.SemanticRole.GENERIC,
+                        com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.REMOVE);
+            }
         }
     }
 
@@ -521,7 +535,8 @@ final class ComponentEmitPass {
                             return !bridge || target == null || (!target.equals(ownerId) && !target.equals(ownerHost));
                         });
                     }
-                    // Phase 02.3.5: per-patch semantic role (sidecar) + op-aware protect clip.
+                    // Phase 02.4.1 A1: plan-space void clip using current-writer role only
+                    // (staged local pre-shift or batch type) — never inherit prior ownership.
                     if (com.formacraft.common.generation.component.util.ProtectedVoidIndex.isActive()) {
                         int before = shiftedPatches.size();
                         String writerId = ComponentPlanTypes.paramIdentity(c);
@@ -530,6 +545,9 @@ final class ComponentEmitPass {
                                 ? writerId : hostParam;
                         final var batchFallback = com.formacraft.common.generation.component.util.ProtectedVoidIndex
                                 .parseSemanticRole(normalizedType);
+                        final int sx = slotAnchor == null ? 0 : slotAnchor.x();
+                        final int sy = slotAnchor == null ? 0 : slotAnchor.y();
+                        final int sz = slotAnchor == null ? 0 : slotAnchor.z();
                         shiftedPatches.removeIf(p -> {
                             if (p == null) return false;
                             if (!com.formacraft.common.generation.component.util.MassBooleanComposition
@@ -539,7 +557,7 @@ final class ComponentEmitPass {
                             long key = com.formacraft.common.generation.component.util.MassBooleanComposition
                                     .pack3(p.dx(), p.dy(), p.dz());
                             var role = com.formacraft.common.generation.component.util.PatchSemanticIndex
-                                    .getOrDefault(key, batchFallback);
+                                    .roleForCurrentWrite(p.dx() - sx, p.dy() - sy, p.dz() - sz, batchFallback);
                             var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
                                     .parseWriteOp(p.action());
                             return com.formacraft.common.generation.component.util.ProtectedVoidIndex
@@ -638,22 +656,30 @@ final class ComponentEmitPass {
                         return patchOccupancy;
                     }
                     patchOccupancy.commit(c, shiftedPatches, connectorAccess, flightOffset);
-                    // Stamp surviving PLACE roles so FinalSpatialValidator can honor RESERVE allow_roles.
+                    // Final plan-space ownership for FinalSpatialValidator (writer + role).
                     if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
+                        String writerId = ComponentPlanTypes.paramIdentity(c);
+                        String hostParam = ComponentPlanTypes.getParamString(c.params(), "host_id");
+                        String writerHost = (hostParam == null || hostParam.isBlank()) ? writerId : hostParam;
                         var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
                                 .parseSemanticRole(normalizedType);
+                        int ox = slotAnchor == null ? 0 : slotAnchor.x();
+                        int oy = slotAnchor == null ? 0 : slotAnchor.y();
+                        int oz = slotAnchor == null ? 0 : slotAnchor.z();
                         for (BlockPatch p : shiftedPatches) {
-                            if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
+                            if (p == null) continue;
                             if (!com.formacraft.common.generation.component.util.MassBooleanComposition
                                     .inPackRange3(p.dx(), p.dy(), p.dz())) {
                                 continue;
                             }
-                            long key = com.formacraft.common.generation.component.util.MassBooleanComposition
-                                    .pack3(p.dx(), p.dy(), p.dz());
+                            var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                    .parseWriteOp(p.action());
                             var role = com.formacraft.common.generation.component.util.PatchSemanticIndex
-                                    .getOrDefault(key, batchRole);
-                            com.formacraft.common.generation.component.util.PatchSemanticIndex.put(key, role);
+                                    .roleForCurrentWrite(p.dx() - ox, p.dy() - oy, p.dz() - oz, batchRole);
+                            com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                                    p.dx(), p.dy(), p.dz(), writerId, writerHost, role, op);
                         }
+                        com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
                     }
 
                     // Phase 1 building-edit: stamp roof provenance for part-index registration.

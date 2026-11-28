@@ -399,6 +399,7 @@ final class ProtectedSpaceRepair {
             }
             boolean hostLocal = "host".equals(coordSpace) || "host_local".equals(coordSpace)
                     || Boolean.TRUE.equals(desc.get("host_local"));
+            boolean slotLocal = "slot".equals(coordSpace) || "slot_local".equals(coordSpace);
             for (int y = 0; y < h; y++) {
                 for (int x = 0; x < w; x++) {
                     for (int z = 0; z < d; z++) {
@@ -409,6 +410,10 @@ final class ProtectedSpaceRepair {
                             px += origin.x();
                             py += origin.y();
                             pz += origin.z();
+                        } else if (slotLocal) {
+                            px += slot.x();
+                            py += slot.y();
+                            pz += slot.z();
                         }
                         if (MassBooleanComposition.inPackRange3(px, py, pz)) {
                             out.add(MassBooleanComposition.pack3(px, py, pz));
@@ -446,9 +451,28 @@ final class ProtectedSpaceRepair {
                     yMax = origin.y() + (storeyTo < 0 ? height : Math.max(storeyFrom + 1, storeyTo + 1));
                 }
             }
+            if (yMax < yMin) {
+                throw new IllegalArgumentException(
+                        "E_PROTECTED_SPACE_BUDGET: footprint band yMax < yMin");
+            }
             int wallT = Math.max(1, intOf(host.params() == null ? null
                     : host.params().get("wall_thickness"), 1));
             int inset = desc.get("inset") == null ? wallT : Math.max(0, intOf(desc.get("inset"), wallT));
+            int spanX = Math.max(0, w - 2 * inset);
+            int spanZ = Math.max(0, d - 2 * inset);
+            long bandH;
+            try {
+                bandH = Math.subtractExact((long) yMax, (long) yMin);
+                long volume = Math.multiplyExact(Math.multiplyExact((long) spanX, (long) spanZ), bandH);
+                if (volume > ProtectedVoidIndex.MAX_CELLS_PER_SPACE) {
+                    throw new IllegalArgumentException(
+                            "E_PROTECTED_SPACE_BUDGET: footprint band volume=" + volume
+                                    + " exceeds " + ProtectedVoidIndex.MAX_CELLS_PER_SPACE);
+                }
+            } catch (ArithmeticException overflow) {
+                throw new IllegalArgumentException(
+                        "E_PROTECTED_SPACE_BUDGET: footprint band volume overflow");
+            }
             // COURTYARD kind: only the hole footprint (P0-06). contains() excludes the hole.
             boolean courtyardHoleOnly = kind == ProtectedVoidIndex.Kind.COURTYARD
                     && fp != null

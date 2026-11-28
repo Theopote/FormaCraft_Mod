@@ -199,6 +199,13 @@ public final class PatchOccupancyIndex {
         return before-patches.size();
     }
 
+    /** CLEAR writer REMOVE — always authorized for occupancy bookkeeping (02.4.1 A3). */
+    public void recordClearRemove(BlockPos pos) {
+        if (pos == null) return;
+        places.remove(pos);
+        removes.add(pos);
+    }
+
     /** Mutates formal state; call only after {@link #validate} succeeded. */
     public void commit(Component writer, List<BlockPatch> patches) {
         commit(writer, patches, Set.of(), BlockPos.ORIGIN);
@@ -418,7 +425,9 @@ public final class PatchOccupancyIndex {
             BlockPos pos = new BlockPos(p.dx(), p.dy(), p.dz());
             if (BlockPatch.REMOVE.equals(p.action())) {
                 PlaceRecord existing = placeMap.get(pos);
-                if (existing != null && !carveOk && !sameComponentIdentity(writer, existing.owner())
+                boolean junctionCarve = existing != null && isJunctionCarveAuthorized(writer, existing, pos);
+                if (existing != null && !carveOk && !junctionCarve
+                        && !sameComponentIdentity(writer, existing.owner())
                         && !isHostedStairJoin(writer, existing, pos)
                         && !isBoundUpperMassSeam(writer, existing, pos)
                         && !isHostedMassSecondaryCarve(writer, existing)
@@ -850,6 +859,22 @@ public final class PatchOccupancyIndex {
      * </ul>
      * Component-wide {@code allow_patch_overwrite} is not used for this path.
      */
+    /** REMOVE authorized by JunctionGrantIndex CARVE cells (02.4.1 A4). */
+    static boolean isJunctionCarveAuthorized(Component writer, PlaceRecord previous, BlockPos planCell) {
+        if (writer == null || previous == null || previous.owner() == null || planCell == null) return false;
+        String writerId = componentIdOf(writer);
+        String prevId = componentIdOf(previous.owner());
+        if (writerId.isEmpty() || prevId.isEmpty()) return false;
+        if (!MassBooleanComposition.inPackRange3(planCell.getX(), planCell.getY(), planCell.getZ())) {
+            return false;
+        }
+        if (!JunctionGrantIndex.isActive() || !JunctionGrantIndex.hasPair(writerId, prevId)) {
+            return false;
+        }
+        long key = MassBooleanComposition.pack3(planCell.getX(), planCell.getY(), planCell.getZ());
+        return JunctionGrantIndex.allowsCell(writerId, prevId, key, JunctionGrantIndex.Op.CARVE);
+    }
+
     static boolean isIntentionalInterlockPeerJoin(Component writer, PlaceRecord previous) {
         return isIntentionalInterlockPeerJoin(writer, previous, null);
     }

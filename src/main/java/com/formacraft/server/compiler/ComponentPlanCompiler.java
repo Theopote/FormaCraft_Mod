@@ -209,8 +209,10 @@ public final class ComponentPlanCompiler {
         PatchOccupancyIndex patchOccupancy;
         com.formacraft.common.generation.component.util.ProtectedVoidIndex.Snapshot voidSnapshot =
                 com.formacraft.common.generation.component.util.ProtectedVoidIndex.Snapshot.empty();
-        java.util.Map<Long, com.formacraft.common.generation.component.util.ProtectedVoidIndex.SemanticRole>
-                semanticSnapshot = java.util.Map.of();
+        java.util.Map<Long, com.formacraft.common.generation.component.util.PatchSemanticIndex.Ownership>
+                ownershipSnapshot = java.util.Map.of();
+        java.util.Set<Long> requestedClearCells = java.util.Set.of();
+        java.util.Set<Long> authorizedClearCells = java.util.Set.of();
         List<PostProcessContext.BuildingVolume> buildingVolumes = new ArrayList<>();
         Set<BlockPos> generatedSurfaces = new HashSet<>();
         var openingExpectations = new java.util.LinkedHashMap<BlockPos, OpeningMaterialAudit.Expectation>();
@@ -325,15 +327,38 @@ public final class ComponentPlanCompiler {
                                 selection.getValue().selected().size(),
                                 selection.getValue().unresolved().size());
                     }
-                    ComponentEmitPass.emitProtectedClearRemoves(plan, result);
+                    requestedClearCells = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                            .requestedClearCells();
+                    authorizedClearCells = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                            .authorizedClearCells();
+                    // Hard CLEAR vs PROTECT conflict before emit (02.4.1 A3).
+                    for (long key : requestedClearCells) {
+                        if (!authorizedClearCells.contains(key)) {
+                            int cx = com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3X(key);
+                            int cy = com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3Y(key);
+                            int cz = com.formacraft.common.generation.component.util.MassBooleanComposition.unpack3Z(key);
+                            AssemblyCompileDiagnostics.set(new CapabilityGap(
+                                    "E_PROTECTED_CLEAR_CONFLICT",
+                                    "CLEAR_AND_PROTECT requested at (" + cx + "," + cy + "," + cz
+                                            + ") but overlapping protect policy denies CLEAR",
+                                    "plan_meta.protected_spaces",
+                                    List.of("Resolve CLEAR vs PROTECT overlap")));
+                            return List.of();
+                        }
+                    }
                     patchOccupancy = ComponentEmitPass.compileComponents(
                             plan, world, globalAnchor, allowAssemblyFacade, components, assemblyFacadeSlots,
                             slotMap, result, buildingVolumes, circulation, generatedSurfaces, flatRoofs,
                             protectedMaterials, decorationRestrictions,
                             openingExpectations, authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
+                    // CLEAR REMOVE after occupancy index exists — commit into occupancy + ownership.
+                    ComponentEmitPass.emitProtectedClearRemoves(plan, result, patchOccupancy);
                 }
                 voidSnapshot = com.formacraft.common.generation.component.util.ProtectedVoidIndex.snapshot();
-                semanticSnapshot = com.formacraft.common.generation.component.util.PatchSemanticIndex.snapshot();
+                ownershipSnapshot = com.formacraft.common.generation.component.util.PatchSemanticIndex
+                        .ownershipSnapshot();
+                requestedClearCells = voidSnapshot.requestedClearCells();
+                authorizedClearCells = voidSnapshot.authorizedClearCells();
             }
         } finally {
             GenerationCompileContext.install(previousCompileContext);
@@ -620,8 +645,9 @@ public final class ComponentPlanCompiler {
             FloorAccessAudit.inspect(body, offset, result, circulation).ifPresent(audit ->
                     FormacraftMod.LOGGER.info("[FloorAccessAudit] stage=postprocess result={}", audit));
         }
-        // Phase 02.3.5 Task G — final spatial hard checks on postprocess occupancy.
-        var spatialGap = FinalSpatialValidator.validate(result, voidSnapshot, semanticSnapshot);
+        // Phase 02.4.1 A2/A3 — final spatial hard checks with writer ownership + CLEAR contract.
+        var spatialGap = FinalSpatialValidator.validate(
+                result, voidSnapshot, ownershipSnapshot, requestedClearCells, authorizedClearCells);
         if (spatialGap.isPresent()) {
             AssemblyCompileDiagnostics.set(spatialGap.get());
             return List.of();

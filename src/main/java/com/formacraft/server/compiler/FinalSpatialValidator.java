@@ -1,12 +1,14 @@
 package com.formacraft.server.compiler;
 
 import com.formacraft.common.generation.component.util.MassBooleanComposition;
+import com.formacraft.common.generation.component.util.PatchSemanticIndex;
 import com.formacraft.common.generation.component.util.ProtectedVoidIndex;
 import com.formacraft.common.llm.dto.CapabilityGap;
 import com.formacraft.common.llm.dto.Vec3i;
 import com.formacraft.common.patch.BlockPatch;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -14,9 +16,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * End-of-compile spatial hard checks (Phase 02.3.5 Task G).
- * Fail closed with CapabilityGap — never deliver a partially wrong building.
- * Occupancy checks are policy- and role-aware (RESERVE may keep STAIR/COLUMN).
+ * End-of-compile spatial hard checks (Phase 02.4.1 Task A2/A3).
+ * Reuses {@link ProtectedVoidIndex.Space#evaluate} with final writer identity —
+ * no writer-free parallel permission dialect.
  */
 final class FinalSpatialValidator {
     private FinalSpatialValidator() {}
@@ -25,7 +27,7 @@ final class FinalSpatialValidator {
             List<BlockPatch> patches,
             ProtectedVoidIndex.Snapshot voidSnapshot
     ) {
-        return validate(patches, voidSnapshot, Map.of());
+        return validate(patches, voidSnapshot, Map.of(), Set.of(), Set.of());
     }
 
     static Optional<CapabilityGap> validate(
@@ -33,12 +35,54 @@ final class FinalSpatialValidator {
             ProtectedVoidIndex.Snapshot voidSnapshot,
             Map<Long, ProtectedVoidIndex.SemanticRole> semanticSnapshot
     ) {
+        // Compat: role-only map → Ownership without writer (evaluate may deny host-bound RESERVE).
+        Map<Long, PatchSemanticIndex.Ownership> ownership = new HashMap<>();
+        if (semanticSnapshot != null) {
+            for (var e : semanticSnapshot.entrySet()) {
+                ownership.put(e.getKey(), new PatchSemanticIndex.Ownership(
+                        "legacy_semantic", "", e.getValue(), ProtectedVoidIndex.WriteOp.PLACE));
+            }
+        }
+        return validate(patches, voidSnapshot, ownership, Set.of(), Set.of());
+    }
+
+    static Optional<CapabilityGap> validate(
+            List<BlockPatch> patches,
+            ProtectedVoidIndex.Snapshot voidSnapshot,
+            Map<Long, PatchSemanticIndex.Ownership> ownershipSnapshot,
+            Set<Long> requestedClearCells,
+            Set<Long> authorizedClearCells
+    ) {
         if (patches == null || patches.isEmpty()) {
             return Optional.empty();
         }
-        Map<Long, ProtectedVoidIndex.SemanticRole> semantics =
-                semanticSnapshot == null ? Map.of() : semanticSnapshot;
+        Map<Long, PatchSemanticIndex.Ownership> ownership =
+                ownershipSnapshot == null ? Map.of() : ownershipSnapshot;
+        Set<Long> requested = requestedClearCells == null ? Set.of() : requestedClearCells;
+        Set<Long> authorized = authorizedClearCells == null ? Set.of() : authorizedClearCells;
+
+        // Hard CLEAR vs PROTECT conflict: requested but not authorized.
+        for (long key : requested) {
+            if (!authorized.contains(key)) {
+                int x = MassBooleanComposition.unpack3X(key);
+                int y = MassBooleanComposition.unpack3Y(key);
+                int z = MassBooleanComposition.unpack3Z(key);
+                return Optional.of(new CapabilityGap(
+                        "E_PROTECTED_CLEAR_CONFLICT",
+                        "CLEAR_AND_PROTECT requested at (" + x + "," + y + "," + z
+                                + ") but overlapping protect policy denies CLEAR writer",
+                        "plan_meta.protected_spaces",
+                        List.of(
+                                "Resolve CLEAR vs PROTECT overlap in protected_spaces",
+                                "Or adjust overlapping space policies / allow lists"
+                        )
+                ));
+            }
+        }
+
         Map<Vec3i, String> occupied = indexOccupied(patches);
+        Set<Long> emittedClears = emittedRemoveKeys(patches);
+
         if (voidSnapshot != null && !voidSnapshot.isEmpty()) {
             for (long key : voidSnapshot.cellIndex()) {
                 int x = MassBooleanComposition.unpack3X(key);
@@ -46,24 +90,28 @@ final class FinalSpatialValidator {
                 int z = MassBooleanComposition.unpack3Z(key);
                 String block = occupied.get(new Vec3i(x, y, z));
                 if (block != null && !isAir(block)) {
-                    ProtectedVoidIndex.SemanticRole role = semantics.getOrDefault(
-                            key, ProtectedVoidIndex.SemanticRole.GENERIC);
-                    if (unauthorizedOccupancy(voidSnapshot, key, role)) {
+                    PatchSemanticIndex.Ownership own = ownership.get(key);
+                    String writerId = own == null ? "unknown_final" : own.writerId();
+                    String hostId = own == null ? null : (own.hostId().isEmpty() ? null : own.hostId());
+                    ProtectedVoidIndex.SemanticRole role = own == null
+                            ? ProtectedVoidIndex.SemanticRole.GENERIC : own.role();
+                    if (deniesWithEvaluate(voidSnapshot, key, writerId, hostId, role,
+                            ProtectedVoidIndex.WriteOp.PLACE)) {
                         return Optional.of(new CapabilityGap(
                                 "E_PROTECTED_VOID_FILLED",
                                 "protected void filled at plan (" + x + "," + y + "," + z
-                                        + ") with " + block + " role=" + role,
+                                        + ") with " + block + " writer=" + writerId + " role=" + role,
                                 "plan_meta.protected_spaces|components[].params.protected_spaces",
                                 List.of(
                                         "Remove unauthorized fill from protected voids",
-                                        "Or adjust allow_roles / policy for bound writers"
+                                        "Or adjust allow_roles / allow_component_ids / policy"
                                 )
                         ));
                     }
                 }
             }
-            // CLEAR cells must be empty after final occupancy (REMOVE wins).
-            for (long key : voidSnapshot.clearCells()) {
+            // Authorized CLEAR cells must be empty and must have emitted REMOVE (A3).
+            for (long key : authorized) {
                 int x = MassBooleanComposition.unpack3X(key);
                 int y = MassBooleanComposition.unpack3Y(key);
                 int z = MassBooleanComposition.unpack3Z(key);
@@ -77,86 +125,52 @@ final class FinalSpatialValidator {
                             List.of("Ensure CLEAR REMOVE precedes fill", "Check postprocess overwrite")
                     ));
                 }
+                if (!emittedClears.contains(key)) {
+                    return Optional.of(new CapabilityGap(
+                            "E_PROTECTED_CLEAR_NOT_EMITTED",
+                            "authorized CLEAR cell (" + x + "," + y + "," + z
+                                    + ") has no REMOVE in patch stream",
+                            "plan_meta.protected_spaces",
+                            List.of("emitProtectedClearRemoves must emit REMOVE for authorized clears")
+                    ));
+                }
             }
         }
         return Optional.empty();
     }
 
-    /**
-     * Writer-identity-free occupancy gate: PROTECT forbids any solid; SKIP_SLABS forbids floors;
-     * RESERVE forbids roles outside allow_roles.
-     */
-    private static boolean unauthorizedOccupancy(
+    private static boolean deniesWithEvaluate(
             ProtectedVoidIndex.Snapshot snapshot,
             long planKey,
-            ProtectedVoidIndex.SemanticRole role
+            String writerId,
+            String hostId,
+            ProtectedVoidIndex.SemanticRole role,
+            ProtectedVoidIndex.WriteOp op
     ) {
-        ProtectedVoidIndex.SemanticRole semantic =
-                role == null ? ProtectedVoidIndex.SemanticRole.GENERIC : role;
         List<String> ids = snapshot.cellToSpaceIds().get(planKey);
         if (ids != null && !ids.isEmpty()) {
             for (String sid : ids) {
                 ProtectedVoidIndex.Space s = snapshot.spaces().get(sid);
                 if (s == null) continue;
-                if (spaceDeniesOccupancy(s, semantic)) return true;
+                if (s.evaluate(writerId, hostId, role, op).denied()) return true;
             }
             return false;
         }
         for (ProtectedVoidIndex.Space s : snapshot.spaces().values()) {
             if (!s.planCells().contains(planKey)) continue;
-            if (spaceDeniesOccupancy(s, semantic)) return true;
+            if (s.evaluate(writerId, hostId, role, op).denied()) return true;
         }
         return false;
     }
 
-    private static boolean spaceDeniesOccupancy(
-            ProtectedVoidIndex.Space space,
-            ProtectedVoidIndex.SemanticRole semantic
-    ) {
-        return switch (space.policy()) {
-            case PROTECT, CLEAR_AND_PROTECT -> true;
-            case SKIP_SLABS -> semantic == ProtectedVoidIndex.SemanticRole.FLOOR
-                    || semantic == ProtectedVoidIndex.SemanticRole.COURTYARD_FLOOR;
-            case RESERVE -> !roleAllowedForReserve(space, semantic);
-        };
-    }
-
-    private static boolean roleAllowedForReserve(
-            ProtectedVoidIndex.Space space,
-            ProtectedVoidIndex.SemanticRole semantic
-    ) {
-        Set<String> allow = space.allowRoles();
-        if (allow == null || allow.isEmpty()) return false;
-        if (allow.contains(semantic.name())) return true;
-        if (semantic == ProtectedVoidIndex.SemanticRole.STAIR
-                && (allow.contains("STAIR") || allow.contains("STAIR_SYSTEM"))) {
-            return true;
+    private static Set<Long> emittedRemoveKeys(List<BlockPatch> patches) {
+        Set<Long> out = new HashSet<>();
+        for (BlockPatch p : patches) {
+            if (p == null || !BlockPatch.REMOVE.equals(p.action())) continue;
+            if (!MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) continue;
+            out.add(MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()));
         }
-        if (semantic == ProtectedVoidIndex.SemanticRole.COLUMN && allow.contains("COLUMN")) {
-            return true;
-        }
-        if (semantic == ProtectedVoidIndex.SemanticRole.RAILING
-                && (allow.contains("RAIL") || allow.contains("RAILING"))) {
-            return true;
-        }
-        if (semantic == ProtectedVoidIndex.SemanticRole.FOUNDATION && allow.contains("FOUNDATION")) {
-            return true;
-        }
-        if (semantic == ProtectedVoidIndex.SemanticRole.LANDSCAPE && allow.contains("LANDSCAPE")) {
-            return true;
-        }
-        if (semantic == ProtectedVoidIndex.SemanticRole.COURTYARD_FLOOR
-                && (allow.contains("COURTYARD_FLOOR") || allow.contains("PATH"))) {
-            return true;
-        }
-        // PILOTIS role alias used in fixtures / allow_roles.
-        if (semantic == ProtectedVoidIndex.SemanticRole.FOUNDATION && allow.contains("PILOTIS")) {
-            return true;
-        }
-        if (semantic == ProtectedVoidIndex.SemanticRole.COLUMN && allow.contains("PILOTIS")) {
-            return true;
-        }
-        return false;
+        return out;
     }
 
     private static Map<Vec3i, String> indexOccupied(List<BlockPatch> patches) {

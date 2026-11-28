@@ -437,23 +437,16 @@ public class MassMainGenerator implements ComponentGenerator {
                 if (!junctionOmit.isEmpty() && junctionOmit.contains(worldKey)) continue;
                 if (!junctionCarve.isEmpty() && junctionCarve.contains(worldKey)) continue;
                 // Policy-aware when index active; else honor host-local protected_voids stamps.
-                String writerId = c.params() != null && c.params().get("component_id") != null
-                        ? String.valueOf(c.params().get("component_id")) : "";
-                String hostId = c.params() != null && c.params().get("host_id") != null
-                        ? String.valueOf(c.params().get("host_id")) : writerId;
-                if (ProtectedVoidIndex.isActive()) {
-                    if (ProtectedVoidIndex.deniesWriter(
-                            worldKey, writerId, hostId,
-                            ProtectedVoidIndex.SemanticRole.WALL, ProtectedVoidIndex.WriteOp.PLACE)) {
-                        continue;
-                    }
-                } else if (localKey != Long.MIN_VALUE && !protectedVoids.isEmpty()
+                // Void deny is plan-space — EmitPass clips after slot shift (02.4.1 A1).
+                // Host-local protected_void stamps still apply before patches leave the generator.
+                if (localKey != Long.MIN_VALUE && !protectedVoids.isEmpty()
                         && protectedVoids.contains(localKey)) {
                     continue;
                 }
                 GeneratedSurfaceCapture.Role role = shellSurfaceRole(carveVoidKeys, v.x(), v.y(), v.z());
                 GeneratedSurfaceCapture.record(wx, wy, wz, role);
-                PatchSemanticIndex.put(wx, wy, wz, ProtectedVoidIndex.SemanticRole.WALL);
+                // Stage component-local role (matches unshifted BlockPatch); EmitPass promotes.
+                PatchSemanticIndex.stageLocal(wx, wy, wz, ProtectedVoidIndex.SemanticRole.WALL);
                 out.add(new BlockPatch(BlockPatch.PLACE, wx, wy, wz, wall));
             }
             emitJunctionFloorPlaces(out, semantic, palette, params);
@@ -585,22 +578,9 @@ public class MassMainGenerator implements ComponentGenerator {
                 int wz = origin.z() + z;
                 if (MassBooleanComposition.inPackRange3(wx, wy, wz)) {
                     long worldKey = MassBooleanComposition.pack3(wx, wy, wz);
-                    Component src = semantic == null ? null : semantic.source();
-                    String writerId = src != null && src.params() != null
-                            && src.params().get("component_id") != null
-                            ? String.valueOf(src.params().get("component_id")) : "";
-                    String hostId = src != null && src.params() != null
-                            && src.params().get("host_id") != null
-                            ? String.valueOf(src.params().get("host_id")) : writerId;
-                    if (ProtectedVoidIndex.isActive()
-                            && ProtectedVoidIndex.deniesWriter(
-                            worldKey, writerId, hostId,
-                            ProtectedVoidIndex.SemanticRole.FLOOR,
-                            ProtectedVoidIndex.WriteOp.PLACE)) {
-                        continue;
-                    }
+                    // Plan-space void deny happens in EmitPass after slot shift (02.4.1 A1).
                     if (!protectedVoids.isEmpty() && protectedVoids.contains(worldKey)) continue;
-                    PatchSemanticIndex.put(wx, wy, wz, ProtectedVoidIndex.SemanticRole.FLOOR);
+                    PatchSemanticIndex.stageLocal(wx, wy, wz, ProtectedVoidIndex.SemanticRole.FLOOR);
                 }
                 out.add(new BlockPatch(
                         BlockPatch.PLACE,
@@ -783,13 +763,11 @@ public class MassMainGenerator implements ComponentGenerator {
                                 block = getBlockForPart(SemanticPart.COURTYARD_FLOOR, semantic, palette);
                             }
                             if (!block.isEmpty()) {
-                                out.add(new BlockPatch(
-                                        BlockPatch.PLACE,
-                                        rp.x() + mass.offsetX + localX,
-                                        rp.y() + mass.offsetY + y,
-                                        rp.z() + mass.offsetZ + localZ,
-                                        block
-                                ));
+                                int fx = rp.x() + mass.offsetX + localX;
+                                int fy = rp.y() + mass.offsetY + y;
+                                int fz = rp.z() + mass.offsetZ + localZ;
+                                PatchSemanticIndex.stageLocal(fx, fy, fz, ProtectedVoidIndex.SemanticRole.FLOOR);
+                                out.add(new BlockPatch(BlockPatch.PLACE, fx, fy, fz, block));
                             }
                         } else {
                             // Explicit air clears pre-existing terrain and previously generated interiors.
@@ -961,6 +939,8 @@ public class MassMainGenerator implements ComponentGenerator {
                                 block, getBlockForPart(SemanticPart.WALL_ACCENT,semantic,palette), massParams,
                                 localX,y,localZ,width,depth,userFloorHeight);
                     }
+                    PatchSemanticIndex.stageLocal(surfaceX, surfaceY, surfaceZ,
+                            PatchSemanticIndex.fromPart(part));
                     out.add(new BlockPatch(
                             BlockPatch.PLACE,
                             rp.x() + mass.offsetX + localX,

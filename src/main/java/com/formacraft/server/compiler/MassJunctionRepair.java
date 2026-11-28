@@ -63,11 +63,11 @@ final class MassJunctionRepair {
         Set<String> portalIds = new LinkedHashSet<>();
 
         for (int i = 0; i < out.size(); i++) {
-            Component a = out.get(i);
-            if (!isMass(a)) continue;
             for (int j = i + 1; j < out.size(); j++) {
+                // Always re-read current components — prior pairs may have rewritten params (A4).
+                Component a = out.get(i);
                 Component b = out.get(j);
-                if (!isMass(b)) continue;
+                if (!isMass(a) || !isMass(b)) continue;
 
                 MassJunctionIntent.EdgeResult edge = MassJunctionIntent.forEdge(plan, a, b);
                 if (edge.conflict()) {
@@ -728,40 +728,43 @@ final class MassJunctionRepair {
             Component a, Component b,
             ComponentFootprintUtil.Bounds ab, ComponentFootprintUtil.Bounds bb
     ) {
-        // Prefer intersection of authored storey bands (Task E); AABB minY is last resort.
+        // Plan-space floors: Y = hostRelativeBase + localFloor (02.4.1 A4 / P1-04).
+        // Bounds.minY already includes slot + relativePosition for each mass.
         int ha = a == null || a.dimensions() == null ? 1 : Math.max(1, a.dimensions().height());
         int hb = b == null || b.dimensions() == null ? 1 : Math.max(1, b.dimensions().height());
         ResolvedFloorLayout fa = ResolvedFloorLayout.from(a, ha);
         ResolvedFloorLayout fb = ResolvedFloorLayout.from(b, hb);
         if (fa != null && fb != null && !fa.floorYs().isEmpty() && !fb.floorYs().isEmpty()) {
+            int baseA = ab == null ? 0 : ab.minY();
+            int baseB = bb == null ? 0 : bb.minY();
+            java.util.Set<Integer> planA = new java.util.LinkedHashSet<>();
+            java.util.Set<Integer> planB = new java.util.LinkedHashSet<>();
+            for (int ya : fa.floorYs()) planA.add(baseA + ya);
+            for (int yb : fb.floorYs()) planB.add(baseB + yb);
             int best = Integer.MIN_VALUE;
-            for (int ya : fa.floorYs()) {
-                for (int yb : fb.floorYs()) {
-                    if (ya == yb) best = Math.max(best, ya);
-                }
+            for (int ya : planA) {
+                if (planB.contains(ya)) best = Math.max(best, ya);
             }
             if (best != Integer.MIN_VALUE) {
-                return ab.minY() + best; // floorYs are host-local; ab.minY is plan base
+                return best;
             }
-            // Closest pair within 1 block — still prefer real floors over raw AABB.
-            int closestA = fa.floorYs().getFirst();
-            int closestB = fb.floorYs().getFirst();
+            // Closest plan-space pair within 1 block.
+            int closest = Integer.MIN_VALUE;
             int minDist = Integer.MAX_VALUE;
-            for (int ya : fa.floorYs()) {
-                for (int yb : fb.floorYs()) {
+            for (int ya : planA) {
+                for (int yb : planB) {
                     int dist = Math.abs(ya - yb);
                     if (dist < minDist) {
                         minDist = dist;
-                        closestA = ya;
-                        closestB = yb;
+                        closest = Math.max(ya, yb);
                     }
                 }
             }
-            if (minDist <= 1) {
-                return ab.minY() + Math.max(closestA, closestB);
+            if (minDist <= 1 && closest != Integer.MIN_VALUE) {
+                return closest;
             }
         }
-        return Math.max(ab.minY(), bb.minY());
+        return Math.max(ab == null ? 0 : ab.minY(), bb == null ? 0 : bb.minY());
     }
 
     private static boolean corridorBlockedByWalls(

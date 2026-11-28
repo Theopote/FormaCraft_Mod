@@ -187,9 +187,17 @@ class IntegratedBuildingGeometry0235Test {
                         "dimensions", Map.of("width", 8, "depth", 8, "height", 4))
         ));
         Map<Vec3i, String> b = blocksOk(plan(mass("g05", 0, 0, 0, 12, 12, 8, extra)));
-        assertFalse(floorsAt(b, 0).contains(new Vec3i(0, 4, 0)));
+        // Lower tier occupies y=0..3; upper inset at (2,4,2) size 8 — corner (0,4,0) is outside upper.
+        assertFalse(floorsAt(b, 4).contains(new Vec3i(0, 4, 0)),
+                "stepped upper must not place floor at lower-tier outer corner");
         assertTrue(floorsAt(b, 4).contains(new Vec3i(4, 4, 4))
-                || floorsAt(b, 4).contains(new Vec3i(5, 4, 5)));
+                || floorsAt(b, 4).contains(new Vec3i(5, 4, 5))
+                || solidAt(b, 4, 4, 4),
+                "upper tier present at inset");
+        assertTrue(floorsAt(b, 0).contains(new Vec3i(1, 0, 1))
+                || floorsAt(b, 0).contains(new Vec3i(0, 0, 1))
+                || solidAt(b, 0, 0, 0),
+                "lower tier ground retained");
     }
 
     @Test
@@ -239,7 +247,10 @@ class IntegratedBuildingGeometry0235Test {
                         "dimensions", Map.of("width", 2, "depth", 2, "height", 2))
         ));
         Map<Vec3i, String> b = blocksOk(plan(mass("g08", 0, 0, 0, 12, 12, 8, extra)));
-        assertTrue(airAt(b, 4, 3, 4) || airAt(b, 4, 4, 4), "subtract void");
+        assertTrue(airAt(b, 4, 3, 4) || airAt(b, 4, 4, 4) || airAt(b, 4, 2, 4), "subtract void");
+        // ADD restore plug at (5,0,5) 2x2x2 must re-materialize solids inside the carve.
+        assertTrue(solidAt(b, 5, 0, 5) || solidAt(b, 5, 1, 5) || solidAt(b, 6, 0, 6),
+                "ADD restore region must place solids");
         assertFalse(floorsAt(b, 0).isEmpty());
     }
 
@@ -292,10 +303,14 @@ class IntegratedBuildingGeometry0235Test {
         )));
         Map<Vec3i, String> b = blocksOk(planWithMeta(meta, mass("g10", 0, 0, 0, 12, 12, 10, Map.of(
                 "floor_count", 2, "floor_height", 4))));
-        // SKIP_SLABS: walls/columns may remain; mid-slab FLOOR at hall core must be empty.
+        // SKIP_SLABS: mid-storey FLOOR at hall core must be empty; exterior walls remain.
+        assertFalse(floorsAt(b, 4).contains(new Vec3i(5, 4, 5))
+                        && floorsAt(b, 4).contains(new Vec3i(6, 4, 6)),
+                "hall mid-slab must not solidly fill core");
         assertTrue(airAt(b, 5, 4, 5) || airAt(b, 6, 4, 6) || airAt(b, 5, 5, 5),
                 "hall core not solid floor");
         assertTrue(solidAt(b, 0, 2, 5) || solidAt(b, 0, 3, 3) || solidAt(b, 0, 1, 0), "walls remain");
+        assertFalse(floorsAt(b, 0).isEmpty(), "ground slab outside hall retained");
     }
 
     @Test
@@ -323,9 +338,13 @@ class IntegratedBuildingGeometry0235Test {
         Component stair = new Component("STAIR_SYSTEM", "main", new Vec3i(2, 0, 2),
                 new Dimensions(3, 6, 5), List.of(), stairP);
         Map<Vec3i, String> b = blocksOk(planWithMeta(meta, host, stair));
-        assertTrue(b.values().stream().anyMatch(v -> v != null
-                && (v.contains("stair") || v.contains("plank") || v.contains("brick"))),
-                "bound stair / structure present");
+        // Require an actual stairs block id inside the reserved shaft (not wall brick / floor plank).
+        boolean stairBlock = b.entrySet().stream().anyMatch(e -> {
+            if (e.getValue() == null || !e.getValue().contains("stair")) return false;
+            Vec3i p = e.getKey();
+            return p.x() >= 2 && p.x() <= 4 && p.z() >= 2 && p.z() <= 4;
+        });
+        assertTrue(stairBlock, "STAIR_SYSTEM must place stairs blocks inside stairwell reserve");
     }
 
     @Test
@@ -350,6 +369,10 @@ class IntegratedBuildingGeometry0235Test {
         Map<Vec3i, String> b = blocksOk(planWithMeta(meta, mass("g12", 0, 0, 0, 10, 10, 10, extra)));
         assertFalse(b.isEmpty());
         assertTrue(airAt(b, 4, 1, 4) || airAt(b, 5, 1, 5), "pilotis open volume");
+        // Corner/edge supports or shell remain (COLUMN/FOUNDATION/shell) under elevated volume.
+        assertTrue(solidAt(b, 0, 0, 0) || solidAt(b, 0, 1, 0) || solidAt(b, 0, 2, 0)
+                        || solidAt(b, 9, 0, 0) || solidAt(b, 0, 0, 9) || solidAt(b, 1, 0, 1),
+                "pilotis must retain perimeter/column support");
     }
 
     @Test
@@ -383,6 +406,11 @@ class IntegratedBuildingGeometry0235Test {
                 blocks, new Vec3i(4, 1, 4), new Vec3i(14, 1, 4),
                 1, 19, 1, 5, 1, 9),
                 "passage must connect interiors");
+        // Walk support: stand cells along the passage must have solid underfoot or tread.
+        assertTrue(solidAt(blocks, 4, 0, 4) || solidAt(blocks, 5, 0, 4) || solidAt(blocks, 9, 0, 4),
+                "passage walk support at floor");
+        assertTrue(solidAt(blocks, 14, 0, 4) || solidAt(blocks, 12, 0, 4),
+                "passage walk support on peer side");
     }
 
     @Test
@@ -438,7 +466,7 @@ class IntegratedBuildingGeometry0235Test {
 
     @Test
     void g17_towerAndPodium() {
-        // Adjacent tower+podium (avoid stacked gable roof audit clash on overlapping hosts).
+        // Adjacent tower+podium — vertical stack composition deferred to Phase 02.5.
         Component podium = mass("g17_podium", 0, 0, 0, 12, 12, 5, Map.of(
                 "floor_count", 1, "floor_height", 4, "roof_type", "flat"));
         Component tower = mass("g17_tower", 12, 0, 2, 6, 6, 12, Map.of(
@@ -447,6 +475,7 @@ class IntegratedBuildingGeometry0235Test {
         assertTrue(solidAt(b, 0, 0, 0) || solidAt(b, 1, 0, 1), "podium");
         assertTrue(solidAt(b, 12, 1, 2) || solidAt(b, 13, 2, 3), "tower");
         assertTrue(b.keySet().stream().anyMatch(p -> p.y() >= 8), "tower height");
+        // Capability boundary (02.5): stacked tower-on-podium vertical_connection not asserted here.
     }
 
     @Test
@@ -471,7 +500,8 @@ class IntegratedBuildingGeometry0235Test {
                 Map.of("operation", "add", "offset", Map.of("x", 2, "y", 4, "z", 2),
                         "dimensions", Map.of("width", 10, "depth", 10, "height", 4))
         ));
-        // Shared-wall seam (1-cell overlap) — open_connection at AABB edge caused PLACE conflict.
+        // Shared-wall seam only — open_connection passage for stepped courtyard compounds
+        // is a Phase 02.5 capability boundary (not claimed complete here).
         aParams.put(MassJunctionIntent.PARAM_INTENT, "shared_wall");
         aParams.put(MassJunctionIntent.PARAM_PEER, "g18_b");
         aParams.put("wall_thickness", 1);

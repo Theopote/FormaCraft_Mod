@@ -310,24 +310,34 @@ public final class ProtectedVoidIndex {
             return deniesWriter(planKey, writerId, null, parseSemanticRole(role), WriteOp.PLACE);
         }
 
-        /**
-         * CLEAR cells that every covering space allows for {@link #CLEAR_WRITER_ID} REMOVE.
-         * Overlap with PROTECT-only spaces excludes the cell (P0-04).
-         */
-        public Set<Long> clearCells() {
+        /** All CLEAR_AND_PROTECT design cells (before overlap authorization). */
+        public Set<Long> requestedClearCells() {
             Set<Long> candidates = new LinkedHashSet<>();
             for (Space s : spaces.values()) {
                 if (s.policy() == Policy.CLEAR_AND_PROTECT) {
                     candidates.addAll(s.planCells());
                 }
             }
+            return candidates;
+        }
+
+        /**
+         * CLEAR cells that every covering space allows for {@link #CLEAR_WRITER_ID} REMOVE.
+         * Overlap with PROTECT-only spaces excludes the cell (P0-04 / 02.4.1 A3).
+         */
+        public Set<Long> authorizedClearCells() {
             Set<Long> out = new LinkedHashSet<>();
-            for (long key : candidates) {
+            for (long key : requestedClearCells()) {
                 if (!deniesWriter(key, CLEAR_WRITER_ID, null, SemanticRole.GENERIC, WriteOp.REMOVE)) {
                     out.add(key);
                 }
             }
             return out;
+        }
+
+        /** @deprecated Prefer {@link #authorizedClearCells()}; same filter. */
+        public Set<Long> clearCells() {
+            return authorizedClearCells();
         }
     }
 
@@ -546,8 +556,8 @@ public final class ProtectedVoidIndex {
         return cells == null ? Set.of() : Set.copyOf(cells);
     }
 
-    /** Live clear-cell derivation with ALL-deny overlap check (P0-04). */
-    public static Set<Long> clearCells() {
+    /** All CLEAR_AND_PROTECT cells from live index (design requested). */
+    public static Set<Long> requestedClearCells() {
         Map<String, Space> spaces = CACHE.get();
         if (spaces == null || spaces.isEmpty()) return Set.of();
         Set<Long> candidates = new LinkedHashSet<>();
@@ -556,13 +566,23 @@ public final class ProtectedVoidIndex {
                 candidates.addAll(s.planCells());
             }
         }
+        return candidates;
+    }
+
+    /** Live clear-cell derivation with ALL-deny overlap check (P0-04 / 02.4.1 A3). */
+    public static Set<Long> authorizedClearCells() {
         Set<Long> out = new LinkedHashSet<>();
-        for (long key : candidates) {
+        for (long key : requestedClearCells()) {
             if (!deniesWriter(key, CLEAR_WRITER_ID, null, SemanticRole.GENERIC, WriteOp.REMOVE)) {
                 out.add(key);
             }
         }
         return out;
+    }
+
+    /** @deprecated Prefer {@link #authorizedClearCells()}. */
+    public static Set<Long> clearCells() {
+        return authorizedClearCells();
     }
 
     public static List<Map<String, Object>> toMetaList() {
