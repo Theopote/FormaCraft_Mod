@@ -29,19 +29,25 @@ public final class SpatialDomainQuery {
     }
 
     /**
-     * Prefer cached domain; else CSG compose; else footprint extrude. Never silent AABB solid.
+     * Prefer cached domain; else CSG compose; else footprint extrude (non-CSG only).
+     * Failed CSG never falls back to footprint (P0-01).
      */
     public static MassBooleanComposition.CsgResult resolveDomain(Component mass) {
         if (mass == null) return null;
         BuildingGeometryContext.Entry entry = BuildingGeometryContext.getOrResolve(mass);
-        if (entry != null && entry.domain() != null) {
-            return entry.domain();
+        if (entry != null) {
+            if (entry.isFailedCsg()) {
+                return null; // caller / emit maps Entry.errorCode → capability_gap
+            }
+            if (entry.hasUsableDomain() && entry.domain() != null) {
+                return entry.domain();
+            }
         }
         if (MassBooleanComposition.needsCsg(mass)) {
             try {
                 return MassBooleanComposition.composeFromComponent(mass);
             } catch (IllegalArgumentException ex) {
-                return null;
+                return null; // no footprint stand-in
             }
         }
         int w = mass.dimensions() == null ? 0 : Math.max(1, mass.dimensions().width());
@@ -52,7 +58,6 @@ public final class SpatialDomainQuery {
         try {
             fp = ResolvedFootprint.resolve(mass, w, d);
         } catch (IllegalArgumentException ex) {
-            // Unsupported plan_type / shape — emit path owns capability_gap; probes stay null.
             return null;
         }
         if (fp == null) return null;

@@ -180,7 +180,7 @@ public final class JunctionGrantIndex {
 
     public static Map<String, Grant> snapshot() {
         var cache = CACHE.get();
-        return cache == null ? Map.of() : Collections.unmodifiableMap(new HashMap<>(cache));
+        return cache == null ? Map.of() : Map.copyOf(cache);
     }
 
     /** Persist grants for emit rehydration after the repair-scope ThreadLocal closes. */

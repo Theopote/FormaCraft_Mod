@@ -443,8 +443,17 @@ public final class PatchOccupancyIndex {
                 String writerId = writer == null || writer.params() == null
                         || writer.params().get("component_id") == null
                         ? "" : String.valueOf(writer.params().get("component_id")).trim();
+                String hostId = writer == null || writer.params() == null
+                        || writer.params().get("host_id") == null
+                        ? writerId : String.valueOf(writer.params().get("host_id")).trim();
+                if (hostId.isBlank()) hostId = writerId;
+                var role = com.formacraft.common.generation.component.util.PatchSemanticIndex
+                        .getOrDefault(planKey,
+                                com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                        .parseSemanticRole(type));
                 if (com.formacraft.common.generation.component.util.ProtectedVoidIndex
-                        .deniesWriter(planKey, writerId, type)) {
+                        .deniesWriter(planKey, writerId, hostId, role,
+                                com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.PLACE)) {
                     continue; // soft omit — never fill a protected void
                 }
             }
@@ -886,8 +895,13 @@ public final class PatchOccupancyIndex {
                 if (authPrev.isEmpty()) inPrev = inWriter;
                 return inWriter && inPrev;
             }
+            // Active grant scope without a pair entry → deny (Task E); no volume-wide allow.
+            if (JunctionGrantIndex.isActive()) {
+                return false;
+            }
         }
-        return true;
+        // Missing plan cell under active grants → deny. Outside grant scope keep mutual peer.
+        return !JunctionGrantIndex.isActive();
     }
 
     /** Compat: component-level stamp list (prefer JunctionGrantIndex). */

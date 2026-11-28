@@ -205,43 +205,12 @@ public final class ComponentPlanCompiler {
         plan = DuplicateComponentIdRepair.apply(plan);
         plan = FloorLayoutOverflowRepair.apply(plan);
         plan = WallThicknessFitRepair.apply(plan);
-        // --- Geometry freeze: junction + protected voids consume frozen pose/size ---
-        plan = MassJunctionRepair.apply(plan);
-        if (AssemblyCompileDiagnostics.hasGap()) {
-            return List.of();
-        }
-        plan = ProtectedSpaceRepair.apply(plan);
-        if (AssemblyCompileDiagnostics.hasGap()) {
-            return List.of();
-        }
-        plan = com.formacraft.common.palette.dynamic.MaterialFallbackPolicy.normalize(plan);
-        // After normalize preserves authored tread ids: revise only unexecutable LLM treads.
-        plan = com.formacraft.common.palette.dynamic.StairTreadMaterialRevision.apply(plan);
-        var authoredIssue = DesignValidatorSuite.checkAuthored(plan);
-        if (authoredIssue.isPresent()) {
-            AssemblyCompileDiagnostics.set(authoredIssue.get());
-            return List.of();
-        }
-
-        // 索引 slots（便于快速查找）
-        Map<String, Slot> slotMap = indexSlots(plan);
-        boolean allowAssemblyFacade = world != null && globalAnchor != null;
-        ComponentSatelliteInference.PreparedComponents prepared = ComponentSatelliteInference.prepareComponents(plan, slotMap, allowAssemblyFacade);
-        if (AssemblyCompileDiagnostics.hasGap()) {
-            return List.of();
-        }
-        List<Component> components = prepared.components();
-        Set<String> assemblyFacadeSlots = prepared.assemblyFacadeSlots();
-        var preparedIssue = DesignValidatorSuite.checkPrepared(plan, components);
-        if (preparedIssue.isPresent()) {
-            AssemblyCompileDiagnostics.set(preparedIssue.get());
-            return List.of();
-        }
-
-        if (components.isEmpty()) {
-            FormacraftMod.LOGGER.info("ComponentPlanCompiler: no components to compile");
-            return result;
-        }
+        // --- Geometry freeze: one BuildingGeometryContext spans junction → void → emit ---
+        PatchOccupancyIndex patchOccupancy;
+        com.formacraft.common.generation.component.util.ProtectedVoidIndex.Snapshot voidSnapshot =
+                com.formacraft.common.generation.component.util.ProtectedVoidIndex.Snapshot.empty();
+        java.util.Map<Long, com.formacraft.common.generation.component.util.ProtectedVoidIndex.SemanticRole>
+                semanticSnapshot = java.util.Map.of();
         List<PostProcessContext.BuildingVolume> buildingVolumes = new ArrayList<>();
         Set<BlockPos> generatedSurfaces = new HashSet<>();
         var openingExpectations = new java.util.LinkedHashMap<BlockPos, OpeningMaterialAudit.Expectation>();
@@ -251,52 +220,121 @@ public final class ComponentPlanCompiler {
         Set<BlockPos> decorationRestrictions = new HashSet<>();
         var circulation = new ArrayList<AssemblyCirculationConstraints.Flight>();
         var flatRoofs = new ArrayList<FlatRoofCoverageValidator.Roof>();
-        boolean typologyExclusivePlan = hasTypologyStructureComponent(components);
-        boolean soleTypologyShell = typologyExclusivePlan
-                && !GenerationCompileContext.hasIndependentCompositionalBuilding(components, slotMap);
-        Set<String> exclusiveHosts = GenerationCompileContext.exclusiveTypologyHostIds(components);
-        Map<String, String> typologyHostParents =
-                ComponentSatelliteInference.typologyHostParentMapPublic(components);
+        List<Component> components = List.of();
+        Map<String, Slot> slotMap = Map.of();
+        boolean soleTypologyShell = false;
         var previousCompileContext = GenerationCompileContext.current();
-        GenerationCompileContext.install(GenerationCompileContext.fromPlan(
-                plan, typologyExclusivePlan, soleTypologyShell, exclusiveHosts, typologyHostParents));
-        PatchOccupancyIndex patchOccupancy;
-        com.formacraft.common.generation.component.util.ProtectedVoidIndex.Snapshot voidSnapshot =
-                com.formacraft.common.generation.component.util.ProtectedVoidIndex.Snapshot.empty();
-        try (var grants = com.formacraft.common.generation.component.util.JunctionGrantIndex.open();
-             var voids = com.formacraft.common.generation.component.util.ProtectedVoidIndex.open();
-             var geometry = com.formacraft.common.generation.component.util.BuildingGeometryContext.open()) {
-            if (plan.planMeta() != null) {
-                com.formacraft.common.generation.component.util.JunctionGrantIndex.loadFromMeta(
-                        plan.planMeta().get("compiler_junction_grants"));
-                com.formacraft.common.generation.component.util.ProtectedVoidIndex.loadFromMeta(
-                        plan.planMeta().get("compiler_protected_spaces"));
-            }
-            for (Component mass : components) {
-                if (com.formacraft.common.generation.component.util.MassComponentKinds.isHostMass(mass)) {
-                    com.formacraft.common.generation.component.util.BuildingGeometryContext.putMass(mass);
+        try (var geometry = com.formacraft.common.generation.component.util.BuildingGeometryContext.open()) {
+            // Seed host domains once before junction/void consume them (fail-closed CSG).
+            if (plan.components() != null) {
+                for (Component mass : plan.components()) {
+                    if (com.formacraft.common.generation.component.util.MassComponentKinds.isHostMass(mass)) {
+                        com.formacraft.common.generation.component.util.BuildingGeometryContext.putMass(mass);
+                    }
                 }
             }
-            var hostGeomGap = HostedPlateDesignValidator.checkHostGeometry(components);
-            if (hostGeomGap.isPresent()) {
-                AssemblyCompileDiagnostics.set(hostGeomGap.get());
+            // Surface failed CSG as capability_gap before junction (no footprint stand-in).
+            if (plan.components() != null) {
+                for (Component mass : plan.components()) {
+                    if (!com.formacraft.common.generation.component.util.MassComponentKinds.isHostMass(mass)) {
+                        continue;
+                    }
+                    var entry = com.formacraft.common.generation.component.util.BuildingGeometryContext.get(
+                            ComponentPlanTypes.paramIdentity(mass));
+                    if (entry != null && entry.isFailedCsg()) {
+                        String code = entry.errorCode().isEmpty() ? "E_MASS_CSG_INVALID" : entry.errorCode();
+                        String gapCode = code.startsWith("E_") ? code.split("[:\\s]")[0] : "E_MASS_CSG_INVALID";
+                        AssemblyCompileDiagnostics.set(new CapabilityGap(
+                                gapCode,
+                                code,
+                                "components[].params.masses|mass_operation",
+                                List.of("Fix boolean mass operations", "Or reduce CSG voxel budget")));
+                        return List.of();
+                    }
+                }
+            }
+            plan = MassJunctionRepair.apply(plan);
+            if (AssemblyCompileDiagnostics.hasGap()) {
                 return List.of();
             }
-            try (var librarySelections = com.formacraft.common.component.ComponentLibraryBatchContext.open(
-                    world == null ? List.of() : components, world == null ? 0 : world.getSeed())) {
-                for (var selection : librarySelections.plans().entrySet()) {
-                    FormacraftMod.LOGGER.info("Component suite coordination group={} suite={} selected={} unresolved={}",
-                            selection.getKey(), selection.getValue().suite(), selection.getValue().selected().size(),
-                            selection.getValue().unresolved().size());
-                }
-                // Emit CLEAR_AND_PROTECT REMOVEs before component generation (P0-03).
-                ComponentEmitPass.emitProtectedClearRemoves(plan, result);
-                patchOccupancy = ComponentEmitPass.compileComponents(plan, world, globalAnchor, allowAssemblyFacade, components, assemblyFacadeSlots,
-                        slotMap, result, buildingVolumes, circulation, generatedSurfaces, flatRoofs, protectedMaterials, decorationRestrictions,
-                        openingExpectations, authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
+            plan = ProtectedSpaceRepair.apply(plan);
+            if (AssemblyCompileDiagnostics.hasGap()) {
+                return List.of();
             }
-            // Capture before ThreadLocal scope closes (P0-04).
-            voidSnapshot = com.formacraft.common.generation.component.util.ProtectedVoidIndex.snapshot();
+            plan = com.formacraft.common.palette.dynamic.MaterialFallbackPolicy.normalize(plan);
+            plan = com.formacraft.common.palette.dynamic.StairTreadMaterialRevision.apply(plan);
+            var authoredIssue = DesignValidatorSuite.checkAuthored(plan);
+            if (authoredIssue.isPresent()) {
+                AssemblyCompileDiagnostics.set(authoredIssue.get());
+                return List.of();
+            }
+
+            slotMap = indexSlots(plan);
+            boolean allowAssemblyFacade = world != null && globalAnchor != null;
+            ComponentSatelliteInference.PreparedComponents prepared =
+                    ComponentSatelliteInference.prepareComponents(plan, slotMap, allowAssemblyFacade);
+            if (AssemblyCompileDiagnostics.hasGap()) {
+                return List.of();
+            }
+            components = prepared.components();
+            Set<String> assemblyFacadeSlots = prepared.assemblyFacadeSlots();
+            var preparedIssue = DesignValidatorSuite.checkPrepared(plan, components);
+            if (preparedIssue.isPresent()) {
+                AssemblyCompileDiagnostics.set(preparedIssue.get());
+                return List.of();
+            }
+
+            if (components.isEmpty()) {
+                FormacraftMod.LOGGER.info("ComponentPlanCompiler: no components to compile");
+                return result;
+            }
+            boolean typologyExclusivePlan = hasTypologyStructureComponent(components);
+            soleTypologyShell = typologyExclusivePlan
+                    && !GenerationCompileContext.hasIndependentCompositionalBuilding(components, slotMap);
+            Set<String> exclusiveHosts = GenerationCompileContext.exclusiveTypologyHostIds(components);
+            Map<String, String> typologyHostParents =
+                    ComponentSatelliteInference.typologyHostParentMapPublic(components);
+            GenerationCompileContext.install(GenerationCompileContext.fromPlan(
+                    plan, typologyExclusivePlan, soleTypologyShell, exclusiveHosts, typologyHostParents));
+            try (var grants = com.formacraft.common.generation.component.util.JunctionGrantIndex.open();
+                 var voids = com.formacraft.common.generation.component.util.ProtectedVoidIndex.open();
+                 var semantics = com.formacraft.common.generation.component.util.PatchSemanticIndex.open()) {
+                if (plan.planMeta() != null) {
+                    com.formacraft.common.generation.component.util.JunctionGrantIndex.loadFromMeta(
+                            plan.planMeta().get("compiler_junction_grants"));
+                    com.formacraft.common.generation.component.util.ProtectedVoidIndex.loadFromMeta(
+                            plan.planMeta().get("compiler_protected_spaces"));
+                }
+                // Refresh host domains after satellite / repair component list changes.
+                for (Component mass : components) {
+                    if (com.formacraft.common.generation.component.util.MassComponentKinds.isHostMass(mass)) {
+                        com.formacraft.common.generation.component.util.BuildingGeometryContext.putMass(mass);
+                    }
+                }
+                var hostGeomGap = HostedPlateDesignValidator.checkHostGeometry(components);
+                if (hostGeomGap.isPresent()) {
+                    AssemblyCompileDiagnostics.set(hostGeomGap.get());
+                    return List.of();
+                }
+                try (var librarySelections = com.formacraft.common.component.ComponentLibraryBatchContext.open(
+                        world == null ? List.of() : components, world == null ? 0 : world.getSeed())) {
+                    for (var selection : librarySelections.plans().entrySet()) {
+                        FormacraftMod.LOGGER.info(
+                                "Component suite coordination group={} suite={} selected={} unresolved={}",
+                                selection.getKey(), selection.getValue().suite(),
+                                selection.getValue().selected().size(),
+                                selection.getValue().unresolved().size());
+                    }
+                    ComponentEmitPass.emitProtectedClearRemoves(plan, result);
+                    patchOccupancy = ComponentEmitPass.compileComponents(
+                            plan, world, globalAnchor, allowAssemblyFacade, components, assemblyFacadeSlots,
+                            slotMap, result, buildingVolumes, circulation, generatedSurfaces, flatRoofs,
+                            protectedMaterials, decorationRestrictions,
+                            openingExpectations, authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
+                }
+                voidSnapshot = com.formacraft.common.generation.component.util.ProtectedVoidIndex.snapshot();
+                semanticSnapshot = com.formacraft.common.generation.component.util.PatchSemanticIndex.snapshot();
+            }
         } finally {
             GenerationCompileContext.install(previousCompileContext);
         }
@@ -581,6 +619,12 @@ public final class ComponentPlanCompiler {
             var offset = anchor == null ? BlockPos.ORIGIN : new BlockPos(anchor.x(), anchor.y(), anchor.z());
             FloorAccessAudit.inspect(body, offset, result, circulation).ifPresent(audit ->
                     FormacraftMod.LOGGER.info("[FloorAccessAudit] stage=postprocess result={}", audit));
+        }
+        // Phase 02.3.5 Task G — final spatial hard checks on postprocess occupancy.
+        var spatialGap = FinalSpatialValidator.validate(result, voidSnapshot, semanticSnapshot);
+        if (spatialGap.isPresent()) {
+            AssemblyCompileDiagnostics.set(spatialGap.get());
+            return List.of();
         }
         AssemblyCirculationConstraints.publish(circulation);
         return result;

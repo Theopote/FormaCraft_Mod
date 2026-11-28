@@ -410,12 +410,10 @@ public final class MassBooleanComposition {
             CsgOp opA = safePeerOp(a);
             CsgOp opB = safePeerOp(b);
             if (opA != null || opB != null) return true;
-            if (truthy(a.params() == null ? null : a.params().get("intentional_interlock"))
+            return truthy(a.params() == null ? null : a.params().get("intentional_interlock"))
                     || truthy(a.params() == null ? null : a.params().get("intentionalInterlock"))
                     || truthy(b.params() == null ? null : b.params().get("intentional_interlock"))
-                    || truthy(b.params() == null ? null : b.params().get("intentionalInterlock"))) {
-                return true;
-            }
+                    || truthy(b.params() == null ? null : b.params().get("intentionalInterlock"));
         }
         return false;
     }
@@ -656,7 +654,7 @@ public final class MassBooleanComposition {
         }
         if (!parts.isEmpty() && !hasBase && envelope != null
                 && parts.stream().anyMatch(p -> p.op() != CsgOp.UNION)) {
-            parts.add(0, new CsgPart(CsgOp.UNION, 0, 0, 0,
+            parts.addFirst(new CsgPart(CsgOp.UNION, 0, 0, 0,
                     envelope.width(), envelope.depth(), envelope.height()));
         }
         return parts;

@@ -304,7 +304,16 @@ final class MassJunctionRepair {
                 out.add(c);
             }
         }
-        return changed ? PlanComponentRewrite.withComponents(plan, out) : plan;
+        Map<String, Object> meta = plan.planMeta() == null
+                ? null : new LinkedHashMap<>(plan.planMeta());
+        if (meta != null) {
+            if (meta.remove("compiler_junction_grants") != null) changed = true;
+            if (meta.remove("compiler_junction_edges") != null) changed = true;
+        }
+        if (!changed) return plan;
+        return meta == null
+                ? PlanComponentRewrite.withComponents(plan, out)
+                : PlanComponentRewrite.withComponentsAndMeta(plan, out, meta);
     }
 
     private static boolean stampPair(
@@ -504,33 +513,47 @@ final class MassJunctionRepair {
         Set<Long> omitHostB = toHostLocal(packSet(opening.omitPlanB()), slotOrigin(plan, b.slotId()));
         Set<Long> carvePlan = packSet(opening.carvePlan());
         Set<Long> floorPlan = packSet(opening.floorPlacePlan());
-        Set<Long> authPlan = new LinkedHashSet<>(carvePlan);
-        authPlan.addAll(floorPlan);
+        Set<Long> omitPlan = new LinkedHashSet<>();
+        omitPlan.addAll(packSet(opening.omitPlanA()));
+        omitPlan.addAll(packSet(opening.omitPlanB()));
 
         Map<String, Object> pa = new HashMap<>();
         if (a.params() != null) pa.putAll(a.params());
         mergeOmit(pa, omitHostA);
-        pa.put("junction_carve_cells", packList(toHostLocal(carvePlan, slotOrigin(plan, a.slotId()))));
-        pa.put("junction_floor_place_cells", packList(toHostLocal(floorPlan, slotOrigin(plan, a.slotId()))));
+        mergePackedParam(pa, "junction_carve_cells", toHostLocal(carvePlan, slotOrigin(plan, a.slotId())));
+        mergePackedParam(pa, "junction_floor_place_cells", toHostLocal(floorPlan, slotOrigin(plan, a.slotId())));
         out.set(i, new Component(a.componentType(), a.slotId(), a.relativePosition(),
                 a.dimensions(), a.features(), pa));
 
         Map<String, Object> pb = new HashMap<>();
         if (b.params() != null) pb.putAll(b.params());
         mergeOmit(pb, omitHostB);
-        pb.put("junction_carve_cells", packList(toHostLocal(carvePlan, slotOrigin(plan, b.slotId()))));
-        pb.put("junction_floor_place_cells", packList(toHostLocal(floorPlan, slotOrigin(plan, b.slotId()))));
+        mergePackedParam(pb, "junction_carve_cells", toHostLocal(carvePlan, slotOrigin(plan, b.slotId())));
+        mergePackedParam(pb, "junction_floor_place_cells", toHostLocal(floorPlan, slotOrigin(plan, b.slotId())));
         out.set(j, new Component(b.componentType(), b.slotId(), b.relativePosition(),
                 b.dimensions(), b.features(), pb));
 
-        JunctionGrantIndex.put(
-                idOf(a), idOf(b), authPlan,
-                Set.of(JunctionGrantIndex.Op.OMIT, JunctionGrantIndex.Op.CARVE,
-                        JunctionGrantIndex.Op.PLACE, JunctionGrantIndex.Op.OVERWRITE),
-                intent.name().toLowerCase(Locale.ROOT));
+        // Exact per-op grants — never carve∪floor to all ops (P0-06 / Task E).
+        String prov = intent.name().toLowerCase(Locale.ROOT);
+        JunctionGrantIndex.putOp(idOf(a), idOf(b), JunctionGrantIndex.Op.OMIT, omitPlan, prov);
+        JunctionGrantIndex.putOp(idOf(a), idOf(b), JunctionGrantIndex.Op.CARVE, carvePlan, prov);
+        JunctionGrantIndex.putOp(idOf(a), idOf(b), JunctionGrantIndex.Op.PLACE, floorPlan, prov);
 
         Component portal = buildPortal(plan, a, b, opening, intent);
         return new OpeningStamp(true, false, portal);
+    }
+
+    /** Union packed cell lists across multiple junctions on one mass (never overwrite). */
+    private static void mergePackedParam(Map<String, Object> params, String key, Set<Long> add) {
+        Set<Long> merged = new LinkedHashSet<>();
+        Object prev = params.get(key);
+        if (prev instanceof List<?> list) {
+            for (Object o : list) {
+                if (o instanceof Number n) merged.add(n.longValue());
+            }
+        }
+        if (add != null) merged.addAll(add);
+        params.put(key, packList(merged));
     }
 
     private static void stampAuthorizedCells(
@@ -705,7 +728,39 @@ final class MassJunctionRepair {
             Component a, Component b,
             ComponentFootprintUtil.Bounds ab, ComponentFootprintUtil.Bounds bb
     ) {
-        // ab/bb already include slot via planBounds.
+        // Prefer intersection of authored storey bands (Task E); AABB minY is last resort.
+        int ha = a == null || a.dimensions() == null ? 1 : Math.max(1, a.dimensions().height());
+        int hb = b == null || b.dimensions() == null ? 1 : Math.max(1, b.dimensions().height());
+        ResolvedFloorLayout fa = ResolvedFloorLayout.from(a, ha);
+        ResolvedFloorLayout fb = ResolvedFloorLayout.from(b, hb);
+        if (fa != null && fb != null && !fa.floorYs().isEmpty() && !fb.floorYs().isEmpty()) {
+            int best = Integer.MIN_VALUE;
+            for (int ya : fa.floorYs()) {
+                for (int yb : fb.floorYs()) {
+                    if (ya == yb) best = Math.max(best, ya);
+                }
+            }
+            if (best != Integer.MIN_VALUE) {
+                return ab.minY() + best; // floorYs are host-local; ab.minY is plan base
+            }
+            // Closest pair within 1 block — still prefer real floors over raw AABB.
+            int closestA = fa.floorYs().getFirst();
+            int closestB = fb.floorYs().getFirst();
+            int minDist = Integer.MAX_VALUE;
+            for (int ya : fa.floorYs()) {
+                for (int yb : fb.floorYs()) {
+                    int dist = Math.abs(ya - yb);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closestA = ya;
+                        closestB = yb;
+                    }
+                }
+            }
+            if (minDist <= 1) {
+                return ab.minY() + Math.max(closestA, closestB);
+            }
+        }
         return Math.max(ab.minY(), bb.minY());
     }
 
@@ -740,11 +795,10 @@ final class MassJunctionRepair {
         int depth;
         if ("EAST".equalsIgnoreCase(face) || "WEST".equalsIgnoreCase(face)) {
             depth = Math.min(ab.maxX(), bb.maxX()) - Math.max(ab.minX(), bb.minX());
-            if (depth <= 0) depth = 1;
         } else {
             depth = Math.min(ab.maxZ(), bb.maxZ()) - Math.max(ab.minZ(), bb.minZ());
-            if (depth <= 0) depth = 1;
         }
+        if (depth <= 0) depth = 1;
         return narrowCue && depth <= wa + wb && span <= wa + wb;
     }
 
@@ -777,8 +831,13 @@ final class MassJunctionRepair {
         try {
             if (BuildingGeometryContext.isActive()) {
                 var entry = BuildingGeometryContext.get(idOf(c));
-                if (entry != null && entry.domain() != null) {
-                    return entry.domain();
+                if (entry != null) {
+                    if (entry.isFailedCsg()) {
+                        return null; // fail-closed — AABB broad only; no footprint as CSG
+                    }
+                    if (entry.hasUsableDomain() && entry.domain() != null) {
+                        return entry.domain();
+                    }
                 }
             }
             if (MassBooleanComposition.needsCsg(c)) {

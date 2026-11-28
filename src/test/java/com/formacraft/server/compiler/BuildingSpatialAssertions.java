@@ -52,13 +52,10 @@ public final class BuildingSpatialAssertions {
         String s = b.toLowerCase(Locale.ROOT);
         if (isAir(blocks, x, y, z)) return false;
         // Non-full collision / pass-through fixtures.
-        if (s.contains("torch") || s.contains("lantern") || s.contains("button")
-                || s.contains("rail") || s.contains("sign") || s.contains("carpet")
-                || s.contains("pressure_plate") || s.contains("flower") || s.contains("sapling")
-                || s.contains("grass") && !s.contains("grass_block")) {
-            return false;
-        }
-        return true;
+        return !s.contains("torch") && !s.contains("lantern") && !s.contains("button")
+                && !s.contains("rail") && !s.contains("sign") && !s.contains("carpet")
+                && !s.contains("pressure_plate") && !s.contains("flower") && !s.contains("sapling")
+                && (!s.contains("grass") || s.contains("grass_block"));
     }
 
     /** Player-pass cell: feet air + head air + solid support under feet. */

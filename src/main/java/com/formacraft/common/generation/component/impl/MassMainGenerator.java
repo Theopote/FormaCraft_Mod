@@ -6,6 +6,8 @@ import com.formacraft.common.generation.component.util.ComponentParamParsers;
 import com.formacraft.common.generation.component.util.BuildingGeometryContext;
 import com.formacraft.common.generation.component.util.InteriorSpaceDefaults;
 import com.formacraft.common.generation.component.util.MassBooleanComposition;
+import com.formacraft.common.generation.component.util.PatchSemanticIndex;
+import com.formacraft.common.generation.component.util.ProtectedVoidIndex;
 import com.formacraft.common.generation.component.util.ResolvedFloorLayout;
 import com.formacraft.common.compiler.semantic.SemanticComponent;
 import com.formacraft.common.generation.component.ComponentGenerator;
@@ -434,11 +436,24 @@ public class MassMainGenerator implements ComponentGenerator {
                         ? MassBooleanComposition.pack3(v.x(), v.y(), v.z()) : Long.MIN_VALUE;
                 if (!junctionOmit.isEmpty() && junctionOmit.contains(worldKey)) continue;
                 if (!junctionCarve.isEmpty() && junctionCarve.contains(worldKey)) continue;
-                if (localKey != Long.MIN_VALUE && !protectedVoids.isEmpty()
-                        && protectedVoids.contains(localKey)) continue;
-                // Plan-space ProtectedVoidIndex is applied after slot shift in EmitPass (A4).
+                // Policy-aware when index active; else honor host-local protected_voids stamps.
+                String writerId = c.params() != null && c.params().get("component_id") != null
+                        ? String.valueOf(c.params().get("component_id")) : "";
+                String hostId = c.params() != null && c.params().get("host_id") != null
+                        ? String.valueOf(c.params().get("host_id")) : writerId;
+                if (ProtectedVoidIndex.isActive()) {
+                    if (ProtectedVoidIndex.deniesWriter(
+                            worldKey, writerId, hostId,
+                            ProtectedVoidIndex.SemanticRole.WALL, ProtectedVoidIndex.WriteOp.PLACE)) {
+                        continue;
+                    }
+                } else if (localKey != Long.MIN_VALUE && !protectedVoids.isEmpty()
+                        && protectedVoids.contains(localKey)) {
+                    continue;
+                }
                 GeneratedSurfaceCapture.Role role = shellSurfaceRole(carveVoidKeys, v.x(), v.y(), v.z());
                 GeneratedSurfaceCapture.record(wx, wy, wz, role);
+                PatchSemanticIndex.put(wx, wy, wz, ProtectedVoidIndex.SemanticRole.WALL);
                 out.add(new BlockPatch(BlockPatch.PLACE, wx, wy, wz, wall));
             }
             emitJunctionFloorPlaces(out, semantic, palette, params);
@@ -563,13 +578,29 @@ public class MassMainGenerator implements ComponentGenerator {
                 int z = MassBooleanComposition.unpackZ(xz);
                 if (!MassBooleanComposition.inPackRange3(x, y, z)) continue;
                 long key = MassBooleanComposition.pack3(x, y, z);
-                if (carveVoidKeys.contains(key) || protectedVoids.contains(key)) continue;
+                if (carveVoidKeys.contains(key)) continue;
+                if (!protectedVoids.isEmpty() && protectedVoids.contains(key)) continue;
                 int wx = origin.x() + x;
                 int wy = origin.y() + y;
                 int wz = origin.z() + z;
                 if (MassBooleanComposition.inPackRange3(wx, wy, wz)) {
                     long worldKey = MassBooleanComposition.pack3(wx, wy, wz);
-                    if (protectedVoids.contains(worldKey)) continue;
+                    Component src = semantic == null ? null : semantic.source();
+                    String writerId = src != null && src.params() != null
+                            && src.params().get("component_id") != null
+                            ? String.valueOf(src.params().get("component_id")) : "";
+                    String hostId = src != null && src.params() != null
+                            && src.params().get("host_id") != null
+                            ? String.valueOf(src.params().get("host_id")) : writerId;
+                    if (ProtectedVoidIndex.isActive()
+                            && ProtectedVoidIndex.deniesWriter(
+                            worldKey, writerId, hostId,
+                            ProtectedVoidIndex.SemanticRole.FLOOR,
+                            ProtectedVoidIndex.WriteOp.PLACE)) {
+                        continue;
+                    }
+                    if (!protectedVoids.isEmpty() && protectedVoids.contains(worldKey)) continue;
+                    PatchSemanticIndex.put(wx, wy, wz, ProtectedVoidIndex.SemanticRole.FLOOR);
                 }
                 out.add(new BlockPatch(
                         BlockPatch.PLACE,

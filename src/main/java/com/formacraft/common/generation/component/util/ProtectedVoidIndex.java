@@ -27,6 +27,8 @@ public final class ProtectedVoidIndex {
     public static final int MAX_CELLS_PER_SPACE = 50_000;
     /** Max voxels across all spaces in one compile. */
     public static final int MAX_CELLS_TOTAL = 250_000;
+    /** Unique CLEAR_AND_PROTECT world-clear writer identity (P0-04). */
+    public static final String CLEAR_WRITER_ID = "compiler:clear_and_protect";
 
     public enum Kind {
         COURTYARD,
@@ -113,7 +115,7 @@ public final class ProtectedVoidIndex {
 
             return switch (policy) {
                 case PROTECT -> evaluateProtect(listed, operation);
-                case CLEAR_AND_PROTECT -> evaluateClearAndProtect(listed, operation);
+                case CLEAR_AND_PROTECT -> evaluateClearAndProtect(writerId, listed, operation);
                 case SKIP_SLABS -> evaluateSkipSlabs(listed, semantic, operation);
                 case RESERVE -> evaluateReserve(writerId, writerHostId, semantic, operation, listed);
             };
@@ -131,11 +133,16 @@ public final class ProtectedVoidIndex {
             return WriteDecision.deny(id, "PROTECT denies " + operation);
         }
 
-        private WriteDecision evaluateClearAndProtect(boolean listed, WriteOp operation) {
+        private WriteDecision evaluateClearAndProtect(
+                String writerId, boolean listed, WriteOp operation
+        ) {
             if (operation == WriteOp.OMIT) return WriteDecision.allow();
             if (operation == WriteOp.REMOVE) {
-                // Authorized clear path: CLEAR policy always permits REMOVE (unique clearer).
-                return WriteDecision.allow();
+                // Only the dedicated compiler clear writer (or explicit allow-list) may REMOVE.
+                boolean clearWriter = writerId != null
+                        && CLEAR_WRITER_ID.equals(writerId.trim());
+                return (clearWriter || listed) ? WriteDecision.allow()
+                        : WriteDecision.deny(id, "CLEAR_AND_PROTECT denies unauthorized REMOVE");
             }
             if (operation == WriteOp.PLACE || operation == WriteOp.CARVE) {
                 return listed ? WriteDecision.allow()
@@ -196,11 +203,8 @@ public final class ProtectedVoidIndex {
             }
             if (semantic == SemanticRole.FOUNDATION && allowRoles.contains("FOUNDATION")) return true;
             if (semantic == SemanticRole.LANDSCAPE && allowRoles.contains("LANDSCAPE")) return true;
-            if (semantic == SemanticRole.COURTYARD_FLOOR
-                    && (allowRoles.contains("COURTYARD_FLOOR") || allowRoles.contains("PATH"))) {
-                return true;
-            }
-            return false;
+            return semantic == SemanticRole.COURTYARD_FLOOR
+                    && (allowRoles.contains("COURTYARD_FLOOR") || allowRoles.contains("PATH"));
         }
 
         private boolean isExplicitlyAllowed(String writerId, SemanticRole semantic) {
@@ -223,10 +227,8 @@ public final class ProtectedVoidIndex {
                 }
                 if (semantic == SemanticRole.FOUNDATION && allowRoles.contains("FOUNDATION")) return true;
                 if (semantic == SemanticRole.LANDSCAPE && allowRoles.contains("LANDSCAPE")) return true;
-                if (semantic == SemanticRole.COURTYARD_FLOOR
-                        && (allowRoles.contains("COURTYARD_FLOOR") || allowRoles.contains("PATH"))) {
-                    return true;
-                }
+                return semantic == SemanticRole.COURTYARD_FLOOR
+                        && (allowRoles.contains("COURTYARD_FLOOR") || allowRoles.contains("PATH"));
             }
             return false;
         }
@@ -245,14 +247,32 @@ public final class ProtectedVoidIndex {
     /**
      * Immutable snapshot for postprocess / final validation after ThreadLocal scope closes.
      */
-    public record Snapshot(Map<String, Space> spaces, Set<Long> cellIndex) {
+    public record Snapshot(
+            Map<String, Space> spaces,
+            Set<Long> cellIndex,
+            Map<Long, java.util.List<String>> cellToSpaceIds
+    ) {
         public Snapshot {
             spaces = spaces == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(spaces));
             cellIndex = cellIndex == null ? Set.of() : Set.copyOf(cellIndex);
+            if (cellToSpaceIds == null || cellToSpaceIds.isEmpty()) {
+                cellToSpaceIds = Map.of();
+            } else {
+                Map<Long, java.util.List<String>> copy = new LinkedHashMap<>();
+                for (var e : cellToSpaceIds.entrySet()) {
+                    copy.put(e.getKey(), List.copyOf(e.getValue()));
+                }
+                cellToSpaceIds = Collections.unmodifiableMap(copy);
+            }
+        }
+
+        /** Compat ctor without reverse index. */
+        public Snapshot(Map<String, Space> spaces, Set<Long> cellIndex) {
+            this(spaces, cellIndex, Map.of());
         }
 
         public static Snapshot empty() {
-            return new Snapshot(Map.of(), Set.of());
+            return new Snapshot(Map.of(), Set.of(), Map.of());
         }
 
         public boolean isEmpty() {
@@ -269,10 +289,18 @@ public final class ProtectedVoidIndex {
                 long planKey, String writerId, String writerHostId, SemanticRole role, WriteOp op
         ) {
             if (spaces.isEmpty() || !cellIndex.contains(planKey)) return false;
+            java.util.List<String> ids = cellToSpaceIds.get(planKey);
+            if (ids != null && !ids.isEmpty()) {
+                for (String sid : ids) {
+                    Space s = spaces.get(sid);
+                    if (s == null) continue;
+                    if (s.evaluate(writerId, writerHostId, role, op).denied()) return true;
+                }
+                return false;
+            }
             for (Space s : spaces.values()) {
                 if (!s.planCells().contains(planKey)) continue;
-                WriteDecision d = s.evaluate(writerId, writerHostId, role, op);
-                if (d.denied()) return true;
+                if (s.evaluate(writerId, writerHostId, role, op).denied()) return true;
             }
             return false;
         }
@@ -282,35 +310,83 @@ public final class ProtectedVoidIndex {
             return deniesWriter(planKey, writerId, null, parseSemanticRole(role), WriteOp.PLACE);
         }
 
+        /**
+         * CLEAR cells that every covering space allows for {@link #CLEAR_WRITER_ID} REMOVE.
+         * Overlap with PROTECT-only spaces excludes the cell (P0-04).
+         */
         public Set<Long> clearCells() {
-            Set<Long> out = new LinkedHashSet<>();
+            Set<Long> candidates = new LinkedHashSet<>();
             for (Space s : spaces.values()) {
                 if (s.policy() == Policy.CLEAR_AND_PROTECT) {
-                    out.addAll(s.planCells());
+                    candidates.addAll(s.planCells());
+                }
+            }
+            Set<Long> out = new LinkedHashSet<>();
+            for (long key : candidates) {
+                if (!deniesWriter(key, CLEAR_WRITER_ID, null, SemanticRole.GENERIC, WriteOp.REMOVE)) {
+                    out.add(key);
                 }
             }
             return out;
         }
     }
 
+    /** Compile-scoped counters (Task B evidence). */
+    public static final class Stats {
+        public final java.util.concurrent.atomic.AtomicInteger snapshotCreates =
+                new java.util.concurrent.atomic.AtomicInteger();
+        public final java.util.concurrent.atomic.AtomicInteger protectQueries =
+                new java.util.concurrent.atomic.AtomicInteger();
+        public final java.util.concurrent.atomic.AtomicInteger indexSize =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        public void reset() {
+            snapshotCreates.set(0);
+            protectQueries.set(0);
+            indexSize.set(0);
+        }
+    }
+
     private static final ThreadLocal<Map<String, Space>> CACHE = new ThreadLocal<>();
     private static final ThreadLocal<Set<Long>> CELL_INDEX = new ThreadLocal<>();
+    private static final ThreadLocal<Map<Long, java.util.ArrayList<String>>> CELL_TO_SPACES = new ThreadLocal<>();
+    private static final ThreadLocal<Stats> STATS = new ThreadLocal<>();
+
+    public static Stats stats() {
+        Stats s = STATS.get();
+        if (s == null) {
+            s = new Stats();
+            STATS.set(s);
+        }
+        return s;
+    }
 
     public static Scope open() {
-        var scope = new Scope(CACHE.get(), CELL_INDEX.get());
+        var scope = new Scope(CACHE.get(), CELL_INDEX.get(), CELL_TO_SPACES.get(), STATS.get());
         CACHE.set(new LinkedHashMap<>());
         CELL_INDEX.set(new HashSet<>());
+        CELL_TO_SPACES.set(new LinkedHashMap<>());
+        STATS.set(new Stats());
         return scope;
     }
 
     public static final class Scope implements AutoCloseable {
         private final Map<String, Space> prevSpaces;
         private final Set<Long> prevCells;
+        private final Map<Long, java.util.ArrayList<String>> prevRev;
+        private final Stats prevStats;
         private boolean closed;
 
-        private Scope(Map<String, Space> prevSpaces, Set<Long> prevCells) {
+        private Scope(
+                Map<String, Space> prevSpaces,
+                Set<Long> prevCells,
+                Map<Long, java.util.ArrayList<String>> prevRev,
+                Stats prevStats
+        ) {
             this.prevSpaces = prevSpaces;
             this.prevCells = prevCells;
+            this.prevRev = prevRev;
+            this.prevStats = prevStats;
         }
 
         @Override
@@ -320,6 +396,10 @@ public final class ProtectedVoidIndex {
             else CACHE.set(prevSpaces);
             if (prevCells == null) CELL_INDEX.remove();
             else CELL_INDEX.set(prevCells);
+            if (prevRev == null) CELL_TO_SPACES.remove();
+            else CELL_TO_SPACES.set(prevRev);
+            if (prevStats == null) STATS.remove();
+            else STATS.set(prevStats);
             closed = true;
         }
     }
@@ -336,6 +416,7 @@ public final class ProtectedVoidIndex {
                             + " exceeds " + MAX_CELLS_PER_SPACE + " cells");
         }
         Set<Long> cells = CELL_INDEX.get();
+        Map<Long, java.util.ArrayList<String>> rev = CELL_TO_SPACES.get();
         if (cells != null && cells.size() + space.planCells().size() > MAX_CELLS_TOTAL) {
             throw new IllegalArgumentException(
                     "E_PROTECTED_SPACE_BUDGET: total protected cells exceed " + MAX_CELLS_TOTAL);
@@ -351,11 +432,28 @@ public final class ProtectedVoidIndex {
                     unionStrings(prev.allowComponentIds(), space.allowComponentIds()),
                     prev.provenance().isEmpty() ? space.provenance() : prev.provenance());
             cache.put(space.id(), combined);
-            if (cells != null) cells.addAll(space.planCells());
+            indexCells(space.id(), space.planCells(), cells, rev);
+            stats().indexSize.set(cells == null ? 0 : cells.size());
             return;
         }
         cache.put(space.id(), space);
-        if (cells != null) cells.addAll(space.planCells());
+        indexCells(space.id(), space.planCells(), cells, rev);
+        stats().indexSize.set(cells == null ? 0 : cells.size());
+    }
+
+    private static void indexCells(
+            String spaceId,
+            Set<Long> planCells,
+            Set<Long> cells,
+            Map<Long, java.util.ArrayList<String>> rev
+    ) {
+        if (planCells == null) return;
+        for (long key : planCells) {
+            if (cells != null) cells.add(key);
+            if (rev != null) {
+                rev.computeIfAbsent(key, k -> new java.util.ArrayList<>(2)).add(spaceId);
+            }
+        }
     }
 
     public static Space get(String id) {
@@ -363,12 +461,22 @@ public final class ProtectedVoidIndex {
         return c == null || id == null ? null : c.get(id.trim());
     }
 
-    /** Live ThreadLocal view as immutable snapshot. */
+    /** Immutable snapshot for postprocess — create once per emit-scope close (Task B). */
     public static Snapshot snapshot() {
+        stats().snapshotCreates.incrementAndGet();
         var c = CACHE.get();
         var cells = CELL_INDEX.get();
+        var rev = CELL_TO_SPACES.get();
         if (c == null) return Snapshot.empty();
-        return new Snapshot(c, cells == null ? Set.of() : cells);
+        Map<Long, java.util.List<String>> revCopy = Map.of();
+        if (rev != null && !rev.isEmpty()) {
+            Map<Long, java.util.List<String>> m = new LinkedHashMap<>();
+            for (var e : rev.entrySet()) {
+                m.put(e.getKey(), List.copyOf(e.getValue()));
+            }
+            revCopy = m;
+        }
+        return new Snapshot(c, cells == null ? Set.of() : cells, revCopy);
     }
 
     /** @deprecated Prefer {@link #snapshot()} for postprocess. */
@@ -391,13 +499,35 @@ public final class ProtectedVoidIndex {
     }
 
     /**
-     * True when any covering space denies the writer (P0-01).
-     * All covering spaces must allow for the write to proceed.
+     * Live ThreadLocal query — no per-call Snapshot copy (Task B / P0-02).
+     * Reverse index: only covering spaces are evaluated.
      */
     public static boolean deniesWriter(
             long planKey, String writerId, String writerHostId, SemanticRole role, WriteOp op
     ) {
-        return snapshot().deniesWriter(planKey, writerId, writerHostId, role, op);
+        stats().protectQueries.incrementAndGet();
+        Set<Long> cells = CELL_INDEX.get();
+        Map<String, Space> spaces = CACHE.get();
+        if (spaces == null || spaces.isEmpty() || cells == null || !cells.contains(planKey)) {
+            return false;
+        }
+        Map<Long, java.util.ArrayList<String>> rev = CELL_TO_SPACES.get();
+        if (rev != null) {
+            java.util.ArrayList<String> ids = rev.get(planKey);
+            if (ids != null) {
+                for (String sid : ids) {
+                    Space s = spaces.get(sid);
+                    if (s == null) continue;
+                    if (s.evaluate(writerId, writerHostId, role, op).denied()) return true;
+                }
+                return false;
+            }
+        }
+        for (Space s : spaces.values()) {
+            if (!s.planCells().contains(planKey)) continue;
+            if (s.evaluate(writerId, writerHostId, role, op).denied()) return true;
+        }
+        return false;
     }
 
     /** Compat overload used by EmitPass / tests — PLACE with role string. */
@@ -416,8 +546,23 @@ public final class ProtectedVoidIndex {
         return cells == null ? Set.of() : Set.copyOf(cells);
     }
 
+    /** Live clear-cell derivation with ALL-deny overlap check (P0-04). */
     public static Set<Long> clearCells() {
-        return snapshot().clearCells();
+        Map<String, Space> spaces = CACHE.get();
+        if (spaces == null || spaces.isEmpty()) return Set.of();
+        Set<Long> candidates = new LinkedHashSet<>();
+        for (Space s : spaces.values()) {
+            if (s.policy() == Policy.CLEAR_AND_PROTECT) {
+                candidates.addAll(s.planCells());
+            }
+        }
+        Set<Long> out = new LinkedHashSet<>();
+        for (long key : candidates) {
+            if (!deniesWriter(key, CLEAR_WRITER_ID, null, SemanticRole.GENERIC, WriteOp.REMOVE)) {
+                out.add(key);
+            }
+        }
+        return out;
     }
 
     public static List<Map<String, Object>> toMetaList() {
@@ -513,12 +658,13 @@ public final class ProtectedVoidIndex {
         try {
             return SemanticRole.valueOf(s);
         } catch (IllegalArgumentException ex) {
-            if (s.contains("FLOOR") || s.contains("SLAB")) return SemanticRole.FLOOR;
-            if (s.contains("WALL") || s.contains("SHELL") || s.equals("MASS_MAIN")
-                    || s.equals("MASS_SECONDARY") || s.equals("TOWER")) {
-                // Component types map to GENERIC wall-like fill — not an allow-list role.
-                return SemanticRole.WALL;
+            // MASS_MAIN / whole-component types are NEVER a SemanticRole (Task C).
+            if (s.equals("MASS_MAIN") || s.equals("MASS_SECONDARY") || s.equals("TOWER")
+                    || s.equals("STRUCTURE")) {
+                return SemanticRole.GENERIC;
             }
+            if (s.contains("FLOOR") || s.contains("SLAB")) return SemanticRole.FLOOR;
+            if (s.contains("WALL") || s.contains("SHELL")) return SemanticRole.WALL;
             if (s.contains("COLUMN") || s.contains("PILLAR")) return SemanticRole.COLUMN;
             if (s.contains("RAIL")) return SemanticRole.RAILING;
             if (s.contains("STAIR")) return SemanticRole.STAIR;
@@ -526,6 +672,20 @@ public final class ProtectedVoidIndex {
             if (s.contains("LANDSCAPE") || s.contains("PATH")) return SemanticRole.LANDSCAPE;
             if (s.contains("COURTYARD")) return SemanticRole.COURTYARD_FLOOR;
             return SemanticRole.GENERIC;
+        }
+    }
+
+    /**
+     * Strict policy parse — illegal tokens throw (Task D); blank → PROTECT.
+     */
+    public static Policy parsePolicyOrThrow(String raw) {
+        if (raw == null || raw.isBlank()) return Policy.PROTECT;
+        String s = raw.trim().toUpperCase(Locale.ROOT).replace('-', '_');
+        try {
+            return Policy.valueOf(s);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(
+                    "E_PROTECTED_SPACE_POLICY_INVALID: unknown policy=" + raw);
         }
     }
 

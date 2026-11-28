@@ -90,7 +90,21 @@ final class ProtectedSpaceRepair {
             if (host == null) continue;
 
             ProtectedVoidIndex.Kind kind = ProtectedVoidIndex.parseKind(str(desc.get("kind")));
-            ProtectedVoidIndex.Policy policy = ProtectedVoidIndex.parsePolicyStrict(str(desc.get("policy")));
+            ProtectedVoidIndex.Policy policy;
+            try {
+                policy = ProtectedVoidIndex.parsePolicyOrThrow(str(desc.get("policy")));
+            } catch (IllegalArgumentException badPolicy) {
+                CapabilityGap gap = new CapabilityGap(
+                        "E_PROTECTED_SPACE_POLICY_INVALID",
+                        badPolicy.getMessage() == null
+                                ? "invalid protected_space policy" : badPolicy.getMessage(),
+                        "plan_meta.protected_spaces",
+                        List.of("Use PROTECT|CLEAR_AND_PROTECT|SKIP_SLABS|RESERVE")
+                );
+                CompileCapabilityDiagnostics.set(gap);
+                AssemblyCompileDiagnostics.set(gap);
+                return plan;
+            }
             Set<Long> planCells;
             try {
                 planCells = resolveCells(plan, host, desc, kind);
@@ -254,8 +268,17 @@ final class ProtectedSpaceRepair {
                         voidId, idOf(c), kind,
                         ProtectedVoidIndex.Policy.PROTECT, planCells, Set.of(), Set.of(),
                         "csg_carve_voids"));
-            } catch (IllegalArgumentException ignored) {
-                continue;
+            } catch (IllegalArgumentException budget) {
+                CapabilityGap gap = new CapabilityGap(
+                        "E_PROTECTED_SPACE_BUDGET",
+                        budget.getMessage() == null
+                                ? "CSG carve protect budget exceeded" : budget.getMessage(),
+                        "components[].params.masses",
+                        List.of("Reduce CSG carve voids", "Split protected spaces")
+                );
+                CompileCapabilityDiagnostics.set(gap);
+                AssemblyCompileDiagnostics.set(gap);
+                return plan;
             }
             out.set(i, stampHost(plan, c, planCells, kind, ProtectedVoidIndex.Policy.PROTECT));
             changed = true;
@@ -353,7 +376,7 @@ final class ProtectedSpaceRepair {
             if (!out.isEmpty()) return out;
         }
 
-        // Box geometry.
+        // Box geometry — budget before voxelization (P0-05).
         Object box = desc.get("box");
         if (box instanceof Map<?, ?> b) {
             int minX = intOf(b.get("min_x"), intOf(b.get("x"), 0));
@@ -362,6 +385,18 @@ final class ProtectedSpaceRepair {
             int w = Math.max(1, intOf(b.get("w"), intOf(b.get("width"), 1)));
             int h = Math.max(1, intOf(b.get("h"), intOf(b.get("height"), 1)));
             int d = Math.max(1, intOf(b.get("d"), intOf(b.get("depth"), 1)));
+            final long volume;
+            try {
+                volume = Math.multiplyExact(Math.multiplyExact((long) w, (long) h), (long) d);
+            } catch (ArithmeticException overflow) {
+                throw new IllegalArgumentException(
+                        "E_PROTECTED_SPACE_BUDGET: box volume overflow w=" + w + " h=" + h + " d=" + d);
+            }
+            if (volume > ProtectedVoidIndex.MAX_CELLS_PER_SPACE) {
+                throw new IllegalArgumentException(
+                        "E_PROTECTED_SPACE_BUDGET: box volume=" + volume
+                                + " exceeds " + ProtectedVoidIndex.MAX_CELLS_PER_SPACE);
+            }
             boolean hostLocal = "host".equals(coordSpace) || "host_local".equals(coordSpace)
                     || Boolean.TRUE.equals(desc.get("host_local"));
             for (int y = 0; y < h; y++) {
