@@ -406,8 +406,14 @@ final class ComponentEmitPass {
                         }
                     }
                     if ("ROOF".equals(normalizedType)) {
+                        var roofFoundationGap = RoofFoundationEmitSupport.prepareAndClip(c, shiftedPatches);
+                        if (roofFoundationGap.isPresent()) {
+                            AssemblyCompileDiagnostics.set(roofFoundationGap.get());
+                            return patchOccupancy;
+                        }
                         trimCollidingRoofOverhang(c, components, slotMap, flightOffset, patchOccupancy, shiftedPatches,
                                 flatRoofs);
+                        RoofFoundationEmitSupport.logVoxelQuality(c, shiftedPatches);
                     }
                     if ("MASS_SECONDARY".equals(normalizedType) && c.params() != null
                             && "plate".equalsIgnoreCase(String.valueOf(c.params().get("extrude_mode")))) {
