@@ -44,6 +44,13 @@
 - Classification: GEOMETRY (preserve existing L-hip executor), not DESIGN_OVERRIDE.
 - Gate: `P2RoofGeometryTest.hostedHipInheritsTheLCutAndPreservesItsTiledValley`.
 
+### Flat roof bind skip (CI java gate)
+
+- `roof_type=flat` → `bindBeforeGenerate` **skip** (no TopCells pose/mask inject).
+- Owner remains FlatRoofAttachmentRepair / CoverageValidator / RepairGuard.
+- Classification: GEOMETRY (avoid DESIGN_OVERRIDE of multi-part flat seating).
+- Gate: `Oct19ReplayTest` / `Oct20RetryReplayTest` / `ComplexBuildRetest` (`E_FLAT_ROOF_HOST_COVERAGE`).
+
 ### G11 stair fixture
 
 - `STAIR_SYSTEM` `from`/`to` are component-local to `relativePosition` (same contract as `ExteriorCirculationValidatorTest`).
