@@ -303,6 +303,14 @@ public final class RoofExposedSurface {
     }
 
     /** 4-connected holes entirely enclosed by {@code cells} within the AABB of cells (pack2). */
+    /**
+     * Enclosed interior voids unreachable by flood-fill from outside the AABB.
+     * Public for courtyard topology (Phase 02.4.2.1 A2) — not a perimeter heuristic.
+     */
+    public static Set<Long> enclosedInteriorHoles(Set<Long> cells) {
+        return innerHoles(cells == null ? Set.of() : cells);
+    }
+
     private static Set<Long> innerHoles(Set<Long> cells) {
         if (cells.isEmpty()) return Set.of();
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
@@ -315,6 +323,8 @@ public final class RoofExposedSurface {
             minZ = Math.min(minZ, z);
             maxZ = Math.max(maxZ, z);
         }
+        long aabbArea = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
+        if (aabbArea > 1_000_000L) return Set.of(); // scan budget
         Set<Long> outside = new HashSet<>();
         ArrayList<Long> queue = new ArrayList<>();
         for (int x = minX; x <= maxX; x++) {

@@ -493,10 +493,11 @@ class RoofGeometryFoundation0241Test {
 
     @Test
     void rf17_illegalInputs() {
-        var gap = RoofGeometryContract.unsupportedFootprintGap(
-                RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.IRREGULAR);
-        // Foundation matrix keeps irregular outlines executable (no hard fail/reroute).
-        assertTrue(gap.isEmpty());
+        // Gable on irregular may MASKED-execute; courtyard pitched roofs need composition.
+        assertTrue(RoofGeometryContract.unsupportedFootprintGap(
+                RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.COURTYARD).isPresent());
+        assertTrue(RoofGeometryContract.unsupportedFootprintGap(
+                RoofTypeKind.HIP, RoofGeometryContract.OutlineClass.IRREGULAR).isPresent());
         // Traditional types are not rejected by foundation matrix (keep existing paths).
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(RoofTypeKind.XIESHAN, true).isEmpty());
         // L-hip / hex pyramid must not be rejected.
@@ -504,6 +505,9 @@ class RoofGeometryFoundation0241Test {
                 RoofTypeKind.HIP, RoofGeometryContract.OutlineClass.L_SHAPE).isEmpty());
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(
                 RoofTypeKind.PYRAMID, RoofGeometryContract.OutlineClass.HEXAGON).isEmpty());
+        // Masked gable×irregular remains executable.
+        assertTrue(RoofGeometryContract.unsupportedFootprintGap(
+                RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.IRREGULAR).isEmpty());
         // Missing host region binding.
         AssemblyCompileDiagnostics.clear();
         compile(plan(roof("orphan#roof", "missing_host", "gable", 6, 6, 5, Map.of())));
@@ -537,20 +541,18 @@ class RoofGeometryFoundation0241Test {
 
     @Test
     void floatingRoofCluster_detected() {
-        List<BlockPatch> floating = List.of(
-                new BlockPatch(BlockPatch.PLACE, 0, 20, 0, "minecraft:oak_stairs"),
-                new BlockPatch(BlockPatch.PLACE, 1, 20, 0, "minecraft:oak_stairs"),
-                new BlockPatch(BlockPatch.PLACE, 2, 20, 0, "minecraft:oak_stairs")
-        );
-        // Entire cluster at same Y with no lower support and no expected mask attachment —
-        // inspectRoof treats lowest Y as attached; elevate half to create detach.
         List<BlockPatch> island = List.of(
-                new BlockPatch(BlockPatch.PLACE, 0, 20, 0, "minecraft:oak_stairs"),
-                new BlockPatch(BlockPatch.PLACE, 1, 20, 0, "minecraft:oak_stairs"),
-                new BlockPatch(BlockPatch.PLACE, 10, 25, 10, "minecraft:oak_stairs"),
-                new BlockPatch(BlockPatch.PLACE, 11, 25, 10, "minecraft:oak_stairs")
+                new BlockPatch(BlockPatch.PLACE, 0, 0, 0, "minecraft:oak_stairs"),
+                new BlockPatch(BlockPatch.PLACE, 1, 0, 0, "minecraft:oak_stairs"),
+                new BlockPatch(BlockPatch.PLACE, 10, 5, 10, "minecraft:oak_stairs"),
+                new BlockPatch(BlockPatch.PLACE, 11, 5, 10, "minecraft:oak_stairs")
         );
-        var report = RoofVoxelQuality.inspectRoof(island, null, "gable");
-        assertTrue(report.detachedClusters() >= 1 || report.placeCount() == 4);
+        Set<Long> support = Set.of(
+                MassBooleanComposition.pack2(0, 0),
+                MassBooleanComposition.pack2(1, 0));
+        var report = RoofVoxelQuality.inspectRoof(island, support, "gable", support, 0);
+        assertTrue(report.detachedClusters() >= 1,
+                "unsupported island must be detached when supportY is provided");
+        assertTrue(report.floatingCells() >= 2);
     }
 }

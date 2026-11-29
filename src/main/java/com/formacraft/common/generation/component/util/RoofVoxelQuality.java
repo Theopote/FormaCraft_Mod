@@ -82,26 +82,21 @@ public final class RoofVoxelQuality {
                 : expectedPack2;
         boolean haveSupportY = supportY != Integer.MIN_VALUE;
 
-        // Clusters: attached only if a cell sits on the host support plane (or stepped slope
-        // within the roof that reaches that plane). Roof minY alone is NOT support.
+        // Attachment: flood from host support plane through roof voxels (6-connect +
+        // diagonal step neighbors). Legal stepped slopes stay attached; islands float.
+        Set<Vec3i> anchored = haveSupportY
+                ? anchoredRoofCells(places.keySet(), supportXz, supportY)
+                : places.keySet();
         List<Set<Vec3i>> clusters = clusters6(places.keySet());
         int detached = 0;
         int floatingCells = 0;
         for (Set<Vec3i> cluster : clusters) {
             boolean attached = false;
-            if (haveSupportY) {
-                for (Vec3i p : cluster) {
-                    if (p.y() < supportY || p.y() > supportY + 1) continue;
-                    if (!MassBooleanComposition.inPackRange2(p.x(), p.z())) continue;
-                    if (supportXz == null || supportXz.isEmpty()
-                            || supportXz.contains(MassBooleanComposition.pack2(p.x(), p.z()))) {
-                        attached = true;
-                        break;
-                    }
+            for (Vec3i p : cluster) {
+                if (anchored.contains(p)) {
+                    attached = true;
+                    break;
                 }
-            } else {
-                // Legacy callers without host support keep prior permissive behavior.
-                attached = true;
             }
             if (!attached) {
                 detached++;
@@ -177,6 +172,46 @@ public final class RoofVoxelQuality {
             }
         }
         return false;
+    }
+
+    /**
+     * Cells reachable from the host support plane through the roof volume.
+     * Connectivity: 6-face neighbors plus diagonal step (Moore XZ at Δy=±1) so
+     * legal stair-step slopes stay anchored.
+     */
+    private static Set<Vec3i> anchoredRoofCells(
+            Set<Vec3i> places, Set<Long> supportXz, int supportY
+    ) {
+        Set<Vec3i> placeSet = places == null ? Set.of() : places;
+        Set<Vec3i> anchored = new HashSet<>();
+        ArrayList<Vec3i> queue = new ArrayList<>();
+        for (Vec3i p : placeSet) {
+            if (p.y() < supportY || p.y() > supportY + 1) continue;
+            if (!MassBooleanComposition.inPackRange2(p.x(), p.z())) continue;
+            if (supportXz != null && !supportXz.isEmpty()
+                    && !supportXz.contains(MassBooleanComposition.pack2(p.x(), p.z()))) {
+                continue;
+            }
+            if (anchored.add(p)) queue.add(p);
+        }
+        while (!queue.isEmpty()) {
+            Vec3i c = queue.remove(queue.size() - 1);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (dx == 0 && dy == 0 && dz == 0) continue;
+                        // Allow face neighbors always; diagonal only for stepped Δy≠0.
+                        int manhattan = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+                        if (manhattan > 1 && dy == 0) continue;
+                        if (manhattan > 2) continue;
+                        Vec3i n = new Vec3i(c.x() + dx, c.y() + dy, c.z() + dz);
+                        if (!placeSet.contains(n) || !anchored.add(n)) continue;
+                        queue.add(n);
+                    }
+                }
+            }
+        }
+        return anchored;
     }
 
     private static List<Set<Vec3i>> clusters6(Set<Vec3i> cells) {

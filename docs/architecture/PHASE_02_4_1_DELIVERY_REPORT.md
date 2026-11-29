@@ -1,8 +1,8 @@
 # Phase 02.4.1 — Roof Geometry Foundation + Hardening (delivery report)
 
-**Status:** Foundation Hardening complete — **stop before Phase 02.4.2**  
+**Status:** Conditionally complete — remaining foundation P0s closed as Phase 02.4.2.1 Task A entry gate (see `PHASE_02_4_2_1_DELIVERY_REPORT.md`)  
 **Date:** 2026-11-29  
-**Baseline:** working tree closeout after Tasks A–I
+**Baseline:** `d4bdc06` + 02.4.2.1 Task A fixes
 
 ## Design authority
 

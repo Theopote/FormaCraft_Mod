@@ -13,6 +13,7 @@ import com.formacraft.common.generation.component.util.RoofVoxelQuality;
 import com.formacraft.common.llm.dto.CapabilityGap;
 import com.formacraft.common.llm.dto.Component;
 import com.formacraft.common.llm.dto.Dimensions;
+import com.formacraft.common.llm.dto.Slot;
 import com.formacraft.common.llm.dto.Vec3i;
 import com.formacraft.common.patch.BlockPatch;
 import com.formacraft.server.assembly.AssemblyCompileDiagnostics;
@@ -27,7 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Phase 02.4.1 Final Gate — bind region + contract before RoofGenerator;
+ * Phase 02.4.2.1 Task A — bind region + contract before RoofGenerator;
  * flat roofs skip pose inject but still receive shared opening omit.
  */
 final class RoofFoundationEmitSupport {
@@ -38,9 +39,29 @@ final class RoofFoundationEmitSupport {
 
     static void clearHostCache() {
         HOST_TOPS.get().clear();
+        HOST_TOPS.remove();
+    }
+
+    /** Compile-scoped HOST_TOPS — always clear in {@code finally}. */
+    static Scope openHostTops() {
+        clearHostCache();
+        return new Scope();
+    }
+
+    static final class Scope implements AutoCloseable {
+        @Override
+        public void close() {
+            clearHostCache();
+        }
     }
 
     static BindResult bindBeforeGenerate(SemanticComponent semantic, List<Component> allComponents) {
+        return bindBeforeGenerate(semantic, allComponents, null);
+    }
+
+    static BindResult bindBeforeGenerate(
+            SemanticComponent semantic, List<Component> allComponents, Map<String, Slot> slotMap
+    ) {
         if (semantic == null || semantic.source() == null) return BindResult.skip();
         Component roof = semantic.source();
         if (!ComponentPlanTypes.isRoofType(ComponentPlanTypes.normalizeType(roof.componentType()))) {
@@ -64,13 +85,14 @@ final class RoofFoundationEmitSupport {
             return BindResult.skip();
         }
         Component hostComponent = findHost(host, allComponents);
-        Vec3i hostOrigin = RoofCoordinateContract.hostOrigin(host, hostComponent);
+        Vec3i hostMin = RoofCoordinateContract.hostOrigin(host, hostComponent);
+        Vec3i planOrigin = RoofCoordinateContract.planOrigin(host, hostComponent, slotMap);
 
         // Flat: keep FlatRoofAttachmentRepair pose authority — openings only.
         String roofType = ComponentPlanTypes.getParamString(roof.params(), "roof_type", "roofType");
         boolean flat = roofType != null && "flat".equalsIgnoreCase(roofType.trim());
         if (flat) {
-            return openingsOnly(roof, host, hostOrigin, semantic);
+            return openingsOnly(roof, host, hostMin, planOrigin, semantic);
         }
 
         RoofExposedSurface.Extraction tops = HOST_TOPS.get().computeIfAbsent(host, RoofExposedSurface::extract);
@@ -96,7 +118,7 @@ final class RoofFoundationEmitSupport {
             ));
         }
 
-        Optional<RoofExposedSurface.Region> bound = bindRegion(roof, tops.regions(), hostOrigin);
+        Optional<RoofExposedSurface.Region> bound = bindRegion(roof, tops.regions(), hostMin);
         if (bound.isEmpty()) {
             return BindResult.gap(new CapabilityGap(
                     "E_ROOF_REGION_AMBIGUOUS",
@@ -136,19 +158,19 @@ final class RoofFoundationEmitSupport {
         ProtectedVoidIndex.Snapshot voids = ProtectedVoidIndex.isActive()
                 ? ProtectedVoidIndex.snapshot()
                 : ProtectedVoidIndex.Snapshot.empty();
-        Set<Long> omitPack2 = RoofHostBinding.omitRoofCells(roof, region, voids, hostOrigin, domain);
+        Set<Long> omitHost = RoofHostBinding.omitRoofCells(roof, region, voids, planOrigin, domain);
 
-        Component injected = injectParams(roof, region, resolved.get(), omitPack2, hostOrigin);
-        Set<Long> localMask = new LinkedHashSet<>();
-        Object rawMask = injected.params().get("roof_region_mask");
-        if (rawMask instanceof java.util.Collection<?> col) {
-            for (Object o : col) if (o instanceof Number n) localMask.add(n.longValue());
-        }
-        Set<Long> localOmit = new LinkedHashSet<>();
-        Object rawOpen = injected.params().get("roof_opening_mask");
-        if (rawOpen instanceof java.util.Collection<?> col) {
-            for (Object o : col) if (o instanceof Number n) localOmit.add(n.longValue());
-        }
+        Component injected = injectParams(roof, region, resolved.get(), omitHost, hostMin);
+        // Generator emits at relativePosition + local — clip/quality use that emit frame
+        // (slot-local / plan-without-world), NOT AABB-local roof_opening_mask.
+        Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
+                omitHost, hostMin.x(), hostMin.z());
+        Set<Long> supportEmit = RoofCoordinateContract.translatePack2(
+                region.cells(), hostMin.x(), hostMin.z());
+        Set<Long> expectedEmit = new LinkedHashSet<>(supportEmit);
+        expectedEmit.removeAll(omitEmit);
+        // Attachment plane Y in emit frame (RoofGenerator uses rp.y() as eave base).
+        int supportYEmit = hostMin.y() + region.attachBaseY();
         SemanticComponent next = new SemanticComponent(
                 semantic.componentType(),
                 semantic.slot(),
@@ -157,33 +179,93 @@ final class RoofFoundationEmitSupport {
                 semantic.styleAttributes(),
                 semantic.genome()
         );
-        return BindResult.bound(next, region, localOmit, localMask);
+        return BindResult.bound(next, region, omitEmit, expectedEmit, supportEmit, supportYEmit);
     }
 
-    /** Flat roof: shared opening omit without pose/mask rewrite. */
+    /**
+     * Flat roof: shared opening omit without pose/mask rewrite.
+     * Region ambiguity must not skip explicit OPEN_TO_SKY constraints.
+     */
     private static BindResult openingsOnly(
-            Component roof, String host, Vec3i hostOrigin, SemanticComponent semantic
+            Component roof,
+            String host,
+            Vec3i hostMin,
+            Vec3i planOrigin,
+            SemanticComponent semantic
     ) {
         RoofExposedSurface.Extraction tops = HOST_TOPS.get().computeIfAbsent(host, RoofExposedSurface::extract);
-        if (!tops.ok() || tops.regions().isEmpty()) {
-            return BindResult.skip();
-        }
-        Optional<RoofExposedSurface.Region> bound = bindRegion(roof, tops.regions(), hostOrigin);
-        if (bound.isEmpty()) {
-            // Flat attachment path remains authoritative when region is ambiguous.
-            return BindResult.skip();
-        }
-        RoofExposedSurface.Region region = bound.get();
         MassBooleanComposition.CsgResult domain = domainOf(host);
         ProtectedVoidIndex.Snapshot voids = ProtectedVoidIndex.isActive()
                 ? ProtectedVoidIndex.snapshot()
                 : ProtectedVoidIndex.Snapshot.empty();
-        Set<Long> omitPack2 = RoofHostBinding.omitRoofCells(roof, region, voids, hostOrigin, domain);
-        if (omitPack2.isEmpty()) {
-            return BindResult.skip();
+
+        if (!tops.ok() || tops.regions().isEmpty()) {
+            Set<Long> voidOmitHost = voidOpenSkyOmit(roof, host, voids, planOrigin, null);
+            if (voidOmitHost.isEmpty()) return BindResult.skip();
+            Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
+                    voidOmitHost, hostMin.x(), hostMin.z());
+            return BindResult.bound(semantic, null, omitEmit, Set.of(), Set.of(), Integer.MIN_VALUE);
         }
-        // Bound with original semantic — omit only; no inject.
-        return BindResult.bound(semantic, region, omitPack2, Set.of());
+
+        Optional<RoofExposedSurface.Region> bound = bindRegion(roof, tops.regions(), hostMin);
+        if (bound.isPresent()) {
+            RoofExposedSurface.Region region = bound.get();
+            Set<Long> omitHost = RoofHostBinding.omitRoofCells(
+                    roof, region, voids, planOrigin, domain);
+            if (omitHost.isEmpty()) return BindResult.skip();
+            Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
+                    omitHost, hostMin.x(), hostMin.z());
+            Set<Long> supportEmit = RoofCoordinateContract.translatePack2(
+                    region.cells(), hostMin.x(), hostMin.z());
+            int supportY = hostMin.y() + region.attachBaseY();
+            return BindResult.bound(semantic, region, omitEmit, Set.of(), supportEmit, supportY);
+        }
+
+        // Ambiguous region: union open-sky omits across all regions — never silent-skip.
+        LinkedHashSet<Long> omitHost = new LinkedHashSet<>();
+        for (RoofExposedSurface.Region r : tops.regions()) {
+            omitHost.addAll(RoofHostBinding.omitRoofCells(roof, r, voids, planOrigin, domain));
+        }
+        omitHost.addAll(voidOpenSkyOmit(roof, host, voids, planOrigin, tops.regions()));
+        if (omitHost.isEmpty()) return BindResult.skip();
+        Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
+                omitHost, hostMin.x(), hostMin.z());
+        return BindResult.bound(semantic, null, omitEmit, Set.of(), Set.of(), Integer.MIN_VALUE);
+    }
+
+    /** Open-sky voids for host even when region bind is ambiguous. */
+    private static Set<Long> voidOpenSkyOmit(
+            Component roof,
+            String host,
+            ProtectedVoidIndex.Snapshot voids,
+            Vec3i planOrigin,
+            List<RoofExposedSurface.Region> regions
+    ) {
+        if (voids == null || voids.isEmpty()) return Set.of();
+        LinkedHashSet<Long> omit = new LinkedHashSet<>();
+        Vec3i origin = planOrigin == null ? new Vec3i(0, 0, 0) : planOrigin;
+        for (ProtectedVoidIndex.Space s : voids.spaces().values()) {
+            if (s == null) continue;
+            if (!RoofHostBinding.requiresOpenSky(RoofHostBinding.skyPolicy(roof, s))) continue;
+            if (!s.hostId().isEmpty() && !s.hostId().equalsIgnoreCase(host)) continue;
+            Set<Long> planCells = s.planCells();
+            if (planCells == null || planCells.isEmpty()) continue;
+            for (long planKey : planCells) {
+                long xz = RoofCoordinateContract.planKeyToHostLocalPack2(planKey, origin);
+                if (xz == Long.MIN_VALUE) continue;
+                if (regions == null || regions.isEmpty()) {
+                    omit.add(xz);
+                    continue;
+                }
+                for (RoofExposedSurface.Region r : regions) {
+                    if (r.cells().contains(xz) || r.innerHoles().contains(xz)) {
+                        omit.add(xz);
+                        break;
+                    }
+                }
+            }
+        }
+        return omit;
     }
 
     private static MassBooleanComposition.CsgResult domainOf(String host) {
@@ -264,17 +346,20 @@ final class RoofFoundationEmitSupport {
         if (roof == null || shiftedPatches == null) return Optional.empty();
         String host = RoofHostBinding.hostIdOf(roof);
         if (host.isEmpty()) return Optional.empty();
-        Vec3i origin = RoofCoordinateContract.hostOrigin(host, null);
+        Vec3i hostMin = RoofCoordinateContract.hostOrigin(host, null);
+        Vec3i planOrigin = RoofCoordinateContract.planOrigin(hostMin, new Vec3i(0, 0, 0));
         ProtectedVoidIndex.Snapshot voids = ProtectedVoidIndex.isActive()
                 ? ProtectedVoidIndex.snapshot()
                 : ProtectedVoidIndex.Snapshot.empty();
         RoofExposedSurface.Extraction tops = RoofExposedSurface.extract(host);
         if (!tops.ok() || tops.regions().isEmpty()) return Optional.empty();
-        Optional<RoofExposedSurface.Region> region = bindRegion(roof, tops.regions(), origin);
+        Optional<RoofExposedSurface.Region> region = bindRegion(roof, tops.regions(), hostMin);
         if (region.isEmpty()) return Optional.empty();
-        Set<Long> omit = RoofHostBinding.omitRoofCells(
-                roof, region.get(), voids, origin, domainOf(host));
-        clipOpenSky(roof, shiftedPatches, omit);
+        Set<Long> omitHost = RoofHostBinding.omitRoofCells(
+                roof, region.get(), voids, planOrigin, domainOf(host));
+        Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
+                omitHost, hostMin.x(), hostMin.z());
+        clipOpenSky(roof, shiftedPatches, omitEmit);
         return Optional.empty();
     }
 
@@ -288,64 +373,69 @@ final class RoofFoundationEmitSupport {
         return bindRegion(roof, regions, new Vec3i(0, 0, 0));
     }
 
+    /**
+     * Bind requires identity + elevation + projection support.
+     * Unique region alone is insufficient when pose/elevation miss.
+     */
     static Optional<RoofExposedSurface.Region> bindRegion(
-            Component roof, List<RoofExposedSurface.Region> regions, Vec3i hostOrigin
+            Component roof, List<RoofExposedSurface.Region> regions, Vec3i hostMinCorner
     ) {
         if (regions == null || regions.isEmpty()) return Optional.empty();
+        Vec3i rp = roof.relativePosition();
+        Vec3i local = RoofCoordinateContract.hostLocalOfRoofPose(
+                rp == null ? new Vec3i(0, 0, 0) : rp, hostMinCorner);
+        int w = roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().width());
+        int d = roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().depth());
+        boolean havePose = rp != null;
+
         String explicit = ComponentPlanTypes.getParamString(
                 roof.params(), "roof_region_id", "region_id", "roofRegionId");
         if (explicit != null && !explicit.isBlank()) {
             for (RoofExposedSurface.Region r : regions) {
-                if (explicit.equals(r.regionId())) return Optional.of(r);
+                if (!explicit.equals(r.regionId())) continue;
+                // Explicit id still requires elevation + projection when pose is authored.
+                if (havePose) {
+                    if (!RoofCoordinateContract.elevationMatches(local.y(), r)) return Optional.empty();
+                    if (!RoofCoordinateContract.projectionOverlapsRegion(local.x(), local.z(), w, d, r)) {
+                        return Optional.empty();
+                    }
+                }
+                return Optional.of(r);
             }
             return Optional.empty();
         }
-        Vec3i rp = roof.relativePosition();
-        Vec3i local = RoofCoordinateContract.hostLocalOfPlan(
-                rp == null ? new Vec3i(0, 0, 0) : rp, hostOrigin);
-        int roofY = local.y();
+
         List<RoofExposedSurface.Region> yMatch = new ArrayList<>();
         for (RoofExposedSurface.Region r : regions) {
-            if (roofY == r.elevationY() || roofY == r.attachBaseY()) yMatch.add(r);
+            if (RoofCoordinateContract.elevationMatches(local.y(), r)) yMatch.add(r);
         }
         List<RoofExposedSurface.Region> candidates =
-                new ArrayList<>(yMatch.isEmpty() ? regions : yMatch);
-        if (rp != null && roof.dimensions() != null) {
-            int w = Math.max(1, roof.dimensions().width());
-            int d = Math.max(1, roof.dimensions().depth());
+                new ArrayList<>(yMatch.isEmpty() ? List.of() : yMatch);
+        if (candidates.isEmpty()) {
+            // No elevation match — refuse unique-region fallback for disjoint roofs.
+            return Optional.empty();
+        }
+        if (havePose && roof.dimensions() != null) {
             List<RoofExposedSurface.Region> proj = new ArrayList<>();
             for (RoofExposedSurface.Region r : candidates) {
-                if (projectionOverlaps(local.x(), local.z(), w, d, r)) proj.add(r);
+                if (RoofCoordinateContract.projectionOverlapsRegion(local.x(), local.z(), w, d, r)) {
+                    proj.add(r);
+                }
             }
             if (proj.size() == 1) return Optional.of(proj.getFirst());
-            if (proj.size() > 1) candidates = proj;
-            if (proj.isEmpty() && !yMatch.isEmpty()) {
-                // Y matched but XZ missed — ambiguous, do not fall back to largest.
-                return Optional.empty();
-            }
+            if (proj.isEmpty()) return Optional.empty();
+            candidates = proj;
         }
         if (candidates.size() == 1) return Optional.of(candidates.getFirst());
-        // No unique match — gap (do not auto-pick tallest/largest).
         return Optional.empty();
-    }
-
-    private static boolean projectionOverlaps(
-            int ox, int oz, int w, int d, RoofExposedSurface.Region r
-    ) {
-        for (long k : r.cells()) {
-            int x = MassBooleanComposition.unpackX(k);
-            int z = MassBooleanComposition.unpackZ(k);
-            if (x >= ox && x < ox + w && z >= oz && z < oz + d) return true;
-        }
-        return false;
     }
 
     private static Component injectParams(
             Component roof,
             RoofExposedSurface.Region region,
             RoofGeometryContract.Resolved resolved,
-            Set<Long> omitPack2,
-            Vec3i hostOrigin
+            Set<Long> omitHostLocal,
+            Vec3i hostMinCorner
     ) {
         Map<String, Object> params = new HashMap<>();
         if (roof.params() != null) params.putAll(roof.params());
@@ -381,8 +471,8 @@ final class RoofFoundationEmitSupport {
         }
 
         Vec3i rp = roof.relativePosition();
-        Vec3i local = RoofCoordinateContract.hostLocalOfPlan(
-                rp == null ? new Vec3i(0, 0, 0) : rp, hostOrigin);
+        Vec3i local = RoofCoordinateContract.hostLocalOfRoofPose(
+                rp == null ? new Vec3i(0, 0, 0) : rp, hostMinCorner);
         int originX = rp == null ? 0 : rp.x();
         int originZ = rp == null ? 0 : rp.z();
         int seatY = rp == null ? resolved.baseElevationY() : rp.y();
@@ -390,22 +480,11 @@ final class RoofFoundationEmitSupport {
             params.put("roof_base_y", seatY);
         }
 
-        // Opening mask = RoofHostBinding omit only (host-local pack2).
-        List<Long> openings = new ArrayList<>();
-        Set<Long> omit = omitPack2 == null ? Set.of() : omitPack2;
-        for (long k : omit) {
-            if (MassBooleanComposition.inPackRange2(
-                    MassBooleanComposition.unpackX(k), MassBooleanComposition.unpackZ(k))) {
-                openings.add(k);
-            }
-        }
-        if (!openings.isEmpty()) {
-            params.put("roof_opening_mask", new ArrayList<>(new LinkedHashSet<>(openings)));
-        }
-
         Dimensions dims = roof.dimensions();
         int width = dims == null ? 1 : Math.max(1, dims.width());
         int depth = dims == null ? 1 : Math.max(1, dims.depth());
+        int roofLocalOx = local.x();
+        int roofLocalOz = local.z();
         if (injectMask) {
             int regionW = Math.max(1, maxX - minX + 1);
             int regionD = Math.max(1, maxZ - minZ + 1);
@@ -418,21 +497,34 @@ final class RoofFoundationEmitSupport {
                 }
             }
             params.put("roof_region_mask", mask);
-            // Only seat to region min when roof pose does not already cover the AABB
-            // (avoids double-adding min after satellite realign).
+            // When shrinking dims to region AABB, origin must seat to region min —
+            // never keep a mismatched origin with reduced size.
             boolean covers = RoofCoordinateContract.roofPoseCoversRegionAabb(
                     local.x(), local.z(), width, depth, minX, maxX, minZ, maxZ);
-            if (!covers) {
+            boolean sizeMatches = width == regionW && depth == regionD
+                    && local.x() == minX && local.z() == minZ;
+            if (!covers || !sizeMatches) {
                 Vec3i seatedPlan = RoofCoordinateContract.planOfHostLocal(
-                        minX, local.y(), minZ, hostOrigin);
+                        minX, local.y(), minZ, hostMinCorner);
                 originX = seatedPlan.x();
                 originZ = seatedPlan.z();
+                roofLocalOx = minX;
+                roofLocalOz = minZ;
             }
             dims = new Dimensions(regionW, regionD,
                     dims == null ? resolved.rise() : Math.max(1, dims.height()));
         } else if (dims == null) {
             dims = new Dimensions(1, 1, Math.max(1, resolved.rise()));
         }
+
+        // Opening mask is Roof-local (same frame as generator patches / region_mask).
+        Set<Long> omit = omitHostLocal == null ? Set.of() : omitHostLocal;
+        Set<Long> roofLocalOpen = RoofCoordinateContract.hostLocalToRoofLocal(
+                omit, roofLocalOx, roofLocalOz);
+        if (!roofLocalOpen.isEmpty()) {
+            params.put("roof_opening_mask", new ArrayList<>(roofLocalOpen));
+        }
+
         Vec3i seated = new Vec3i(originX, seatY, originZ);
         return new Component(roof.componentType(), roof.slotId(), seated, dims, roof.features(), params);
     }
@@ -441,8 +533,13 @@ final class RoofFoundationEmitSupport {
         final boolean skip;
         final SemanticComponent semantic;
         final RoofExposedSurface.Region region;
+        /** Emit-frame pack2 omit (matches RoofGenerator patches before slot shift). */
         final Set<Long> omitPack2;
+        /** Emit-frame expected coverage (openings already removed). */
         final Set<Long> localExpectedMask;
+        /** Emit-frame host support XZ for quality; empty when unknown. */
+        final Set<Long> hostSupportPack2;
+        final int supportY;
         final CapabilityGap gap;
 
         private BindResult(
@@ -451,6 +548,8 @@ final class RoofFoundationEmitSupport {
                 RoofExposedSurface.Region region,
                 Set<Long> omitPack2,
                 Set<Long> localExpectedMask,
+                Set<Long> hostSupportPack2,
+                int supportY,
                 CapabilityGap gap
         ) {
             this.skip = skip;
@@ -458,21 +557,28 @@ final class RoofFoundationEmitSupport {
             this.region = region;
             this.omitPack2 = omitPack2 == null ? Set.of() : Set.copyOf(omitPack2);
             this.localExpectedMask = localExpectedMask == null ? Set.of() : Set.copyOf(localExpectedMask);
+            this.hostSupportPack2 = hostSupportPack2 == null ? Set.of() : Set.copyOf(hostSupportPack2);
+            this.supportY = supportY;
             this.gap = gap;
         }
 
         static BindResult skip() {
-            return new BindResult(true, null, null, Set.of(), Set.of(), null);
+            return new BindResult(true, null, null, Set.of(), Set.of(), Set.of(), Integer.MIN_VALUE, null);
         }
 
         static BindResult gap(CapabilityGap g) {
-            return new BindResult(false, null, null, Set.of(), Set.of(), g);
+            return new BindResult(false, null, null, Set.of(), Set.of(), Set.of(), Integer.MIN_VALUE, g);
         }
 
         static BindResult bound(
-                SemanticComponent s, RoofExposedSurface.Region r, Set<Long> omit, Set<Long> localMask
+                SemanticComponent s,
+                RoofExposedSurface.Region r,
+                Set<Long> omitRoofLocal,
+                Set<Long> localMask,
+                Set<Long> hostSupport,
+                int supportY
         ) {
-            return new BindResult(false, s, r, omit, localMask, null);
+            return new BindResult(false, s, r, omitRoofLocal, localMask, hostSupport, supportY, null);
         }
 
         boolean hasGap() {
@@ -497,6 +603,14 @@ final class RoofFoundationEmitSupport {
 
         Set<Long> localExpectedMask() {
             return localExpectedMask;
+        }
+
+        Set<Long> hostSupportPack2() {
+            return hostSupportPack2;
+        }
+
+        int supportY() {
+            return supportY;
         }
 
         CapabilityGap gap() {

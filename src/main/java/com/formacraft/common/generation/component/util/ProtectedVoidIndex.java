@@ -82,8 +82,23 @@ public final class ProtectedVoidIndex {
             Set<Long> planCells,
             Set<String> allowRoles,
             Set<String> allowComponentIds,
-            String provenance
+            String provenance,
+            /** Structured sky/atrium policy token (OPEN_TO_SKY / COVERED_ATRIUM / …); empty = unset. */
+            String skyPolicy
     ) {
+        public Space(
+                String id,
+                String hostId,
+                Kind kind,
+                Policy policy,
+                Set<Long> planCells,
+                Set<String> allowRoles,
+                Set<String> allowComponentIds,
+                String provenance
+        ) {
+            this(id, hostId, kind, policy, planCells, allowRoles, allowComponentIds, provenance, "");
+        }
+
         public Space {
             id = id == null ? "" : id.trim();
             hostId = hostId == null ? "" : hostId.trim();
@@ -93,6 +108,7 @@ public final class ProtectedVoidIndex {
             allowRoles = allowRoles == null ? Set.of() : Set.copyOf(allowRoles);
             allowComponentIds = allowComponentIds == null ? Set.of() : Set.copyOf(allowComponentIds);
             provenance = provenance == null ? "" : provenance;
+            skyPolicy = skyPolicy == null ? "" : skyPolicy.trim();
         }
 
         /**
@@ -440,7 +456,8 @@ public final class ProtectedVoidIndex {
             Space combined = new Space(prev.id(), prev.hostId(), prev.kind(), prev.policy(),
                     merged, unionStrings(prev.allowRoles(), space.allowRoles()),
                     unionStrings(prev.allowComponentIds(), space.allowComponentIds()),
-                    prev.provenance().isEmpty() ? space.provenance() : prev.provenance());
+                    prev.provenance().isEmpty() ? space.provenance() : prev.provenance(),
+                    prev.skyPolicy().isEmpty() ? space.skyPolicy() : prev.skyPolicy());
             cache.put(space.id(), combined);
             indexCells(space.id(), space.planCells(), cells, rev);
             stats().indexSize.set(cells == null ? 0 : cells.size());
@@ -599,6 +616,7 @@ public final class ProtectedVoidIndex {
             m.put("allow_roles", new java.util.ArrayList<>(s.allowRoles()));
             m.put("allow_component_ids", new java.util.ArrayList<>(s.allowComponentIds()));
             m.put("provenance", s.provenance());
+            if (!s.skyPolicy().isEmpty()) m.put("sky_policy", s.skyPolicy());
             out.add(m);
         }
         return out;
@@ -631,7 +649,8 @@ public final class ProtectedVoidIndex {
                     cells,
                     stringSet(m.get("allow_roles")),
                     stringSet(m.get("allow_component_ids")),
-                    str(m.get("provenance"))
+                    str(m.get("provenance")),
+                    str(m.get("sky_policy"))
             ));
         }
     }

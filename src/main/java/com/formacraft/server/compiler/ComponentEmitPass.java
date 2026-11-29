@@ -133,13 +133,13 @@ final class ComponentEmitPass {
             Set<BlockPos> authorizedRoofOpenings,
             Map<String, Set<BlockPos>> authorizedRoofOpeningsByOwner
     ) {
+        try (var roofTops = RoofFoundationEmitSupport.openHostTops()) {
         // Shells and floor slabs must be emitted before stair clearance carves.
         var ordered = new ArrayList<>(components);
         ordered.sort(java.util.Comparator.comparingInt(ComponentPlanCompiler::compilationPriority));
         var surfaceLedger = new SurfaceOwnershipLedger();
         var patchOccupancy = new PatchOccupancyIndex();
         var dormerSupport = new RoofHostedDormerSupport();
-        RoofFoundationEmitSupport.clearHostCache();
         // Known roofs start without support; disabled/empty emission must not silently pass.
         for (Component candidate : ordered) if (candidate != null) dormerSupport.record(candidate, List.of());
         for (Component authored : ordered) {
@@ -173,13 +173,16 @@ final class ComponentEmitPass {
                     genome
             );
 
-            // Phase 02.4.1 hardening: bind roof region + contract before RoofGenerator.
+            // Phase 02.4.2.1 Task A: bind roof region + contract before RoofGenerator.
             Set<Long> roofOmitPack2 = Set.of();
             Set<Long> roofExpectedPack2 = null;
+            Set<Long> roofHostSupportPack2 = null;
+            int roofSupportY = Integer.MIN_VALUE;
             SemanticComponent emitSemantic = baseSemantic;
             Component component = baseComponent;
             if (ComponentPlanTypes.isRoofType(normalizedType)) {
-                var bind = RoofFoundationEmitSupport.bindBeforeGenerate(baseSemantic, components);
+                var bind = RoofFoundationEmitSupport.bindBeforeGenerate(
+                        baseSemantic, components, slotMap);
                 if (bind.hasGap()) {
                     AssemblyCompileDiagnostics.set(bind.gap());
                     return patchOccupancy;
@@ -189,6 +192,8 @@ final class ComponentEmitPass {
                     component = emitSemantic.source();
                     roofOmitPack2 = bind.omitPack2();
                     roofExpectedPack2 = bind.localExpectedMask();
+                    roofHostSupportPack2 = bind.hostSupportPack2();
+                    roofSupportY = bind.supportY();
                 }
             }
             // Effectively final for lambdas in this iteration.
@@ -393,7 +398,8 @@ final class ComponentEmitPass {
                             RoofFoundationEmitSupport.clipOpenSky(c, roofLocal, roofOmitPack2);
                         }
                         var qualityGap = RoofFoundationEmitSupport.validateQuality(
-                                c, roofLocal, roofExpectedPack2);
+                                c, roofLocal, roofExpectedPack2,
+                                roofHostSupportPack2, roofSupportY);
                         if (qualityGap.isPresent()) {
                             AssemblyCompileDiagnostics.set(qualityGap.get());
                             return patchOccupancy;
@@ -900,6 +906,7 @@ final class ComponentEmitPass {
             }
         }
         return patchOccupancy;
+        }
     }
 
     private static void indexRoofOpeningOwner(

@@ -1,0 +1,60 @@
+# Phase 02.4.2.1 — Roof Spatial Relations (delivery report)
+
+**Status:** Task A entry gate closed; Tasks B–G implemented (relation facts + intent + candidates). Stop before Phase 02.4.2.2 valley carving.  
+**Date:** 2026-11-29  
+**Baseline:** `d4bdc06` + this working tree
+
+## Design authority
+
+| Concern | Owner | Classification |
+|---------|-------|----------------|
+| Roof join intent (`roof_junction_intent`) | USER/AI | Design authority |
+| Horizontal / vertical spatial facts | Java | GEOMETRY |
+| Valley / ridge carving | deferred 02.4.2.2 | not started |
+| FlatRoofAttachmentRepair pose | unchanged | GEOMETRY |
+| No keyword building routers | — | anti-rebound |
+
+## Task A — Foundation entry gate (mandatory)
+
+| ID | Result |
+|----|--------|
+| A1 Coordinate authority | `RoofCoordinateContract` prefers `originMinCorner`; plan origin = slot + hostMin; emit-frame omit/support for clip/quality; bind requires elevation + projection; AABB shrink reseats origin |
+| A2 Topology + capability | Courtyard = enclosed flood-fill holes; matrix `NATIVE` / `MASKED` / `COMPOSITE_REQUIRED` / `UNSUPPORTED` (no all-pass) |
+| A3 Openings + support | Flat openingsOnly never silent-skips OPEN_TO_SKY; `Space.skyPolicy` structured field; EmitPass wires `hostSupportPack2` + `supportY` |
+| A4 Ownership + tests | `PlaceRecord.role` retained; RF17/V05 contracts restored with combo coverage; `RoofFoundationEntryGate02421Test` |
+
+Evidence: `RoofFoundationEntryGate02421Test`, updated `RoofGeometryFoundation0241Test` / `VoidSpatialProtection0234Test`.
+
+## Task B — Existing composition audit (summary)
+
+| Asset | Reuse | Gap |
+|-------|-------|-----|
+| `RoofGenerator` / `StyleRoofGeometry` / `RoofPitchGeometry` | Single emit path | No multi-roof junction |
+| `SpecialtyRoofSurfaces`, L-hip / Cross-gable | Native irregular | Not a general valley solver |
+| `FlatRoofAttachmentRepair` / CoverageValidator | Flat authority kept | openingsOnly path only |
+| `RoofShapeAudit` / `RoofSeamAudit` / `RoofSurfaceContinuityAudit` | Post checks | Not relation facts |
+| `MassDomainRelation` / `JunctionGrantIndex` | Pattern for pair facts | Roof needs dual horizontal+vertical |
+| `trimCollidingRoofOverhang` | Local trim | Not composition |
+
+No parallel roof generator created.
+
+## Tasks C–F — Models
+
+- `RoofSurfaceQuery.Surface` — identity, core/eave masks, openings, attach Y, ridge, thickness, discrete heights
+- `RoofSpatialRelation.Query` — independent `Horizontal` + `Vertical` facts, overlap/contact sets, junction candidates
+- `RoofJunctionIntent` — independent / shared_eave / merged / valley / cross_gable / wall_abutment / stepped / courtyard_ring + mismatch diagnose
+- `RoofJunctionCandidates.Region` — overlap, contact, openings to keep, host keep-out, height deltas (no carving)
+
+## Task G — RJ01–RJ16
+
+`RoofSpatialRelation02421Test` covers disjoint, edge/corner, overlap, L/T/cross, vertical separation, containment, eave-only, surface intersection, courtyard openings, negative coords, swap/translate symmetry, multi-roof set, intent conflict.
+
+## Known boundaries
+
+- Discrete `surfaceHeightByXz` often empty until EmitPass fills it — vertical then falls back to attachment delta.
+- Full valley / ridge intersection deferred to 02.4.2.2.
+- HOST_TOPS lifecycle / broader CI gates still recommended before merge.
+
+## Requested next phase
+
+Phase 02.4.2.2 — Roof Surface Intersection, Ridges and Valleys.

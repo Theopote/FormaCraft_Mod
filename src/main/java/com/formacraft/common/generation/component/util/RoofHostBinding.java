@@ -45,7 +45,11 @@ public final class RoofHostBinding {
         SkyPolicy fromRoof = parseSkyPolicyParam(roof);
         // Space-local structured policy wins over a generic roof COVERED_ATRIUM for that space.
         if (space != null) {
-            SkyPolicy fromSpace = parseSkyPolicyRaw(extractProvenanceToken(space.provenance(), "sky_policy"));
+            // Prefer structured skyPolicy field; provenance token is legacy fallback only.
+            SkyPolicy fromSpace = parseSkyPolicyRaw(space.skyPolicy());
+            if (fromSpace == SkyPolicy.UNSPECIFIED) {
+                fromSpace = parseSkyPolicyRaw(extractProvenanceToken(space.provenance(), "sky_policy"));
+            }
             if (fromSpace == SkyPolicy.UNSPECIFIED) {
                 fromSpace = parseAtriumCoverRaw(extractProvenanceToken(space.provenance(), "atrium_cover"));
             }
@@ -135,14 +139,15 @@ public final class RoofHostBinding {
     }
 
     /**
-     * @param hostOrigin host min-corner in the shared slot-local / plan frame (for void conversion)
+     * @param planOrigin plan-space origin of host-local (0,0,0) = slot + hostMinCorner
      * @param domain     optional host CSG — used to drop setback holes still occupied above
+     * @return host-local pack2 cells that roof PLACE must omit
      */
     public static Set<Long> omitRoofCells(
             Component roof,
             RoofExposedSurface.Region region,
             ProtectedVoidIndex.Snapshot voids,
-            Vec3i hostOrigin,
+            Vec3i planOrigin,
             MassBooleanComposition.CsgResult domain
     ) {
         if (region == null) return Set.of();
@@ -159,7 +164,7 @@ public final class RoofHostBinding {
         }
         if (voids == null || voids.isEmpty()) return omit;
 
-        Vec3i origin = hostOrigin == null ? new Vec3i(0, 0, 0) : hostOrigin;
+        Vec3i origin = planOrigin == null ? new Vec3i(0, 0, 0) : planOrigin;
         for (ProtectedVoidIndex.Space s : voids.spaces().values()) {
             if (s == null) continue;
             SkyPolicy pol = skyPolicy(roof, s);

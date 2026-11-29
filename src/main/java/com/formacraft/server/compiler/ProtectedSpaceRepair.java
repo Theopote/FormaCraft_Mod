@@ -156,10 +156,22 @@ final class ProtectedSpaceRepair {
                 allowRoles = Set.of("COURTYARD_FLOOR", "LANDSCAPE", "PATH");
             }
 
+            String skyPolicy = str(desc.get("sky_policy"));
+            if (skyPolicy.isEmpty()) skyPolicy = str(desc.get("skyPolicy"));
+            if (skyPolicy.isEmpty()) {
+                String atriumCover = str(desc.get("atrium_cover"));
+                if (atriumCover.isEmpty()) atriumCover = str(desc.get("atriumCover"));
+                if (!atriumCover.isEmpty()) {
+                    skyPolicy = "false".equalsIgnoreCase(atriumCover) || "0".equals(atriumCover)
+                            || "no".equalsIgnoreCase(atriumCover)
+                            ? "OPEN_TO_SKY" : "COVERED_ATRIUM";
+                }
+            }
             try {
                 ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
                         id, idOf(host), kind, policy, planCells, allowRoles, allowIds,
-                        str(desc.get("provenance")).isEmpty() ? "protected_spaces" : str(desc.get("provenance"))
+                        str(desc.get("provenance")).isEmpty() ? "protected_spaces" : str(desc.get("provenance")),
+                        skyPolicy
                 ));
             } catch (IllegalArgumentException budget) {
                 CapabilityGap gap = new CapabilityGap(

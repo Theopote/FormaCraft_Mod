@@ -110,6 +110,22 @@ public final class RoofGeometryContract {
     }
 
     /**
+     * Capability of a foundation type × outline pair.
+     * <ul>
+     *   <li>{@link FootprintCapability#NATIVE} — dedicated outline algorithm verified</li>
+     *   <li>{@link FootprintCapability#MASKED} — rect algorithm + footprint mask is correct</li>
+     *   <li>{@link FootprintCapability#COMPOSITE_REQUIRED} — needs multi-roof junction (02.4.2+)</li>
+     *   <li>{@link FootprintCapability#UNSUPPORTED} — cannot execute correctly yet</li>
+     * </ul>
+     */
+    public enum FootprintCapability {
+        NATIVE,
+        MASKED,
+        COMPOSITE_REQUIRED,
+        UNSUPPORTED
+    }
+
+    /**
      * Gap when type×outline is unsupported. Preserves existing L-hip / L-mansard / hex pyramid.
      * Traditional / specialty types outside the foundation set are not rejected here
      * (they keep their existing RoofGenerator paths).
@@ -123,27 +139,69 @@ public final class RoofGeometryContract {
     public static Optional<CapabilityGap> unsupportedFootprintGap(
             RoofTypeKind type, OutlineClass outline
     ) {
-        if (type == null) return Optional.empty();
+        FootprintCapability cap = footprintCapability(type, outline);
+        if (cap == FootprintCapability.UNSUPPORTED) {
+            return Optional.of(new CapabilityGap(
+                    "E_ROOF_FOOTPRINT_UNSUPPORTED",
+                    "roof type " + type + " × outline " + outline + " is unsupported",
+                    "components[].params.roof_type",
+                    List.of("Use a supported outline, enable COMPOSITE roof junction, or pick another roof_type")
+            ));
+        }
+        if (cap == FootprintCapability.COMPOSITE_REQUIRED) {
+            return Optional.of(new CapabilityGap(
+                    "E_ROOF_COMPOSITE_REQUIRED",
+                    "roof type " + type + " × outline " + outline
+                            + " requires multi-roof composition (Phase 02.4.2+)",
+                    "components[].params.roof_type",
+                    List.of("Split into composable roof regions or wait for junction solvers")
+            ));
+        }
+        return Optional.empty();
+    }
+
+    public static FootprintCapability footprintCapability(RoofTypeKind type, OutlineClass outline) {
+        if (type == null) return FootprintCapability.UNSUPPORTED;
         OutlineClass o = outline == null ? OutlineClass.IRREGULAR : outline;
-        // Flat + known composable outlines.
-        if (type == RoofTypeKind.FLAT
-                || o == OutlineClass.RECT
-                || o == OutlineClass.L_SHAPE
-                || o == OutlineClass.COURTYARD
-                || o == OutlineClass.U_SHAPE) {
-            return Optional.empty();
+        // Specialty / traditional types keep existing generator paths (not foundation-gated).
+        if (!FOUNDATION_TYPES.contains(type) && type != RoofTypeKind.CONE && type != RoofTypeKind.DOME) {
+            return FootprintCapability.NATIVE;
+        }
+        // Flat consumes any mask correctly.
+        if (type == RoofTypeKind.FLAT) {
+            return o == OutlineClass.RECT ? FootprintCapability.NATIVE : FootprintCapability.MASKED;
+        }
+        if (o == OutlineClass.RECT) return FootprintCapability.NATIVE;
+        // Verified native irregular executors.
+        if (o == OutlineClass.L_SHAPE
+                && (type == RoofTypeKind.HIP || type == RoofTypeKind.MANSARD || type == RoofTypeKind.GABLE)) {
+            return FootprintCapability.NATIVE;
         }
         if (o == OutlineClass.HEXAGON
-                && (type == RoofTypeKind.PYRAMID || type == RoofTypeKind.CONE || type == RoofTypeKind.HIP
-                || type == RoofTypeKind.DOME || type == RoofTypeKind.FLAT)) {
-            return Optional.empty();
+                && (type == RoofTypeKind.PYRAMID || type == RoofTypeKind.CONE
+                || type == RoofTypeKind.HIP || type == RoofTypeKind.DOME)) {
+            return FootprintCapability.NATIVE;
         }
-        // Specialty / traditional types keep existing generator paths.
-        if (!FOUNDATION_TYPES.contains(type)) return Optional.empty();
-        // Final Gate compatibility: precise classification must not silently reroute,
-        // but existing generator+mask paths remain executable for non-rect outlines.
-        // Keep outline as routing metadata and avoid introducing new hard fails here.
-        return Optional.empty();
+        // Courtyard / U / complex irregular: single pitched roof + mask is not a validated
+        // ridge/valley solution — require composition rather than fake success.
+        if (o == OutlineClass.COURTYARD || o == OutlineClass.U_SHAPE) {
+            if (type == RoofTypeKind.GABLE || type == RoofTypeKind.HIP
+                    || type == RoofTypeKind.SHED || type == RoofTypeKind.GAMBREL
+                    || type == RoofTypeKind.MANSARD || type == RoofTypeKind.PYRAMID) {
+                return FootprintCapability.COMPOSITE_REQUIRED;
+            }
+        }
+        if (o == OutlineClass.IRREGULAR) {
+            // Masked execution allowed for shed/gable on irregular (clip to mask) —
+            // cross-shaped pitched roofs need composition.
+            if (type == RoofTypeKind.SHED || type == RoofTypeKind.GABLE) {
+                return FootprintCapability.MASKED;
+            }
+            return FootprintCapability.COMPOSITE_REQUIRED;
+        }
+        // Remaining L × other foundation types: mask clip is acceptable.
+        if (o == OutlineClass.L_SHAPE) return FootprintCapability.MASKED;
+        return FootprintCapability.UNSUPPORTED;
     }
 
     /** {@code cells} must be pack2 XZ keys (see {@link RoofExposedSurface} encoding). */
@@ -260,38 +318,19 @@ public final class RoofGeometryContract {
         return true;
     }
 
-    /** Rectangular ring with a closed interior hole (not a single corner cut). */
+    /**
+     * True courtyard: AABB contains at least one enclosed interior void unreachable
+     * by exterior flood-fill. U-notches and crosses fail (open to outside).
+     */
     static boolean isCourtyardRing(Set<Long> cells) {
         int[] b = aabb(cells);
         if (b == null) return false;
-        int minX = b[0], maxX = b[1], minZ = b[2], maxZ = b[3];
-        int w = maxX - minX + 1;
-        int d = maxZ - minZ + 1;
+        int w = b[1] - b[0] + 1;
+        int d = b[3] - b[2] + 1;
         if (w < 3 || d < 3) return false;
-        // Outer frame present; at least one interior empty cell not reachable from outside AABB.
-        boolean anyInteriorEmpty = false;
-        for (int x = minX + 1; x < maxX; x++) {
-            for (int z = minZ + 1; z < maxZ; z++) {
-                if (!cells.contains(MassBooleanComposition.pack2(x, z))) {
-                    anyInteriorEmpty = true;
-                    break;
-                }
-            }
-            if (anyInteriorEmpty) break;
-        }
-        if (!anyInteriorEmpty) return false;
-        // Not an L: more than one corner of the AABB is occupied on the outer ring.
-        int outerPresent = 0;
-        for (int x = minX; x <= maxX; x++) {
-            if (cells.contains(MassBooleanComposition.pack2(x, minZ))) outerPresent++;
-            if (cells.contains(MassBooleanComposition.pack2(x, maxZ))) outerPresent++;
-        }
-        for (int z = minZ + 1; z < maxZ; z++) {
-            if (cells.contains(MassBooleanComposition.pack2(minX, z))) outerPresent++;
-            if (cells.contains(MassBooleanComposition.pack2(maxX, z))) outerPresent++;
-        }
-        int perimeter = 2 * (w + d) - 4;
-        return outerPresent >= perimeter * 3 / 4 && !isExactLShape(cells);
+        if (isExactLShape(cells)) return false;
+        Set<Long> holes = RoofExposedSurface.enclosedInteriorHoles(cells);
+        return !holes.isEmpty();
     }
 
     /** Edge-mid notch (U): missing cells touch exactly one outer edge, not a corner rectangle. */
