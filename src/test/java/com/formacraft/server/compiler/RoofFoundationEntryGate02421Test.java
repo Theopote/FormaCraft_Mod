@@ -190,6 +190,47 @@ class RoofFoundationEntryGate02421Test {
                 RoofTypeKind.HIP, RoofGeometryContract.OutlineClass.L_SHAPE).isEmpty());
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(
                 RoofTypeKind.PYRAMID, RoofGeometryContract.OutlineClass.HEXAGON).isEmpty());
+        assertTrue(RoofGeometryContract.unsupportedFootprintGap(
+                RoofTypeKind.PYRAMID, RoofGeometryContract.OutlineClass.IRREGULAR).isPresent(),
+                "inventory still flags PYRAMID×IRREGULAR as COMPOSITE_REQUIRED");
+    }
+
+    @Test
+    void a2_compositeRequired_degradesToMaskedEmit() {
+        // Live oct18_evening_4: PYRAMID on irregular host must not hard-fail the whole plan.
+        Map<String, Object> massParams = new HashMap<>();
+        massParams.put("component_id", "comp_host");
+        massParams.put("anchor_mode", "min_corner");
+        massParams.put("wall_block", "minecraft:stone_bricks");
+        massParams.put("floor_block", "minecraft:oak_planks");
+        massParams.put("hollow", true);
+        massParams.put("roof_type", "none");
+        massParams.put("masses", List.of(
+                Map.of("operation", "add", "offset", Map.of("x", 0, "y", 0, "z", 0),
+                        "dimensions", Map.of("width", 10, "depth", 6, "height", 5)),
+                Map.of("operation", "add", "offset", Map.of("x", 4, "y", 0, "z", 2),
+                        "dimensions", Map.of("width", 4, "depth", 8, "height", 5))
+        ));
+        Component mass = new Component("MASS_MAIN", "main", new Vec3i(0, 0, 0),
+                new Dimensions(14, 10, 5), List.of(), massParams);
+        Map<String, Object> roofParams = new HashMap<>();
+        roofParams.put("component_id", "comp_roof");
+        roofParams.put("host_id", "comp_host");
+        roofParams.put("anchor_mode", "min_corner");
+        roofParams.put("roof_type", "pyramid");
+        Component roofComp = new Component("ROOF", "main", new Vec3i(0, 4, 0),
+                new Dimensions(14, 10, 4), List.of(), roofParams);
+        LlmPlan p = LlmPlanTestFixtures.builder()
+                .allowCompilerSatellites(true)
+                .components(List.of(mass, roofComp))
+                .build();
+        List<BlockPatch> patches = ComponentPlanCompiler.compile(p, BlockPos.ORIGIN, null, null, false);
+        assertFalse(AssemblyCompileDiagnostics.hasGap(),
+                () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        assertFalse(patches.isEmpty());
+        assertTrue(AssemblyCompileDiagnostics.softWarnings().stream()
+                        .anyMatch(w -> "ROOF_COMPOSITE_MASKED".equals(w.code())),
+                "COMPOSITE_REQUIRED should soft-degrade to masked emit");
     }
 
     @Test

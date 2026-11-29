@@ -75,6 +75,7 @@ Capability matrix note: COURTYARD/U and DOME/CONE non-rect are **MASKED** (execu
 |---------|------------|-----|----------------|
 | `E_ROOF_REGION_AMBIGUOUS` on thin decks (height=1, roof at elev+1) | Bind required exact elev match | `elevationMatches` accepts elev / elev+1; same-Y multi-region unions; unbound pitched → soft skip unless explicit `roof_region_id` | GEOMETRY |
 | `E_ROOF_FLOATING` on overhung cone spire | Support seeds filtered to host XZ; eave rim outside host | Plane-band seeds include overhung eaves | GEOMETRY |
+| `E_ROOF_COMPOSITE_REQUIRED` (oct18_evening_4 PYRAMID×IRREGULAR) | Bind now succeeds → hard gap blocked live plan | Soft-degrade to IRREGULAR mask emit (`ROOF_COMPOSITE_MASKED`); matrix inventory unchanged | GEOMETRY |
 
 ## Known boundaries
 

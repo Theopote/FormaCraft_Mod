@@ -165,7 +165,20 @@ final class RoofFoundationEmitSupport {
                 RoofGeometryContract.classifyOutline(region.cells());
         Optional<CapabilityGap> fp = RoofGeometryContract.unsupportedFootprintGap(
                 resolved.get().type(), outline);
-        if (fp.isPresent()) return BindResult.gap(fp.get());
+        if (fp.isPresent()) {
+            // COMPOSITE_REQUIRED is a capability inventory fact (junction solvers in 02.4.2+).
+            // Hard-failing live plans that previously emitted via RoofGenerator is worse than
+            // degrading to IRREGULAR mask inject — GEOMETRY execution, not a style substitute.
+            if ("E_ROOF_COMPOSITE_REQUIRED".equals(fp.get().code())) {
+                AssemblyCompileDiagnostics.addSoftWarning(
+                        "ROOF_COMPOSITE_MASKED",
+                        fp.get().message() + " — emitting with footprint mask until junction solvers",
+                        roof.componentType(),
+                        ComponentPlanTypes.paramIdentity(roof));
+            } else {
+                return BindResult.gap(fp.get());
+            }
+        }
 
         MassBooleanComposition.CsgResult domain = domainOf(host);
         ProtectedVoidIndex.Snapshot voids = ProtectedVoidIndex.isActive()
