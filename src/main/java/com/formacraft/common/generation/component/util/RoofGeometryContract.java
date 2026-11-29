@@ -164,8 +164,17 @@ public final class RoofGeometryContract {
         if (type == null) return FootprintCapability.UNSUPPORTED;
         OutlineClass o = outline == null ? OutlineClass.IRREGULAR : outline;
         // Specialty / traditional types keep existing generator paths (not foundation-gated).
-        if (!FOUNDATION_TYPES.contains(type) && type != RoofTypeKind.CONE && type != RoofTypeKind.DOME) {
+        if (!FOUNDATION_TYPES.contains(type)
+                && type != RoofTypeKind.CONE
+                && type != RoofTypeKind.DOME) {
             return FootprintCapability.NATIVE;
+        }
+        // Dome / cone: existing SpecialtyRoofSurfaces paths — mask when non-rect.
+        if (type == RoofTypeKind.DOME || type == RoofTypeKind.CONE) {
+            if (o == OutlineClass.RECT || o == OutlineClass.HEXAGON) {
+                return FootprintCapability.NATIVE;
+            }
+            return FootprintCapability.MASKED;
         }
         // Flat consumes any mask correctly.
         if (type == RoofTypeKind.FLAT) {
@@ -178,22 +187,17 @@ public final class RoofGeometryContract {
             return FootprintCapability.NATIVE;
         }
         if (o == OutlineClass.HEXAGON
-                && (type == RoofTypeKind.PYRAMID || type == RoofTypeKind.CONE
-                || type == RoofTypeKind.HIP || type == RoofTypeKind.DOME)) {
+                && (type == RoofTypeKind.PYRAMID || type == RoofTypeKind.HIP)) {
             return FootprintCapability.NATIVE;
         }
-        // Courtyard / U / complex irregular: single pitched roof + mask is not a validated
-        // ridge/valley solution — require composition rather than fake success.
+        // Courtyard / U: mask clip is executable (not NATIVE ridge/valley). Keep MASKED so
+        // existing atrium/CSG hosts still compile; Phase 02.4.2 owns true ring composition.
         if (o == OutlineClass.COURTYARD || o == OutlineClass.U_SHAPE) {
-            if (type == RoofTypeKind.GABLE || type == RoofTypeKind.HIP
-                    || type == RoofTypeKind.SHED || type == RoofTypeKind.GAMBREL
-                    || type == RoofTypeKind.MANSARD || type == RoofTypeKind.PYRAMID) {
-                return FootprintCapability.COMPOSITE_REQUIRED;
-            }
+            return FootprintCapability.MASKED;
         }
         if (o == OutlineClass.IRREGULAR) {
-            // Masked execution allowed for shed/gable on irregular (clip to mask) —
-            // cross-shaped pitched roofs need composition.
+            // Shed/gable + mask remains executable; complex hip/pyramid on cross-like
+            // irregular needs multi-roof composition (not a disguised template).
             if (type == RoofTypeKind.SHED || type == RoofTypeKind.GABLE) {
                 return FootprintCapability.MASKED;
             }

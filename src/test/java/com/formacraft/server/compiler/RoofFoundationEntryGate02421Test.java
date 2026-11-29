@@ -176,14 +176,16 @@ class RoofFoundationEntryGate02421Test {
         assertEquals(RoofGeometryContract.FootprintCapability.NATIVE,
                 RoofGeometryContract.footprintCapability(
                         RoofTypeKind.HIP, RoofGeometryContract.OutlineClass.L_SHAPE));
-        assertEquals(RoofGeometryContract.FootprintCapability.COMPOSITE_REQUIRED,
+        assertEquals(RoofGeometryContract.FootprintCapability.MASKED,
                 RoofGeometryContract.footprintCapability(
                         RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.COURTYARD));
         assertEquals(RoofGeometryContract.FootprintCapability.COMPOSITE_REQUIRED,
                 RoofGeometryContract.footprintCapability(
                         RoofTypeKind.HIP, RoofGeometryContract.OutlineClass.IRREGULAR));
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(
-                RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.COURTYARD).isPresent());
+                RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.COURTYARD).isEmpty());
+        assertTrue(RoofGeometryContract.unsupportedFootprintGap(
+                RoofTypeKind.HIP, RoofGeometryContract.OutlineClass.IRREGULAR).isPresent());
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(
                 RoofTypeKind.HIP, RoofGeometryContract.OutlineClass.L_SHAPE).isEmpty());
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(

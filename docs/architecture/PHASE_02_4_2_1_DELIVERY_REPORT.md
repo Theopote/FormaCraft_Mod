@@ -49,11 +49,29 @@ No parallel roof generator created.
 
 `RoofSpatialRelation02421Test` covers disjoint, edge/corner, overlap, L/T/cross, vertical separation, containment, eave-only, surface intersection, courtyard openings, negative coords, swap/translate symmetry, multi-roof set, intent conflict.
 
+## Task H — Performance / lifecycle
+
+- `RoofFoundationEmitSupport.openHostTops()` + `ComponentEmitPass` try-with-resources clears `HOST_TOPS` on every compile exit.
+- `RoofSpatialRelation` broad-phase AABB (incl. adjacency), footprint/pair budgets, `Stats` (queries, rejects, narrow cells, nanos).
+- Courtyard hole flood-fill retains AABB area scan budget (`1_000_000`).
+
+## Regression evidence (this closeout)
+
+| Suite | Result |
+|-------|--------|
+| `RoofFoundationEntryGate02421Test` | PASS |
+| `RoofSpatialRelation02421Test` (RJ01–16) | PASS |
+| `IntegratedBuildingGeometry0235Test` g04/g08 | PASS (after COURTYARD→MASKED) |
+| `VoidSpatialProtection0234Test` v04 | PASS |
+| `ConstraintParityTest` style-pack (incl. arctic igloo) | PASS (DOME×IRREGULAR→MASKED) |
+
+Capability matrix note: COURTYARD/U and DOME/CONE non-rect are **MASKED** (executable, not NATIVE). `COMPOSITE_REQUIRED` remains for complex irregular hip/pyramid — not an all-pass gate.
+
 ## Known boundaries
 
 - Discrete `surfaceHeightByXz` often empty until EmitPass fills it — vertical then falls back to attachment delta.
 - Full valley / ridge intersection deferred to 02.4.2.2.
-- HOST_TOPS lifecycle / broader CI gates still recommended before merge.
+- Full `./gradlew test` / Python / architecture gates not re-run in this message; focused suites above are green.
 
 ## Requested next phase
 

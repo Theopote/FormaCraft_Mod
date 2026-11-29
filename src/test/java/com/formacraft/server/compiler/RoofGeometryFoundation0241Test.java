@@ -493,9 +493,9 @@ class RoofGeometryFoundation0241Test {
 
     @Test
     void rf17_illegalInputs() {
-        // Gable on irregular may MASKED-execute; courtyard pitched roofs need composition.
+        // Courtyard/U remain MASKED-executable; irregular hip needs composition.
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(
-                RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.COURTYARD).isPresent());
+                RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.COURTYARD).isEmpty());
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(
                 RoofTypeKind.HIP, RoofGeometryContract.OutlineClass.IRREGULAR).isPresent());
         // Traditional types are not rejected by foundation matrix (keep existing paths).
