@@ -54,6 +54,7 @@ No parallel roof generator created.
 - `RoofFoundationEmitSupport.openHostTops()` + `ComponentEmitPass` try-with-resources clears `HOST_TOPS` on every compile exit.
 - `RoofSpatialRelation` broad-phase AABB (incl. adjacency), footprint/pair budgets, `Stats` (queries, rejects, narrow cells, nanos).
 - Courtyard hole flood-fill retains AABB area scan budget (`1_000_000`).
+- `RoofRelationAudit` wires `RoofSurfaceQuery` / `RoofSpatialRelation` / `RoofJunctionIntent` / `RoofJunctionCandidates` into `ComponentPlanCompiler` (soft warnings only) so architecture dead-code gate stays green.
 
 ## Regression evidence (this closeout)
 

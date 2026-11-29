@@ -591,6 +591,8 @@ public final class ComponentPlanCompiler {
             }
             ComponentEmitPass.maybeWarnIrregularGableSeal(roof, semantic);
         }
+        // Phase 02.4.2.1: soft multi-roof relation / junction-intent facts (no valley carve).
+        RoofRelationAudit.inspect(components);
 
         try {
             AssemblyCirculationConstraints.validatePatches(result, circulation);
