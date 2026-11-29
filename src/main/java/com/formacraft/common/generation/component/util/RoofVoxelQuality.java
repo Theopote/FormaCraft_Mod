@@ -175,9 +175,15 @@ public final class RoofVoxelQuality {
     }
 
     /**
-     * Cells reachable from the host support plane through the roof volume.
-     * Connectivity: 6-face neighbors plus diagonal step (Moore XZ at Δy=±1) so
-     * legal stair-step slopes stay anchored.
+     * Cells reachable from the host support interface through the roof volume.
+     * <p>
+     * Seed rule (GEOMETRY): any roof voxel in {@code [supportY, supportY+1]},
+     * including overhung eaves outside the host support XZ. Restricting seeds to
+     * host columns false-fails cones/pyramids whose low rim lies only on the
+     * overhang while host columns jump steeply above the plane.
+     * {@code supportXz} remains part of the inspect API for coverage callers;
+     * attachment seeding is plane-band based (not host-XZ filtered).
+     * Connectivity: 6-face neighbors plus diagonal step (Moore XZ at Δy=±1).
      */
     private static Set<Vec3i> anchoredRoofCells(
             Set<Vec3i> places, Set<Long> supportXz, int supportY
@@ -185,13 +191,10 @@ public final class RoofVoxelQuality {
         Set<Vec3i> placeSet = places == null ? Set.of() : places;
         Set<Vec3i> anchored = new HashSet<>();
         ArrayList<Vec3i> queue = new ArrayList<>();
+        // Plane-band seeds: eaves may sit outside the host footprint.
+        // supportXz intentionally unused for seeding (see javadoc).
         for (Vec3i p : placeSet) {
             if (p.y() < supportY || p.y() > supportY + 1) continue;
-            if (!MassBooleanComposition.inPackRange2(p.x(), p.z())) continue;
-            if (supportXz != null && !supportXz.isEmpty()
-                    && !supportXz.contains(MassBooleanComposition.pack2(p.x(), p.z()))) {
-                continue;
-            }
             if (anchored.add(p)) queue.add(p);
         }
         while (!queue.isEmpty()) {

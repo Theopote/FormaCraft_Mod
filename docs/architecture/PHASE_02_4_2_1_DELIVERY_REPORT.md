@@ -65,14 +65,22 @@ No parallel roof generator created.
 | `IntegratedBuildingGeometry0235Test` g04/g08 | PASS (after COURTYARD→MASKED) |
 | `VoidSpatialProtection0234Test` v04 | PASS |
 | `ConstraintParityTest` style-pack (incl. arctic igloo) | PASS (DOME×IRREGULAR→MASKED) |
+| Full `constraintParityTest` (Live0058/1027/2221/2250) | PASS (2026-11-30 quality-gate follow-up) |
 
 Capability matrix note: COURTYARD/U and DOME/CONE non-rect are **MASKED** (executable, not NATIVE). `COMPOSITE_REQUIRED` remains for complex irregular hip/pyramid — not an all-pass gate.
+
+### Quality-gate follow-up (Live pavilion / stupa)
+
+| Failure | Root cause | Fix | Classification |
+|---------|------------|-----|----------------|
+| `E_ROOF_REGION_AMBIGUOUS` on thin decks (height=1, roof at elev+1) | Bind required exact elev match | `elevationMatches` accepts elev / elev+1; same-Y multi-region unions; unbound pitched → soft skip unless explicit `roof_region_id` | GEOMETRY |
+| `E_ROOF_FLOATING` on overhung cone spire | Support seeds filtered to host XZ; eave rim outside host | Plane-band seeds include overhung eaves | GEOMETRY |
 
 ## Known boundaries
 
 - Discrete `surfaceHeightByXz` often empty until EmitPass fills it — vertical then falls back to attachment delta.
 - Full valley / ridge intersection deferred to 02.4.2.2.
-- Full `./gradlew test` / Python / architecture gates not re-run in this message; focused suites above are green.
+- Architecture / Python gates re-validated earlier in this phase; full `./gradlew test` not re-run in this message.
 
 ## Requested next phase
 

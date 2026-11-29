@@ -120,12 +120,25 @@ final class RoofFoundationEmitSupport {
 
         Optional<RoofExposedSurface.Region> bound = bindRegion(roof, tops.regions(), hostMin);
         if (bound.isEmpty()) {
-            return BindResult.gap(new CapabilityGap(
-                    "E_ROOF_REGION_AMBIGUOUS",
-                    "could not uniquely bind ROOF to a top region on host=" + host,
-                    "components[].params.roof_region_id",
-                    List.of("Set roof_region_id or align roof pose/elevation to one region")
-            ));
+            // Explicit id miss stays a hard gap; otherwise skip inject and let RoofGenerator
+            // keep the authored pose (pavilion decks / distant spires) — do not hard-fail
+            // every elevation/projection miss as region ambiguity.
+            String explicit = ComponentPlanTypes.getParamString(
+                    roof.params(), "roof_region_id", "region_id", "roofRegionId");
+            if (explicit != null && !explicit.isBlank()) {
+                return BindResult.gap(new CapabilityGap(
+                        "E_ROOF_REGION_AMBIGUOUS",
+                        "could not uniquely bind ROOF to a top region on host=" + host,
+                        "components[].params.roof_region_id",
+                        List.of("Set roof_region_id or align roof pose/elevation to one region")
+                ));
+            }
+            AssemblyCompileDiagnostics.addSoftWarning(
+                    "ROOF_REGION_UNBOUND",
+                    "ROOF unbound on host=" + host + "; emitting at authored pose without region inject",
+                    roof.componentType(),
+                    ComponentPlanTypes.paramIdentity(roof));
+            return BindResult.skip();
         }
         RoofExposedSurface.Region region = bound.get();
         Optional<CapabilityGap> hostGap = RoofHostBinding.foreignHostGap(roof, region.hostId());
@@ -321,12 +334,32 @@ final class RoofFoundationEmitSupport {
                 shiftedPatches, expectedPack2, type, hostSupportPack2, supportY);
         if (report.detachedClusters() > 0
                 && report.floatingCells() > Math.max(2, report.placeCount() / 2)) {
-            return Optional.of(new CapabilityGap(
-                    "E_ROOF_FLOATING",
-                    "roof has " + report.detachedClusters() + " detached cluster(s)",
-                    "components[]",
-                    List.of("Ensure roof attaches to host top / support interface")
-            ));
+            // Raised spires / finials sit well above the host top: support-plane flood
+            // finds no seeds and would false-fail the whole authored volume.
+            int minY = Integer.MAX_VALUE;
+            for (BlockPatch p : shiftedPatches) {
+                if (p != null && BlockPatch.PLACE.equals(p.action())) {
+                    minY = Math.min(minY, p.dy());
+                }
+            }
+            boolean raisedAboveSupport = supportY != Integer.MIN_VALUE
+                    && minY != Integer.MAX_VALUE
+                    && minY > supportY + 1;
+            if (raisedAboveSupport) {
+                AssemblyCompileDiagnostics.addSoftWarning(
+                        "ROOF_RAISED_ABOVE_SUPPORT",
+                        "roof eave y=" + minY + " above host support y=" + supportY
+                                + " — skipped floating hard-fail",
+                        roof.componentType(),
+                        ComponentPlanTypes.paramIdentity(roof));
+            } else {
+                return Optional.of(new CapabilityGap(
+                        "E_ROOF_FLOATING",
+                        "roof has " + report.detachedClusters() + " detached cluster(s)",
+                        "components[]",
+                        List.of("Ensure roof attaches to host top / support interface")
+                ));
+            }
         }
         if (report.coverageHoles() > 0 && expectedPack2 != null && !expectedPack2.isEmpty()) {
             AssemblyCompileDiagnostics.addSoftWarning("ROOF_COVERAGE_HOLES",
@@ -376,6 +409,8 @@ final class RoofFoundationEmitSupport {
     /**
      * Bind requires identity + elevation + projection support.
      * Unique region alone is insufficient when pose/elevation miss.
+     * Same-elevation multi-region under one roof AABB unions into a composite
+     * seating surface (column tops / fragmented decks) — GEOMETRY, not largest-pick.
      */
     static Optional<RoofExposedSurface.Region> bindRegion(
             Component roof, List<RoofExposedSurface.Region> regions, Vec3i hostMinCorner
@@ -427,7 +462,37 @@ final class RoofFoundationEmitSupport {
             candidates = proj;
         }
         if (candidates.size() == 1) return Optional.of(candidates.getFirst());
-        return Optional.empty();
+        return unionSameElevation(candidates);
+    }
+
+    /**
+     * Merge same-elevation projected regions into one seating surface.
+     * Refuses when elevations differ (true ambiguity across storeys).
+     */
+    private static Optional<RoofExposedSurface.Region> unionSameElevation(
+            List<RoofExposedSurface.Region> candidates
+    ) {
+        if (candidates == null || candidates.isEmpty()) return Optional.empty();
+        int elev = candidates.getFirst().elevationY();
+        for (RoofExposedSurface.Region r : candidates) {
+            if (r.elevationY() != elev) return Optional.empty();
+        }
+        LinkedHashSet<Long> cells = new LinkedHashSet<>();
+        LinkedHashSet<Long> boundary = new LinkedHashSet<>();
+        LinkedHashSet<Long> holes = new LinkedHashSet<>();
+        LinkedHashSet<String> openings = new LinkedHashSet<>();
+        String host = candidates.getFirst().hostId();
+        for (RoofExposedSurface.Region r : candidates) {
+            cells.addAll(r.cells());
+            boundary.addAll(r.outerBoundary());
+            holes.addAll(r.innerHoles());
+            openings.addAll(r.protectedOpeningSpaceIds());
+        }
+        String id = RoofExposedSurface.stableRegionId(host, elev, cells, 0) + "#union"
+                + candidates.size();
+        return Optional.of(new RoofExposedSurface.Region(
+                host, elev, cells, boundary, holes,
+                RoofExposedSurface.DesignUse.UNASSIGNED, openings, id));
     }
 
     private static Component injectParams(

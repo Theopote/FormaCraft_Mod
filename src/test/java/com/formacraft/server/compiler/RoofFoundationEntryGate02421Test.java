@@ -207,6 +207,40 @@ class RoofFoundationEntryGate02421Test {
     }
 
     @Test
+    void a1_thinDeck_roofSeatedOneAboveTopSolid_binds() {
+        // Live pavilion pattern: MASS height=1 (top solid y=0), ROOF at y=1.
+        Map<String, Object> massParams = new HashMap<>();
+        massParams.put("component_id", "deck");
+        massParams.put("anchor_mode", "min_corner");
+        massParams.put("wall_block", "minecraft:oak_planks");
+        massParams.put("floor_block", "minecraft:oak_planks");
+        massParams.put("hollow", false);
+        massParams.put("roof_type", "none");
+        Component mass = new Component("MASS_MAIN", "main", new Vec3i(0, 0, 0),
+                new Dimensions(5, 5, 1), List.of(), massParams);
+        Map<String, Object> roofParams = new HashMap<>();
+        roofParams.put("component_id", "deck#roof");
+        roofParams.put("host_id", "deck");
+        roofParams.put("anchor_mode", "min_corner");
+        roofParams.put("roof_type", "gable");
+        Component roofComp = new Component("ROOF", "main", new Vec3i(0, 1, 0),
+                new Dimensions(7, 7, 2), List.of(), roofParams);
+        LlmPlan p = LlmPlanTestFixtures.builder()
+                .allowCompilerSatellites(true)
+                .components(List.of(mass, roofComp))
+                .build();
+        List<BlockPatch> patches = ComponentPlanCompiler.compile(p, BlockPos.ORIGIN, null, null, false);
+        assertFalse(AssemblyCompileDiagnostics.hasGap(),
+                () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        assertFalse(patches.isEmpty());
+        assertTrue(patches.stream().anyMatch(b -> b.dy() >= 1
+                        && b.targetBlock() != null
+                        && (b.targetBlock().contains("stair") || b.targetBlock().contains("slab")
+                        || b.targetBlock().contains("plank") || b.targetBlock().contains("tile"))),
+                "roof must emit above the thin deck");
+    }
+
+    @Test
     void a3_floatingRoof_detectedWithSupportAuthority() {
         List<BlockPatch> island = List.of(
                 new BlockPatch(BlockPatch.PLACE, 0, 5, 0, "minecraft:oak_stairs"),
@@ -235,6 +269,20 @@ class RoofFoundationEntryGate02421Test {
         var report = RoofVoxelQuality.inspectRoof(slope, support, "shed", support, 0);
         assertEquals(0, report.detachedClusters(),
                 "stepped slope reachable from support plane must stay attached");
+    }
+
+    @Test
+    void a3_overhungEave_seedsOutsideHostSupportXz() {
+        // Cone/pyramid eaves sit outside the host top; host columns jump above the plane.
+        List<BlockPatch> overhung = List.of(
+                new BlockPatch(BlockPatch.PLACE, -2, 0, 0, "minecraft:gold_block"), // eave outside host
+                new BlockPatch(BlockPatch.PLACE, -1, 1, 0, "minecraft:gold_block"),
+                new BlockPatch(BlockPatch.PLACE, 0, 2, 0, "minecraft:gold_block")   // over host
+        );
+        Set<Long> support = Set.of(MassBooleanComposition.pack2(0, 0));
+        var report = RoofVoxelQuality.inspectRoof(overhung, support, "cone", support, 0);
+        assertEquals(0, report.detachedClusters(),
+                "overhung eave in the support plane band must anchor the slope");
     }
 
     @Test

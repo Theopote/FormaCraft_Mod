@@ -179,9 +179,14 @@ public final class RoofCoordinateContract {
         return false;
     }
 
-    /** Elevation match: roof host-local Y equals region attach / top solid. */
+    /**
+     * Elevation match: roof host-local Y equals region top solid, or one above it.
+     * Authored plans seat eaves on the solid ({@code elev}) or on the plane above
+     * a thin deck ({@code elev+1}); both are geometrically valid attachment.
+     */
     public static boolean elevationMatches(int roofHostLocalY, RoofExposedSurface.Region r) {
         if (r == null) return false;
-        return roofHostLocalY == r.elevationY() || roofHostLocalY == r.attachBaseY();
+        int elev = r.attachBaseY();
+        return roofHostLocalY == elev || roofHostLocalY == elev + 1;
     }
 }
