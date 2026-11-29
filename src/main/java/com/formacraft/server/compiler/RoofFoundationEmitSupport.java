@@ -64,6 +64,14 @@ final class RoofFoundationEmitSupport {
             }
         }
 
+        // Flat roofs stay on FlatRoofAttachmentRepair / CoverageValidator / RepairGuard.
+        // Whole-host TopCells bind+inject rewrites pose/mask and breaks multi-part hosts
+        // (ziggurat / tower → E_FLAT_ROOF_HOST_COVERAGE). Pitched foundation types still bind.
+        String roofType = ComponentPlanTypes.getParamString(roof.params(), "roof_type", "roofType");
+        if (roofType != null && "flat".equalsIgnoreCase(roofType.trim())) {
+            return BindResult.skip();
+        }
+
         String host = RoofHostBinding.hostIdOf(roof);
         if (host.isEmpty()) {
             // Satellite roof without host — leave legacy RoofGenerator path.
