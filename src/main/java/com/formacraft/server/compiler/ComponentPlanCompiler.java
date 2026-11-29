@@ -645,6 +645,11 @@ public final class ComponentPlanCompiler {
             FloorAccessAudit.inspect(body, offset, result, circulation).ifPresent(audit ->
                     FormacraftMod.LOGGER.info("[FloorAccessAudit] stage=postprocess result={}", audit));
         }
+        // Hardening G: prefer occupancy final ownership after postprocess commits
+        // (PatchSemanticIndex scope is already closed).
+        if (patchOccupancy != null && !patchOccupancy.isEmpty()) {
+            ownershipSnapshot = patchOccupancy.toOwnershipMap();
+        }
         // Phase 02.4.1 A2/A3 — final spatial hard checks with writer ownership + CLEAR contract.
         var spatialGap = FinalSpatialValidator.validate(
                 result, voidSnapshot, ownershipSnapshot, requestedClearCells, authorizedClearCells);

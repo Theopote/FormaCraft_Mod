@@ -17,7 +17,35 @@ public final class ComponentFootprintMask {
     }
 
     public static ComponentFootprintMask from(SemanticComponent semantic, Map<String, Object> params, int width, int depth) {
+        ResolvedFootprint explicit = tryExplicitRoofMask(params, width, depth);
+        if (explicit != null) return new ComponentFootprintMask(explicit);
         return new ComponentFootprintMask(ResolvedFootprint.resolve(semantic, params, width, depth));
+    }
+
+    /** Roof foundation injects local pack2 occupancy via roof_region_mask / roof_opening_mask. */
+    @SuppressWarnings("unchecked")
+    private static ResolvedFootprint tryExplicitRoofMask(Map<String, Object> params, int width, int depth) {
+        if (params == null) return null;
+        Object raw = params.get("roof_region_mask");
+        if (!(raw instanceof java.util.Collection<?> col) || col.isEmpty()) return null;
+        java.util.LinkedHashSet<Long> mask = new java.util.LinkedHashSet<>();
+        for (Object o : col) {
+            if (o instanceof Number n) mask.add(n.longValue());
+            else if (o instanceof Map<?, ?> m) {
+                int x = ((Number) m.get("x")).intValue();
+                int z = ((Number) m.get("z")).intValue();
+                if (MassBooleanComposition.inPackRange2(x, z)) mask.add(MassBooleanComposition.pack2(x, z));
+            }
+        }
+        if (mask.isEmpty()) return null;
+        java.util.LinkedHashSet<Long> holes = new java.util.LinkedHashSet<>();
+        Object holeRaw = params.get("roof_opening_mask");
+        if (holeRaw instanceof java.util.Collection<?> hc) {
+            for (Object o : hc) {
+                if (o instanceof Number n) holes.add(n.longValue());
+            }
+        }
+        return ResolvedFootprint.fromExplicitMask(width, depth, mask, holes);
     }
 
     public ResolvedFootprint footprint() {

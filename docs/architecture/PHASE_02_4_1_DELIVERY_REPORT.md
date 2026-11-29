@@ -1,8 +1,8 @@
-# Phase 02.4.1 — Roof Geometry Foundation (delivery report)
+# Phase 02.4.1 — Roof Geometry Foundation + Hardening (delivery report)
 
-**Status:** implementation complete — **stop before Phase 02.4.2**  
+**Status:** Foundation Hardening complete — **stop before Phase 02.4.2**  
 **Date:** 2026-11-29  
-**Baseline:** `1d683cbb` (entry) / working tree closeout
+**Baseline:** working tree closeout after Tasks A–I
 
 ## Design authority
 
@@ -10,90 +10,85 @@
 |---------|-------|----------------|
 | Roof type / pitch / openings / sky policy | USER/AI | Design authority |
 | TopCells extraction, voxelization, void clip | Java | GEOMETRY / HARD_CONSTRAINT |
+| Bind+Contract before GenerationHub; pose inject | Java | GEOMETRY (preserve FlatRoof / slot Y) |
 | Patch semantic dual-index + plan-space shift | Java | GEOMETRY (wire format unchanged) |
 | FinalSpatialValidator → `Space.evaluate` | Java | HARD_CONSTRAINT |
 | CLEAR requested vs authorized conflict | Java | HARD_CONSTRAINT |
 | No new keyword routers / Golden Digest / parallel compiler | — | anti-rebound |
+| No `RequestIntentInjector` / `building_contract.py` growth | — | anti-rebound |
 
-## 1. Task A — Geometry consumer readiness gate
+## Hardening Tasks A–I (summary)
 
-| Item | Result |
+| Task | Result |
 |------|--------|
-| A1 Semantic authority | `PatchSemanticIndex` stages component-local roles; EmitPass uses `roleForCurrentWrite` (never prior ownership); final `Ownership` snapshot after commit; MassMain no longer queries plan-space voids pre-shift |
-| A2 Final authority | `FinalSpatialValidator` calls `Space.evaluate(writerId, hostId, role, op)` |
-| A3 CLEAR contract | `requestedClearCells` / `authorizedClearCells`; `E_PROTECTED_CLEAR_CONFLICT`; CLEAR REMOVE after occupancy + ownership |
-| A4 Budget / junction | Footprint-band pre-budget; slot-local boxes; re-read components per pair; plan-space `sharedFloorY`; REMOVE consumes `JunctionGrantIndex.CARVE` |
-| A5 G fixtures | G05/G08/G10–G12/G14 hardened; G17/G18 vertical/open-passage deferred to **02.5** |
+| A pack2 Region cells | `RoofExposedSurface` cells/boundary/holes = pack2; `toPlanKey` at void/PLACE boundaries |
+| B bind before generate | `RoofFoundationEmitSupport.bindBeforeGenerate` → contract → inject → GenerationHub |
+| C stable regions | `stableRegionId` + explicit `roof_region_id`; freeze per host via `HOST_TOPS` cache |
+| D sky policy | Exact OPEN_TO_SKY omit (XZ projection); ATRIUM ≠ auto open |
+| E type×outline | Matrix allows L for foundation types; unified ridge; 4-way shed; L-hip/hex preserved |
+| F quality | Host-attached floating, projection holes, typed symmetry, semantic materials |
+| G residuals | Slot-local `roleForCurrentWrite`; postprocess ownership refresh; SKIP_SLABS wallOmit |
+| H RF01–RF18 | `RoofGeometryFoundation0241Test` strict asserts (no nonEmpty-only roof checks) |
+| I delivery | This report + regression evidence below |
 
-## 2. Task B — Existing roof audit (call chain)
+### Inject pose contract (closeout fix)
 
-Primary LlmPlan path:
+- Authored / `FlatRoofAttachmentRepair` Y is **slot-adjusted**; domain `attachBaseY()` is **host-local**.
+- `injectParams` preserves existing `relativePosition.y()` (and realigned XZ); does not treat auto-written `roof_region_id` as an explicit mask trigger.
+- Regression caught by `StackedTowerFullCompileEnvelopeTest` / `SteppedRoofAttachmentTest` (expected plan Y vs domain-local clobber).
 
-1. `ComponentPlanCompiler` → satellites / explicit `ROOF`
-2. `FlatRoofAttachmentRepair` / `FlatRoofCoverageValidator` / `FlatRoofRepairGuard`
-3. `ComponentEmitPass` → `RoofGenerator` (+ `RoofTypeKind` / `RoofPitchGeometry` / `StyleRoofGeometry` / footprint mask)
-4. Audits: `RoofShapeAudit`, `RoofSeamAudit`, `RoofSurfaceContinuityAudit`
-5. Legacy: `HouseRoofGenerator`, `ChineseHallRoofGenerator`, boolean `RoofPlateGenerator` / `RoofRidgeGeneratorV3`
+### G11 stair fixture
 
-**Reuse:** `RoofGenerator` + catalog/pitch for foundation types.  
-**New:** `RoofExposedSurface`, `RoofGeometryContract`, `RoofHostBinding`, `RoofVoxelQuality` — no parallel RoofSpec DTO.
+- `STAIR_SYSTEM` `from`/`to` are component-local to `relativePosition` (same contract as `ExteriorCirculationValidatorTest`).
+- Fixture corrected to avoid host-absolute double offset so treads land in the RESERVE shaft.
 
-## 3. Roof generation authority call chain
+## Roof generation authority call chain
 
 ```
 BuildingGeometryContext (frozen domain)
-  → RoofExposedSurface.TopCells(y)=Dy\D{y+1}
+  → RoofExposedSurface.TopCells(y)=Dy\D{y+1}  (pack2 cells)
   → DesignUse (terrace vs main) — USER/AI
   → RoofGeometryContract.resolve(ROOF params)
+  → RoofFoundationEmitSupport.bind + inject (preserve slot Y / realigned XZ)
   → RoofGenerator voxelize
   → ProtectedVoidIndex / RoofHostBinding omit OPEN_TO_SKY
   → FinalSpatialValidator
 ```
 
-## 4. Exposed top surface contract
-
-`TopCells(y) = footprintAt(y) \ footprintAt(y+1)`; connected regions keep host id, elevation, outer boundary, inner holes, protected opening space ids. Design use defaults to `UNASSIGNED` (never auto-roof terraces).
-
-## 5. Foundation type support matrix
+## Foundation type support matrix
 
 | Type | Status |
 |------|--------|
-| Flat / Shed / Gable / Hip / Pyramid / Gambrel|Mansard | Foundation set — rectilinear preferred; irregular → `E_ROOF_FOOTPRINT_UNSUPPORTED` (flat exempt) |
+| Flat / Shed / Gable / Hip / Pyramid / Gambrel\|Mansard | Foundation set — rectilinear preferred; L allowed; irregular → `E_ROOF_FOOTPRINT_UNSUPPORTED` (flat exempt) |
 | Xieshan / Wudian / multi-ridge | Deferred to 02.4.3+ (`E_ROOF_TYPE_UNSUPPORTED`) |
 
-## 6. RF01–RF18
+## Performance baselines (numeric counters)
 
-`RoofGeometryFoundation0241Test` — PASS (unit extract + CPC samples).
-
-## 7. Voxel quality
-
-`RoofVoxelQuality.inspect` — floating/hole/symmetry/material-role diagnostics for fixtures (RF07).
-
-## 8. Performance baseline
-
-| Counter | Source |
-|---------|--------|
-| domain resolve / CSG compose | `BuildingGeometryContext.Stats` |
-| protect queries / snapshot creates | `ProtectedVoidIndex.Stats` |
-| roof surface extractions / region count | `RoofExposedSurface.Stats` |
+| Counter | Source | Closeout evidence |
+|---------|--------|-------------------|
+| domain resolve / CSG compose | `BuildingGeometryContext.Stats` | roof extract uses cached domain — no full re-compose |
+| protect queries / snapshot creates | `ProtectedVoidIndex.Stats` | `protectQueryDoesNotSnapshotPerCell`: ≥500 queries, **0** extra snapshots; +1 on explicit `snapshot()` |
+| roof surface extractions / region count | `RoofExposedSurface.Stats` | ThreadLocal counters; extract increments per host top pass |
 
 Rule: roof extract uses cached domain — no full re-compose of frozen geometry.
 
-## 9. CI / tests run this closeout
+## CI / tests run this closeout
 
 | Suite | Result |
 |-------|--------|
 | `RoofGeometryFoundation0241Test` | PASS |
-| `IntegratedBuildingGeometry0235Test` | PASS (with A5 harden) |
-| `RoofReadiness0235Test` | PASS |
-| Void / Junction / FlatRoof filters + 0235 negatives | PASS |
-| Full `eval.ci_gate --quick` | Not re-blocked in this session (remote CI was green at baseline; local pydantic env may vary) |
+| `IntegratedBuildingGeometry0235Test` (incl. g11) | PASS |
+| `StackedTowerFullCompileEnvelopeTest` | PASS |
+| `SteppedRoofAttachmentTest` | PASS |
+| `Live0058RegressionTest` / `Live1027RegressionTest` | PASS |
+| Compiler `*Roof*` / `*Void*` / `*Junction*` batch | PASS |
+| Full `eval.ci_gate --quick` | Diversity gates PASS; blocked locally on `ModuleNotFoundError: pydantic` in assembly_repair step (env) |
 
-## 10. Capability boundaries → later phases
+## Capability boundaries → later phases
 
 - 02.4.2: roof junctions, valleys, hips between masses  
 - 02.4.3: traditional multi-ridge roofs  
 - 02.4.4: dormers / complex openings  
-- 02.5: G17 vertical stack, G18 open_connection compounds  
+- 02.5: G17 vertical stack compounds (as previously deferred), G18 open_connection compounds  
 
 **Verdict:** PASS — stop for Phase 02.4.2.

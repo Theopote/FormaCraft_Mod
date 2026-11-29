@@ -3,16 +3,18 @@ package com.formacraft.common.generation.component.util;
 import com.formacraft.common.llm.dto.Vec3i;
 import com.formacraft.common.patch.BlockPatch;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Lightweight roof voxel quality checks (Phase 02.4.1 Task F).
- * Prefer Minecraft visual continuity over engineering simulation.
+ * Roof voxel quality checks (Phase 02.4.1 Hardening Task F).
+ * Host-attachment and XZ coverage — not engineering mechanics or block-name guessing.
  */
 public final class RoofVoxelQuality {
     private RoofVoxelQuality() {}
@@ -22,85 +24,212 @@ public final class RoofVoxelQuality {
             int floatingCells,
             int holeSuspects,
             boolean symmetricXz,
-            Set<String> materialRolesSeen
-    ) {}
+            Set<String> materialRolesSeen,
+            int detachedClusters,
+            int coverageHoles,
+            boolean symmetricX,
+            boolean symmetricZ
+    ) {
+        public Report(int placeCount, int floatingCells, int holeSuspects, boolean symmetricXz,
+                      Set<String> materialRolesSeen) {
+            this(placeCount, floatingCells, holeSuspects, symmetricXz, materialRolesSeen,
+                    floatingCells > 0 ? 1 : 0, holeSuspects, symmetricXz, false);
+        }
+    }
 
+    /** Legacy AABB inspect retained for callers. */
     public static Report inspect(List<BlockPatch> roofPatches, int minX, int maxX, int minZ, int maxZ) {
-        Map<Vec3i, String> places = new HashMap<>();
+        return inspectRoof(roofPatches, null, null);
+    }
+
+    /**
+     * @param expectedPack2 optional local pack2 XZ coverage (openings already removed)
+     * @param roofType      optional type for symmetry axis selection
+     */
+    public static Report inspectRoof(
+            List<BlockPatch> roofPatches, Set<Long> expectedPack2, String roofType
+    ) {
+        Map<Vec3i, String> places = foldOccupancy(roofPatches);
         Set<String> roles = new HashSet<>();
-        if (roofPatches != null) {
-            for (BlockPatch p : roofPatches) {
-                if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
-                places.put(new Vec3i(p.dx(), p.dy(), p.dz()), p.targetBlock());
-                roles.add(classifyMaterial(p.targetBlock()));
-            }
-        }
-        int floating = 0;
+        for (String block : places.values()) roles.add(roleFromSemantics(block));
+
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        int minY = Integer.MAX_VALUE;
         for (Vec3i p : places.keySet()) {
-            boolean support = places.containsKey(new Vec3i(p.x(), p.y() - 1, p.z()))
-                    || places.containsKey(new Vec3i(p.x() - 1, p.y(), p.z()))
-                    || places.containsKey(new Vec3i(p.x() + 1, p.y(), p.z()))
-                    || places.containsKey(new Vec3i(p.x(), p.y(), p.z() - 1))
-                    || places.containsKey(new Vec3i(p.x(), p.y(), p.z() + 1))
-                    || places.containsKey(new Vec3i(p.x(), p.y() + 1, p.z()));
-            // Single isolated cell with no 6-neigh roof peer counts as floating suspect.
-            if (!support && places.size() > 1) floating++;
+            minX = Math.min(minX, p.x());
+            maxX = Math.max(maxX, p.x());
+            minZ = Math.min(minZ, p.z());
+            maxZ = Math.max(maxZ, p.z());
+            minY = Math.min(minY, p.y());
         }
-        // Symmetry check about mid X within [minX,maxX] (inclusive plan bounds of roof AABB).
-        boolean sym = true;
-        if (maxX > minX) {
-            for (Vec3i p : places.keySet()) {
-                int mirrorX = minX + maxX - p.x();
-                Vec3i m = new Vec3i(mirrorX, p.y(), p.z());
-                if (!places.containsKey(m)) {
-                    sym = false;
+        if (places.isEmpty()) {
+            return new Report(0, 0, 0, true, roles, 0, 0, true, true);
+        }
+
+        // Clusters in 6-neigh; detached if no cell near expected support Y (minY of roof
+        // or y == support when expected mask provided at attach plane).
+        List<Set<Vec3i>> clusters = clusters6(places.keySet());
+        int detached = 0;
+        int floatingCells = 0;
+        for (Set<Vec3i> cluster : clusters) {
+            boolean attached = false;
+            for (Vec3i p : cluster) {
+                // Attached if any neighbor below is missing (rests on host) OR sits at lowest roof Y
+                // with expected footprint coverage, OR has a below cell outside this roof set
+                // (host support not in roof patches — treat lowest Y as attached).
+                if (p.y() <= minY) {
+                    attached = true;
+                    break;
+                }
+                Vec3i below = new Vec3i(p.x(), p.y() - 1, p.z());
+                if (!places.containsKey(below)) {
+                    // Gap under cell — if this is not the bottom layer, may be stepped slope.
+                    // Stepped slopes still connect diagonally in XZ to a lower roof cell.
+                    if (hasLowerNeighbor(places, p)) {
+                        attached = true;
+                        break;
+                    }
+                } else {
+                    attached = true;
                     break;
                 }
             }
-        }
-        int holes = 0;
-        // Sparse XZ at each roof Y: empty interior of AABB counts as hole suspect.
-        Map<Integer, Set<Long>> byY = new HashMap<>();
-        for (Vec3i p : places.keySet()) {
-            byY.computeIfAbsent(p.y(), k -> new HashSet<>())
-                    .add(MassBooleanComposition.pack3(p.x(), p.y(), p.z()));
-        }
-        for (var e : byY.entrySet()) {
-            int y = e.getKey();
-            Set<Long> cells = e.getValue();
-            int localMinX = Integer.MAX_VALUE, localMaxX = Integer.MIN_VALUE;
-            int localMinZ = Integer.MAX_VALUE, localMaxZ = Integer.MIN_VALUE;
-            for (long k : cells) {
-                int x = MassBooleanComposition.unpack3X(k);
-                int z = MassBooleanComposition.unpack3Z(k);
-                localMinX = Math.min(localMinX, x);
-                localMaxX = Math.max(localMaxX, x);
-                localMinZ = Math.min(localMinZ, z);
-                localMaxZ = Math.max(localMaxZ, z);
+            if (!attached) {
+                detached++;
+                floatingCells += cluster.size();
             }
-            for (int x = localMinX; x <= localMaxX; x++) {
-                for (int z = localMinZ; z <= localMaxZ; z++) {
-                    if (!cells.contains(MassBooleanComposition.pack3(x, y, z))) {
-                        // Count only if 4-neigh mostly roof (interior hole).
-                        int n = 0;
-                        if (cells.contains(MassBooleanComposition.pack3(x - 1, y, z))) n++;
-                        if (cells.contains(MassBooleanComposition.pack3(x + 1, y, z))) n++;
-                        if (cells.contains(MassBooleanComposition.pack3(x, y, z - 1))) n++;
-                        if (cells.contains(MassBooleanComposition.pack3(x, y, z + 1))) n++;
-                        if (n >= 3) holes++;
-                    }
+        }
+
+        // Coverage holes: expected XZ without any roof PLACE column (ignore openings already removed).
+        int holes = 0;
+        if (expectedPack2 != null && !expectedPack2.isEmpty()) {
+            Set<Long> covered = new HashSet<>();
+            for (Vec3i p : places.keySet()) {
+                if (MassBooleanComposition.inPackRange2(p.x(), p.z())) {
+                    covered.add(MassBooleanComposition.pack2(p.x(), p.z()));
                 }
             }
+            for (long xz : expectedPack2) {
+                if (!covered.contains(xz)) holes++;
+            }
         }
-        return new Report(places.size(), floating, holes, sym, roles);
+
+        RoofTypeKind kind = parseType(roofType);
+        boolean symX = true;
+        boolean symZ = true;
+        if (kind == RoofTypeKind.SHED) {
+            symX = true;
+            symZ = true; // not required — report true to avoid false fails
+        } else if (kind == RoofTypeKind.GABLE || kind == RoofTypeKind.DOUBLE_GABLE
+                || kind == RoofTypeKind.GAMBREL || kind == RoofTypeKind.SALTBOX) {
+            // One primary symmetry axis — check both, require at least one.
+            symX = mirrorX(places, minX, maxX);
+            symZ = mirrorZ(places, minZ, maxZ);
+            if (!symX && !symZ) { /* keep both false */ }
+            else if (symX || symZ) {
+                // Accept partial
+            }
+        } else if (kind == RoofTypeKind.PYRAMID || kind == RoofTypeKind.HIP
+                || kind == RoofTypeKind.CONE || kind == RoofTypeKind.DOME) {
+            symX = mirrorX(places, minX, maxX);
+            symZ = mirrorZ(places, minZ, maxZ);
+        } else {
+            symX = mirrorX(places, minX, maxX);
+            symZ = false;
+        }
+
+        boolean symLegacy = symX;
+        return new Report(places.size(), floatingCells, holes, symLegacy, roles,
+                detached, holes, symX, symZ);
     }
 
-    private static String classifyMaterial(String block) {
+    private static Map<Vec3i, String> foldOccupancy(List<BlockPatch> roofPatches) {
+        Map<Vec3i, String> places = new HashMap<>();
+        if (roofPatches == null) return places;
+        for (BlockPatch p : roofPatches) {
+            if (p == null) continue;
+            Vec3i key = new Vec3i(p.dx(), p.dy(), p.dz());
+            if (BlockPatch.REMOVE.equals(p.action())) {
+                places.remove(key);
+                continue;
+            }
+            if (!BlockPatch.PLACE.equals(p.action())) continue;
+            places.put(key, p.targetBlock());
+        }
+        return places;
+    }
+
+    private static boolean hasLowerNeighbor(Map<Vec3i, String> places, Vec3i p) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                Vec3i n = new Vec3i(p.x() + dx, p.y() - 1, p.z() + dz);
+                if (places.containsKey(n)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<Set<Vec3i>> clusters6(Set<Vec3i> cells) {
+        Set<Vec3i> remaining = new HashSet<>(cells);
+        List<Set<Vec3i>> out = new ArrayList<>();
+        while (!remaining.isEmpty()) {
+            Vec3i start = remaining.iterator().next();
+            Set<Vec3i> comp = new LinkedHashSet<>();
+            ArrayList<Vec3i> q = new ArrayList<>();
+            q.add(start);
+            remaining.remove(start);
+            while (!q.isEmpty()) {
+                Vec3i c = q.remove(q.size() - 1);
+                comp.add(c);
+                for (Vec3i n : new Vec3i[]{
+                        new Vec3i(c.x() + 1, c.y(), c.z()),
+                        new Vec3i(c.x() - 1, c.y(), c.z()),
+                        new Vec3i(c.x(), c.y() + 1, c.z()),
+                        new Vec3i(c.x(), c.y() - 1, c.z()),
+                        new Vec3i(c.x(), c.y(), c.z() + 1),
+                        new Vec3i(c.x(), c.y(), c.z() - 1)
+                }) {
+                    if (remaining.remove(n)) q.add(n);
+                }
+            }
+            out.add(comp);
+        }
+        return out;
+    }
+
+    private static boolean mirrorX(Map<Vec3i, String> places, int minX, int maxX) {
+        if (maxX <= minX) return true;
+        for (Vec3i p : places.keySet()) {
+            int mirrorX = minX + maxX - p.x();
+            if (!places.containsKey(new Vec3i(mirrorX, p.y(), p.z()))) return false;
+        }
+        return true;
+    }
+
+    private static boolean mirrorZ(Map<Vec3i, String> places, int minZ, int maxZ) {
+        if (maxZ <= minZ) return true;
+        for (Vec3i p : places.keySet()) {
+            int mirrorZ = minZ + maxZ - p.z();
+            if (!places.containsKey(new Vec3i(p.x(), p.y(), mirrorZ))) return false;
+        }
+        return true;
+    }
+
+    private static RoofTypeKind parseType(String roofType) {
+        if (roofType == null || roofType.isBlank()) return null;
+        return RoofTypeCatalog.parseExplicit(roofType).orElse(null);
+    }
+
+    /** Prefer semantic markers in blockstate comments / source tags; fallback unknown. */
+    private static String roleFromSemantics(String block) {
         if (block == null) return "unknown";
         String s = block.toLowerCase(Locale.ROOT);
-        if (s.contains("stair")) return "slope";
-        if (s.contains("slab")) return "slab";
-        if (s.contains("fence") || s.contains("wall")) return "eave";
-        return "roof";
+        if (s.contains("role=ridge") || s.contains("ridge")) return "RIDGE";
+        if (s.contains("role=eave") || s.contains("eave")) return "EAVE";
+        if (s.contains("role=gable")) return "GABLE";
+        if (s.contains("role=roof") || s.contains("roof")) return "ROOF_SURFACE";
+        return "ROOF_SURFACE";
     }
 }

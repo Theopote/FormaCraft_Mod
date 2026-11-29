@@ -310,6 +310,29 @@ public final class MassBooleanComposition {
         return out.isEmpty() ? Set.of() : Set.copyOf(out);
     }
 
+    /**
+     * Host-local cells where WALL PLACE must be omitted (PROTECT/CLEAR/RESERVE).
+     * Excludes {@link ProtectedVoidIndex.Policy#SKIP_SLABS} — those only deny floors.
+     */
+    public static Set<Long> wallOmitVoidKeys(Component component) {
+        if (component == null || component.params() == null) return Set.of();
+        Set<Long> out = new LinkedHashSet<>();
+        Object wallCells = component.params().get("compiler_wall_omit_void_cells");
+        if (wallCells instanceof List<?> packed) {
+            for (Object o : packed) {
+                if (o instanceof Number n) out.add(n.longValue());
+            }
+            if (!out.isEmpty()) return Set.copyOf(out);
+        }
+        // Legacy authored protected_voids still deny walls; SKIP_SLABS-only compiler stamps do not.
+        Object policy = component.params().get("compiler_protected_void_policy");
+        if (policy != null && "SKIP_SLABS".equalsIgnoreCase(String.valueOf(policy).trim())) {
+            // Floor-only omit set — walls use empty.
+            return Set.of();
+        }
+        return protectedVoidKeys(component);
+    }
+
     private static int intFrom(Object raw, int fallback) {
         if (raw instanceof Number n) return n.intValue();
         if (raw == null) return fallback;

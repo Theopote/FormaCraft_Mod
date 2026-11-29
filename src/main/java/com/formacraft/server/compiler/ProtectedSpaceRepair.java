@@ -215,6 +215,7 @@ final class ProtectedSpaceRepair {
             boolean local = false;
             for (String key : List.of(
                     "compiler_protected_void_cells",
+                    "compiler_wall_omit_void_cells",
                     "compiler_protected_void_kind",
                     "compiler_protected_void_policy",
                     "compiler_clear_cells"
@@ -323,6 +324,17 @@ final class ProtectedSpaceRepair {
         p.put("compiler_protected_void_cells", new ArrayList<>(hostLocal));
         p.put("compiler_protected_void_kind", kind.name());
         p.put("compiler_protected_void_policy", policy.name());
+        // Walls must not be omitted for SKIP_SLABS (floors only). Track wall-deny cells separately.
+        if (policy != ProtectedVoidIndex.Policy.SKIP_SLABS) {
+            Set<Long> wallOmit = new LinkedHashSet<>(hostLocal);
+            Object prevWall = p.get("compiler_wall_omit_void_cells");
+            if (prevWall instanceof List<?> list) {
+                for (Object o : list) {
+                    if (o instanceof Number n) wallOmit.add(n.longValue());
+                }
+            }
+            p.put("compiler_wall_omit_void_cells", new ArrayList<>(wallOmit));
+        }
         if (policy == ProtectedVoidIndex.Policy.CLEAR_AND_PROTECT) {
             Set<Long> clear = new LinkedHashSet<>(planCells);
             Object prevClear = p.get("compiler_clear_cells");

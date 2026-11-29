@@ -405,6 +405,8 @@ public class MassMainGenerator implements ComponentGenerator {
                 }
             }
             Set<Long> protectedVoids = MassBooleanComposition.protectedVoidKeys(c);
+            // SKIP_SLABS must not drop walls — only PROTECT/CLEAR/RESERVE wall-omit keys.
+            Set<Long> wallOmitVoids = MassBooleanComposition.wallOmitVoidKeys(c);
 
             // Floors before walls so perimeter walls win at slab Y (same cell).
             if (!emitSolid) {
@@ -436,11 +438,10 @@ public class MassMainGenerator implements ComponentGenerator {
                         ? MassBooleanComposition.pack3(v.x(), v.y(), v.z()) : Long.MIN_VALUE;
                 if (!junctionOmit.isEmpty() && junctionOmit.contains(worldKey)) continue;
                 if (!junctionCarve.isEmpty() && junctionCarve.contains(worldKey)) continue;
-                // Policy-aware when index active; else honor host-local protected_voids stamps.
-                // Void deny is plan-space — EmitPass clips after slot shift (02.4.1 A1).
-                // Host-local protected_void stamps still apply before patches leave the generator.
-                if (localKey != Long.MIN_VALUE && !protectedVoids.isEmpty()
-                        && protectedVoids.contains(localKey)) {
+                // Host-local wall omit excludes SKIP_SLABS (floors only). Plan-space PROTECT
+                // is still clipped in EmitPass after slot shift (02.4.1 A1 / Hardening G).
+                if (localKey != Long.MIN_VALUE && !wallOmitVoids.isEmpty()
+                        && wallOmitVoids.contains(localKey)) {
                     continue;
                 }
                 GeneratedSurfaceCapture.Role role = shellSurfaceRole(carveVoidKeys, v.x(), v.y(), v.z());

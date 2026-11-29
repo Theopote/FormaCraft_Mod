@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -333,14 +334,16 @@ class IntegratedBuildingGeometry0235Test {
         stairP.put("anchor_mode", "min_corner");
         stairP.put("width", 2);
         stairP.put("landing_length", 1);
-        stairP.put("from", Map.of("x", 2, "y", 0, "z", 2));
-        stairP.put("to", Map.of("x", 2, "y", 4, "z", 7));
+        // from/to are local to relativePosition (not host-absolute — avoid double offset).
+        // Pose (2,0,2) + local (1,0,0)→(1,4,5) centers width-2 flight in reserve x/z [2,4].
+        stairP.put("from", Map.of("x", 1, "y", 0, "z", 0));
+        stairP.put("to", Map.of("x", 1, "y", 4, "z", 5));
         Component stair = new Component("STAIR_SYSTEM", "main", new Vec3i(2, 0, 2),
-                new Dimensions(3, 6, 5), List.of(), stairP);
+                new Dimensions(3, 6, 6), List.of(), stairP);
         Map<Vec3i, String> b = blocksOk(planWithMeta(meta, host, stair));
         // Require an actual stairs block id inside the reserved shaft (not wall brick / floor plank).
         boolean stairBlock = b.entrySet().stream().anyMatch(e -> {
-            if (e.getValue() == null || !e.getValue().contains("stair")) return false;
+            if (e.getValue() == null || !e.getValue().toLowerCase(Locale.ROOT).contains("stair")) return false;
             Vec3i p = e.getKey();
             return p.x() >= 2 && p.x() <= 4 && p.z() >= 2 && p.z() <= 4;
         });

@@ -340,6 +340,42 @@ public final class PatchOccupancyIndex {
         return pos == null ? null : places.get(pos);
     }
 
+    /**
+     * Final occupancy as PatchSemanticIndex ownership for FinalSpatialValidator
+     * (postprocess-aware — preferred over a pre-postprocess semantic snapshot).
+     */
+    public Map<Long, com.formacraft.common.generation.component.util.PatchSemanticIndex.Ownership>
+    toOwnershipMap() {
+        Map<Long, com.formacraft.common.generation.component.util.PatchSemanticIndex.Ownership> out =
+                new HashMap<>();
+        for (var e : places.entrySet()) {
+            BlockPos pos = e.getKey();
+            PlaceRecord rec = e.getValue();
+            if (pos == null || rec == null) continue;
+            if (!MassBooleanComposition.inPackRange3(pos.getX(), pos.getY(), pos.getZ())) continue;
+            long key = MassBooleanComposition.pack3(pos.getX(), pos.getY(), pos.getZ());
+            Component owner = rec.owner();
+            String writerId = "";
+            String hostId = "";
+            String type = rec.writerType() == null ? "" : rec.writerType();
+            if (owner != null && owner.params() != null) {
+                Object id = owner.params().get("component_id");
+                if (id == null) id = owner.params().get("componentId");
+                writerId = id == null ? "" : String.valueOf(id).trim();
+                Object host = owner.params().get("host_id");
+                if (host == null) host = owner.params().get("hostId");
+                hostId = host == null ? writerId : String.valueOf(host).trim();
+            }
+            if (writerId.isEmpty()) writerId = type;
+            var role = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                    .parseSemanticRole(type);
+            out.put(key, new com.formacraft.common.generation.component.util.PatchSemanticIndex.Ownership(
+                    writerId, hostId, role,
+                    com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.PLACE));
+        }
+        return out;
+    }
+
     public boolean isEmpty() {
         return places.isEmpty() && removes.isEmpty();
     }
@@ -456,8 +492,12 @@ public final class PatchOccupancyIndex {
                         || writer.params().get("host_id") == null
                         ? writerId : String.valueOf(writer.params().get("host_id")).trim();
                 if (hostId.isBlank()) hostId = writerId;
+                // Staged roles are component-local (pre-slot); match EmitPass roleForCurrentWrite.
+                int lx = pos.getX() - offset.getX();
+                int ly = pos.getY() - offset.getY();
+                int lz = pos.getZ() - offset.getZ();
                 var role = com.formacraft.common.generation.component.util.PatchSemanticIndex
-                        .getOrDefault(planKey,
+                        .roleForCurrentWrite(lx, ly, lz,
                                 com.formacraft.common.generation.component.util.ProtectedVoidIndex
                                         .parseSemanticRole(type));
                 if (com.formacraft.common.generation.component.util.ProtectedVoidIndex

@@ -139,6 +139,7 @@ final class ComponentEmitPass {
         var surfaceLedger = new SurfaceOwnershipLedger();
         var patchOccupancy = new PatchOccupancyIndex();
         var dormerSupport = new RoofHostedDormerSupport();
+        RoofFoundationEmitSupport.clearHostCache();
         // Known roofs start without support; disabled/empty emission must not silently pass.
         for (Component candidate : ordered) if (candidate != null) dormerSupport.record(candidate, List.of());
         for (Component authored : ordered) {
@@ -156,26 +157,48 @@ final class ComponentEmitPass {
                 AssemblyCompileDiagnostics.set(dormerGap.get());
                 return patchOccupancy;
             }
-            Component c = dormerSupport.extendToRoof(authored, slot.anchor());
-            String slotKey = ComponentPlanTypes.slotKey(c);
+            Component baseComponent = dormerSupport.extendToRoof(authored, slot.anchor());
+            String slotKey = ComponentPlanTypes.slotKey(baseComponent);
 
             // Prefer host-local style_profile (e.g. preserved stadium) over plan-level residential rewrite.
-            String styleProfile = resolveComponentStyleProfile(plan, c);
+            String styleProfile = resolveComponentStyleProfile(plan, baseComponent);
             com.formacraft.common.llm.dto.StyleAttributes styleAttributes = plan.styleAttributes();
             com.formacraft.common.genome.BuildingGenome genome = plan.genome();
-            SemanticComponent semantic = new SemanticComponent(
-                    c.componentType(),
+            SemanticComponent baseSemantic = new SemanticComponent(
+                    baseComponent.componentType(),
                     slot,
-                    c,
+                    baseComponent,
                     styleProfile,
                     styleAttributes,
                     genome
             );
 
+            // Phase 02.4.1 hardening: bind roof region + contract before RoofGenerator.
+            Set<Long> roofOmitPack2 = Set.of();
+            Set<Long> roofExpectedPack2 = null;
+            SemanticComponent emitSemantic = baseSemantic;
+            Component component = baseComponent;
+            if (ComponentPlanTypes.isRoofType(normalizedType)) {
+                var bind = RoofFoundationEmitSupport.bindBeforeGenerate(baseSemantic, components);
+                if (bind.hasGap()) {
+                    AssemblyCompileDiagnostics.set(bind.gap());
+                    return patchOccupancy;
+                }
+                if (bind.bound()) {
+                    emitSemantic = bind.semantic();
+                    component = emitSemantic.source();
+                    roofOmitPack2 = bind.omitPack2();
+                    roofExpectedPack2 = bind.localExpectedMask();
+                }
+            }
+            // Effectively final for lambdas in this iteration.
+            final Component c = component;
+            final SemanticComponent semantic = emitSemantic;
+
             List<BlockPatch> patches;
             var componentFlights = new ArrayList<AssemblyCirculationConstraints.Flight>();
             try (var capture = AssemblyCirculationConstraints.captureTo(componentFlights::addAll);
-                 var materials = com.formacraft.common.palette.component.PaletteSelectionScope.open(plan, c)) {
+                 var materials = com.formacraft.common.palette.component.PaletteSelectionScope.open(plan, component)) {
                 var roofAttachment = FlatRoofCoverageValidator.attachmentMismatch(semantic, components, slotMap, ComponentPlanCompiler.defaultSlot(plan));
                 if (roofAttachment.isPresent()) {
                     var attachment = roofAttachment.get();
@@ -363,6 +386,20 @@ final class ComponentEmitPass {
                         }
                     }
                     logComponentPatchCount(normalizedType, c, patches.size());
+                    // Clip OPEN_TO_SKY in component-local space (matches roof_opening_mask).
+                    if (ComponentPlanTypes.isRoofType(normalizedType)) {
+                        var roofLocal = new ArrayList<>(patches);
+                        if (!roofOmitPack2.isEmpty()) {
+                            RoofFoundationEmitSupport.clipOpenSky(c, roofLocal, roofOmitPack2);
+                        }
+                        var qualityGap = RoofFoundationEmitSupport.validateQuality(
+                                c, roofLocal, roofExpectedPack2);
+                        if (qualityGap.isPresent()) {
+                            AssemblyCompileDiagnostics.set(qualityGap.get());
+                            return patchOccupancy;
+                        }
+                        patches = roofLocal;
+                    }
                     com.formacraft.common.llm.dto.Vec3i slotAnchor = slot.anchor();
                     BlockPos flightOffset = slotAnchor == null ? BlockPos.ORIGIN : new BlockPos(slotAnchor.x(), slotAnchor.y(), slotAnchor.z());
                     var shiftedFlights = componentFlights.stream()
@@ -405,15 +442,9 @@ final class ComponentEmitPass {
                                     c.componentType(), ComponentPlanTypes.paramIdentity(c));
                         }
                     }
-                    if ("ROOF".equals(normalizedType)) {
-                        var roofFoundationGap = RoofFoundationEmitSupport.prepareAndClip(c, shiftedPatches);
-                        if (roofFoundationGap.isPresent()) {
-                            AssemblyCompileDiagnostics.set(roofFoundationGap.get());
-                            return patchOccupancy;
-                        }
+                    if (ComponentPlanTypes.isRoofType(normalizedType)) {
                         trimCollidingRoofOverhang(c, components, slotMap, flightOffset, patchOccupancy, shiftedPatches,
                                 flatRoofs);
-                        RoofFoundationEmitSupport.logVoxelQuality(c, shiftedPatches);
                     }
                     if ("MASS_SECONDARY".equals(normalizedType) && c.params() != null
                             && "plate".equalsIgnoreCase(String.valueOf(c.params().get("extrude_mode")))) {

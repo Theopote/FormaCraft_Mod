@@ -60,8 +60,16 @@ public final class RoofGeometryContract {
         if (host == null || host.isBlank()) {
             host = region == null ? "" : region.hostId();
         }
-        int baseY = region != null ? region.elevationY()
-                : ComponentParamParsers.intParam(params, 0, "roof_base_y", "roofBaseY", "base_y");
+        // Explicit roof_base_y wins; else seat on host top solid (FlatRoof attachment plane).
+        Integer explicitBase = ComponentParamParsers.intOrNull(params, "roof_base_y", "roofBaseY", "base_y");
+        int baseY;
+        if (explicitBase != null) {
+            baseY = explicitBase;
+        } else if (region != null) {
+            baseY = region.attachBaseY();
+        } else {
+            baseY = 0;
+        }
         int width = roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().width());
         int depth = roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().depth());
         int dimH = roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().height());
@@ -81,16 +89,16 @@ public final class RoofGeometryContract {
         String roofMat = ComponentParamParsers.stringOrNull(params, "roof_block", "roof", "material");
         String ridgeMat = ComponentParamParsers.stringOrNull(params, "ridge_block", "ridge_material");
         String eaveMat = ComponentParamParsers.stringOrNull(params, "eave_block", "eave_material");
-        Set<Long> openings = Set.of();
-        if (region != null && !region.protectedOpeningSpaceIds().isEmpty()) {
-            openings = !region.innerHoles().isEmpty()
-                    ? Set.copyOf(region.innerHoles())
-                    : Set.copyOf(region.cells());
-        }
+        // openingMask = real openings only (inner holes / omit set), never the whole region.
+        Set<Long> openings = region != null && !region.innerHoles().isEmpty()
+                ? Set.copyOf(region.innerHoles())
+                : Set.of();
         String support = ComponentParamParsers.stringOrNull(params, "support_interface", "support");
         String regionId = ComponentParamParsers.stringOrNull(params, "roof_region_id", "region_id");
         if (regionId == null || regionId.isBlank()) {
-            regionId = host + "#y" + baseY;
+            regionId = region != null && !region.regionId().isEmpty()
+                    ? region.regionId()
+                    : host + "#y" + (region == null ? baseY : region.elevationY());
         }
         return Optional.of(new Resolved(
                 kind, host, regionId, baseY, alongDepth, rise, overhang, thickness,
@@ -102,35 +110,50 @@ public final class RoofGeometryContract {
         ));
     }
 
-    /** Gap when a foundation type cannot execute on a non-rectilinear footprint. */
+    /**
+     * Gap when type×outline is unsupported. Preserves existing L-hip / L-mansard / hex pyramid.
+     * Traditional / specialty types outside the foundation set are not rejected here
+     * (they keep their existing RoofGenerator paths).
+     */
     public static Optional<CapabilityGap> unsupportedFootprintGap(
             RoofTypeKind type, boolean rectilinear
     ) {
-        if (!FOUNDATION_TYPES.contains(type)) {
-            return Optional.of(new CapabilityGap(
-                    "E_ROOF_TYPE_UNSUPPORTED",
-                    "roof type " + type + " is outside Phase 02.4.1 foundation set",
-                    "components[].params.roof_type",
-                    List.of("Use flat|shed|gable|hip|pyramid|gambrel", "Or wait for Phase 02.4.3+")
-            ));
+        return unsupportedFootprintGap(type, rectilinear ? OutlineClass.RECT : OutlineClass.IRREGULAR);
+    }
+
+    public static Optional<CapabilityGap> unsupportedFootprintGap(
+            RoofTypeKind type, OutlineClass outline
+    ) {
+        if (type == null) return Optional.empty();
+        OutlineClass o = outline == null ? OutlineClass.IRREGULAR : outline;
+        // Flat + any outline; L-shape uses existing RoofGenerator footprint-mask paths.
+        if (type == RoofTypeKind.FLAT || o == OutlineClass.RECT || o == OutlineClass.L_SHAPE) {
+            return Optional.empty();
         }
-        if (rectilinear || type == RoofTypeKind.FLAT) return Optional.empty();
+        if (o == OutlineClass.HEXAGON
+                && (type == RoofTypeKind.PYRAMID || type == RoofTypeKind.CONE || type == RoofTypeKind.HIP
+                || type == RoofTypeKind.DOME || type == RoofTypeKind.FLAT)) {
+            return Optional.empty();
+        }
+        // Specialty / traditional types keep existing generator paths.
+        if (!FOUNDATION_TYPES.contains(type)) return Optional.empty();
+        // True irregular without a specialty path → capability gap (not silent reshape).
         return Optional.of(new CapabilityGap(
                 "E_ROOF_FOOTPRINT_UNSUPPORTED",
-                "roof type " + type + " requires rectilinear top region; irregular footprint is a capability gap",
+                "roof type " + type + " does not support outline " + o,
                 "components[].params.roof_type|host footprint",
-                List.of("Use flat roof on irregular tops", "Or simplify host mass to a rectangle")
+                List.of("Use flat roof on irregular tops", "Or simplify host mass / use supported specialty path")
         ));
     }
 
+    /** {@code cells} must be pack2 XZ keys (see {@link RoofExposedSurface} encoding). */
     public static boolean isRectilinear(Set<Long> cells) {
         if (cells == null || cells.isEmpty()) return true;
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-        int y = MassBooleanComposition.unpack3Y(cells.iterator().next());
         for (long k : cells) {
-            int x = MassBooleanComposition.unpack3X(k);
-            int z = MassBooleanComposition.unpack3Z(k);
+            int x = MassBooleanComposition.unpackX(k);
+            int z = MassBooleanComposition.unpackZ(k);
             minX = Math.min(minX, x);
             maxX = Math.max(maxX, x);
             minZ = Math.min(minZ, z);
@@ -140,13 +163,75 @@ public final class RoofGeometryContract {
         if (cells.size() != expect) return false;
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
-                if (!cells.contains(MassBooleanComposition.pack3(x, y, z))) return false;
+                if (!cells.contains(MassBooleanComposition.pack2(x, z))) return false;
             }
         }
         return true;
     }
 
+    /** Outline class for type×footprint support matrix. */
+    public enum OutlineClass {
+        RECT,
+        L_SHAPE,
+        HEXAGON,
+        IRREGULAR
+    }
+
+    public static OutlineClass classifyOutline(Set<Long> pack2Cells) {
+        if (pack2Cells == null || pack2Cells.isEmpty()) return OutlineClass.RECT;
+        if (isRectilinear(pack2Cells)) return OutlineClass.RECT;
+        if (looksLikeL(pack2Cells)) return OutlineClass.L_SHAPE;
+        if (looksLikeRegularHex(pack2Cells)) return OutlineClass.HEXAGON;
+        return OutlineClass.IRREGULAR;
+    }
+
+    private static boolean looksLikeL(Set<Long> cells) {
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        for (long k : cells) {
+            minX = Math.min(minX, MassBooleanComposition.unpackX(k));
+            maxX = Math.max(maxX, MassBooleanComposition.unpackX(k));
+            minZ = Math.min(minZ, MassBooleanComposition.unpackZ(k));
+            maxZ = Math.max(maxZ, MassBooleanComposition.unpackZ(k));
+        }
+        int aabb = (maxX - minX + 1) * (maxZ - minZ + 1);
+        if (cells.size() >= aabb || cells.size() < aabb / 3) return false;
+        // Missing corner rectangle → L-like (single missing AABB quadrant majority).
+        int missing = aabb - cells.size();
+        return missing > 0 && missing < aabb / 2;
+    }
+
+    private static boolean looksLikeRegularHex(Set<Long> cells) {
+        // Coarse: near-circular occupancy with 6-ish extent equality; RoofGenerator hex path
+        // already validates; matrix only needs to avoid false IRREGULAR rejects.
+        if (cells.size() < 7) return false;
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        for (long k : cells) {
+            minX = Math.min(minX, MassBooleanComposition.unpackX(k));
+            maxX = Math.max(maxX, MassBooleanComposition.unpackX(k));
+            minZ = Math.min(minZ, MassBooleanComposition.unpackZ(k));
+            maxZ = Math.max(maxZ, MassBooleanComposition.unpackZ(k));
+        }
+        int w = maxX - minX + 1;
+        int d = maxZ - minZ + 1;
+        if (Math.abs(w - d) > 1) return false;
+        double fill = cells.size() / (double) (w * d);
+        return fill > 0.55 && fill < 0.95;
+    }
+
     private static boolean resolveRidgeAlongDepth(Map<String, Object> params, int width, int depth) {
+        // Align with RoofGenerator.resolveGableAlongDepth keys (ridge_axis / ridgeAxis).
+        String axis = ComponentParamParsers.stringOrNull(params, "ridge_axis", "ridgeAxis");
+        if (axis != null) {
+            String a = axis.trim().toLowerCase(Locale.ROOT);
+            return switch (a) {
+                case "x", "east_west", "east-west", "ew" -> false;
+                case "z", "north_south", "north-south", "ns" -> true;
+                case "long", "long_side" -> width >= depth;
+                default -> depth >= width;
+            };
+        }
         String dir = ComponentParamParsers.stringOrNull(params, "ridge_direction", "ridge_dir", "gable_axis");
         if (dir != null) {
             String s = dir.toLowerCase(Locale.ROOT);

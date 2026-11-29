@@ -25,8 +25,35 @@ public record ResolvedFootprint(
         int holeMinX,
         int holeMinZ,
         int holeMaxX,
-        int holeMaxZ
+        int holeMaxZ,
+        /** Optional local pack2 occupancy; when non-null, overrides shape/pattern contains. */
+        java.util.Set<Long> explicitLocalMask,
+        /** Optional local pack2 holes (OPEN_TO_SKY / courtyard) subtracted from explicit mask. */
+        java.util.Set<Long> explicitLocalHoles
 ) {
+    public ResolvedFootprint {
+        explicitLocalMask = explicitLocalMask == null ? null : java.util.Set.copyOf(explicitLocalMask);
+        explicitLocalHoles = explicitLocalHoles == null ? null : java.util.Set.copyOf(explicitLocalHoles);
+    }
+
+    /** Compat ctor without explicit masks. */
+    public ResolvedFootprint(
+            int width, int depth, FootprintShape shape, int cornerRadius,
+            PlanPattern pattern, int patternSize, double courtyardRatio, String lCorner,
+            int wallThickness, int holeMinX, int holeMinZ, int holeMaxX, int holeMaxZ
+    ) {
+        this(width, depth, shape, cornerRadius, pattern, patternSize, courtyardRatio, lCorner,
+                wallThickness, holeMinX, holeMinZ, holeMaxX, holeMaxZ, null, null);
+    }
+
+    public static ResolvedFootprint fromExplicitMask(
+            int width, int depth, java.util.Set<Long> localPack2, java.util.Set<Long> holePack2
+    ) {
+        return new ResolvedFootprint(
+                Math.max(1, width), Math.max(1, depth),
+                FootprintShape.RECTANGLE, 0, PlanPattern.NONE, 0, 0.0, null, 1,
+                0, 0, -1, -1, localPack2, holePack2);
+    }
     public enum FootprintShape {
         RECTANGLE,
         CIRCLE,
@@ -82,6 +109,13 @@ public record ResolvedFootprint(
     }
 
     public boolean contains(int x, int z) {
+        if (explicitLocalMask != null) {
+            if (x < 0 || z < 0 || x >= width || z >= depth) return false;
+            if (!MassBooleanComposition.inPackRange2(x, z)) return false;
+            long k = MassBooleanComposition.pack2(x, z);
+            if (explicitLocalHoles != null && explicitLocalHoles.contains(k)) return false;
+            return explicitLocalMask.contains(k);
+        }
         if (!isInsideBase(x, z)) {
             return false;
         }
@@ -95,6 +129,9 @@ public record ResolvedFootprint(
     }
 
     public boolean isCourtyardHole(int x, int z) {
+        if (explicitLocalHoles != null && MassBooleanComposition.inPackRange2(x, z)) {
+            return explicitLocalHoles.contains(MassBooleanComposition.pack2(x, z));
+        }
         if (pattern != PlanPattern.COURTYARD || holeMaxX < holeMinX || holeMaxZ < holeMinZ) {
             return false;
         }

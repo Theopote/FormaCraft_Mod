@@ -129,11 +129,11 @@ public class RoofGenerator implements ComponentGenerator {
                         width, depth, height, resolveFullRoofBlock(semantic, palette), footprint, appliedOverhang,
                         alongDepthHint, saltboxLongSlope, saltboxRidgeFraction, params);
                 case SHED -> generateShedRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height,
-                        palette, footprint, appliedOverhang);
+                        palette, footprint, appliedOverhang, params);
                 case SAWTOOTH -> generateSawtoothRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height,
                         palette, footprint, appliedOverhang);
                 case GABLE, DOUBLE_GABLE, XUANSHAN -> generateGableRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height, palette,
-                        footprint, appliedOverhang, resolveGableAlongDepth(params, width, depth));
+                        footprint, appliedOverhang, alongDepthHint);
                 case CROSS_GABLE -> generateCrossGableRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height,
                         resolveFullRoofBlock(semantic, palette), footprint, appliedOverhang, alongDepthHint);
                 case BELLCAST_HIP -> generateBellcastHip(out, semantic, baseX, rp.y(), baseZ, width, depth, height,
@@ -216,7 +216,8 @@ public class RoofGenerator implements ComponentGenerator {
         if (!doubleEave && (profiledGable || roofType == RoofTypeKind.GABLE || roofType == RoofTypeKind.DOUBLE_GABLE || roofType == RoofTypeKind.XUANSHAN
                 || roofType == RoofTypeKind.GAMBREL || roofType == RoofTypeKind.BARREL_VAULT || roofType == RoofTypeKind.STEEP_THATCH)
                 && !"false".equalsIgnoreCase(getParamString(params, "gable_walls"))) {
-            boolean ridgeAlongDepth = profiledGable ? alongDepthHint : coreDepth >= coreWidth;
+            // Consume the same ridge direction as the roof slopes (Hardening Task E).
+            boolean ridgeAlongDepth = alongDepthHint;
             sealRoofWalls(out, roofShell, semantic, footprint, rp, coreWidth, coreDepth, palette,
                     ridgeAlongDepth, roofType == RoofTypeKind.BUTTERFLY || roofType == RoofTypeKind.CROSS_GABLE);
             if (getParamBoolean(params, "horse_head_walls", "horseHeadWalls")
@@ -422,14 +423,46 @@ public class RoofGenerator implements ComponentGenerator {
     private void generateShedRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
                                   int width, int depth, int height, Palette palette,
                                   ComponentFootprintMask footprint, int overhang) {
-        boolean acrossX = width <= depth;
+        generateShedRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang, null);
+    }
+
+    private void generateShedRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
+                                  int width, int depth, int height, Palette palette,
+                                  ComponentFootprintMask footprint, int overhang, Map<String, Object> params) {
+        Direction riseDir = null;
+        for (String key : new String[]{"shed_rise_direction", "shed_direction", "rise_direction", "shed_rise"}) {
+            if (getParamString(params, key) != null) {
+                riseDir = roofCardinalDirection(params, key);
+                break;
+            }
+        }
+        boolean acrossX;
+        boolean mirrored;
+        if (riseDir == Direction.EAST) {
+            acrossX = true;
+            mirrored = false;
+        } else if (riseDir == Direction.WEST) {
+            acrossX = true;
+            mirrored = true;
+        } else if (riseDir == Direction.SOUTH) {
+            acrossX = false;
+            mirrored = false;
+        } else if (riseDir == Direction.NORTH) {
+            acrossX = false;
+            mirrored = true;
+        } else {
+            // Legacy fallback when AI did not author a direction.
+            acrossX = width <= depth;
+            mirrored = false;
+        }
         int span = acrossX ? width : depth;
-        for (int x=0; x<width; x++) for (int z=0; z<depth; z++) {
-            if (!allowsRoofCell(footprint, overhang, x-overhang, z-overhang)) continue;
+        for (int x = 0; x < width; x++) for (int z = 0; z < depth; z++) {
+            if (!allowsRoofCell(footprint, overhang, x - overhang, z - overhang)) continue;
             int axis = acrossX ? x : z;
-            int rise = axis * Math.max(0,height-1) / Math.max(1,span-1);
-            out.add(new BlockPatch(BlockPatch.PLACE,baseX+x,baseY+rise,baseZ+z,
-                    getBlockForPart(semantic,palette,SemanticPart.ROOF)));
+            if (mirrored) axis = span - 1 - axis;
+            int rise = axis * Math.max(0, height - 1) / Math.max(1, span - 1);
+            out.add(new BlockPatch(BlockPatch.PLACE, baseX + x, baseY + rise, baseZ + z,
+                    getBlockForPart(semantic, palette, SemanticPart.ROOF)));
         }
     }
 
