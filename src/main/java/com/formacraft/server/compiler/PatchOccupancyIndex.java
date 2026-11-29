@@ -42,9 +42,34 @@ public final class PatchOccupancyIndex {
      * {@code originalOwner} is the first PLACE owner for this cell — further interlock overwrites
      * must remain mutual with both original and current (Phase 02.3.3.1 Task F anti A→B→C).
      */
-    public record PlaceRecord(String writerType, String targetBlock, Component owner, Component originalOwner) {
+    /**
+     * @param role actual write-time semantic role (FLOOR/WALL/COLUMN/…) — never re-inferred
+     *             from {@code writerType} at final ownership export.
+     */
+    public record PlaceRecord(
+            String writerType,
+            String targetBlock,
+            Component owner,
+            Component originalOwner,
+            com.formacraft.common.generation.component.util.ProtectedVoidIndex.SemanticRole role
+    ) {
+        public PlaceRecord {
+            if (role == null) {
+                role = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                        .parseSemanticRole(writerType);
+            }
+        }
+
         public PlaceRecord(String writerType, String targetBlock, Component owner) {
-            this(writerType, targetBlock, owner, owner);
+            this(writerType, targetBlock, owner, owner,
+                    com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                            .parseSemanticRole(writerType));
+        }
+
+        public PlaceRecord(String writerType, String targetBlock, Component owner, Component originalOwner) {
+            this(writerType, targetBlock, owner, originalOwner,
+                    com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                            .parseSemanticRole(writerType));
         }
     }
 
@@ -367,8 +392,10 @@ public final class PatchOccupancyIndex {
                 hostId = host == null ? writerId : String.valueOf(host).trim();
             }
             if (writerId.isEmpty()) writerId = type;
-            var role = com.formacraft.common.generation.component.util.ProtectedVoidIndex
-                    .parseSemanticRole(type);
+            var role = rec.role() == null
+                    ? com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                    .parseSemanticRole(type)
+                    : rec.role();
             out.put(key, new com.formacraft.common.generation.component.util.PatchSemanticIndex.Ownership(
                     writerId, hostId, role,
                     com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.PLACE));
@@ -483,6 +510,8 @@ public final class PatchOccupancyIndex {
             PlaceRecord prev = placeMap.get(pos);
             // Phase 02.3.4: PROTECT beats generic PLACE. EmitPass soft-clips these patches;
             // hard-fail here only if a denied write still reaches occupancy (fail-closed).
+            var writeRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                    .parseSemanticRole(type);
             if (MassBooleanComposition.inPackRange3(pos.getX(), pos.getY(), pos.getZ())) {
                 long planKey = MassBooleanComposition.pack3(pos.getX(), pos.getY(), pos.getZ());
                 String writerId = writer == null || writer.params() == null
@@ -496,12 +525,12 @@ public final class PatchOccupancyIndex {
                 int lx = pos.getX() - offset.getX();
                 int ly = pos.getY() - offset.getY();
                 int lz = pos.getZ() - offset.getZ();
-                var role = com.formacraft.common.generation.component.util.PatchSemanticIndex
+                writeRole = com.formacraft.common.generation.component.util.PatchSemanticIndex
                         .roleForCurrentWrite(lx, ly, lz,
                                 com.formacraft.common.generation.component.util.ProtectedVoidIndex
                                         .parseSemanticRole(type));
                 if (com.formacraft.common.generation.component.util.ProtectedVoidIndex
-                        .deniesWriter(planKey, writerId, hostId, role,
+                        .deniesWriter(planKey, writerId, hostId, writeRole,
                                 com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.PLACE)) {
                     continue; // soft omit — never fill a protected void
                 }
@@ -519,14 +548,16 @@ public final class PatchOccupancyIndex {
                     // Same material: replace ownership with current writer only (no privilege inherit).
                     // Retain originalOwner so interlock grants cannot leak A→B→C.
                     placeMap.put(pos, new PlaceRecord(type, p.targetBlock(), writer,
-                            prev.originalOwner() != null ? prev.originalOwner() : prev.owner()));
+                            prev.originalOwner() != null ? prev.originalOwner() : prev.owner(),
+                            writeRole));
                     removeSet.remove(pos);
                     continue;
                 }
                 // Same component emit: later patches win (MASS may place footing then wall at one cell).
                 if (sameComponentIdentity(writer, prev.owner())) {
                     placeMap.put(pos, new PlaceRecord(type, p.targetBlock(), writer,
-                            prev.originalOwner() != null ? prev.originalOwner() : writer));
+                            prev.originalOwner() != null ? prev.originalOwner() : writer,
+                            writeRole));
                     removeSet.remove(pos);
                     continue;
                 }
@@ -596,7 +627,7 @@ public final class PatchOccupancyIndex {
             Component original = prev != null && prev.originalOwner() != null
                     ? prev.originalOwner()
                     : (prev != null ? prev.owner() : writer);
-            placeMap.put(pos, new PlaceRecord(type, p.targetBlock(), writer, original));
+            placeMap.put(pos, new PlaceRecord(type, p.targetBlock(), writer, original, writeRole));
             removeSet.remove(pos);
         }
         return Optional.empty();

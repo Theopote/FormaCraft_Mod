@@ -42,12 +42,24 @@ public final class RoofVoxelQuality {
         return inspectRoof(roofPatches, null, null);
     }
 
-    /**
-     * @param expectedPack2 optional local pack2 XZ coverage (openings already removed)
-     * @param roofType      optional type for symmetry axis selection
-     */
     public static Report inspectRoof(
             List<BlockPatch> roofPatches, Set<Long> expectedPack2, String roofType
+    ) {
+        return inspectRoof(roofPatches, expectedPack2, roofType, null, Integer.MIN_VALUE);
+    }
+
+    /**
+     * @param expectedPack2    optional local pack2 XZ coverage (openings already removed)
+     * @param hostSupportPack2 host top XZ (host-local or same frame as patches); when null,
+     *                         attachment falls back to expectedPack2 at supportY only
+     * @param supportY         host attach plane Y in patch frame; {@link Integer#MIN_VALUE} = unknown
+     */
+    public static Report inspectRoof(
+            List<BlockPatch> roofPatches,
+            Set<Long> expectedPack2,
+            String roofType,
+            Set<Long> hostSupportPack2,
+            int supportY
     ) {
         Map<Vec3i, String> places = foldOccupancy(roofPatches);
         Set<String> roles = new HashSet<>();
@@ -55,45 +67,41 @@ public final class RoofVoxelQuality {
 
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-        int minY = Integer.MAX_VALUE;
         for (Vec3i p : places.keySet()) {
             minX = Math.min(minX, p.x());
             maxX = Math.max(maxX, p.x());
             minZ = Math.min(minZ, p.z());
             maxZ = Math.max(maxZ, p.z());
-            minY = Math.min(minY, p.y());
         }
         if (places.isEmpty()) {
             return new Report(0, 0, 0, true, roles, 0, 0, true, true);
         }
 
-        // Clusters in 6-neigh; detached if no cell near expected support Y (minY of roof
-        // or y == support when expected mask provided at attach plane).
+        Set<Long> supportXz = hostSupportPack2 != null && !hostSupportPack2.isEmpty()
+                ? hostSupportPack2
+                : expectedPack2;
+        boolean haveSupportY = supportY != Integer.MIN_VALUE;
+
+        // Clusters: attached only if a cell sits on the host support plane (or stepped slope
+        // within the roof that reaches that plane). Roof minY alone is NOT support.
         List<Set<Vec3i>> clusters = clusters6(places.keySet());
         int detached = 0;
         int floatingCells = 0;
         for (Set<Vec3i> cluster : clusters) {
             boolean attached = false;
-            for (Vec3i p : cluster) {
-                // Attached if any neighbor below is missing (rests on host) OR sits at lowest roof Y
-                // with expected footprint coverage, OR has a below cell outside this roof set
-                // (host support not in roof patches — treat lowest Y as attached).
-                if (p.y() <= minY) {
-                    attached = true;
-                    break;
-                }
-                Vec3i below = new Vec3i(p.x(), p.y() - 1, p.z());
-                if (!places.containsKey(below)) {
-                    // Gap under cell — if this is not the bottom layer, may be stepped slope.
-                    // Stepped slopes still connect diagonally in XZ to a lower roof cell.
-                    if (hasLowerNeighbor(places, p)) {
+            if (haveSupportY) {
+                for (Vec3i p : cluster) {
+                    if (p.y() < supportY || p.y() > supportY + 1) continue;
+                    if (!MassBooleanComposition.inPackRange2(p.x(), p.z())) continue;
+                    if (supportXz == null || supportXz.isEmpty()
+                            || supportXz.contains(MassBooleanComposition.pack2(p.x(), p.z()))) {
                         attached = true;
                         break;
                     }
-                } else {
-                    attached = true;
-                    break;
                 }
+            } else {
+                // Legacy callers without host support keep prior permissive behavior.
+                attached = true;
             }
             if (!attached) {
                 detached++;

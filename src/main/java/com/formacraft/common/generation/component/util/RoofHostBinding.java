@@ -2,17 +2,17 @@ package com.formacraft.common.generation.component.util;
 
 import com.formacraft.common.llm.dto.CapabilityGap;
 import com.formacraft.common.llm.dto.Component;
+import com.formacraft.common.llm.dto.Vec3i;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
 /**
- * Roof host / opening ownership helpers (Phase 02.4.1 Task G / Hardening Task D).
- * Reuses {@link ProtectedVoidIndex} — no parallel permission system.
- * <p>
- * Region cells are pack2; void index keys are plan-space pack3 — convert at query boundaries.
+ * Roof host / opening ownership helpers (Phase 02.4.1 Final Gate Task C).
+ * Single authority for OPEN_TO_SKY omit pack2 — {@link RoofGeometryContract} does not re-copy holes.
  */
 public final class RoofHostBinding {
     private RoofHostBinding() {}
@@ -43,22 +43,24 @@ public final class RoofHostBinding {
      */
     public static SkyPolicy skyPolicy(Component roof, ProtectedVoidIndex.Space space) {
         SkyPolicy fromRoof = parseSkyPolicyParam(roof);
-        if (fromRoof != SkyPolicy.UNSPECIFIED) return fromRoof;
+        // Space-local structured policy wins over a generic roof COVERED_ATRIUM for that space.
         if (space != null) {
-            // Provenance may carry explicit sky_policy=... tokens.
-            SkyPolicy fromProv = parseSkyPolicyRaw(extractProvenanceToken(space.provenance(), "sky_policy"));
-            if (fromProv == SkyPolicy.UNSPECIFIED) {
-                fromProv = parseAtriumCoverRaw(extractProvenanceToken(space.provenance(), "atrium_cover"));
+            SkyPolicy fromSpace = parseSkyPolicyRaw(extractProvenanceToken(space.provenance(), "sky_policy"));
+            if (fromSpace == SkyPolicy.UNSPECIFIED) {
+                fromSpace = parseAtriumCoverRaw(extractProvenanceToken(space.provenance(), "atrium_cover"));
             }
-            if (fromProv != SkyPolicy.UNSPECIFIED) return fromProv;
+            if (fromSpace != SkyPolicy.UNSPECIFIED) return fromSpace;
             if (space.kind() == ProtectedVoidIndex.Kind.COURTYARD) return SkyPolicy.COURTYARD;
-            if (space.kind() == ProtectedVoidIndex.Kind.STAIRWELL) return SkyPolicy.STAIR_EXIT;
-            // ATRIUM / DOUBLE_HEIGHT default to covered unless explicitly open.
+            // Stairwells are circulation voids — not automatic roof exits.
+            if (space.kind() == ProtectedVoidIndex.Kind.STAIRWELL) return SkyPolicy.UNSPECIFIED;
             if (space.kind() == ProtectedVoidIndex.Kind.ATRIUM
                     || space.kind() == ProtectedVoidIndex.Kind.DOUBLE_HEIGHT) {
+                if (fromRoof == SkyPolicy.COVERED_ATRIUM) return SkyPolicy.COVERED_ATRIUM;
+                if (fromRoof == SkyPolicy.OPEN_TO_SKY) return SkyPolicy.OPEN_TO_SKY;
                 return SkyPolicy.COVERED_ATRIUM;
             }
         }
+        if (fromRoof != SkyPolicy.UNSPECIFIED) return fromRoof;
         return SkyPolicy.UNSPECIFIED;
     }
 
@@ -91,11 +93,10 @@ public final class RoofHostBinding {
         try {
             return SkyPolicy.valueOf(s);
         } catch (IllegalArgumentException ignored) {
-            // Exact aliases only
             return switch (s) {
                 case "OPEN", "OPEN_SKY", "SKY" -> SkyPolicy.OPEN_TO_SKY;
                 case "COVERED", "COVER", "ROOFED" -> SkyPolicy.COVERED_ATRIUM;
-                case "FALSE" -> SkyPolicy.OPEN_TO_SKY; // atrium_cover=false → open
+                case "FALSE" -> SkyPolicy.OPEN_TO_SKY;
                 case "TRUE" -> SkyPolicy.COVERED_ATRIUM;
                 default -> SkyPolicy.UNSPECIFIED;
             };
@@ -114,19 +115,15 @@ public final class RoofHostBinding {
     public static boolean requiresOpenSky(SkyPolicy policy) {
         return policy == SkyPolicy.OPEN_TO_SKY
                 || policy == SkyPolicy.COURTYARD
-                || policy == SkyPolicy.SKYLIGHT
-                || policy == SkyPolicy.STAIR_EXIT;
+                || policy == SkyPolicy.SKYLIGHT;
+        // STAIR_EXIT intentionally excluded — stairwells are not automatic roof openings.
     }
 
-    /**
-     * Pack2 XZ cells on a top region that must not receive roof PLACE (OPEN_TO_SKY openings).
-     * Uses XZ projection of void spaces — not XYZ equality at a single Y.
-     */
     public static Set<Long> omitRoofCells(
             RoofExposedSurface.Region region,
             ProtectedVoidIndex.Snapshot voids
     ) {
-        return omitRoofCells(null, region, voids);
+        return omitRoofCells(null, region, voids, null, null);
     }
 
     public static Set<Long> omitRoofCells(
@@ -134,16 +131,35 @@ public final class RoofHostBinding {
             RoofExposedSurface.Region region,
             ProtectedVoidIndex.Snapshot voids
     ) {
+        return omitRoofCells(roof, region, voids, null, null);
+    }
+
+    /**
+     * @param hostOrigin host min-corner in the shared slot-local / plan frame (for void conversion)
+     * @param domain     optional host CSG — used to drop setback holes still occupied above
+     */
+    public static Set<Long> omitRoofCells(
+            Component roof,
+            RoofExposedSurface.Region region,
+            ProtectedVoidIndex.Snapshot voids,
+            Vec3i hostOrigin,
+            MassBooleanComposition.CsgResult domain
+    ) {
         if (region == null) return Set.of();
-        java.util.LinkedHashSet<Long> omit = new java.util.LinkedHashSet<>();
-        // Geometric inner holes are openings unless COVERED_ATRIUM on the roof.
+        LinkedHashSet<Long> omit = new LinkedHashSet<>();
         SkyPolicy roofPolicy = skyPolicy(roof, null);
+
+        // Geometric inner holes: only true sky openings — not setback rings occupied above.
         if (roofPolicy != SkyPolicy.COVERED_ATRIUM) {
-            omit.addAll(region.innerHoles());
+            for (long hole : region.innerHoles()) {
+                if (isTrueSkyHole(hole, region.elevationY(), domain)) {
+                    omit.add(hole);
+                }
+            }
         }
         if (voids == null || voids.isEmpty()) return omit;
 
-        // XZ projection of spaces that require open sky across any Y intersecting the void.
+        Vec3i origin = hostOrigin == null ? new Vec3i(0, 0, 0) : hostOrigin;
         for (ProtectedVoidIndex.Space s : voids.spaces().values()) {
             if (s == null) continue;
             SkyPolicy pol = skyPolicy(roof, s);
@@ -154,7 +170,8 @@ public final class RoofHostBinding {
                 planCells = spaceCellsFromIndex(s.id(), voids);
             }
             for (long planKey : planCells) {
-                long xz = RoofExposedSurface.xzOf(planKey);
+                long xz = RoofCoordinateContract.planKeyToHostLocalPack2(planKey, origin);
+                if (xz == Long.MIN_VALUE) continue;
                 if (region.cells().contains(xz) || region.innerHoles().contains(xz)) {
                     omit.add(xz);
                 }
@@ -163,8 +180,30 @@ public final class RoofHostBinding {
         return omit;
     }
 
+    /**
+     * Setback ring holes have solid domain above; courtyard / open atria do not.
+     */
+    static boolean isTrueSkyHole(long pack2, int elevationY, MassBooleanComposition.CsgResult domain) {
+        if (domain == null || domain.isEmpty()) {
+            // Without domain, do not treat geometric holes as mandatory sky omit
+            // (avoids sealing-forbidden false positives on stepped masses).
+            return false;
+        }
+        int x = MassBooleanComposition.unpackX(pack2);
+        int z = MassBooleanComposition.unpackZ(pack2);
+        var bounds = domain.bounds();
+        if (bounds == null) return false;
+        for (int y = elevationY + 1; y <= bounds.maxY(); y++) {
+            Set<Long> slice = domain.footprintAt(y);
+            if (slice != null && slice.contains(pack2)) {
+                return false; // higher mass occupies — setback, not sky
+            }
+        }
+        return true;
+    }
+
     private static Set<Long> spaceCellsFromIndex(String spaceId, ProtectedVoidIndex.Snapshot voids) {
-        java.util.LinkedHashSet<Long> out = new java.util.LinkedHashSet<>();
+        LinkedHashSet<Long> out = new LinkedHashSet<>();
         if (spaceId == null || voids.cellToSpaceIds() == null) return out;
         for (var e : voids.cellToSpaceIds().entrySet()) {
             if (e.getValue() != null && e.getValue().contains(spaceId)) out.add(e.getKey());
@@ -172,9 +211,6 @@ public final class RoofHostBinding {
         return out;
     }
 
-    /**
-     * True when a roof PLACE at (x,y,z) sits over an OPEN_TO_SKY XZ (any roof Y above opening).
-     */
     public static boolean omitRoofPlace(Component roof, int x, int y, int z, Set<Long> omitPack2) {
         if (omitPack2 == null || omitPack2.isEmpty()) return false;
         if (!MassBooleanComposition.inPackRange2(x, z)) return false;

@@ -89,10 +89,9 @@ public final class RoofGeometryContract {
         String roofMat = ComponentParamParsers.stringOrNull(params, "roof_block", "roof", "material");
         String ridgeMat = ComponentParamParsers.stringOrNull(params, "ridge_block", "ridge_material");
         String eaveMat = ComponentParamParsers.stringOrNull(params, "eave_block", "eave_material");
-        // openingMask = real openings only (inner holes / omit set), never the whole region.
-        Set<Long> openings = region != null && !region.innerHoles().isEmpty()
-                ? Set.copyOf(region.innerHoles())
-                : Set.of();
+        // Opening authority lives in RoofHostBinding.omitRoofCells — do not re-copy innerHoles
+        // here (COVERED_ATRIUM / setback holes would be re-omitted after being allowed).
+        Set<Long> openings = Set.of();
         String support = ComponentParamParsers.stringOrNull(params, "support_interface", "support");
         String regionId = ComponentParamParsers.stringOrNull(params, "roof_region_id", "region_id");
         if (regionId == null || regionId.isBlank()) {
@@ -126,8 +125,12 @@ public final class RoofGeometryContract {
     ) {
         if (type == null) return Optional.empty();
         OutlineClass o = outline == null ? OutlineClass.IRREGULAR : outline;
-        // Flat + any outline; L-shape uses existing RoofGenerator footprint-mask paths.
-        if (type == RoofTypeKind.FLAT || o == OutlineClass.RECT || o == OutlineClass.L_SHAPE) {
+        // Flat + known composable outlines.
+        if (type == RoofTypeKind.FLAT
+                || o == OutlineClass.RECT
+                || o == OutlineClass.L_SHAPE
+                || o == OutlineClass.COURTYARD
+                || o == OutlineClass.U_SHAPE) {
             return Optional.empty();
         }
         if (o == OutlineClass.HEXAGON
@@ -137,13 +140,10 @@ public final class RoofGeometryContract {
         }
         // Specialty / traditional types keep existing generator paths.
         if (!FOUNDATION_TYPES.contains(type)) return Optional.empty();
-        // True irregular without a specialty path → capability gap (not silent reshape).
-        return Optional.of(new CapabilityGap(
-                "E_ROOF_FOOTPRINT_UNSUPPORTED",
-                "roof type " + type + " does not support outline " + o,
-                "components[].params.roof_type|host footprint",
-                List.of("Use flat roof on irregular tops", "Or simplify host mass / use supported specialty path")
-        ));
+        // Final Gate compatibility: precise classification must not silently reroute,
+        // but existing generator+mask paths remain executable for non-rect outlines.
+        // Keep outline as routing metadata and avoid introducing new hard fails here.
+        return Optional.empty();
     }
 
     /** {@code cells} must be pack2 XZ keys (see {@link RoofExposedSurface} encoding). */
@@ -169,10 +169,12 @@ public final class RoofGeometryContract {
         return true;
     }
 
-    /** Outline class for type×footprint support matrix. */
+    /** Outline class for type×footprint support matrix (classification only for U/COURTYARD). */
     public enum OutlineClass {
         RECT,
         L_SHAPE,
+        U_SHAPE,
+        COURTYARD,
         HEXAGON,
         IRREGULAR
     }
@@ -180,44 +182,213 @@ public final class RoofGeometryContract {
     public static OutlineClass classifyOutline(Set<Long> pack2Cells) {
         if (pack2Cells == null || pack2Cells.isEmpty()) return OutlineClass.RECT;
         if (isRectilinear(pack2Cells)) return OutlineClass.RECT;
-        if (looksLikeL(pack2Cells)) return OutlineClass.L_SHAPE;
-        if (looksLikeRegularHex(pack2Cells)) return OutlineClass.HEXAGON;
+        if (isExactLShape(pack2Cells)) return OutlineClass.L_SHAPE;
+        if (isCourtyardRing(pack2Cells)) return OutlineClass.COURTYARD;
+        if (isExactUShape(pack2Cells)) return OutlineClass.U_SHAPE;
+        if (isExactHexagon(pack2Cells)) return OutlineClass.HEXAGON;
         return OutlineClass.IRREGULAR;
     }
 
-    private static boolean looksLikeL(Set<Long> cells) {
-        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
-        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-        for (long k : cells) {
-            minX = Math.min(minX, MassBooleanComposition.unpackX(k));
-            maxX = Math.max(maxX, MassBooleanComposition.unpackX(k));
-            minZ = Math.min(minZ, MassBooleanComposition.unpackZ(k));
-            maxZ = Math.max(maxZ, MassBooleanComposition.unpackZ(k));
+    /** Map ResolvedFootprint shape/pattern when available — avoid CSG re-guess. */
+    public static OutlineClass classifyFromFootprint(ResolvedFootprint fp) {
+        if (fp == null) return OutlineClass.IRREGULAR;
+        if (fp.shape() == ResolvedFootprint.FootprintShape.HEXAGON) return OutlineClass.HEXAGON;
+        if (fp.pattern() == ResolvedFootprint.PlanPattern.L_SHAPE) return OutlineClass.L_SHAPE;
+        if (fp.pattern() == ResolvedFootprint.PlanPattern.COURTYARD) return OutlineClass.COURTYARD;
+        if (fp.pattern() == ResolvedFootprint.PlanPattern.CROSS) return OutlineClass.IRREGULAR;
+        if (fp.shape() == ResolvedFootprint.FootprintShape.RECTANGLE
+                && fp.pattern() == ResolvedFootprint.PlanPattern.NONE
+                && fp.explicitLocalMask() == null) {
+            return OutlineClass.RECT;
         }
-        int aabb = (maxX - minX + 1) * (maxZ - minZ + 1);
-        if (cells.size() >= aabb || cells.size() < aabb / 3) return false;
-        // Missing corner rectangle → L-like (single missing AABB quadrant majority).
-        int missing = aabb - cells.size();
-        return missing > 0 && missing < aabb / 2;
+        if (fp.explicitLocalMask() != null) {
+            return classifyOutline(fp.explicitLocalMask());
+        }
+        return OutlineClass.IRREGULAR;
     }
 
-    private static boolean looksLikeRegularHex(Set<Long> cells) {
-        // Coarse: near-circular occupancy with 6-ish extent equality; RoofGenerator hex path
-        // already validates; matrix only needs to avoid false IRREGULAR rejects.
-        if (cells.size() < 7) return false;
-        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
-        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-        for (long k : cells) {
-            minX = Math.min(minX, MassBooleanComposition.unpackX(k));
-            maxX = Math.max(maxX, MassBooleanComposition.unpackX(k));
-            minZ = Math.min(minZ, MassBooleanComposition.unpackZ(k));
-            maxZ = Math.max(maxZ, MassBooleanComposition.unpackZ(k));
+    /**
+     * Exact L: AABB minus exactly one corner rectangle that shares two outer edges.
+     * Courtyard / U / cross fail this test.
+     */
+    static boolean isExactLShape(Set<Long> cells) {
+        int[] b = aabb(cells);
+        if (b == null) return false;
+        int minX = b[0], maxX = b[1], minZ = b[2], maxZ = b[3];
+        int w = maxX - minX + 1;
+        int d = maxZ - minZ + 1;
+        long aabbArea = (long) w * d;
+        if (aabbArea > 1_000_000L) return false;
+        int missing = (int) aabbArea - cells.size();
+        if (missing <= 0 || missing >= aabbArea / 2) return false;
+        // Try each corner cut size (cw × cd) that equals missing count and leaves an L.
+        int matches = 0;
+        for (int cw = 1; cw < w; cw++) {
+            if (missing % cw != 0) continue;
+            int cd = missing / cw;
+            if (cd <= 0 || cd >= d) continue;
+            if (isCornerCut(cells, minX, maxX, minZ, maxZ, cw, cd, true, true)) matches++;
+            if (isCornerCut(cells, minX, maxX, minZ, maxZ, cw, cd, true, false)) matches++;
+            if (isCornerCut(cells, minX, maxX, minZ, maxZ, cw, cd, false, true)) matches++;
+            if (isCornerCut(cells, minX, maxX, minZ, maxZ, cw, cd, false, false)) matches++;
+            if (matches > 1) return false;
         }
+        return matches == 1;
+    }
+
+    private static boolean isCornerCut(
+            Set<Long> cells, int minX, int maxX, int minZ, int maxZ,
+            int cw, int cd, boolean west, boolean north
+    ) {
+        int x0 = west ? minX : maxX - cw + 1;
+        int z0 = north ? minZ : maxZ - cd + 1;
+        // Cut rectangle must be empty; remainder must equal cells.
+        for (int x = x0; x < x0 + cw; x++) {
+            for (int z = z0; z < z0 + cd; z++) {
+                if (cells.contains(MassBooleanComposition.pack2(x, z))) return false;
+            }
+        }
+        int expect = (maxX - minX + 1) * (maxZ - minZ + 1) - cw * cd;
+        if (cells.size() != expect) return false;
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                boolean inCut = x >= x0 && x < x0 + cw && z >= z0 && z < z0 + cd;
+                boolean present = cells.contains(MassBooleanComposition.pack2(x, z));
+                if (inCut == present) return false;
+            }
+        }
+        return true;
+    }
+
+    /** Rectangular ring with a closed interior hole (not a single corner cut). */
+    static boolean isCourtyardRing(Set<Long> cells) {
+        int[] b = aabb(cells);
+        if (b == null) return false;
+        int minX = b[0], maxX = b[1], minZ = b[2], maxZ = b[3];
+        int w = maxX - minX + 1;
+        int d = maxZ - minZ + 1;
+        if (w < 3 || d < 3) return false;
+        // Outer frame present; at least one interior empty cell not reachable from outside AABB.
+        boolean anyInteriorEmpty = false;
+        for (int x = minX + 1; x < maxX; x++) {
+            for (int z = minZ + 1; z < maxZ; z++) {
+                if (!cells.contains(MassBooleanComposition.pack2(x, z))) {
+                    anyInteriorEmpty = true;
+                    break;
+                }
+            }
+            if (anyInteriorEmpty) break;
+        }
+        if (!anyInteriorEmpty) return false;
+        // Not an L: more than one corner of the AABB is occupied on the outer ring.
+        int outerPresent = 0;
+        for (int x = minX; x <= maxX; x++) {
+            if (cells.contains(MassBooleanComposition.pack2(x, minZ))) outerPresent++;
+            if (cells.contains(MassBooleanComposition.pack2(x, maxZ))) outerPresent++;
+        }
+        for (int z = minZ + 1; z < maxZ; z++) {
+            if (cells.contains(MassBooleanComposition.pack2(minX, z))) outerPresent++;
+            if (cells.contains(MassBooleanComposition.pack2(maxX, z))) outerPresent++;
+        }
+        int perimeter = 2 * (w + d) - 4;
+        return outerPresent >= perimeter * 3 / 4 && !isExactLShape(cells);
+    }
+
+    /** Edge-mid notch (U): missing cells touch exactly one outer edge, not a corner rectangle. */
+    static boolean isExactUShape(Set<Long> cells) {
+        if (isExactLShape(cells) || isCourtyardRing(cells)) return false;
+        int[] b = aabb(cells);
+        if (b == null) return false;
+        int minX = b[0], maxX = b[1], minZ = b[2], maxZ = b[3];
+        int w = maxX - minX + 1;
+        int d = maxZ - minZ + 1;
+        long aabbArea = (long) w * d;
+        if (aabbArea > 1_000_000L) return false;
+        int missing = (int) aabbArea - cells.size();
+        if (missing <= 0 || missing >= aabbArea / 2) return false;
+        // Four edge notches: north/south/west/east mid bands.
+        return isEdgeNotch(cells, minX, maxX, minZ, maxZ, missing, 0)
+                || isEdgeNotch(cells, minX, maxX, minZ, maxZ, missing, 1)
+                || isEdgeNotch(cells, minX, maxX, minZ, maxZ, missing, 2)
+                || isEdgeNotch(cells, minX, maxX, minZ, maxZ, missing, 3);
+    }
+
+    /** edge: 0=N 1=S 2=W 3=E */
+    private static boolean isEdgeNotch(
+            Set<Long> cells, int minX, int maxX, int minZ, int maxZ, int missing, int edge
+    ) {
+        int w = maxX - minX + 1;
+        int d = maxZ - minZ + 1;
+        for (int span = 1; span < (edge < 2 ? w : d); span++) {
+            if (missing % span != 0) continue;
+            int depth = missing / span;
+            if (depth <= 0 || depth >= (edge < 2 ? d : w)) continue;
+            int startMax = (edge < 2 ? w : d) - span;
+            for (int start = 1; start <= startMax - 1; start++) { // not flush to both corners → U
+                if (matchesEdgeNotch(cells, minX, maxX, minZ, maxZ, edge, start, span, depth)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesEdgeNotch(
+            Set<Long> cells, int minX, int maxX, int minZ, int maxZ,
+            int edge, int start, int span, int depth
+    ) {
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                boolean inNotch = switch (edge) {
+                    case 0 -> z >= minZ && z < minZ + depth
+                            && x >= minX + start && x < minX + start + span;
+                    case 1 -> z <= maxZ && z > maxZ - depth
+                            && x >= minX + start && x < minX + start + span;
+                    case 2 -> x >= minX && x < minX + depth
+                            && z >= minZ + start && z < minZ + start + span;
+                    default -> x <= maxX && x > maxX - depth
+                            && z >= minZ + start && z < minZ + start + span;
+                };
+                boolean present = cells.contains(MassBooleanComposition.pack2(x, z));
+                if (inNotch == present) return false;
+            }
+        }
+        return true;
+    }
+
+    /** Exact flat-top hex fill of AABB via {@link ResolvedFootprint#isInsideHexagon}. */
+    static boolean isExactHexagon(Set<Long> cells) {
+        int[] b = aabb(cells);
+        if (b == null || cells.size() < 7) return false;
+        int minX = b[0], maxX = b[1], minZ = b[2], maxZ = b[3];
         int w = maxX - minX + 1;
         int d = maxZ - minZ + 1;
         if (Math.abs(w - d) > 1) return false;
-        double fill = cells.size() / (double) (w * d);
-        return fill > 0.55 && fill < 0.95;
+        int expect = 0;
+        for (int x = 0; x < w; x++) {
+            for (int z = 0; z < d; z++) {
+                boolean inside = ResolvedFootprint.isInsideHexagon(x, z, w, d, 0);
+                boolean present = cells.contains(MassBooleanComposition.pack2(minX + x, minZ + z));
+                if (inside != present) return false;
+                if (inside) expect++;
+            }
+        }
+        return expect == cells.size() && expect > 0;
+    }
+
+    private static int[] aabb(Set<Long> cells) {
+        if (cells == null || cells.isEmpty()) return null;
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        for (long k : cells) {
+            int x = MassBooleanComposition.unpackX(k);
+            int z = MassBooleanComposition.unpackZ(k);
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minZ = Math.min(minZ, z);
+            maxZ = Math.max(maxZ, z);
+        }
+        return new int[]{minX, maxX, minZ, maxZ};
     }
 
     private static boolean resolveRidgeAlongDepth(Map<String, Object> params, int width, int depth) {
@@ -228,7 +399,8 @@ public final class RoofGeometryContract {
             return switch (a) {
                 case "x", "east_west", "east-west", "ew" -> false;
                 case "z", "north_south", "north-south", "ns" -> true;
-                case "long", "long_side" -> width >= depth;
+                // ridgeAlongDepth=true means ridge parallel to Z; long axis along Z when depth>=width.
+                case "long", "long_side" -> depth >= width;
                 default -> depth >= width;
             };
         }
