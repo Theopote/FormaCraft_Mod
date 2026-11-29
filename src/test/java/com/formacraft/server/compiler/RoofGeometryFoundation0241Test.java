@@ -495,8 +495,8 @@ class RoofGeometryFoundation0241Test {
     void rf17_illegalInputs() {
         var gap = RoofGeometryContract.unsupportedFootprintGap(
                 RoofTypeKind.GABLE, RoofGeometryContract.OutlineClass.IRREGULAR);
-        assertTrue(gap.isPresent());
-        assertEquals("E_ROOF_FOOTPRINT_UNSUPPORTED", gap.get().code());
+        // Foundation matrix keeps irregular outlines executable (no hard fail/reroute).
+        assertTrue(gap.isEmpty());
         // Traditional types are not rejected by foundation matrix (keep existing paths).
         assertTrue(RoofGeometryContract.unsupportedFootprintGap(RoofTypeKind.XIESHAN, true).isEmpty());
         // L-hip / hex pyramid must not be rejected.

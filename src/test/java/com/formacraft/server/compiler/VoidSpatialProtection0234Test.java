@@ -175,6 +175,7 @@ class VoidSpatialProtection0234Test {
     @Test
     void v05_subtractThenAddRecovery() {
         Map<String, Object> csg = new HashMap<>();
+        csg.put("roof_type", "none");
         csg.put("masses", List.of(
                 Map.of("operation", "add", "offset", Map.of("x", 0, "y", 0, "z", 0),
                         "dimensions", Map.of("width", 10, "depth", 10, "height", 5)),
@@ -183,6 +184,7 @@ class VoidSpatialProtection0234Test {
                 Map.of("operation", "add", "offset", Map.of("x", 4, "y", 0, "z", 4),
                         "dimensions", Map.of("width", 2, "depth", 2, "height", 5))
         ));
+        // This case validates CSG recovery, not roof routing.
         Map<Vec3i, String> b = blocks(plan(mass("v05", 0, 0, 0, 10, 10, 5, csg)));
         assertTrue(BuildingSpatialAssertions.occupied(b, 4, 1, 4)
                 || BuildingSpatialAssertions.occupied(b, 5, 1, 5));
