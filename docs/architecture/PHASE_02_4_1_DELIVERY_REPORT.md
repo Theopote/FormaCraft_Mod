@@ -37,6 +37,13 @@
 - `injectParams` preserves existing `relativePosition.y()` (and realigned XZ); does not treat auto-written `roof_region_id` as an explicit mask trigger.
 - Regression caught by `StackedTowerFullCompileEnvelopeTest` / `SteppedRoofAttachmentTest` (expected plan Y vs domain-local clobber).
 
+### L-hip mask inject (CI quality gate)
+
+- `roof_region_mask` only for `OutlineClass.IRREGULAR` or authored `roof_region_id`.
+- `L_SHAPE` must not use `ResolvedFootprint.fromExplicitMask` (wipes `PlanPattern.L_SHAPE` → loses tiled valley).
+- Classification: GEOMETRY (preserve existing L-hip executor), not DESIGN_OVERRIDE.
+- Gate: `P2RoofGeometryTest.hostedHipInheritsTheLCutAndPreservesItsTiledValley`.
+
 ### G11 stair fixture
 
 - `STAIR_SYSTEM` `from`/`to` are component-local to `relativePosition` (same contract as `ExteriorCirculationValidatorTest`).

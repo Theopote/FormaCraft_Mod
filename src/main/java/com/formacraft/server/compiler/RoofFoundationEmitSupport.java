@@ -306,10 +306,12 @@ final class RoofFoundationEmitSupport {
         // Authored region binding only — do not treat the id we are about to write as "explicit".
         boolean explicitRegion = ComponentPlanTypes.getParamString(
                 roof.params(), "roof_region_id", "region_id", "roofRegionId") != null;
-        boolean nonRect = !RoofGeometryContract.isRectilinear(region.cells());
         // Region cells are host-local; rewriting XZ to region min would drop mass relative offset.
-        // Only inject a local mask (+ keep realigned roof XZ) when outline is non-rect or user bound a region.
-        boolean injectMask = explicitRegion || nonRect;
+        // Inject an occupancy mask only for true IRREGULAR outlines (or an authored region id).
+        // L_SHAPE must keep ResolvedFootprint.PlanPattern.L_SHAPE so RoofGenerator's L-hip
+        // valley path (isLShapedHipFootprint) still fires — fromExplicitMask would wipe pattern.
+        RoofGeometryContract.OutlineClass outline = RoofGeometryContract.classifyOutline(region.cells());
+        boolean injectMask = explicitRegion || outline == RoofGeometryContract.OutlineClass.IRREGULAR;
 
         params.put("roof_region_id", resolved.roofRegionId());
         params.put("host_id", resolved.hostId());
