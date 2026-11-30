@@ -416,11 +416,12 @@ public final class RoofSurfaceIntersection {
         }
         // Upper envelope retention keeps max(ha,hb) → classic valley fill under eaves.
         // When both slopes fall away from a retained peak, ridge.
+        // No tautology fallback (ha>=hb || hb>=ha is always true for ints).
         JoinClass base = classifyAtProbe(a, b, probe, -1);
         if (base == JoinClass.RIDGE || base == JoinClass.VALLEY || base == JoinClass.COPLANAR_SEAM) {
             return base;
         }
-        return ha >= hb || hb >= ha ? JoinClass.VALLEY : JoinClass.HIP;
+        return JoinClass.INVALID_OR_UNKNOWN;
     }
 
     private static boolean risesAway(Integer h0, Integer plus, Integer minus) {

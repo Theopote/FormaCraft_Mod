@@ -66,6 +66,18 @@ public final class RoofCompositionAudit {
         return false;
     }
 
+    /** True when {@code roofId} is a member of a COMPOSED flush record (scoped soft-omit). */
+    public static boolean isComposedRoof(String roofId) {
+        if (roofId == null || roofId.isBlank()) return false;
+        for (FlushRecord r : LAST.get()) {
+            if (r.outcome() != RoofCompositionPlanner.Outcome.COMPOSED) continue;
+            for (String id : r.roofIds()) {
+                if (id != null && id.equalsIgnoreCase(roofId)) return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean anyComposed(RoofCompositionTrim.Topology topology) {
         for (FlushRecord r : LAST.get()) {
             if (r.outcome() != RoofCompositionPlanner.Outcome.COMPOSED) continue;

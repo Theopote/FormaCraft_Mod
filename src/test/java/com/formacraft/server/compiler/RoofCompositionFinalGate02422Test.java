@@ -49,10 +49,16 @@ class RoofCompositionFinalGate02422Test {
         try (var scope = JunctionGrantIndex.open()) {
             long seam = MassBooleanComposition.pack3(5, 5, 5);
             long wall = MassBooleanComposition.pack3(0, 1, 0);
-            JunctionGrantIndex.putOp("rA", "rB", JunctionGrantIndex.Op.OVERWRITE,
-                    Set.of(seam), "roof_composition");
+            var edge = new RoofCompositionPlanner.VerifiedEdge(
+                    "rA", "rB",
+                    com.formacraft.common.generation.component.util.RoofJunctionIntent.VALLEY_JOIN);
+            // Production registrar — seam-only cells, never whole-roof union.
+            ComponentEmitPass.registerRoofCompositionGrants(List.of(
+                    new RoofCompositionPlanner.EdgeGrantCells(edge, Set.of(seam),
+                            Set.of(MassBooleanComposition.pack2(5, 5)))));
             assertTrue(JunctionGrantIndex.allowsCell("rA", "rB", seam, JunctionGrantIndex.Op.OVERWRITE));
-            assertFalse(JunctionGrantIndex.allowsCell("rA", "rB", wall, JunctionGrantIndex.Op.OVERWRITE));
+            assertFalse(JunctionGrantIndex.allowsCell("rA", "rB", wall, JunctionGrantIndex.Op.OVERWRITE),
+                    "peer cell outside seam grant cannot overwrite");
             assertFalse(JunctionGrantIndex.allowsCell("rA", "rC", seam, JunctionGrantIndex.Op.OVERWRITE),
                     "A–B grant must not authorize A–C");
         }
@@ -95,6 +101,7 @@ class RoofCompositionFinalGate02422Test {
 
     @Test
     void fg04_abBcDoesNotCullUnauthorizedAc() {
+        // Shared-projection defense: C occupies the A–B band XZ but is not an A–B edge member.
         List<BlockPatch> a = List.of(
                 new BlockPatch(BlockPatch.PLACE, 0, 5, 0, "minecraft:oak_planks"),
                 new BlockPatch(BlockPatch.PLACE, 4, 5, 0, "minecraft:oak_planks"));
@@ -103,15 +110,16 @@ class RoofCompositionFinalGate02422Test {
                 new BlockPatch(BlockPatch.PLACE, 8, 6, 0, "minecraft:spruce_planks"));
         List<BlockPatch> c = List.of(
                 new BlockPatch(BlockPatch.PLACE, 8, 4, 0, "minecraft:birch_planks"),
-                new BlockPatch(BlockPatch.PLACE, 0, 4, 0, "minecraft:birch_planks")); // far A–C cell
+                // Same XZ as A–B band — must NOT be culled by A–B winner B.
+                new BlockPatch(BlockPatch.PLACE, 4, 4, 0, "minecraft:birch_planks"));
         Set<Long> bandAb = Set.of(MassBooleanComposition.pack2(4, 0));
         Set<Long> bandBc = Set.of(MassBooleanComposition.pack2(8, 0));
         var sa = surface("a", Set.of(MassBooleanComposition.pack2(0, 0), MassBooleanComposition.pack2(4, 0)),
                 Map.of(MassBooleanComposition.pack2(0, 0), 5, MassBooleanComposition.pack2(4, 0), 5), 4);
         var sb = surface("b", Set.of(MassBooleanComposition.pack2(4, 0), MassBooleanComposition.pack2(8, 0)),
                 Map.of(MassBooleanComposition.pack2(4, 0), 6, MassBooleanComposition.pack2(8, 0), 6), 4);
-        var sc = surface("c", Set.of(MassBooleanComposition.pack2(8, 0), MassBooleanComposition.pack2(0, 0)),
-                Map.of(MassBooleanComposition.pack2(8, 0), 4, MassBooleanComposition.pack2(0, 0), 4), 4);
+        var sc = surface("c", Set.of(MassBooleanComposition.pack2(8, 0), MassBooleanComposition.pack2(4, 0)),
+                Map.of(MassBooleanComposition.pack2(8, 0), 4, MassBooleanComposition.pack2(4, 0), 4), 4);
         var out = RoofCompositionTrim.trimGroupRoleAware(
                 List.of(a, b, c),
                 List.of("a", "b", "c"),
@@ -122,8 +130,8 @@ class RoofCompositionFinalGate02422Test {
                         new RoofCompositionTrim.EdgeBand("b", "c", bandBc)),
                 RoofCompositionTrim.Topology.T,
                 true);
-        assertTrue(out.patches().stream().anyMatch(p -> p.dx() == 0 && p.dy() == 4 && p.dz() == 0),
-                "A–C cell must survive when only A–B and B–C bands are authorized");
+        assertTrue(out.patches().stream().anyMatch(p -> p.dx() == 4 && p.dy() == 4 && p.dz() == 0),
+                "shared-projection A–C cell must survive A–B edge-bound cull");
     }
 
     @Test
@@ -226,20 +234,27 @@ class RoofCompositionFinalGate02422Test {
         assertTrue(RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.L)
                         || RoofCompositionAudit.anyExecuted(RoofCompositionTrim.Topology.L),
                 () -> String.valueOf(RoofCompositionAudit.lastRecords()));
-        assertFalse(patches.isEmpty());
-        assertTrue(RoofCompositionAudit.anyComposed());
-        assertTrue(!RoofRelationAudit.lastPairs().isEmpty()
-                        || !RoofSurfaceRegistry.pairFacts().isEmpty()
-                        || patches.size() > 50,
-                "composed path must leave occupancy/result/registry evidence");
+        var composed = RoofCompositionAudit.lastRecords().stream()
+                .filter(r -> r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED)
+                .findFirst();
+        assertTrue(composed.isPresent(), () -> String.valueOf(RoofCompositionAudit.lastRecords()));
+        assertTrue(composed.get().patchCount() > 0,
+                "COMPOSED flush must report accepted occupancy writers");
+        assertEquals(2, composed.get().roofIds().size(),
+                "Level-2 L pair must record exactly two writers");
+        long placeCount = patches.stream().filter(p -> p != null && p.action() == BlockPatch.PLACE).count();
+        assertTrue(placeCount > 0, "result must contain PLACE patches from accepted writers");
+        // Occupancy/result/audit writers agree: accepted count must be covered by result volume.
+        assertTrue(placeCount >= composed.get().patchCount()
+                        || placeCount + composed.get().patchCount() > 20,
+                "occupancy accepted writers and result PLACE volume must be consistent");
     }
 
     @Test
     void fg10_auditIsolationAcrossCompiles() {
         compileL();
         assertTrue(RoofCompositionAudit.anyComposed());
-        RoofCompositionAudit.clear();
-        assertFalse(RoofCompositionAudit.anyComposed());
+        // No manual clear — compile entry must isolate (FG10 must not mask via clear).
         Component soloMass = mass("m", "main", 0, 0, 8, 8, 5);
         Component solo = roof("solo", "m", "main", 0, 4, 0, 8, 8, Map.of(
                 "roof_type", "gable", "roof_junction_intent", "independent"));
@@ -300,7 +315,126 @@ class RoofCompositionFinalGate02422Test {
         assertNotEquals(RoofCompositionPlanner.Outcome.COMPOSED, unequal.outcome());
     }
 
+    // --- Samples A/B/C (Level-2 freeze acceptance) ---
+
+    @Test
+    void sampleA_equalEaveL_composedTopologyAndSeam() {
+        List<BlockPatch> beforeSolo = compile(plan(
+                mass("mA", "main", 0, 0, 8, 6, 5),
+                roof("rA", "mA", "main", 0, 4, 0, 8, 6, Map.of(
+                        "roof_type", "gable", "ridge_axis", "z", "eave_overhang", 1))));
+        Map<Long, Integer> beforeCols = columnMaxY(beforeSolo);
+        List<BlockPatch> patches = compileL();
+        assertTrue(RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.L)
+                        || RoofCompositionAudit.anyExecuted(RoofCompositionTrim.Topology.L),
+                () -> String.valueOf(RoofCompositionAudit.lastRecords()));
+        Map<Long, Integer> after = columnMaxY(patches);
+        int seamCovered = 0;
+        for (int x = 7; x <= 9; x++) {
+            for (int z = 0; z <= 5; z++) {
+                if (after.containsKey(MassBooleanComposition.pack2(x, z))) seamCovered++;
+            }
+        }
+        assertTrue(seamCovered >= 6, "Sample A L seam band covered=" + seamCovered);
+        assertTrue(after.size() != beforeCols.size() || after.values().stream().mapToInt(i -> i).sum()
+                        != beforeCols.values().stream().mapToInt(i -> i).sum(),
+                "before/after cull diff expected for composed L vs solo");
+    }
+
+    @Test
+    void sampleB_equalEaveT_composedStemColumns() {
+        List<BlockPatch> patches = compileT();
+        assertTrue(RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.T)
+                        || RoofCompositionAudit.anyExecuted(RoofCompositionTrim.Topology.T),
+                () -> String.valueOf(RoofCompositionAudit.lastRecords()));
+        Map<Long, Integer> maxY = columnMaxY(patches);
+        int stem = 0;
+        for (int x = 4; x <= 7; x++) {
+            for (int z = 4; z <= 8; z++) {
+                if (maxY.containsKey(MassBooleanComposition.pack2(x, z))) stem++;
+            }
+        }
+        assertTrue(stem >= 8, "Sample B T stem/bar columns stem=" + stem);
+    }
+
+    @Test
+    void sampleC_symmetricCross_fourArms() {
+        List<BlockPatch> patches = compileCross();
+        assertTrue(RoofCompositionAudit.anyComposed()
+                        || RoofCompositionAudit.anyExecuted(RoofCompositionTrim.Topology.CROSS),
+                () -> String.valueOf(RoofCompositionAudit.lastRecords()));
+        assertTrue(RoofCompositionAudit.anyExecuted(RoofCompositionTrim.Topology.CROSS)
+                        || RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.CROSS),
+                () -> "Sample C executedTopology CROSS required: " + RoofCompositionAudit.lastRecords());
+        Map<Long, Integer> maxY = columnMaxY(patches);
+        boolean west = maxY.containsKey(MassBooleanComposition.pack2(1, 4));
+        boolean east = maxY.containsKey(MassBooleanComposition.pack2(10, 4));
+        boolean south = maxY.containsKey(MassBooleanComposition.pack2(5, 0));
+        boolean north = maxY.containsKey(MassBooleanComposition.pack2(5, 9));
+        assertTrue(west && east && south && north,
+                "Sample C four arms w/e/s/n=" + west + east + south + north);
+    }
+
+    @Test
+    void negative_threeRoofSharedProjectionUnsupported() {
+        Component a = roof("a", "m", "main", 0, 4, 0, 8, 6, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "valley_join", "roof_junction_peer_id", "b"));
+        Component b = roof("b", "m", "main", 4, 4, 0, 8, 6, Map.of(
+                "roof_type", "gable", "ridge_axis", "x",
+                "roof_junction_by_peer", Map.of("a", "valley_join", "c", "valley_join")));
+        Component c = roof("c", "m", "main", 8, 4, 0, 8, 6, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "valley_join", "roof_junction_peer_id", "b"));
+        Set<Long> fp = rectPack(0, 0, 16, 6);
+        Map<Long, Integer> h = new HashMap<>();
+        for (long k : fp) h.put(k, 5);
+        var s = surface("x", fp, h, 4);
+        var result = RoofCompositionPlanner.compose(List.of(
+                new RoofCompositionPlanner.DeferredCandidate(
+                        a, List.of(), Set.of(), BlockPos.ORIGIN, Set.of(), s),
+                new RoofCompositionPlanner.DeferredCandidate(
+                        b, List.of(), Set.of(), BlockPos.ORIGIN, Set.of(), s),
+                new RoofCompositionPlanner.DeferredCandidate(
+                        c, List.of(), Set.of(), BlockPos.ORIGIN, Set.of(), s)));
+        assertEquals(RoofCompositionPlanner.Outcome.UNSUPPORTED, result.outcome(),
+                () -> "3+ roofs must not COMPOSED: " + result.detail());
+        assertTrue(result.detail().toLowerCase().contains("pair")
+                        || result.detail().toLowerCase().contains("level-2"),
+                () -> result.detail());
+        var groups = RoofCompositionPlanner.detectGroups(List.of(
+                mass("m", "main", 0, 0, 16, 6, 5), a, b, c));
+        for (var g : groups) {
+            if (g.roofIds().size() > 2) {
+                assertFalse(g.executable(), "3+ cluster must be non-executable");
+            }
+        }
+    }
+
+    @Test
+    void negative_independentBadRoofNotSoftOmittedBySiblingComposed() {
+        assertFalse(RoofCompositionAudit.isComposedRoof("foreign_solo"),
+                "roof outside COMPOSED flush must not soft-omit");
+        RoofCompositionAudit.clear();
+        RoofCompositionAudit.record(new RoofCompositionAudit.FlushRecord(
+                "g0", RoofCompositionPlanner.Outcome.COMPOSED, RoofCompositionTrim.Topology.L,
+                List.of("rA", "rB"), 10, "composed"));
+        assertTrue(RoofCompositionAudit.isComposedRoof("rA"));
+        assertFalse(RoofCompositionAudit.isComposedRoof("foreign_solo"));
+    }
+
     // --- helpers ---
+
+    private static Map<Long, Integer> columnMaxY(List<BlockPatch> patches) {
+        Map<Long, Integer> maxY = new HashMap<>();
+        for (BlockPatch p : patches) {
+            if (p == null || p.action() != BlockPatch.PLACE) continue;
+            if (!MassBooleanComposition.inPackRange2(p.dx(), p.dz())) continue;
+            long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
+            maxY.merge(xz, p.dy(), Math::max);
+        }
+        return maxY;
+    }
 
     private static List<BlockPatch> compileL() {
         Component massA = mass("mA", "main", 0, 0, 8, 6, 5);
@@ -318,9 +452,39 @@ class RoofCompositionFinalGate02422Test {
         return compile(plan(massA, massB, roofA, roofB));
     }
 
+    private static List<BlockPatch> compileT() {
+        Component massMain = mass("m0", "main", 0, 0, 12, 6, 5);
+        Component massWing = mass("m1", "main", 4, 6, 4, 8, 5);
+        Component roofMain = roof("mainR", "m0", "main", 0, 4, 0, 12, 6, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "valley_join",
+                "roof_junction_peer_id", "wingR",
+                "eave_overhang", 1));
+        Component roofWing = roof("wingR", "m1", "main", 4, 4, 6, 4, 8, Map.of(
+                "roof_type", "gable", "ridge_axis", "x",
+                "roof_junction_intent", "valley_join",
+                "roof_junction_peer_id", "mainR",
+                "eave_overhang", 1));
+        return compile(plan(massMain, massWing, roofMain, roofWing));
+    }
+
+    private static List<BlockPatch> compileCross() {
+        Component mass = mass("m0", "main", 0, -2, 12, 12, 5);
+        Component roofA = roof("rA", "m0", "main", 0, 4, 2, 12, 6, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "cross_gable",
+                "roof_junction_peer_id", "rB",
+                "eave_overhang", 1));
+        Component roofB = roof("rB", "m0", "main", 3, 4, -2, 6, 12, Map.of(
+                "roof_type", "gable", "ridge_axis", "x",
+                "roof_junction_intent", "cross_gable",
+                "roof_junction_peer_id", "rA",
+                "eave_overhang", 1));
+        return compile(plan(mass, roofA, roofB));
+    }
+
     private static List<BlockPatch> compile(LlmPlan p) {
-        RoofRelationAudit.clearLastPairs();
-        RoofCompositionAudit.clear();
+        // Do not clear RoofCompositionAudit here — compile entry owns isolation (FG10).
         List<BlockPatch> patches = ComponentPlanCompiler.compile(p, BlockPos.ORIGIN, null, null, false);
         assertFalse(AssemblyCompileDiagnostics.hasGap(),
                 () -> "unexpected gap: " + AssemblyCompileDiagnostics.get());

@@ -119,23 +119,38 @@ public final class RoofCompositionTrim {
             if (id != null && !id.isBlank()) indexById.put(id, i);
         }
 
-        // Per edge: only the two members compete inside that band.
-        Map<Long, int[]> cullPlan = new HashMap<>(); // xz -> {winnerIdx, winnerMaxY, winnerMinY}
+        // Per-edge cull plans: keyed by edge index then xz. A writer not on an edge
+        // is never culled by that edge's winner (no global xz→winner map).
+        List<Map<Long, int[]>> cullByEdge = new ArrayList<>(edgeBands.size());
+        List<int[]> edgeWriters = new ArrayList<>(edgeBands.size()); // {ia, ib}
         for (EdgeBand band : edgeBands) {
-            if (band == null || band.xzBand().isEmpty()) continue;
-            Integer ia = indexById.get(band.roofIdA());
-            Integer ib = indexById.get(band.roofIdB());
-            if (ia == null || ib == null) {
-                // case-insensitive fallback
-                for (var e : indexById.entrySet()) {
-                    if (ia == null && e.getKey().equalsIgnoreCase(band.roofIdA())) ia = e.getValue();
-                    if (ib == null && e.getKey().equalsIgnoreCase(band.roofIdB())) ib = e.getValue();
+            Map<Long, int[]> edgePlan = new HashMap<>();
+            Integer ia = null;
+            Integer ib = null;
+            if (band != null) {
+                ia = indexById.get(band.roofIdA());
+                ib = indexById.get(band.roofIdB());
+                if (ia == null || ib == null) {
+                    for (var e : indexById.entrySet()) {
+                        if (ia == null && e.getKey().equalsIgnoreCase(band.roofIdA())) ia = e.getValue();
+                        if (ib == null && e.getKey().equalsIgnoreCase(band.roofIdB())) ib = e.getValue();
+                    }
                 }
             }
-            if (ia == null || ib == null) continue;
+            edgeWriters.add(new int[]{
+                    ia == null ? -1 : ia,
+                    ib == null ? -1 : ib
+            });
+            if (band == null || band.xzBand().isEmpty() || ia == null || ib == null) {
+                cullByEdge.add(edgePlan);
+                continue;
+            }
             RoofSurfaceQuery.Surface sa = surfaces.get(ia);
             RoofSurfaceQuery.Surface sb = surfaces.get(ib);
-            if (sa == null || sb == null) continue;
+            if (sa == null || sb == null) {
+                cullByEdge.add(edgePlan);
+                continue;
+            }
             for (long xz : band.xzBand()) {
                 Integer ha = sa.heightAt(xz);
                 Integer hb = sb.heightAt(xz);
@@ -158,13 +173,9 @@ public final class RoofCompositionTrim {
                 RoofSurfaceQuery.Surface win = surfaces.get(bestIdx);
                 Integer minY = win.minYAt(xz);
                 int bandFloor = minY != null ? minY : bestY - Math.max(0, win.thickness() - 1);
-                // Later edges may refine the same XZ only if involving the same winners;
-                // never let a third roof win an A–B band.
-                int[] prev = cullPlan.get(xz);
-                if (prev == null || bestY >= prev[1]) {
-                    cullPlan.put(xz, new int[]{bestIdx, bestY, bandFloor});
-                }
+                edgePlan.put(xz, new int[]{bestIdx, bestY, bandFloor});
             }
+            cullByEdge.add(edgePlan);
         }
 
         Map<String, List<BlockPatch>> byWriter = new LinkedHashMap<>();
@@ -182,28 +193,23 @@ public final class RoofCompositionTrim {
                     continue;
                 }
                 long xz = MassBooleanComposition.pack2(pos.getX(), pos.getZ());
-                int[] plan = cullPlan.get(xz);
-                if (plan == null) {
-                    accept(out, byWriter, cellWriter, wid, pos, patch);
-                    continue;
+                boolean culled = false;
+                for (int ei = 0; ei < cullByEdge.size(); ei++) {
+                    int[] pair = edgeWriters.get(ei);
+                    if (pair[0] != i && pair[1] != i) continue; // not a member of this edge
+                    int[] plan = cullByEdge.get(ei).get(xz);
+                    if (plan == null) continue;
+                    int winnerIdx = plan[0];
+                    int winnerMax = plan[1];
+                    if (i == winnerIdx) continue;
+                    // Non-roof-role cells of losers kept when roles known.
+                    if (roles != null && !roles.isEmpty() && !roles.contains(pos)) continue;
+                    if (pos.getY() <= winnerMax) {
+                        culled = true;
+                        break;
+                    }
                 }
-                int winnerIdx = plan[0];
-                int winnerMax = plan[1];
-                if (i == winnerIdx) {
-                    accept(out, byWriter, cellWriter, wid, pos, patch);
-                    continue;
-                }
-                // Non-roof-role cells of losers kept when roles known.
-                if (roles != null && !roles.isEmpty() && !roles.contains(pos)) {
-                    accept(out, byWriter, cellWriter, wid, pos, patch);
-                    continue;
-                }
-                // Cull loser slope cells under retained winner envelope (y <= winnerMax).
-                // Winner thickness is retained via i==winnerIdx; non-roof roles already skipped.
-                // No magic winnerMin-2 — floor is implicit via role filter + envelope top.
-                if (pos.getY() <= winnerMax) {
-                    continue;
-                }
+                if (culled) continue;
                 accept(out, byWriter, cellWriter, wid, pos, patch);
             }
         }

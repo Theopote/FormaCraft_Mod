@@ -580,12 +580,12 @@ public final class ComponentPlanCompiler {
                 }
                 var shapeGap = RoofShapeAudit.toCapabilityGap(shapeAudit.get());
                 if (shapeGap.isPresent()) {
-                    // Composed L/T/CROSS junctions intentionally alter solo-gable ridge
-                    // profiles near the seam — do not hard-fail the compound after COMPOSED.
-                    boolean composedJunction = com.formacraft.common.generation.component.util
-                            .RoofCompositionAudit.anyComposed();
+                    // Soft-omit only for roofs that are members of a COMPOSED flush —
+                    // independent sibling roofs keep hard E_ROOF_SHAPE_FAILED.
+                    boolean composedMember = com.formacraft.common.generation.component.util
+                            .RoofCompositionAudit.isComposedRoof(shapeAudit.get().componentId());
                     String shapeReason = shapeAudit.get().reason();
-                    if (composedJunction && Set.of("no_ridge_rise", "non_monotonic_slope")
+                    if (composedMember && Set.of("no_ridge_rise", "non_monotonic_slope")
                             .contains(shapeReason)) {
                         FormacraftMod.LOGGER.warn(
                                 "[RoofShapeAudit] composed-junction soft omit: {}", shapeAudit.get());
