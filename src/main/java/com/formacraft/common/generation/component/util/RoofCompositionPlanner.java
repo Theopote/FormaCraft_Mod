@@ -2,6 +2,8 @@ package com.formacraft.common.generation.component.util;
 
 import com.formacraft.common.llm.dto.CapabilityGap;
 import com.formacraft.common.llm.dto.Component;
+import com.formacraft.common.llm.dto.Dimensions;
+import com.formacraft.common.llm.dto.Vec3i;
 import com.formacraft.common.patch.BlockPatch;
 import net.minecraft.util.math.BlockPos;
 
@@ -18,14 +20,22 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Multi-roof ridge/valley composition planner (Phase 02.4.2.2-C Tasks B–G).
+ * Multi-roof ridge/valley composition planner (Phase 02.4.2.2-C / C.1).
  * <p>
  * First-batch executable when rectangular GABLE×GABLE, compatible eave elevations,
- * orthogonal ridges, and intent VALLEY_JOIN / CROSS_GABLE / explicit peer map.
- * Classification: GEOMETRY execution of USER/AI junction intent.
+ * orthogonal ridges (when required), and verified junction edges.
+ * Classification: GEOMETRY execution of USER/AI junction intent — no DESIGN_OVERRIDE.
  */
 public final class RoofCompositionPlanner {
     private RoofCompositionPlanner() {}
+
+    public enum Outcome {
+        COMPOSED,
+        INDEPENDENT,
+        UNSUPPORTED,
+        FALLBACK_RAW,
+        REJECTED
+    }
 
     public record DeferredCandidate(
             Component component,
@@ -36,32 +46,81 @@ public final class RoofCompositionPlanner {
             RoofSurfaceQuery.Surface surface
     ) {}
 
+    /** Verified USER/AI junction edge — composition may only modify along these. */
+    public record VerifiedEdge(
+            String roofIdA,
+            String roofIdB,
+            RoofJunctionIntent intent
+    ) {
+        public VerifiedEdge {
+            roofIdA = roofIdA == null ? "" : roofIdA.trim();
+            roofIdB = roofIdB == null ? "" : roofIdB.trim();
+            intent = intent == null ? RoofJunctionIntent.UNSPECIFIED : intent;
+        }
+
+        public boolean matches(String a, String b) {
+            if (a == null || b == null) return false;
+            return (roofIdA.equalsIgnoreCase(a) && roofIdB.equalsIgnoreCase(b))
+                    || (roofIdA.equalsIgnoreCase(b) && roofIdB.equalsIgnoreCase(a));
+        }
+    }
+
     public record CompositionGroup(
             String groupId,
             RoofCompositionTrim.Topology topology,
             List<String> roofIds,
+            List<VerifiedEdge> edges,
             boolean executable
-    ) {}
-
-    public record ComposeResult(
-            boolean success,
-            List<BlockPatch> composedPatches,
-            Optional<CapabilityGap> gap,
-            RoofCompositionTrim.Topology topology,
-            List<RoofIntersectionCurves.CurveSet> curves
     ) {
-        public static ComposeResult skip() {
-            return new ComposeResult(true, List.of(), Optional.empty(),
-                    RoofCompositionTrim.Topology.UNKNOWN, List.of());
-        }
-
-        public static ComposeResult fail(CapabilityGap gap) {
-            return new ComposeResult(false, List.of(), Optional.of(gap),
-                    RoofCompositionTrim.Topology.UNKNOWN, List.of());
+        public CompositionGroup {
+            roofIds = roofIds == null ? List.of() : List.copyOf(roofIds);
+            edges = edges == null ? List.of() : List.copyOf(edges);
+            topology = topology == null ? RoofCompositionTrim.Topology.UNKNOWN : topology;
         }
     }
 
-    /** Roof ids that participate in a junction-intent composition group (defer commit). */
+    public record ComposeResult(
+            boolean success,
+            Outcome outcome,
+            List<BlockPatch> composedPatches,
+            Optional<CapabilityGap> gap,
+            RoofCompositionTrim.Topology topology,
+            List<RoofIntersectionCurves.CurveSet> curves,
+            List<VerifiedEdge> edges,
+            String detail
+    ) {
+        public ComposeResult {
+            outcome = outcome == null ? Outcome.REJECTED : outcome;
+            composedPatches = composedPatches == null ? List.of() : List.copyOf(composedPatches);
+            curves = curves == null ? List.of() : List.copyOf(curves);
+            edges = edges == null ? List.of() : List.copyOf(edges);
+            detail = detail == null ? "" : detail;
+            topology = topology == null ? RoofCompositionTrim.Topology.UNKNOWN : topology;
+        }
+
+        public static ComposeResult skip() {
+            return new ComposeResult(true, Outcome.INDEPENDENT, List.of(), Optional.empty(),
+                    RoofCompositionTrim.Topology.UNKNOWN, List.of(), List.of(), "skip");
+        }
+
+        public static ComposeResult fail(CapabilityGap gap) {
+            return new ComposeResult(false, Outcome.REJECTED, List.of(), Optional.of(gap),
+                    RoofCompositionTrim.Topology.UNKNOWN, List.of(), List.of(),
+                    gap == null ? "" : gap.code());
+        }
+
+        public static ComposeResult unsupported(String detail) {
+            return new ComposeResult(false, Outcome.UNSUPPORTED, List.of(),
+                    Optional.of(new CapabilityGap(
+                            "E_ROOF_COMPOSITION_UNSUPPORTED",
+                            detail == null ? "unsupported roof composition" : detail,
+                            "components[].ROOF",
+                            List.of("Use rectangular equal-eave ortho gable junctions"))),
+                    RoofCompositionTrim.Topology.UNKNOWN, List.of(), List.of(), detail);
+        }
+    }
+
+    /** Roof ids that participate in an executable junction-intent composition group. */
     public static Set<String> deferredRoofIds(List<Component> components) {
         Set<String> out = new LinkedHashSet<>();
         for (CompositionGroup g : detectGroups(components)) {
@@ -80,16 +139,16 @@ public final class RoofCompositionPlanner {
             String id = idOf(c);
             if (!id.isEmpty()) byId.put(id, c);
         }
-        // Union-find over edges with VALLEY_JOIN / CROSS_GABLE / MERGED_ROOF peer intent.
+
         Map<String, String> parent = new HashMap<>();
         for (String id : byId.keySet()) parent.put(id, id);
-        Map<String, Set<String>> edges = new LinkedHashMap<>();
+        List<VerifiedEdge> allEdges = new ArrayList<>();
         List<Component> roofs = new ArrayList<>(byId.values());
         for (int i = 0; i < roofs.size(); i++) {
             for (int j = i + 1; j < roofs.size(); j++) {
-                var edge = RoofJunctionIntent.forEdge(roofs.get(i), roofs.get(j));
-                if (edge.conflict() || edge.isInactive()) continue;
-                RoofJunctionIntent intent = edge.intent();
+                var edgeResult = RoofJunctionIntent.forEdge(roofs.get(i), roofs.get(j));
+                if (edgeResult.conflict() || edgeResult.isInactive()) continue;
+                RoofJunctionIntent intent = edgeResult.intent();
                 if (intent != RoofJunctionIntent.VALLEY_JOIN
                         && intent != RoofJunctionIntent.CROSS_GABLE
                         && intent != RoofJunctionIntent.MERGED_ROOF) {
@@ -98,28 +157,37 @@ public final class RoofCompositionPlanner {
                 String a = idOf(roofs.get(i));
                 String b = idOf(roofs.get(j));
                 union(parent, a, b);
-                edges.computeIfAbsent(a, k -> new LinkedHashSet<>()).add(b);
-                edges.computeIfAbsent(b, k -> new LinkedHashSet<>()).add(a);
+                allEdges.add(new VerifiedEdge(a, b, intent));
             }
         }
+
         Map<String, List<String>> clusters = new LinkedHashMap<>();
         for (String id : byId.keySet()) {
             String root = find(parent, id);
             clusters.computeIfAbsent(root, k -> new ArrayList<>()).add(id);
         }
+
         List<CompositionGroup> groups = new ArrayList<>();
         int gi = 0;
         for (var e : clusters.entrySet()) {
             List<String> ids = e.getValue();
             if (ids.size() < 2) continue;
             ids.sort(String::compareTo);
+            Set<String> idSet = new HashSet<>(ids);
+            List<VerifiedEdge> groupEdges = new ArrayList<>();
+            for (VerifiedEdge ve : allEdges) {
+                if (idSet.contains(ve.roofIdA()) && idSet.contains(ve.roofIdB())) {
+                    groupEdges.add(ve);
+                }
+            }
+            if (groupEdges.isEmpty()) continue;
+
             boolean executable = true;
             List<Component> members = new ArrayList<>();
             for (String id : ids) {
                 Component c = byId.get(id);
                 members.add(c);
                 if (!isRectangularGable(c)) executable = false;
-                // Cross-slot hard refuse for composition.
                 String slot = c.slotId() == null ? "" : c.slotId().trim();
                 for (Component other : members) {
                     if (other == c) continue;
@@ -129,18 +197,27 @@ public final class RoofCompositionPlanner {
                     }
                 }
             }
-            RoofCompositionTrim.Topology topo = detectTopology(members);
+
+            RoofCompositionTrim.Topology topo = detectTopologyFromMembers(members, groupEdges);
             if (topo == RoofCompositionTrim.Topology.UNKNOWN) executable = false;
-            groups.add(new CompositionGroup("g" + (gi++), topo, List.copyOf(ids), executable));
+            // Ortho ridge gate for envelope-style composition (L/CROSS); T may be parallel.
+            if (executable && topo != RoofCompositionTrim.Topology.T
+                    && !ridgesOrthogonalComponents(members)) {
+                executable = false;
+            }
+            groups.add(new CompositionGroup("g" + (gi++), topo, List.copyOf(ids), groupEdges, executable));
         }
         return groups;
     }
 
     public static ComposeResult compose(List<DeferredCandidate> candidates) {
+        return compose(candidates, null);
+    }
+
+    public static ComposeResult compose(List<DeferredCandidate> candidates, List<VerifiedEdge> authorizedEdges) {
         if (candidates == null || candidates.size() < 2) {
             return ComposeResult.skip();
         }
-        // Hard gates: authoritative heights required.
         for (DeferredCandidate c : candidates) {
             if (c.surface() == null || !c.surface().authoritative() || !c.surface().hasHeights()) {
                 return ComposeResult.fail(new CapabilityGap(
@@ -150,15 +227,36 @@ public final class RoofCompositionPlanner {
                         "components[].ROOF",
                         List.of("Ensure roofs emit before composition")));
             }
+            if (!isRectangularGable(c.component())) {
+                return ComposeResult.unsupported(
+                        "non-rectangular or non-gable roof not eligible for first-batch composition: "
+                                + idOf(c.component()));
+            }
         }
+
         List<Component> comps = candidates.stream().map(DeferredCandidate::component).toList();
-        RoofCompositionTrim.Topology topology = detectTopology(comps);
+        Map<String, DeferredCandidate> byId = new LinkedHashMap<>();
+        for (DeferredCandidate c : candidates) {
+            byId.put(idOf(c.component()), c);
+        }
+
+        List<VerifiedEdge> edges = authorizedEdges;
+        if (edges == null || edges.isEmpty()) {
+            edges = verifyEdgesAmong(comps);
+        }
+        if (edges.isEmpty()) {
+            return ComposeResult.unsupported("no verified junction edges among candidates");
+        }
+
+        // Prefer emitted surface footprints — host bind may expand component AABB to the
+        // full host region and falsely collapse CROSS into T (Phase 02.4.2.2-C.1).
+        RoofCompositionTrim.Topology topology = detectTopologyFromSurfaces(candidates, edges);
         if (topology == RoofCompositionTrim.Topology.UNKNOWN) {
-            return ComposeResult.fail(new CapabilityGap(
-                    "E_ROOF_COMPOSITION_TOPOLOGY",
-                    "could not classify L/T/CROSS topology for composition group",
-                    "components[].ROOF",
-                    List.of("Use orthogonal rectangular gable footprints with junction intent")));
+            topology = detectTopologyFromMembers(comps, edges);
+        }
+        if (topology == RoofCompositionTrim.Topology.UNKNOWN) {
+            return ComposeResult.unsupported(
+                    "could not classify L/T/CROSS from core footprints and ridge axes");
         }
 
         boolean equalEave = true;
@@ -169,152 +267,391 @@ public final class RoofCompositionPlanner {
                 break;
             }
         }
-        boolean orthoGable = candidates.stream().allMatch(c -> isRectangularGable(c.component()));
         boolean ridgesOrtho = ridgesOrthogonal(candidates);
+        boolean allowEnvelope = equalEave && ridgesOrtho
+                && (topology == RoofCompositionTrim.Topology.L
+                || topology == RoofCompositionTrim.Topology.CROSS
+                || topology == RoofCompositionTrim.Topology.T);
 
         List<RoofSurfaceQuery.Surface> surfaces = candidates.stream()
                 .map(DeferredCandidate::surface).toList();
         List<Set<Long>> pairBands = new ArrayList<>();
         List<RoofIntersectionCurves.CurveSet> allCurves = new ArrayList<>();
-        String fill = RoofCompositionVoxels.inferFillBlock(candidates.get(0).shiftedPatches());
+        List<DeferredCandidate> edgeA = new ArrayList<>();
+        List<DeferredCandidate> edgeB = new ArrayList<>();
 
-        for (int i = 0; i < candidates.size(); i++) {
-            for (int j = i + 1; j < candidates.size(); j++) {
-                var a = candidates.get(i).surface();
-                var b = candidates.get(j).surface();
-                Set<Long> domain = intersectKeys(a.eaveFootprint().isEmpty()
-                        ? a.footprintMask() : a.eaveFootprint(),
-                        b.eaveFootprint().isEmpty() ? b.footprintMask() : b.eaveFootprint());
-                if (domain.isEmpty()) {
-                    domain = intersectKeys(a.surfaceHeightByXz().keySet(), b.surfaceHeightByXz().keySet());
+        // Only authorized edges — never all-pairs (P0-03).
+        for (VerifiedEdge ve : edges) {
+            DeferredCandidate ca = byId.get(ve.roofIdA());
+            DeferredCandidate cb = byId.get(ve.roofIdB());
+            if (ca == null || cb == null) {
+                // Try case-insensitive
+                for (var e : byId.entrySet()) {
+                    if (ca == null && e.getKey().equalsIgnoreCase(ve.roofIdA())) ca = e.getValue();
+                    if (cb == null && e.getKey().equalsIgnoreCase(ve.roofIdB())) cb = e.getValue();
                 }
-                if (domain.size() > RoofSurfaceIntersection.MAX_OVERLAP_CELLS) {
-                    return ComposeResult.fail(new CapabilityGap(
-                            "E_ROOF_COMPOSITION_BUDGET",
-                            "composition overlap budget exceeded",
-                            "components[].ROOF",
-                            List.of("Reduce roof overlap or split composition")));
-                }
-                var evidence = RoofSurfaceIntersection.analyze(a, b, domain);
-                if (evidence.kind() == RoofSurfaceIntersection.Kind.UNKNOWN
-                        && evidence.isEmpty()) {
-                    // Missing usable intersection evidence — skip pair curves, keep envelopes.
-                    pairBands.add(domain);
-                    allCurves.add(new RoofIntersectionCurves.CurveSet(
-                            List.of(), RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN));
-                    continue;
-                }
-                pairBands.add(domain);
-                var curves = RoofIntersectionCurves.fromEvidence(a, b, evidence);
-                allCurves.add(curves);
             }
+            if (ca == null || cb == null) {
+                return ComposeResult.fail(new CapabilityGap(
+                        "E_ROOF_COMPOSITION_EDGE",
+                        "verified edge missing candidate: " + ve.roofIdA() + "↔" + ve.roofIdB(),
+                        "components[].ROOF",
+                        List.of("Ensure peer roofs are deferred together")));
+            }
+            var a = ca.surface();
+            var b = cb.surface();
+            Set<Long> domain = intersectKeys(
+                    a.eaveFootprint().isEmpty() ? a.footprintMask() : a.eaveFootprint(),
+                    b.eaveFootprint().isEmpty() ? b.footprintMask() : b.eaveFootprint());
+            if (domain.isEmpty()) {
+                domain = intersectKeys(a.surfaceHeightByXz().keySet(), b.surfaceHeightByXz().keySet());
+            }
+            if (domain.size() > RoofSurfaceIntersection.MAX_OVERLAP_CELLS) {
+                return ComposeResult.fail(new CapabilityGap(
+                        "E_ROOF_COMPOSITION_BUDGET",
+                        "composition overlap budget exceeded",
+                        "components[].ROOF",
+                        List.of("Reduce roof overlap or split composition")));
+            }
+            var evidence = RoofSurfaceIntersection.analyze(a, b, domain);
+            pairBands.add(domain);
+            allCurves.add(RoofIntersectionCurves.fromEvidence(a, b, evidence));
+            edgeA.add(ca);
+            edgeB.add(cb);
         }
 
+        // Role-aware trim only over authorized edge bands.
+        Map<String, Set<BlockPos>> rolesById = new LinkedHashMap<>();
+        for (DeferredCandidate c : candidates) {
+            rolesById.put(idOf(c.component()), c.roofRoleCells() == null ? Set.of() : c.roofRoleCells());
+        }
         List<List<BlockPatch>> lists = candidates.stream()
                 .map(c -> List.copyOf(c.shiftedPatches())).toList();
-        List<BlockPatch> trimmed = RoofCompositionTrim.trimGroup(
-                lists, surfaces, pairBands, topology, equalEave && orthoGable && ridgesOrtho);
+        List<String> writerIds = candidates.stream().map(c -> idOf(c.component())).toList();
+        List<BlockPatch> trimmed = RoofCompositionTrim.trimGroupRoleAware(
+                lists, writerIds, rolesById, surfaces, pairBands, topology, allowEnvelope);
 
-        // Voxelize valleys/ridges for each pair and merge.
         Map<BlockPos, BlockPatch> merged = new LinkedHashMap<>();
         for (BlockPatch p : trimmed) {
             if (p != null) merged.put(new BlockPos(p.dx(), p.dy(), p.dz()), p);
         }
-        int pairIdx = 0;
-        for (int i = 0; i < candidates.size(); i++) {
-            for (int j = i + 1; j < candidates.size(); j++) {
-                var curves = allCurves.get(pairIdx++);
-                var voxels = RoofCompositionVoxels.voxelizeCurves(
-                        curves, candidates.get(i).surface(), candidates.get(j).surface(), fill);
-                for (BlockPatch v : voxels) {
-                    merged.put(new BlockPos(v.dx(), v.dy(), v.dz()), v);
-                }
+
+        for (int i = 0; i < edges.size(); i++) {
+            var curves = allCurves.get(i);
+            var voxels = RoofCompositionVoxels.voxelizeCurves(
+                    curves,
+                    edgeA.get(i).surface(),
+                    edgeB.get(i).surface(),
+                    edgeA.get(i).shiftedPatches(),
+                    edgeB.get(i).shiftedPatches());
+            for (BlockPatch v : voxels) {
+                merged.putIfAbsent(new BlockPos(v.dx(), v.dy(), v.dz()), v);
             }
         }
 
-        // Quality: ensure valley cells present for L/T/CROSS.
-        long valleyCells = allCurves.stream()
-                .flatMap(cs -> cs.segments().stream())
-                .filter(s -> s.label() == RoofIntersectionCurves.Label.VALLEY
-                        || s.label() == RoofIntersectionCurves.Label.HIP)
-                .mapToLong(s -> s.discreteCells().size() + s.points().size())
-                .sum();
-        if (valleyCells == 0 && topology != RoofCompositionTrim.Topology.UNKNOWN) {
-            // Soft: still commit trimmed envelopes; mark soft note via empty curves ok for edge-touch L.
-        }
-
-        return new ComposeResult(true, new ArrayList<>(merged.values()), Optional.empty(),
-                topology, allCurves);
+        return new ComposeResult(true, Outcome.COMPOSED, new ArrayList<>(merged.values()),
+                Optional.empty(), topology, allCurves, edges, "composed");
     }
 
-    static RoofCompositionTrim.Topology detectTopology(List<Component> members) {
+    public static List<VerifiedEdge> verifyEdgesAmong(List<Component> members) {
+        List<VerifiedEdge> out = new ArrayList<>();
+        if (members == null) return out;
+        for (int i = 0; i < members.size(); i++) {
+            for (int j = i + 1; j < members.size(); j++) {
+                var er = RoofJunctionIntent.forEdge(members.get(i), members.get(j));
+                if (er.conflict() || er.isInactive()) continue;
+                RoofJunctionIntent intent = er.intent();
+                if (intent != RoofJunctionIntent.VALLEY_JOIN
+                        && intent != RoofJunctionIntent.CROSS_GABLE
+                        && intent != RoofJunctionIntent.MERGED_ROOF) {
+                    continue;
+                }
+                out.add(new VerifiedEdge(idOf(members.get(i)), idOf(members.get(j)), intent));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Geometry-based topology from core footprints — not member count or CROSS_GABLE alone.
+     */
+    static RoofCompositionTrim.Topology detectTopologyFromMembers(
+            List<Component> members, List<VerifiedEdge> edges
+    ) {
         if (members == null || members.size() < 2) return RoofCompositionTrim.Topology.UNKNOWN;
-        if (members.size() >= 4) {
-            // Four+ wings with shared center → CROSS when axes form a cross.
-            return RoofCompositionTrim.Topology.CROSS;
+        if (members.size() == 2) {
+            return classifyPairTopology(members.get(0), members.get(1));
         }
-        if (members.size() == 3) {
-            // T if one roof's core overlaps two others' cores along one axis.
-            return RoofCompositionTrim.Topology.T;
+        // Multi-roof: derive from pairwise geometry of verified edges only.
+        int cross = 0, tee = 0, ell = 0;
+        Map<String, Component> byId = new LinkedHashMap<>();
+        for (Component c : members) byId.put(idOf(c), c);
+        for (VerifiedEdge ve : edges == null ? List.<VerifiedEdge>of() : edges) {
+            Component a = byId.get(ve.roofIdA());
+            Component b = byId.get(ve.roofIdB());
+            if (a == null || b == null) continue;
+            var t = classifyPairTopology(a, b);
+            if (t == RoofCompositionTrim.Topology.CROSS) cross++;
+            else if (t == RoofCompositionTrim.Topology.T) tee++;
+            else if (t == RoofCompositionTrim.Topology.L) ell++;
         }
-        // Two roofs: L if cores edge-touch or corner-overlap with orthogonal ridges;
-        // CROSS only with CROSS_GABLE intent on the edge.
-        var edge = RoofJunctionIntent.forEdge(members.get(0), members.get(1));
-        if (edge.intent() == RoofJunctionIntent.CROSS_GABLE) {
-            return RoofCompositionTrim.Topology.CROSS;
-        }
-        boolean aAlong = ridgeAlongDepth(members.get(0));
-        boolean bAlong = ridgeAlongDepth(members.get(1));
-        if (aAlong == bAlong) {
-            // Parallel ridges → T-like wing abutment; treat as L if footprints form L AABB.
-            return footprintsFormL(members.get(0), members.get(1))
-                    ? RoofCompositionTrim.Topology.L
-                    : RoofCompositionTrim.Topology.T;
-        }
-        return RoofCompositionTrim.Topology.L;
+        if (cross > 0) return RoofCompositionTrim.Topology.CROSS;
+        if (tee > 0 && members.size() >= 3) return RoofCompositionTrim.Topology.T;
+        if (ell > 0) return RoofCompositionTrim.Topology.L;
+        if (tee > 0) return RoofCompositionTrim.Topology.T;
+        return RoofCompositionTrim.Topology.UNKNOWN;
     }
 
-    private static boolean footprintsFormL(Component a, Component b) {
-        if (a.relativePosition() == null || b.relativePosition() == null
-                || a.dimensions() == null || b.dimensions() == null) {
+    static RoofCompositionTrim.Topology detectTopologyFromSurfaces(
+            List<DeferredCandidate> candidates, List<VerifiedEdge> edges
+    ) {
+        if (candidates == null || candidates.size() < 2) return RoofCompositionTrim.Topology.UNKNOWN;
+        Map<String, Rect> byId = new LinkedHashMap<>();
+        for (DeferredCandidate c : candidates) {
+            if (c == null || c.surface() == null) continue;
+            Rect r = rectOfSurface(c.surface());
+            if (r != null) byId.put(idOf(c.component()), r);
+        }
+        if (byId.size() < 2) return RoofCompositionTrim.Topology.UNKNOWN;
+        if (candidates.size() == 2 && byId.size() == 2) {
+            var it = byId.values().iterator();
+            return classifyPairRects(it.next(), it.next());
+        }
+        int cross = 0, tee = 0, ell = 0;
+        for (VerifiedEdge ve : edges == null ? List.<VerifiedEdge>of() : edges) {
+            Rect a = byId.get(ve.roofIdA());
+            Rect b = byId.get(ve.roofIdB());
+            if (a == null || b == null) continue;
+            var t = classifyPairRects(a, b);
+            if (t == RoofCompositionTrim.Topology.CROSS) cross++;
+            else if (t == RoofCompositionTrim.Topology.T) tee++;
+            else if (t == RoofCompositionTrim.Topology.L) ell++;
+        }
+        if (cross > 0) return RoofCompositionTrim.Topology.CROSS;
+        if (tee > 0 && candidates.size() >= 3) return RoofCompositionTrim.Topology.T;
+        if (ell > 0) return RoofCompositionTrim.Topology.L;
+        if (tee > 0) return RoofCompositionTrim.Topology.T;
+        return RoofCompositionTrim.Topology.UNKNOWN;
+    }
+
+    private static Rect rectOfSurface(RoofSurfaceQuery.Surface s) {
+        if (s == null) return null;
+        // Prefer intended/eave footprint AABB over raw min/max when available.
+        Set<Long> fp = !s.intendedFootprint().isEmpty() ? s.intendedFootprint()
+                : (!s.eaveFootprint().isEmpty() ? s.eaveFootprint() : s.footprintMask());
+        if (fp != null && !fp.isEmpty()) {
+            int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+            int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+            for (long k : fp) {
+                int x = MassBooleanComposition.unpackX(k);
+                int z = MassBooleanComposition.unpackZ(k);
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minZ = Math.min(minZ, z);
+                maxZ = Math.max(maxZ, z);
+            }
+            if (minX <= maxX && minZ <= maxZ) {
+                return new Rect(minX, minZ, maxX + 1, maxZ + 1);
+            }
+        }
+        if (s.maxX() < s.minX() || s.maxZ() < s.minZ()) return null;
+        return new Rect(s.minX(), s.minZ(), s.maxX() + 1, s.maxZ() + 1);
+    }
+
+    /** Public for tests. */
+    public static RoofCompositionTrim.Topology classifyPairTopology(Component a, Component b) {
+        Rect ra = rectOf(a);
+        Rect rb = rectOf(b);
+        return classifyPairRects(ra, rb);
+    }
+
+    static RoofCompositionTrim.Topology classifyPairRects(Rect ra, Rect rb) {
+        if (ra == null || rb == null) return RoofCompositionTrim.Topology.UNKNOWN;
+
+        int overlapW = Math.max(0, Math.min(ra.x1, rb.x1) - Math.max(ra.x0, rb.x0));
+        int overlapD = Math.max(0, Math.min(ra.z1, rb.z1) - Math.max(ra.z0, rb.z0));
+        boolean areaOverlap = overlapW > 0 && overlapD > 0;
+        boolean edgeTouch = !areaOverlap && aabbsTouch(ra, rb);
+
+        if (areaOverlap) {
+            // CROSS: central overlap with four protruding arms.
+            boolean aProtrudesNegX = ra.x0 < Math.max(ra.x0, rb.x0);
+            boolean aProtrudesPosX = ra.x1 > Math.min(ra.x1, rb.x1);
+            boolean aProtrudesNegZ = ra.z0 < Math.max(ra.z0, rb.z0);
+            boolean aProtrudesPosZ = ra.z1 > Math.min(ra.z1, rb.z1);
+            // Prefer: each AABB sticks out on both sides of the overlap on its long axis.
+            boolean aArmsX = ra.x0 < rb.x0 && ra.x1 > rb.x1;
+            boolean aArmsZ = ra.z0 < rb.z0 && ra.z1 > rb.z1;
+            boolean bArmsX = rb.x0 < ra.x0 && rb.x1 > ra.x1;
+            boolean bArmsZ = rb.z0 < ra.z0 && rb.z1 > ra.z1;
+            if ((aArmsX && bArmsZ) || (aArmsZ && bArmsX)) {
+                return RoofCompositionTrim.Topology.CROSS;
+            }
+            // T: one roof's end overlaps the middle of the other (stem into bar).
+            if (isTAbutment(ra, rb, overlapW, overlapD)) {
+                return RoofCompositionTrim.Topology.T;
+            }
+            // L: corner / end-to-end with limited overlap (concave outer corner).
+            if (isLCorner(ra, rb, overlapW, overlapD)) {
+                return RoofCompositionTrim.Topology.L;
+            }
+            // Area overlap without clear arms — prefer T if one fully spans the other's width.
+            if (overlapW >= Math.min(ra.width(), rb.width()) - 1
+                    || overlapD >= Math.min(ra.depth(), rb.depth()) - 1) {
+                return RoofCompositionTrim.Topology.T;
+            }
+            return RoofCompositionTrim.Topology.L;
+        }
+        if (edgeTouch) {
+            // Edge-only contact: L if end-to-end corner; T if mid-side contact.
+            if (isTEdgeTouch(ra, rb)) return RoofCompositionTrim.Topology.T;
+            return RoofCompositionTrim.Topology.L;
+        }
+        return RoofCompositionTrim.Topology.UNKNOWN;
+    }
+
+    private static boolean isTAbutment(Rect a, Rect b, int ow, int od) {
+        // True T: bar straddles stem on the cross-axis; stem protrudes on the approach axis
+        // (end-into-side). Crossing-through both sides is CROSS, not T.
+        if (ow <= 0 || od <= 0) return false;
+        // Approach along Z: bar wider in X straddles stem; stem sticks out in Z on one side only.
+        if (a.width() >= b.width() && a.x0 < b.x0 && a.x1 > b.x1
+                && xorProtrude(b.z0 < a.z0, b.z1 > a.z1)) {
             return true;
         }
-        int ax0 = a.relativePosition().x();
-        int az0 = a.relativePosition().z();
-        int ax1 = ax0 + a.dimensions().width();
-        int az1 = az0 + a.dimensions().depth();
-        int bx0 = b.relativePosition().x();
-        int bz0 = b.relativePosition().z();
-        int bx1 = bx0 + b.dimensions().width();
-        int bz1 = bz0 + b.dimensions().depth();
-        // Overlap in one axis only, or corner adjacency → L.
-        boolean overlapX = ax0 < bx1 && bx0 < ax1;
-        boolean overlapZ = az0 < bz1 && bz0 < az1;
-        return overlapX != overlapZ || (overlapX && overlapZ);
+        if (b.width() >= a.width() && b.x0 < a.x0 && b.x1 > a.x1
+                && xorProtrude(a.z0 < b.z0, a.z1 > b.z1)) {
+            return true;
+        }
+        // Approach along X: bar deeper in Z straddles stem; stem sticks out in X on one side only.
+        if (a.depth() >= b.depth() && a.z0 < b.z0 && a.z1 > b.z1
+                && xorProtrude(b.x0 < a.x0, b.x1 > a.x1)) {
+            return true;
+        }
+        if (b.depth() >= a.depth() && b.z0 < a.z0 && b.z1 > a.z1
+                && xorProtrude(a.x0 < b.x0, a.x1 > b.x1)) {
+            return true;
+        }
+        return false;
     }
 
-    private static boolean ridgesOrthogonal(List<DeferredCandidate> candidates) {
-        if (candidates.size() < 2) return true;
+    private static boolean xorProtrude(boolean neg, boolean pos) {
+        return neg ^ pos;
+    }
+
+    private static boolean isLCorner(Rect a, Rect b, int ow, int od) {
+        // Limited corner overlap: each extends beyond the other on different axes.
+        boolean aBeyondX = a.x0 < b.x0 || a.x1 > b.x1;
+        boolean aBeyondZ = a.z0 < b.z0 || a.z1 > b.z1;
+        boolean bBeyondX = b.x0 < a.x0 || b.x1 > a.x1;
+        boolean bBeyondZ = b.z0 < a.z0 || b.z1 > a.z1;
+        return (aBeyondX && bBeyondZ) || (aBeyondZ && bBeyondX);
+    }
+
+    private static boolean isTEdgeTouch(Rect a, Rect b) {
+        // Mid-side edge touch: shared face, smaller span centered on larger.
+        if (a.x1 == b.x0 || b.x1 == a.x0) {
+            int lo = Math.max(a.z0, b.z0);
+            int hi = Math.min(a.z1, b.z1);
+            if (hi <= lo) return false;
+            Rect longer = a.depth() >= b.depth() ? a : b;
+            Rect shorter = a.depth() >= b.depth() ? b : a;
+            return shorter.z0 > longer.z0 && shorter.z1 < longer.z1;
+        }
+        if (a.z1 == b.z0 || b.z1 == a.z0) {
+            int lo = Math.max(a.x0, b.x0);
+            int hi = Math.min(a.x1, b.x1);
+            if (hi <= lo) return false;
+            Rect longer = a.width() >= b.width() ? a : b;
+            Rect shorter = a.width() >= b.width() ? b : a;
+            return shorter.x0 > longer.x0 && shorter.x1 < longer.x1;
+        }
+        return false;
+    }
+
+    private static boolean aabbsTouch(Rect a, Rect b) {
+        boolean xTouch = a.x1 == b.x0 || b.x1 == a.x0;
+        boolean zTouch = a.z1 == b.z0 || b.z1 == a.z0;
+        boolean xOverlap = a.x0 < b.x1 && b.x0 < a.x1;
+        boolean zOverlap = a.z0 < b.z1 && b.z0 < a.z1;
+        return (xTouch && zOverlap) || (zTouch && xOverlap)
+                || (xTouch && zTouch); // corner touch
+    }
+
+    private record Rect(int x0, int z0, int x1, int z1) {
+        int width() { return x1 - x0; }
+        int depth() { return z1 - z0; }
+    }
+
+    private static Rect rectOf(Component c) {
+        if (c == null || c.relativePosition() == null || c.dimensions() == null) return null;
+        Vec3i p = c.relativePosition();
+        Dimensions d = c.dimensions();
+        int w = Math.max(1, d.width());
+        int depth = Math.max(1, d.depth());
+        return new Rect(p.x(), p.z(), p.x() + w, p.z() + depth);
+    }
+
+    static boolean ridgesOrthogonal(List<DeferredCandidate> candidates) {
+        if (candidates == null || candidates.size() < 2) return true;
         Boolean first = null;
         boolean sawOpposite = false;
         for (DeferredCandidate c : candidates) {
-            boolean along = c.surface().ridgeAlongDepth();
+            boolean along = c.surface() != null
+                    ? c.surface().ridgeAlongDepth()
+                    : ridgeAlongDepth(c.component());
             if (first == null) first = along;
             else if (along != first) sawOpposite = true;
         }
-        // Ortho composition needs at least one opposing ridge axis for L/CROSS;
-        // T may have parallel wing into main — allow either.
-        return true;
+        return sawOpposite;
     }
 
-    static boolean isRectangularGable(Component c) {
+    public static boolean ridgesOrthogonalComponents(List<Component> members) {
+        if (members == null || members.size() < 2) return true;
+        Boolean first = null;
+        boolean sawOpposite = false;
+        for (Component c : members) {
+            boolean along = ridgeAlongDepth(c);
+            if (first == null) first = along;
+            else if (along != first) sawOpposite = true;
+        }
+        return sawOpposite;
+    }
+
+    /**
+     * Rectangular gable eligibility: resolved kind + rectangular core AABB (dims present,
+     * no irregular region mask). Classification: GEOMETRY gate — not a style default.
+     */
+    public static boolean isRectangularGable(Component c) {
         if (c == null || c.params() == null) return false;
+        if (c.dimensions() == null || c.relativePosition() == null) return false;
+        int w = c.dimensions().width();
+        int d = c.dimensions().depth();
+        if (w < 2 || d < 2) return false;
+        // Irregular authored mask → not first-batch rectangular.
+        Object mask = c.params().get("roof_region_mask");
+        if (mask instanceof java.util.Collection<?> col && !col.isEmpty()) {
+            // Allow only if mask fills the AABB exactly (rectangular).
+            if (col.size() != (long) w * (long) d) return false;
+        }
         Object rt = c.params().get("roof_type");
         if (rt == null) rt = c.params().get("roofType");
         if (rt == null) return false;
-        String s = String.valueOf(rt).trim().toLowerCase(Locale.ROOT);
-        return "gable".equals(s) || "xuanshan".equals(s) || "cross_gable".equals(s)
-                || "crossgable".equals(s);
+        String s = String.valueOf(rt).trim().toLowerCase(Locale.ROOT).replace('-', '_');
+        if (!("gable".equals(s) || "xuanshan".equals(s) || "cross_gable".equals(s)
+                || "crossgable".equals(s))) {
+            return false;
+        }
+        // Exclude known non-rect / multi-eave traditional keywords in type.
+        Object style = c.params().get("roof_style");
+        if (style != null) {
+            String st = String.valueOf(style).trim().toLowerCase(Locale.ROOT);
+            if (st.contains("hip") || st.contains("mansard") || st.contains("dome")
+                    || st.contains("cone") || st.contains("xieshan") || st.contains("wudian")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean ridgeAlongDepth(Component c) {
@@ -344,7 +681,7 @@ public final class RoofCompositionPlanner {
         return out;
     }
 
-    private static String idOf(Component c) {
+    static String idOf(Component c) {
         if (c == null || c.params() == null) return "";
         Object v = c.params().get("component_id");
         if (v == null) v = c.params().get("componentId");

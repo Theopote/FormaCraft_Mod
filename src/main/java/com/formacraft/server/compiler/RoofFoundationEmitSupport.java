@@ -594,22 +594,32 @@ final class RoofFoundationEmitSupport {
                 }
             }
             params.put("roof_region_mask", mask);
-            // When shrinking dims to region AABB, origin must seat to region min —
-            // never keep a mismatched origin with reduced size.
+            // When authored pose fails to cover the region, seat/shrink to region AABB.
+            // Do NOT expand a smaller authored rectangular roof to fill the host — that
+            // collapses distinct CROSS arms into one host AABB (Phase 02.4.2.2-C.1).
             boolean covers = RoofCoordinateContract.roofPoseCoversRegionAabb(
                     local.x(), local.z(), width, depth, minX, maxX, minZ, maxZ);
             boolean sizeMatches = width == regionW && depth == regionD
                     && local.x() == minX && local.z() == minZ;
-            if (!covers || !sizeMatches) {
+            boolean authoredFitsInside = local.x() >= minX && local.z() >= minZ
+                    && local.x() + width - 1 <= maxX && local.z() + depth - 1 <= maxZ;
+            if (!covers && !authoredFitsInside) {
                 Vec3i seatedPlan = RoofCoordinateContract.planOfHostLocal(
                         minX, local.y(), minZ, hostMinCorner);
                 originX = seatedPlan.x();
                 originZ = seatedPlan.z();
                 roofLocalOx = minX;
                 roofLocalOz = minZ;
+                dims = new Dimensions(regionW, regionD,
+                        dims == null ? resolved.rise() : Math.max(1, dims.height()));
+            } else if (!sizeMatches && !authoredFitsInside) {
+                dims = new Dimensions(regionW, regionD,
+                        dims == null ? resolved.rise() : Math.max(1, dims.height()));
+            } else {
+                // Keep authored origin/dims; mask still constrains irregular cells.
+                dims = new Dimensions(width, depth,
+                        dims == null ? resolved.rise() : Math.max(1, dims.height()));
             }
-            dims = new Dimensions(regionW, regionD,
-                    dims == null ? resolved.rise() : Math.max(1, dims.height()));
         } else if (dims == null) {
             dims = new Dimensions(1, 1, Math.max(1, resolved.rise()));
         }

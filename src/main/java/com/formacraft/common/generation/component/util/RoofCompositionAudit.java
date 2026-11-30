@@ -1,0 +1,59 @@
+package com.formacraft.common.generation.component.util;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Compile-scoped audit of roof composition flush outcomes (Phase 02.4.2.2-C.1).
+ * Classification: GEOMETRY diagnostics — not a design authority.
+ */
+public final class RoofCompositionAudit {
+    private RoofCompositionAudit() {}
+
+    public record FlushRecord(
+            String groupId,
+            RoofCompositionPlanner.Outcome outcome,
+            RoofCompositionTrim.Topology topology,
+            List<String> roofIds,
+            int patchCount,
+            String detail
+    ) {
+        public FlushRecord {
+            outcome = outcome == null ? RoofCompositionPlanner.Outcome.REJECTED : outcome;
+            topology = topology == null ? RoofCompositionTrim.Topology.UNKNOWN : topology;
+            roofIds = roofIds == null ? List.of() : List.copyOf(roofIds);
+            detail = detail == null ? "" : detail;
+        }
+    }
+
+    private static final ThreadLocal<List<FlushRecord>> LAST = ThreadLocal.withInitial(ArrayList::new);
+
+    public static void clear() {
+        LAST.get().clear();
+    }
+
+    public static void record(FlushRecord record) {
+        if (record == null) return;
+        LAST.get().add(record);
+    }
+
+    public static List<FlushRecord> lastRecords() {
+        return List.copyOf(LAST.get());
+    }
+
+    public static boolean anyComposed() {
+        for (FlushRecord r : LAST.get()) {
+            if (r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED) return true;
+        }
+        return false;
+    }
+
+    public static boolean anyComposed(RoofCompositionTrim.Topology topology) {
+        for (FlushRecord r : LAST.get()) {
+            if (r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED && r.topology() == topology) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

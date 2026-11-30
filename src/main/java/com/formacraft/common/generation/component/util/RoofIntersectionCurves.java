@@ -63,7 +63,6 @@ public final class RoofIntersectionCurves {
         if (evidence == null || a == null || b == null) {
             return new CurveSet(List.of(), RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN);
         }
-        Label label = toLabel(evidence.joinClass());
         List<Segment> out = new ArrayList<>();
         List<Set<Long>> comps = evidence.segments();
         if (comps.isEmpty() && (!evidence.crossingEdges().isEmpty()
@@ -78,10 +77,24 @@ public final class RoofIntersectionCurves {
             }
             comps = List.of(Set.copyOf(seed));
         }
+        RoofSurfaceIntersection.JoinClass aggregate = evidence.joinClass();
         for (Set<Long> cells : comps) {
+            // Ordered polyline: sort crossings by (x,z) then chain adjacent endpoints.
             List<Point> points = new ArrayList<>();
+            List<RoofSurfaceIntersection.Crossing> localCross = new ArrayList<>();
             for (var cross : evidence.crossingEdges()) {
                 if (!cells.contains(cross.cellA()) && !cells.contains(cross.cellB())) continue;
+                localCross.add(cross);
+            }
+            localCross.sort((c1, c2) -> {
+                int x1 = MassBooleanComposition.unpackX(c1.cellA());
+                int z1 = MassBooleanComposition.unpackZ(c1.cellA());
+                int x2 = MassBooleanComposition.unpackX(c2.cellA());
+                int z2 = MassBooleanComposition.unpackZ(c2.cellA());
+                if (x1 != x2) return Integer.compare(x1, x2);
+                return Integer.compare(z1, z2);
+            });
+            for (var cross : localCross) {
                 Integer ha = a.heightAt(cross.cellA());
                 Integer hb = b.heightAt(cross.cellA());
                 int x0 = MassBooleanComposition.unpackX(cross.cellA());
@@ -102,7 +115,9 @@ public final class RoofIntersectionCurves {
                         cross.cellA(), cross.cellB()));
             }
             if (points.isEmpty()) {
-                for (long k : cells) {
+                List<Long> ordered = new ArrayList<>(cells);
+                ordered.sort(Long::compare);
+                for (long k : ordered) {
                     Integer ha = a.heightAt(k);
                     Integer hb = b.heightAt(k);
                     if (ha == null || hb == null) continue;
@@ -112,6 +127,15 @@ public final class RoofIntersectionCurves {
                 }
             }
             long probe = cells.isEmpty() ? 0L : cells.iterator().next();
+            long probeB = -1;
+            if (!localCross.isEmpty()) {
+                probe = localCross.get(0).cellA();
+                probeB = localCross.get(0).cellB();
+            }
+            // Per-segment join class (not whole-pair first probe).
+            RoofSurfaceIntersection.JoinClass segJoin =
+                    RoofSurfaceIntersection.classifyAtProbe(a, b, probe, probeB);
+            Label label = toLabel(segJoin);
             double[] ga = gradient(a, probe);
             double[] gb = gradient(b, probe);
             LinkedHashSet<Long> disc = new LinkedHashSet<>();
@@ -123,8 +147,12 @@ public final class RoofIntersectionCurves {
                 }
             }
             out.add(new Segment(label, points, disc, ga, gb));
+            if (segJoin == RoofSurfaceIntersection.JoinClass.VALLEY
+                    || segJoin == RoofSurfaceIntersection.JoinClass.RIDGE) {
+                aggregate = segJoin;
+            }
         }
-        return new CurveSet(out, evidence.joinClass());
+        return new CurveSet(out, aggregate);
     }
 
     private static Label toLabel(RoofSurfaceIntersection.JoinClass jc) {

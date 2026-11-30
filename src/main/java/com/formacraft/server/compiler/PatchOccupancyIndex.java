@@ -250,6 +250,63 @@ public final class PatchOccupancyIndex {
         apply(writer, patches, places, removes, connectorAccess, slotOffset);
     }
 
+    // --- Phase 02.4.2.2-C.1: shared multi-writer batch simulation ---
+
+    private Map<BlockPos, PlaceRecord> batchPlaces;
+    private Set<BlockPos> batchRemoves;
+
+    /** Begin a shared occupancy transaction (clone of formal state). */
+    public void beginBatch() {
+        batchPlaces = new HashMap<>(places);
+        batchRemoves = new HashSet<>(removes);
+    }
+
+    public boolean isBatchActive() {
+        return batchPlaces != null;
+    }
+
+    /**
+     * Validate against the shared batch simulation and, on success, apply into the
+     * batch maps so later writers see prior in-batch places. Does not touch formal state.
+     * On conflict the batch maps are unchanged (clone-then-merge).
+     */
+    public Optional<Conflict> validateInBatch(
+            Component writer,
+            List<BlockPatch> patches,
+            Set<BlockPos> connectorAccess,
+            BlockPos slotOffset
+    ) {
+        if (batchPlaces == null) {
+            beginBatch();
+        }
+        if (patches == null || patches.isEmpty()) return Optional.empty();
+        Map<BlockPos, PlaceRecord> simPlaces = new HashMap<>(batchPlaces);
+        Set<BlockPos> simRemoves = new HashSet<>(batchRemoves);
+        Optional<Conflict> conflict = apply(
+                writer, patches, simPlaces, simRemoves, connectorAccess, slotOffset);
+        if (conflict.isEmpty()) {
+            batchPlaces = simPlaces;
+            batchRemoves = simRemoves;
+        }
+        return conflict;
+    }
+
+    /** Promote batch simulation to formal occupancy. */
+    public void commitBatch() {
+        if (batchPlaces == null) return;
+        places.clear();
+        places.putAll(batchPlaces);
+        removes.clear();
+        removes.addAll(batchRemoves);
+        abandonBatch();
+    }
+
+    /** Discard batch simulation without modifying formal occupancy. */
+    public void abandonBatch() {
+        batchPlaces = null;
+        batchRemoves = null;
+    }
+
     /** Convenience: validate then commit if ok. */
     public Optional<Conflict> accept(Component writer, List<BlockPatch> patches) {
         Optional<Conflict> conflict = validate(writer, patches);
@@ -591,10 +648,30 @@ public final class PatchOccupancyIndex {
                 boolean sameSlotRoofJoin = false;
                 if (writer != null) {
                     String prevWriter = prev.writerType() == null ? "" : prev.writerType();
+                    // Host-bound roof may reseal same-slot mass/tower AND openings/entrances that
+                    // auto-satellites placed into the crown band (GEOMETRY seal continuity).
                     sameSlotRoofJoin = Set.of("ROOF", "ROOF_STRUCTURE").contains(type)
                             && prev.owner() != null
                             && java.util.Objects.equals(writer.slotId(), prev.owner().slotId())
-                            && (prevWriter.startsWith("MASS") || "TOWER".equals(prevWriter));
+                            && (prevWriter.startsWith("MASS")
+                                || "TOWER".equals(prevWriter)
+                                || "FOUNDATION".equals(prevWriter)
+                                || OPENING_WRITERS.contains(prevWriter)
+                                || "GATE".equals(prevWriter)
+                                || "GATE_STRUCTURE".equals(prevWriter));
+                    // Authored junction peers may reseal each other's eaves in the same slot
+                    // without component-wide allow_patch_overwrite (Phase 02.4.2.2-C.1).
+                    if (!sameSlotRoofJoin
+                            && Set.of("ROOF", "ROOF_STRUCTURE").contains(type)
+                            && Set.of("ROOF", "ROOF_STRUCTURE").contains(prevWriter)
+                            && prev.owner() != null
+                            && java.util.Objects.equals(writer.slotId(), prev.owner().slotId())) {
+                        String wid = componentIdOf(writer);
+                        String pid = componentIdOf(prev.owner());
+                        sameSlotRoofJoin = !wid.isEmpty() && !pid.isEmpty()
+                                && peerIdsOf(writer).contains(pid)
+                                && peerIdsOf(prev.owner()).contains(wid);
+                    }
                 }
                 // Cross-slot compound join: a roof may reseal foreign MASS/TOWER cells
                 // that lie inside its own footprint (link corridor meeting a hall wall).
@@ -826,7 +903,9 @@ public final class PatchOccupancyIndex {
             if (tier != null && base != null && tier.minY() >= base.maxY() - 1) return true;
         }
         if (!Set.of("MASS_MAIN", "MAIN_MASS", "MASS_WING", "SIDE_WING", "MASS_SECONDARY", "MASS_ANCILLARY",
-                "TOWER", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF")
+                "TOWER", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF",
+                "ENTRANCE", "GATE", "GATE_STRUCTURE", "FACADE_WINDOWS", "DOOR", "WINDOW",
+                "FACADE_OPENING", "FACADE")
                 .contains(previous.writerType())) return false;
         // Bound structural/detail parts may join their own building. The surface
         // ledger still protects roofs and openings from decoration; REMOVE uses
@@ -1039,6 +1118,22 @@ public final class PatchOccupancyIndex {
                 if (o == null) continue;
                 String s = String.valueOf(o).trim();
                 if (!s.isEmpty() && !"null".equalsIgnoreCase(s)) out.add(s);
+            }
+        }
+        // Phase 02.4.2.2-C.1: roof junction peers are occupancy peers for scoped grants.
+        Object roofPeer = c.params().get("roof_junction_peer_id");
+        if (roofPeer == null) roofPeer = c.params().get("roofJunctionPeerId");
+        if (roofPeer != null) {
+            String s = String.valueOf(roofPeer).trim();
+            if (!s.isEmpty() && !"null".equalsIgnoreCase(s)) out.add(s);
+        }
+        Object byPeer = c.params().get("roof_junction_by_peer");
+        if (byPeer == null) byPeer = c.params().get("roofJunctionByPeer");
+        if (byPeer instanceof Map<?, ?> map) {
+            for (Object k : map.keySet()) {
+                if (k == null) continue;
+                String s = String.valueOf(k).trim();
+                if (!s.isEmpty()) out.add(s);
             }
         }
         return out;

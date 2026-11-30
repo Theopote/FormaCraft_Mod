@@ -1,6 +1,7 @@
 package com.formacraft.server.compiler;
 
 import com.formacraft.common.generation.component.util.MassBooleanComposition;
+import com.formacraft.common.generation.component.util.RoofCompositionAudit;
 import com.formacraft.common.generation.component.util.RoofCompositionPlanner;
 import com.formacraft.common.generation.component.util.RoofCompositionTrim;
 import com.formacraft.common.generation.component.util.RoofIntersectionCurves;
@@ -224,17 +225,29 @@ class RoofJunctionExecution02422CTest {
     }
 
     @Test
-    void rv11_detectCrossFromCrossGableIntent() {
-        Component a = roof("rA", "mA", "main", 0, 4, 0, 10, 6, Map.of(
-                "roof_type", "gable",
+    void rv11_detectCrossFromGeometryNotIntentAlone() {
+        // True CROSS: central overlap with four arms (geometry), not CROSS_GABLE label alone.
+        Component a = roof("rA", "mA", "main", 0, 4, 2, 12, 6, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
                 "roof_junction_intent", "cross_gable",
                 "roof_junction_peer_id", "rB"));
-        Component b = roof("rB", "mB", "main", 2, 4, -2, 6, 10, Map.of(
-                "roof_type", "gable",
+        Component b = roof("rB", "mB", "main", 3, 4, -2, 6, 12, Map.of(
+                "roof_type", "gable", "ridge_axis", "x",
                 "roof_junction_intent", "cross_gable",
                 "roof_junction_peer_id", "rA"));
         var groups = RoofCompositionPlanner.detectGroups(List.of(a, b));
         assertEquals(RoofCompositionTrim.Topology.CROSS, groups.getFirst().topology());
+        // Edge-touch T must NOT become CROSS just because intent says cross_gable.
+        Component tA = roof("tA", "mA", "main", 0, 4, 2, 12, 6, Map.of(
+                "roof_type", "gable",
+                "roof_junction_intent", "cross_gable",
+                "roof_junction_peer_id", "tB"));
+        Component tB = roof("tB", "mB", "main", 3, 4, -4, 6, 6, Map.of(
+                "roof_type", "gable",
+                "roof_junction_intent", "cross_gable",
+                "roof_junction_peer_id", "tA"));
+        assertNotEquals(RoofCompositionTrim.Topology.CROSS,
+                RoofCompositionPlanner.classifyPairTopology(tA, tB));
     }
 
     @Test
@@ -325,6 +338,8 @@ class RoofJunctionExecution02422CTest {
         assertFalse(patches.isEmpty());
         assertFalse(AssemblyCompileDiagnostics.hasGap(),
                 () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        assertTrue(RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.L),
+                () -> "expected COMPOSED L, got " + RoofCompositionAudit.lastRecords());
         // Registry must have captured both roofs during compile scope; pairs recorded.
         var pairs = RoofRelationAudit.lastPairs();
         assertFalse(pairs.isEmpty(), "expected relation pairs after L compile");
@@ -351,6 +366,8 @@ class RoofJunctionExecution02422CTest {
         assertFalse(patches.isEmpty());
         assertFalse(AssemblyCompileDiagnostics.hasGap(),
                 () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        assertTrue(RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.T),
+                () -> "expected COMPOSED T, got " + RoofCompositionAudit.lastRecords());
     }
 
     @Test
@@ -359,26 +376,37 @@ class RoofJunctionExecution02422CTest {
         assertFalse(patches.isEmpty());
         assertFalse(AssemblyCompileDiagnostics.hasGap(),
                 () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        assertTrue(RoofCompositionAudit.anyComposed(),
+                () -> "expected COMPOSED, got " + RoofCompositionAudit.lastRecords());
+        Component a = roof("rA", "m0", "main", 0, 4, 2, 12, 6, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "cross_gable",
+                "roof_junction_peer_id", "rB"));
+        Component b = roof("rB", "m0", "main", 3, 4, -2, 6, 12, Map.of(
+                "roof_type", "gable", "ridge_axis", "x",
+                "roof_junction_intent", "cross_gable",
+                "roof_junction_peer_id", "rA"));
+        assertEquals(RoofCompositionTrim.Topology.CROSS,
+                RoofCompositionPlanner.classifyPairTopology(a, b));
     }
 
     @Test
     void rv20_crossOrderIndependence() {
         List<BlockPatch> ab = compileCross();
-        Component massA = mass("mA", "main", 0, 2, 12, 6, 5);
-        Component massB = mass("mB", "main", 3, -4, 6, 6, 5);
-        Component roofB = roof("rB", "mB", "main", 3, 4, -4, 6, 6, Map.of(
+        Component mass = mass("m0", "main", 0, -2, 12, 12, 5);
+        Component roofB = roof("rB", "m0", "main", 3, 4, -2, 6, 12, Map.of(
                 "roof_type", "gable", "ridge_axis", "x",
                 "roof_junction_intent", "cross_gable",
                 "roof_junction_peer_id", "rA",
                 "eave_overhang", 1));
-        Component roofA = roof("rA", "mA", "main", 0, 4, 2, 12, 6, Map.of(
+        Component roofA = roof("rA", "m0", "main", 0, 4, 2, 12, 6, Map.of(
                 "roof_type", "gable", "ridge_axis", "z",
                 "roof_junction_intent", "cross_gable",
                 "roof_junction_peer_id", "rB",
                 "eave_overhang", 1));
         List<BlockPatch> ba = compile(plan(
                 List.of(new Slot("main", new Vec3i(0, 0, 0), null, null, null, null)),
-                massB, massA, roofB, roofA));
+                mass, roofB, roofA));
         assertEquals(columnMaxY(ab).size(), columnMaxY(ba).size(), 4,
                 "CROSS composition should be order-independent within small tolerance");
     }
@@ -451,26 +479,26 @@ class RoofJunctionExecution02422CTest {
     }
 
     private static List<BlockPatch> compileCross() {
-        // Cross: main bar + cross bar edge-abutting (no mass overlap).
-        Component massA = mass("mA", "main", 0, 2, 12, 6, 5);
-        Component massB = mass("mB", "main", 3, -4, 6, 6, 5); // south of main, abuts z=2
-        Component roofA = roof("rA", "mA", "main", 0, 4, 2, 12, 6, Map.of(
+        // Shared host AABB so host-bind does not clip four-arm CROSS roofs into a T.
+        Component mass = mass("m0", "main", 0, -2, 12, 12, 5);
+        Component roofA = roof("rA", "m0", "main", 0, 4, 2, 12, 6, Map.of(
                 "roof_type", "gable", "ridge_axis", "z",
                 "roof_junction_intent", "cross_gable",
                 "roof_junction_peer_id", "rB",
                 "eave_overhang", 1));
-        Component roofB = roof("rB", "mB", "main", 3, 4, -4, 6, 6, Map.of(
+        Component roofB = roof("rB", "m0", "main", 3, 4, -2, 6, 12, Map.of(
                 "roof_type", "gable", "ridge_axis", "x",
                 "roof_junction_intent", "cross_gable",
                 "roof_junction_peer_id", "rA",
                 "eave_overhang", 1));
         return compile(plan(
                 List.of(new Slot("main", new Vec3i(0, 0, 0), null, null, null, null)),
-                massA, massB, roofA, roofB));
+                mass, roofA, roofB));
     }
 
     private static List<BlockPatch> compile(LlmPlan p) {
         RoofRelationAudit.clearLastPairs();
+        RoofCompositionAudit.clear();
         List<BlockPatch> patches = ComponentPlanCompiler.compile(p, BlockPos.ORIGIN, null, null, false);
         assertFalse(AssemblyCompileDiagnostics.hasGap(),
                 () -> "unexpected gap: " + AssemblyCompileDiagnostics.get());

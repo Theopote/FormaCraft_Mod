@@ -68,6 +68,8 @@ public final class RoofSurfaceRegistry {
             CACHE.set(new LinkedHashMap<>());
             STATS.set(new Stats());
             PAIR_FACTS.set(new ArrayList<>());
+            // Isolate this compile from prior published pair facts (P1).
+            PAIR_FACTS_PUBLISHED.remove();
         }
 
         @Override

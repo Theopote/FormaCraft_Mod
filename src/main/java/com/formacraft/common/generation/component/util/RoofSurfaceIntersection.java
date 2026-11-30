@@ -299,8 +299,10 @@ public final class RoofSurfaceIntersection {
         }
 
         long probe;
+        long probeB = -1;
         if (!crossings.isEmpty()) {
             probe = crossings.get(0).cellA();
+            probeB = crossings.get(0).cellB();
         } else if (!discreteIntersect.isEmpty()) {
             probe = discreteIntersect.iterator().next();
         } else if (coplanar != null && !coplanar.isEmpty()) {
@@ -310,12 +312,21 @@ public final class RoofSurfaceIntersection {
         } else {
             return JoinClass.INVALID_OR_UNKNOWN;
         }
+        return classifyAtProbe(a, b, probe, probeB);
+    }
+
+    /**
+     * Valley vs ridge from drop relative to the intersection curve — not raw gradient dot.
+     * Both sides rise away from the curve → VALLEY; both fall away → RIDGE; else HIP.
+     */
+    public static JoinClass classifyAtProbe(
+            RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b, long probe, long probeB
+    ) {
         double[] ga = gradient(a, probe);
         double[] gb = gradient(b, probe);
         if (ga == null || gb == null) {
             return JoinClass.INVALID_OR_UNKNOWN;
         }
-        double dot = ga[0] * gb[0] + ga[1] * gb[1];
         double magA = Math.hypot(ga[0], ga[1]);
         double magB = Math.hypot(gb[0], gb[1]);
         if (magA < 1e-6 && magB < 1e-6) {
@@ -324,11 +335,42 @@ public final class RoofSurfaceIntersection {
         if (magA < 1e-6 || magB < 1e-6) {
             return JoinClass.HIP;
         }
-        if (dot < -0.05) {
+        // Horizontal normal from opposing gradient difference (points toward A's uphill).
+        double nx = ga[0] - gb[0];
+        double nz = ga[1] - gb[1];
+        double nMag = Math.hypot(nx, nz);
+        if (nMag < 1e-6 && probeB >= 0) {
+            // Fall back to crossing edge perpendicular.
+            int x0 = MassBooleanComposition.unpackX(probe);
+            int z0 = MassBooleanComposition.unpackZ(probe);
+            int x1 = MassBooleanComposition.unpackX(probeB);
+            int z1 = MassBooleanComposition.unpackZ(probeB);
+            nx = -(z1 - z0);
+            nz = (x1 - x0);
+            nMag = Math.hypot(nx, nz);
+        }
+        if (nMag < 1e-6) {
+            return JoinClass.HIP;
+        }
+        nx /= nMag;
+        nz /= nMag;
+        double dAdN = ga[0] * nx + ga[1] * nz;
+        double dBdN = gb[0] * nx + gb[1] * nz;
+        // Opposing projections along n: valley if A rises into +n and B into -n.
+        if (dAdN > 0.05 && dBdN < -0.05) {
             return JoinClass.VALLEY;
         }
-        if (dot > 0.05) {
+        if (dAdN < -0.05 && dBdN > 0.05) {
             return JoinClass.RIDGE;
+        }
+        // Near-orthogonal facing (common for ortho gable valleys) — prefer valley when
+        // surfaces straddle zero height delta near the probe.
+        Integer ha = a.heightAt(probe);
+        Integer hb = b.heightAt(probe);
+        if (ha != null && hb != null && Math.abs(ha - hb) <= 1) {
+            if (dAdN * dBdN < 0) {
+                return dAdN > 0 ? JoinClass.VALLEY : JoinClass.RIDGE;
+            }
         }
         return JoinClass.HIP;
     }
