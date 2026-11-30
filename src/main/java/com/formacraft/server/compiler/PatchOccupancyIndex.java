@@ -885,12 +885,19 @@ public final class PatchOccupancyIndex {
         // ledger still protects roofs and openings from decoration; REMOVE uses
         // the separate stair/carve rules.
         String writerType = writer.componentType().toUpperCase(Locale.ROOT);
-        // Final Gate: roof↔roof peers must not use host-bind structural join to bypass
-        // JunctionGrantIndex — only isScopedRoofJoin (allowsCell) authorizes that path.
+        // Final Gate: mutual junction peers must not use host-bind structural join to
+        // bypass JunctionGrantIndex — only isScopedRoofJoin (allowsCell) authorizes peers.
+        // Non-peer stacked roofs that share a host (pagoda/stupa eaves) still join here.
         String prevWt = previous.writerType() == null ? "" : previous.writerType();
         if (Set.of("ROOF", "ROOF_STRUCTURE").contains(writerType)
                 && Set.of("ROOF", "ROOF_STRUCTURE").contains(prevWt)) {
-            return false;
+            String wid = componentIdOf(writer);
+            String pid = componentIdOf(previous.owner());
+            if (!wid.isEmpty() && !pid.isEmpty()
+                    && peerIdsOf(writer).contains(pid)
+                    && peerIdsOf(previous.owner()).contains(wid)) {
+                return false;
+            }
         }
         if (Set.of("ROOF", "ROOF_STRUCTURE", "CROWN", "CUPOLA", "DOME",
                 "BALCONY", "TERRACE", "DECOR_DETAIL", "TOWER", "CHIMNEY", "GATE",
@@ -1260,7 +1267,12 @@ public final class PatchOccupancyIndex {
                 // Opening owned by satellite id like mA#entrance — bind via host_id on opening.
                 hostOk = bindsToOwner(writer, ownerHostStr, ownerId);
             }
-            if (!hostOk) return false;
+            // Stacked-tier / compound continuity: same-slot foreign MASS/TOWER under this roof's
+            // own footprint+attach band may be resealed (GEOMETRY — not peer-roof grant bypass).
+            boolean sameSlotForeignMass = !hostOk
+                    && (prevWriter.startsWith("MASS") || "TOWER".equals(prevWriter)
+                    || "FOUNDATION".equals(prevWriter));
+            if (!hostOk && !sameSlotForeignMass) return false;
             var origin = ComponentPlanCompiler.resolveMassOrigin(writer);
             var dims = writer.dimensions();
             if (origin == null || dims == null) return false;
