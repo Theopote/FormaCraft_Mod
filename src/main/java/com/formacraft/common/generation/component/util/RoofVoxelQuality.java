@@ -183,9 +183,9 @@ public final class RoofVoxelQuality {
      *       (overhung cone/pavilion rims often sit outside the host XZ while host
      *       columns jump above the plane).</li>
      *   <li>Flood through the roof volume (6-face + stepped diagonal).</li>
-     *   <li>When {@code supportXz} is known, keep only flood components that touch
-     *       the host support (a cell on/face-adjacent to {@code supportXz}).
-     *       Distant same-Y islands that never meet the host are rejected.</li>
+     *   <li>When {@code supportXz} is known, re-flood from cells on/face-adjacent to
+     *       the host support through the stepped graph so diagonal slopes stay
+     *       attached; distant same-Y islands that never meet the host are rejected.</li>
      * </ol>
      */
     private static Set<Vec3i> anchoredRoofCells(
@@ -219,22 +219,45 @@ public final class RoofVoxelQuality {
         if (!haveSupportXz || reached.isEmpty()) {
             return reached;
         }
-        // Retain only components that actually meet the host support footprint.
-        Set<Vec3i> anchored = new HashSet<>();
-        for (Set<Vec3i> cluster : clusters6(reached)) {
-            if (clusterTouchesSupport(cluster, supportXz)) {
-                anchored.addAll(cluster);
+        // Keep only cells that can reach a host-support column through the same
+        // stepped flood graph (not 6-face clusters — that would drop diagonal slopes).
+        // Distant same-Y islands never meet support XZ and are excluded.
+        Set<Vec3i> roots = new HashSet<>();
+        for (Vec3i p : reached) {
+            if (isSupportSeedColumn(p.x(), p.z(), supportXz)) {
+                roots.add(p);
             }
         }
-        return anchored;
+        if (roots.isEmpty()) {
+            return Set.of();
+        }
+        return floodThrough(reached, roots);
     }
 
-    /** True when any cell of the cluster lies on or face-adjacent to support XZ. */
-    private static boolean clusterTouchesSupport(Set<Vec3i> cluster, Set<Long> supportXz) {
-        for (Vec3i p : cluster) {
-            if (isSupportSeedColumn(p.x(), p.z(), supportXz)) return true;
+    /** Flood within {@code universe} starting from {@code seeds}, same neighbor rule as attachment. */
+    private static Set<Vec3i> floodThrough(Set<Vec3i> universe, Set<Vec3i> seeds) {
+        Set<Vec3i> out = new HashSet<>();
+        ArrayList<Vec3i> queue = new ArrayList<>();
+        for (Vec3i s : seeds) {
+            if (universe.contains(s) && out.add(s)) queue.add(s);
         }
-        return false;
+        while (!queue.isEmpty()) {
+            Vec3i c = queue.remove(queue.size() - 1);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (dx == 0 && dy == 0 && dz == 0) continue;
+                        int manhattan = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+                        if (manhattan > 1 && dy == 0) continue;
+                        if (manhattan > 2) continue;
+                        Vec3i n = new Vec3i(c.x() + dx, c.y() + dy, c.z() + dz);
+                        if (!universe.contains(n) || !out.add(n)) continue;
+                        queue.add(n);
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     /** On support XZ or face-adjacent (axis neighbors) to a support column. */
