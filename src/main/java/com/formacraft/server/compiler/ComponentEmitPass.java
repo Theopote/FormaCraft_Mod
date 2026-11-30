@@ -135,6 +135,7 @@ final class ComponentEmitPass {
     ) {
         try (var roofTops = RoofFoundationEmitSupport.openHostTops()) {
         // Shells and floor slabs must be emitted before stair clearance carves.
+        // RoofSurfaceRegistry is opened by ComponentPlanCompiler around emit+audit.
         var ordered = new ArrayList<>(components);
         ordered.sort(java.util.Comparator.comparingInt(ComponentPlanCompiler::compilationPriority));
         var surfaceLedger = new SurfaceOwnershipLedger();
@@ -451,6 +452,22 @@ final class ComponentEmitPass {
                     if (ComponentPlanTypes.isRoofType(normalizedType)) {
                         trimCollidingRoofOverhang(c, components, slotMap, flightOffset, patchOccupancy, shiftedPatches,
                                 flatRoofs);
+                        // Post-trim quality: coverage / attach after actual eave edits (02.4.2.2-A Task G).
+                        Set<Long> expectedPlan = roofExpectedPack2 == null ? null
+                                : com.formacraft.common.generation.component.util.RoofCoordinateContract
+                                .translatePack2(roofExpectedPack2, flightOffset.getX(), flightOffset.getZ());
+                        Set<Long> supportPlan = roofHostSupportPack2 == null ? null
+                                : com.formacraft.common.generation.component.util.RoofCoordinateContract
+                                .translatePack2(roofHostSupportPack2, flightOffset.getX(), flightOffset.getZ());
+                        int supportYPlan = roofSupportY == Integer.MIN_VALUE
+                                ? Integer.MIN_VALUE
+                                : roofSupportY + flightOffset.getY();
+                        var postTrimGap = RoofFoundationEmitSupport.validateQuality(
+                                c, shiftedPatches, expectedPlan, supportPlan, supportYPlan);
+                        if (postTrimGap.isPresent()) {
+                            AssemblyCompileDiagnostics.set(postTrimGap.get());
+                            return patchOccupancy;
+                        }
                     }
                     if ("MASS_SECONDARY".equals(normalizedType) && c.params() != null
                             && "plate".equalsIgnoreCase(String.valueOf(c.params().get("extrude_mode")))) {
@@ -743,6 +760,22 @@ final class ComponentEmitPass {
                                 shiftedPatches.set(i, p.withSource(roofSource));
                             }
                         }
+                        // Phase 02.4.2.2-A: capture authoritative Plan-space surface from real emit.
+                        Set<Long> corePlan = roofExpectedPack2 == null || roofExpectedPack2.isEmpty()
+                                ? Set.of()
+                                : com.formacraft.common.generation.component.util.RoofCoordinateContract
+                                .translatePack2(roofExpectedPack2, flightOffset.getX(), flightOffset.getZ());
+                        Set<Long> openingPlan = roofOmitPack2 == null || roofOmitPack2.isEmpty()
+                                ? Set.of()
+                                : com.formacraft.common.generation.component.util.RoofCoordinateContract
+                                .translatePack2(roofOmitPack2, flightOffset.getX(), flightOffset.getZ());
+                        int attachPlan = roofSupportY == Integer.MIN_VALUE
+                                ? (c.relativePosition() == null ? 0
+                                : c.relativePosition().y() + flightOffset.getY())
+                                : roofSupportY + flightOffset.getY();
+                        var surface = com.formacraft.common.generation.component.util.RoofSurfaceQuery
+                                .fromEmittedPatches(c, shiftedPatches, corePlan, openingPlan, attachPlan);
+                        com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(surface);
                     }
 
                     // Commit boundary: patches + ledgers + protected sets together.

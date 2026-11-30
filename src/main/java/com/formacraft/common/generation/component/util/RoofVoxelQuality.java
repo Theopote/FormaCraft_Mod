@@ -177,13 +177,12 @@ public final class RoofVoxelQuality {
     /**
      * Cells reachable from the host support interface through the roof volume.
      * <p>
-     * Seed rule (GEOMETRY): any roof voxel in {@code [supportY, supportY+1]},
-     * including overhung eaves outside the host support XZ. Restricting seeds to
-     * host columns false-fails cones/pyramids whose low rim lies only on the
-     * overhang while host columns jump steeply above the plane.
-     * {@code supportXz} remains part of the inspect API for coverage callers;
-     * attachment seeding is plane-band based (not host-XZ filtered).
-     * Connectivity: 6-face neighbors plus diagonal step (Moore XZ at Δy=±1).
+     * Seed rule (GEOMETRY, 02.4.2.2-A Task G): plane-band cells in
+     * {@code [supportY, supportY+1]} that lie on {@code supportXz} <strong>or</strong>
+     * are face-adjacent to a support column (legal overhung eaves / pavilion rim).
+     * Distant same-Y islands are not seeds. Connectivity still floods through the
+     * roof volume (6-face + stepped diagonal) so cones/spires remain attached
+     * once a legitimate eave seed exists.
      */
     private static Set<Vec3i> anchoredRoofCells(
             Set<Vec3i> places, Set<Long> supportXz, int supportY
@@ -191,10 +190,10 @@ public final class RoofVoxelQuality {
         Set<Vec3i> placeSet = places == null ? Set.of() : places;
         Set<Vec3i> anchored = new HashSet<>();
         ArrayList<Vec3i> queue = new ArrayList<>();
-        // Plane-band seeds: eaves may sit outside the host footprint.
-        // supportXz intentionally unused for seeding (see javadoc).
+        boolean haveSupportXz = supportXz != null && !supportXz.isEmpty();
         for (Vec3i p : placeSet) {
             if (p.y() < supportY || p.y() > supportY + 1) continue;
+            if (haveSupportXz && !isSupportSeedColumn(p.x(), p.z(), supportXz)) continue;
             if (anchored.add(p)) queue.add(p);
         }
         while (!queue.isEmpty()) {
@@ -215,6 +214,25 @@ public final class RoofVoxelQuality {
             }
         }
         return anchored;
+    }
+
+    /** On support XZ or face-adjacent (Chebyshev=1 on axis) to a support column. */
+    private static boolean isSupportSeedColumn(int x, int z, Set<Long> supportXz) {
+        if (MassBooleanComposition.inPackRange2(x, z)
+                && supportXz.contains(MassBooleanComposition.pack2(x, z))) {
+            return true;
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                if (Math.abs(dx) + Math.abs(dz) != 1) continue; // face only
+                int nx = x + dx;
+                int nz = z + dz;
+                if (!MassBooleanComposition.inPackRange2(nx, nz)) continue;
+                if (supportXz.contains(MassBooleanComposition.pack2(nx, nz))) return true;
+            }
+        }
+        return false;
     }
 
     private static List<Set<Vec3i>> clusters6(Set<Vec3i> cells) {

@@ -79,10 +79,10 @@ Capability matrix note: COURTYARD/U and DOME/CONE non-rect are **MASKED** (execu
 
 ## Known boundaries
 
-- Discrete `surfaceHeightByXz` often empty until EmitPass fills it — vertical then falls back to attachment delta.
-- Full valley / ridge intersection deferred to 02.4.2.2.
-- Architecture / Python gates re-validated earlier in this phase; full `./gradlew test` not re-run in this message.
+- ~~Discrete `surfaceHeightByXz` often empty until EmitPass fills it — vertical then falls back to attachment delta.~~ **Closed in 02.4.2.2-A/B** via `RoofSurfaceRegistry` + `fromEmittedPatches`; missing heights now yield `Vertical.UNKNOWN` (not attach-based `VERTICAL_SEPARATION`).
+- Full valley / ridge **voxel carving** deferred to 02.4.2.2-C (intersection *facts* landed in A/B).
+- See `PHASE_02_4_2_2_AB_DELIVERY_REPORT.md` for the authoritative-surface closeout.
 
 ## Requested next phase
 
-Phase 02.4.2.2 — Roof Surface Intersection, Ridges and Valleys.
+Phase 02.4.2.2-C — Ridge & Valley Voxel Execution (after A/B acceptance).

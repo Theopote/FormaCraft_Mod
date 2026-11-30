@@ -300,7 +300,8 @@ public final class ComponentPlanCompiler {
                     plan, typologyExclusivePlan, soleTypologyShell, exclusiveHosts, typologyHostParents));
             try (var grants = com.formacraft.common.generation.component.util.JunctionGrantIndex.open();
                  var voids = com.formacraft.common.generation.component.util.ProtectedVoidIndex.open();
-                 var semantics = com.formacraft.common.generation.component.util.PatchSemanticIndex.open()) {
+                 var semantics = com.formacraft.common.generation.component.util.PatchSemanticIndex.open();
+                 var roofSurfaces = com.formacraft.common.generation.component.util.RoofSurfaceRegistry.open()) {
                 if (plan.planMeta() != null) {
                     com.formacraft.common.generation.component.util.JunctionGrantIndex.loadFromMeta(
                             plan.planMeta().get("compiler_junction_grants"));
@@ -353,6 +354,8 @@ public final class ComponentPlanCompiler {
                             openingExpectations, authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
                     // CLEAR REMOVE after occupancy index exists — commit into occupancy + ownership.
                     ComponentEmitPass.emitProtectedClearRemoves(plan, result, patchOccupancy);
+                    // Soft multi-roof relation / intent while RoofSurfaceRegistry still holds emit captures.
+                    RoofRelationAudit.inspect(components);
                 }
                 voidSnapshot = com.formacraft.common.generation.component.util.ProtectedVoidIndex.snapshot();
                 ownershipSnapshot = com.formacraft.common.generation.component.util.PatchSemanticIndex
@@ -591,8 +594,6 @@ public final class ComponentPlanCompiler {
             }
             ComponentEmitPass.maybeWarnIrregularGableSeal(roof, semantic);
         }
-        // Phase 02.4.2.1: soft multi-roof relation / junction-intent facts (no valley carve).
-        RoofRelationAudit.inspect(components);
 
         try {
             AssemblyCirculationConstraints.validatePatches(result, circulation);

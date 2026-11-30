@@ -690,3 +690,8 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.1 CLEAR silent drop | authorized-only clearCells hid CLEAR∩PROTECT conflicts | **Fixed:** requested vs authorized; E_PROTECTED_CLEAR_CONFLICT; CLEAR via occupancy. HARD_CONSTRAINT |
 | Phase 02.4.1 roof tops maxY-only | footprintAt(maxY-1) missed terraces | **Added:** RoofExposedSurface TopCells(y)=Dy\D{y+1}; DesignUse separate. GEOMETRY. Tests: RF11–RF14 |
 | Phase 02.4.1 roof foundation contract | Risk of parallel RoofSpec / six generators | **Added:** RoofGeometryContract on existing RoofTypeKind; irregular → capability_gap. No DESIGN_OVERRIDE. Tests: RF01–RF18 |
+
+| Phase 02.4.2.2-A/B authoritative surfaces | `RoofRelationAudit` used `fromComponent` with empty heights; attach delta claimed VERTICAL_SEPARATION | **Fixed:** `RoofSurfaceRegistry` + `fromEmittedPatches` from real RoofGenerator patches; missing heights yield UNKNOWN. GEOMETRY. Tests: RS01-RS18, RJ08 |
+| Phase 02.4.2.2-A/B intent conflict swallow | `isInactive` treated conflict/INDEPENDENT as inactive so diagnose never fired | **Fixed:** conflict checked first; peer_id scopes intent (MassJunction pattern). Design authority preserved. Tests: RS09-RS10, RJ intent |
+| Phase 02.4.2.2-A/B intersection sampling | `abs(d)<=1` missed between-sample crossings (+2/-2) | **Fixed:** `RoofSurfaceIntersection` sign-change + opposite-sign span; no valley carve. GEOMETRY. Tests: RS05-RS06, RS18, RJ12 |
+| Phase 02.4.2.2-A/B support seed over-relax | Plane-band seeds ignored `supportXz` | **Fixed:** seeds require support XZ or face-adjacent; post-trim quality re-check. GEOMETRY. Tests: foundation + Live pavilion/stupa retained |

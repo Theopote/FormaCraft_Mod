@@ -98,8 +98,10 @@ class RoofSpatialRelation02421Test {
         var high = rect("high", 0, 8, 0, 6, 6, 3);
         var q = RoofSpatialRelation.classify(low, high);
         assertEquals(RoofSpatialRelation.Horizontal.COINCIDENT, q.horizontal());
-        assertEquals(RoofSpatialRelation.Vertical.VERTICAL_SEPARATION, q.vertical());
+        // Missing heights: attach ΔY is retained but must not claim VERTICAL_SEPARATION (P0-02).
+        assertEquals(RoofSpatialRelation.Vertical.UNKNOWN, q.vertical());
         assertEquals(-8, q.attachmentDeltaY());
+        assertEquals(RoofSpatialRelation.Completeness.MISSING_HEIGHTS, q.completeness());
     }
 
     @Test
@@ -108,11 +110,28 @@ class RoofSpatialRelation02421Test {
         var annex = rect("annex", 10, 0, 2, 6, 6, 3);
         var q = RoofSpatialRelation.classify(main, annex);
         assertEquals(RoofSpatialRelation.Horizontal.EDGE_TOUCH, q.horizontal());
-        assertEquals(RoofSpatialRelation.Vertical.VERTICAL_SEPARATION, q.vertical());
+        assertEquals(RoofSpatialRelation.Vertical.UNKNOWN, q.vertical());
         var intent = RoofJunctionIntent.EdgeResult.of(RoofJunctionIntent.WALL_ABUTMENT);
         assertTrue(RoofJunctionIntent.diagnoseMismatch(intent, q).isEmpty());
+        // Overlapping cores with separated surface heights → valley_join mismatches.
+        Set<Long> fp = rectPack(0, 0, 6, 6);
+        Map<Long, Integer> ha = new HashMap<>();
+        Map<Long, Integer> hb = new HashMap<>();
+        for (long k : fp) {
+            ha.put(k, 12);
+            hb.put(k, 4);
+        }
+        var high = new RoofSurfaceQuery.Surface(
+                "high", "h", "r", fp, fp, Set.of(), ha, Map.of(),
+                8, false, 1, 3, 0, 5, 0, 5, true);
+        var low = new RoofSurfaceQuery.Surface(
+                "low", "h", "r", fp, fp, Set.of(), hb, Map.of(),
+                0, false, 1, 3, 0, 5, 0, 5, true);
+        var qSep = RoofSpatialRelation.classify(high, low);
+        assertEquals(RoofSpatialRelation.Vertical.VERTICAL_SEPARATION, qSep.vertical());
         var valley = RoofJunctionIntent.EdgeResult.of(RoofJunctionIntent.VALLEY_JOIN);
-        assertTrue(RoofJunctionIntent.diagnoseMismatch(valley, q).isPresent());
+        assertTrue(RoofJunctionIntent.diagnoseMismatch(valley, qSep).isPresent());
+        assertFalse(q.contactEdge().isEmpty());
     }
 
     @Test
@@ -146,6 +165,27 @@ class RoofSpatialRelation02421Test {
         Set<Long> fp = rectPack(0, 0, 4, 4);
         Map<Long, Integer> ha = new HashMap<>();
         Map<Long, Integer> hb = new HashMap<>();
+        // Crossing slopes: +2 then -2 across adjacent samples (P0-03).
+        for (int x = 0; x < 4; x++) {
+            for (int z = 0; z < 4; z++) {
+                long k = MassBooleanComposition.pack2(x, z);
+                ha.put(k, 8 - x);
+                hb.put(k, 5 + x);
+            }
+        }
+        var a = new RoofSurfaceQuery.Surface("a", "h", "r", fp, fp, Set.of(), ha, 4, false, 1, 3, 0, 3, 0, 3);
+        var b = new RoofSurfaceQuery.Surface("b", "h", "r", fp, fp, Set.of(), hb, 4, false, 1, 3, 0, 3, 0, 3);
+        var q = RoofSpatialRelation.classify(a, b);
+        assertEquals(RoofSpatialRelation.Vertical.SURFACE_INTERSECTION, q.vertical());
+        assertFalse(q.junctionCandidates().isEmpty());
+        assertFalse(q.intersection().crossingEdges().isEmpty());
+    }
+
+    @Test
+    void rj12b_coplanarSurface_notForcedIntersection() {
+        Set<Long> fp = rectPack(0, 0, 4, 4);
+        Map<Long, Integer> ha = new HashMap<>();
+        Map<Long, Integer> hb = new HashMap<>();
         for (long k : fp) {
             ha.put(k, 5);
             hb.put(k, 5);
@@ -153,8 +193,47 @@ class RoofSpatialRelation02421Test {
         var a = new RoofSurfaceQuery.Surface("a", "h", "r", fp, fp, Set.of(), ha, 4, false, 1, 3, 0, 3, 0, 3);
         var b = new RoofSurfaceQuery.Surface("b", "h", "r", fp, fp, Set.of(), hb, 4, false, 1, 3, 0, 3, 0, 3);
         var q = RoofSpatialRelation.classify(a, b);
-        assertEquals(RoofSpatialRelation.Vertical.SURFACE_INTERSECTION, q.vertical());
-        assertFalse(q.junctionCandidates().isEmpty());
+        assertEquals(RoofSpatialRelation.Vertical.COINCIDENT_SURFACE, q.vertical());
+    }
+
+    @Test
+    void intentConflict_diagnoseNotSwallowed() {
+        Component a = roofComponent("r1", Map.of("roof_junction_intent", "independent"));
+        Component b = roofComponent("r2", Map.of("roof_junction_intent", "valley_join"));
+        var edge = RoofJunctionIntent.forEdge(a, b);
+        assertTrue(edge.conflict());
+        var rel = RoofSpatialRelation.classify(rect("r1", 0, 0, 0, 4, 4, 3), rect("r2", 2, 0, 0, 4, 4, 3));
+        assertTrue(RoofJunctionIntent.diagnoseMismatch(edge, rel).isPresent());
+        assertEquals("E_ROOF_JUNCTION_INTENT_CONFLICT",
+                RoofJunctionIntent.diagnoseMismatch(edge, rel).get().code());
+    }
+
+    @Test
+    void peerIntent_doesNotDiffuseToThirdRoof() {
+        Component a = roofComponent("A", Map.of(
+                "roof_junction_intent", "valley_join",
+                "roof_junction_peer_id", "B"));
+        Component b = roofComponent("B", Map.of(
+                "roof_junction_intent", "valley_join",
+                "roof_junction_peer_id", "A"));
+        Component c = roofComponent("C", Map.of());
+        var ab = RoofJunctionIntent.forEdge(a, b);
+        var ac = RoofJunctionIntent.forEdge(a, c);
+        assertEquals(RoofJunctionIntent.VALLEY_JOIN, ab.intent());
+        assertFalse(ab.conflict());
+        assertEquals(RoofJunctionIntent.UNSPECIFIED, ac.intent());
+    }
+
+    @Test
+    void swapped_bilateralContactsReverse() {
+        var a = rect("a", 0, 0, 0, 4, 4, 3);
+        var b = rect("b", 4, 0, 0, 4, 4, 3);
+        var ab = RoofSpatialRelation.classify(a, b);
+        var swapped = ab.swapped();
+        assertEquals(ab.contactEdgeA(), swapped.contactEdgeB());
+        assertEquals(ab.contactEdgeB(), swapped.contactEdgeA());
+        assertFalse(ab.contactEdgeA().isEmpty());
+        assertFalse(ab.contactEdgeB().isEmpty());
     }
 
     @Test
@@ -232,6 +311,18 @@ class RoofSpatialRelation02421Test {
         Map<String, Object> p = baseParams(id);
         return RoofSurfaceQuery.fromComponent(new Component(
                 "ROOF", "main", new Vec3i(x, y, z), new Dimensions(w, d, h), List.of(), p));
+    }
+
+    private static RoofSurfaceQuery.Surface withHeights(
+            RoofSurfaceQuery.Surface base, Map<Long, Integer> heights
+    ) {
+        return new RoofSurfaceQuery.Surface(
+                base.roofId(), base.hostId(), base.regionId(),
+                base.footprintMask(), base.eaveFootprint(), base.openingProjection(),
+                heights, Map.of(),
+                base.attachmentY(), base.ridgeAlongDepth(), base.thickness(), base.designRise(),
+                base.minX(), base.maxX(), base.minZ(), base.maxZ(),
+                true);
     }
 
     private static Component roofComponent(String id, Map<String, Object> extra) {

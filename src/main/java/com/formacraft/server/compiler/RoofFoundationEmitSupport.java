@@ -3,6 +3,7 @@ package com.formacraft.server.compiler;
 import com.formacraft.FormacraftMod;
 import com.formacraft.common.compiler.semantic.SemanticComponent;
 import com.formacraft.common.generation.component.util.BuildingGeometryContext;
+import com.formacraft.common.generation.component.util.ComponentFootprintUtil;
 import com.formacraft.common.generation.component.util.MassBooleanComposition;
 import com.formacraft.common.generation.component.util.ProtectedVoidIndex;
 import com.formacraft.common.generation.component.util.RoofCoordinateContract;
@@ -85,6 +86,21 @@ final class RoofFoundationEmitSupport {
             return BindResult.skip();
         }
         Component hostComponent = findHost(host, allComponents);
+        // Cross-slot host bind is not silently transformed (P0-04 / Task B).
+        if (slotMap != null && hostComponent != null) {
+            String roofSlot = ComponentFootprintUtil.authoredSlotId(roof);
+            String hostSlot = ComponentFootprintUtil.authoredSlotId(hostComponent);
+            if (roofSlot != null && hostSlot != null
+                    && !roofSlot.isBlank() && !hostSlot.isBlank()
+                    && !roofSlot.equals(hostSlot)) {
+                AssemblyCompileDiagnostics.addSoftWarning(
+                        "E_ROOF_CROSS_SLOT_UNSUPPORTED",
+                        "roof slot=" + roofSlot + " host slot=" + hostSlot
+                                + " — relation uses Plan-space emit capture; bind assumes shared slot",
+                        roof.componentType(),
+                        ComponentPlanTypes.paramIdentity(roof));
+            }
+        }
         Vec3i hostMin = RoofCoordinateContract.hostOrigin(host, hostComponent);
         Vec3i planOrigin = RoofCoordinateContract.planOrigin(host, hostComponent, slotMap);
 
