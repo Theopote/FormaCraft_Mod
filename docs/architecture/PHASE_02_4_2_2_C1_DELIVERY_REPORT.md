@@ -1,8 +1,8 @@
 # Phase 02.4.2.2-C.1 — Roof Composition Correctness & Safety
 
-**Status:** C.1 implemented — stop before 02.4.2.3 high/low abutment.  
-**Date:** 2026-11-30  
-**Baseline:** `801074f` (Phase C)
+**Status:** C.1 implemented; **Final Execution Gate closed** — see `PHASE_02_4_2_2_FINAL_DELIVERY_REPORT.md`. Stop before 02.4.2.3.  
+**Date:** 2026-11-30 (C.1); Final Gate 2026-12-01  
+**Baseline:** `801074f` (Phase C); Final Gate plan baseline `48c52c6`
 
 ## Design authority
 
@@ -68,7 +68,7 @@ Explicit `RoofCompositionPlanner.Outcome`: `COMPOSED | INDEPENDENT | UNSUPPORTED
 
 - High/low abutment, multi-eave traditional, non-ortho angles: out of scope.
 - Cone/dome joins: out of scope.
-- Host-bind can still relabel flush topology vs authored CROSS when emit footprints collapse; authored `classifyPairTopology` remains the geometry truth for RC05 / production bars.
+- Host-bind can still collapse emit footprints toward COINCIDENT; Final Gate recovers CROSS via CROSS_GABLE + ortho ridges when authored arms were valid (see FINAL report).
 
 ## Design-authority audit
 
