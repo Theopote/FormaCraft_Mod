@@ -1278,9 +1278,20 @@ public final class PatchOccupancyIndex {
             if (origin == null || dims == null) return false;
             int attachY = origin.y();
             int thickness = Math.max(1, dims.height());
+            int overhang = com.formacraft.common.generation.component.util.ComponentParamParsers
+                    .intParam(writer.params(), "eave_overhang");
+            if (overhang <= 0) {
+                overhang = com.formacraft.common.generation.component.util.ComponentParamParsers
+                        .intParam(writer.params(), "overhang");
+            }
+            if (overhang < 0) overhang = 0;
+            // Eaves commonly extend 1 cell beyond authored dims when param omitted.
+            if (overhang == 0 && sameSlotForeignMass) overhang = 1;
             if (ly < attachY - 1 || ly > attachY + thickness + 1) return false;
-            return lx >= origin.x() && lx < origin.x() + Math.max(1, dims.width())
-                    && lz >= origin.z() && lz < origin.z() + Math.max(1, dims.depth());
+            int w = Math.max(1, dims.width());
+            int d = Math.max(1, dims.depth());
+            return lx >= origin.x() - overhang && lx < origin.x() + w + overhang
+                    && lz >= origin.z() - overhang && lz < origin.z() + d + overhang;
         }
 
         if (Set.of("ROOF", "ROOF_STRUCTURE").contains(prevWriter)) {
