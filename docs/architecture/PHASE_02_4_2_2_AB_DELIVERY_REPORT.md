@@ -79,11 +79,7 @@ Focused Java roof suites green (2026-11-30). Broader `./gradlew test` / Python /
 
 ## 10. Known capability bounds
 
-- No valley/ridge voxel execution (02.4.2.2-C).
+- Valley/ridge voxel execution landed in **02.4.2.2-C** (see `PHASE_02_4_2_2_C_DELIVERY_REPORT.md`).
 - Continuous profile hints still secondary to discrete emit heights.
-- Full multi-eave traditional systems and high/low roof construction deferred.
-- Cross-slot host bind remains diagnostic, not a general transform.
-
-## Requested next phase
-
-Phase 02.4.2.2-C — Ridge & Valley Voxel Execution.
+- Full multi-eave traditional systems and high/low roof construction deferred to **02.4.2.3**.
+- Cross-slot host bind is hard-skip (no shared-slot transform) as of C.

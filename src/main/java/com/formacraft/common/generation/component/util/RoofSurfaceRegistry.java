@@ -7,17 +7,20 @@ import java.util.Map;
 
 /**
  * Compile-scoped authoritative roof surfaces captured from real emit output
- * (Phase 02.4.2.2-A). Classification: GEOMETRY.
+ * (Phase 02.4.2.2-A/C). Classification: GEOMETRY.
  * <p>
  * Populated by {@code ComponentEmitPass} after trim + occupancy commit.
- * {@link com.formacraft.server.compiler.RoofRelationAudit} consumes these
- * surfaces instead of parameter-only {@link RoofSurfaceQuery#fromComponent}.
+ * Pair facts live in the same scope so composition never reads stale ThreadLocal.
  */
 public final class RoofSurfaceRegistry {
     private RoofSurfaceRegistry() {}
 
     private static final ThreadLocal<Map<String, RoofSurfaceQuery.Surface>> CACHE = new ThreadLocal<>();
     private static final ThreadLocal<Stats> STATS = new ThreadLocal<>();
+    /** Compile-scoped mutable store (cleared with Scope). */
+    private static final ThreadLocal<List<?>> PAIR_FACTS = new ThreadLocal<>();
+    /** Survives Scope.close so post-compile audits/tests can read the last published graph. */
+    private static final ThreadLocal<List<?>> PAIR_FACTS_PUBLISHED = new ThreadLocal<>();
 
     public static final class Stats {
         public int captureCount;
@@ -45,19 +48,26 @@ public final class RoofSurfaceRegistry {
     }
 
     public static Scope open() {
-        return new Scope(CACHE.get(), STATS.get());
+        return new Scope(CACHE.get(), STATS.get(), PAIR_FACTS.get());
     }
 
     public static final class Scope implements AutoCloseable {
         private final Map<String, RoofSurfaceQuery.Surface> previous;
         private final Stats previousStats;
+        private final List<?> previousPairs;
         private boolean closed;
 
-        private Scope(Map<String, RoofSurfaceQuery.Surface> previous, Stats previousStats) {
+        private Scope(
+                Map<String, RoofSurfaceQuery.Surface> previous,
+                Stats previousStats,
+                List<?> previousPairs
+        ) {
             this.previous = previous;
             this.previousStats = previousStats;
+            this.previousPairs = previousPairs;
             CACHE.set(new LinkedHashMap<>());
             STATS.set(new Stats());
+            PAIR_FACTS.set(new ArrayList<>());
         }
 
         @Override
@@ -67,6 +77,8 @@ public final class RoofSurfaceRegistry {
             else CACHE.set(previous);
             if (previousStats == null) STATS.remove();
             else STATS.set(previousStats);
+            if (previousPairs == null) PAIR_FACTS.remove();
+            else PAIR_FACTS.set(previousPairs);
             closed = true;
         }
     }
@@ -97,5 +109,35 @@ public final class RoofSurfaceRegistry {
     public static int size() {
         Map<String, RoofSurfaceQuery.Surface> cache = CACHE.get();
         return cache == null ? 0 : cache.size();
+    }
+
+    /** Compile-scoped pair facts (typed by caller — typically RoofRelationAudit.PairFact). */
+    @SuppressWarnings("unchecked")
+    public static <T> void setPairFacts(List<T> pairs) {
+        if (PAIR_FACTS.get() == null) {
+            PAIR_FACTS.set(new ArrayList<>());
+        }
+        List<T> store = (List<T>) PAIR_FACTS.get();
+        store.clear();
+        if (pairs != null) store.addAll(pairs);
+        // Publish immutable snapshot for post-scope readers (composition during scope uses store).
+        PAIR_FACTS_PUBLISHED.set(pairs == null ? List.of() : List.copyOf(pairs));
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <T> List<T> pairFacts() {
+        List<?> scoped = PAIR_FACTS.get();
+        if (scoped != null && !scoped.isEmpty()) {
+            return List.copyOf((List<T>) scoped);
+        }
+        List<?> published = PAIR_FACTS_PUBLISHED.get();
+        if (published == null || published.isEmpty()) return List.of();
+        return List.copyOf((List<T>) published);
+    }
+
+    public static void clearPairFacts() {
+        List<?> p = PAIR_FACTS.get();
+        if (p != null) p.clear();
+        PAIR_FACTS_PUBLISHED.remove();
     }
 }

@@ -93,12 +93,15 @@ final class RoofFoundationEmitSupport {
             if (roofSlot != null && hostSlot != null
                     && !roofSlot.isBlank() && !hostSlot.isBlank()
                     && !roofSlot.equals(hostSlot)) {
+                // Phase 02.4.2.2-C: hard skip bind — no shared-slot transform across slots.
+                // Authored pose emit still proceeds; composition refuses cross-slot groups.
                 AssemblyCompileDiagnostics.addSoftWarning(
                         "E_ROOF_CROSS_SLOT_UNSUPPORTED",
                         "roof slot=" + roofSlot + " host slot=" + hostSlot
-                                + " — relation uses Plan-space emit capture; bind assumes shared slot",
+                                + " — cross-slot host bind skipped; no shared-slot transform",
                         roof.componentType(),
                         ComponentPlanTypes.paramIdentity(roof));
+                return BindResult.skip();
             }
         }
         Vec3i hostMin = RoofCoordinateContract.hostOrigin(host, hostComponent);

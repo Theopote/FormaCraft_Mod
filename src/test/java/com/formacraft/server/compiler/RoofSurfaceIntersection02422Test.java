@@ -270,9 +270,10 @@ class RoofSurfaceIntersection02422Test {
         var wing = rect("wing", 12, 0, 4, 4);
         var q = RoofSpatialRelation.classify(yard, wing);
         var cand = com.formacraft.common.generation.component.util.RoofJunctionCandidates.from(yard, wing, q);
-        assertTrue(cand.openingMustKeep().containsAll(hole));
-        assertTrue(cand.valleyBandCandidates().stream().noneMatch(hole::contains)
-                || cand.openingMustKeep().containsAll(hole));
+        assertTrue(cand.openingMustKeep().containsAll(hole),
+                "OPEN_TO_SKY hole must remain in openingMustKeep");
+        assertTrue(cand.valleyBandCandidates().stream().noneMatch(hole::contains),
+                "valley band must not claim courtyard open-to-sky cells");
     }
 
     @Test
@@ -280,11 +281,15 @@ class RoofSurfaceIntersection02422Test {
         compileTwoGables(0, 0, 16, 0, Map.of(), Map.of());
         var pairs = RoofRelationAudit.lastPairs();
         assertFalse(pairs.isEmpty());
-        // At least one pair should have been classified with captured surfaces present in registry during audit.
-        // MISSING_HEIGHTS is acceptable only when fromComponent fallback fired; prefer authoritative path.
         assertTrue(pairs.stream().anyMatch(p ->
                         p.relation().completeness() != RoofSpatialRelation.Completeness.BUDGET_EXCEEDED),
                 "relation must not be budget-failed on tiny fixtures");
+        // Phase 02.4.2.2-C tighten: at least one pair should carry surface heights
+        // (authoritative capture or complete vertical fact — not universal MISSING_HEIGHTS).
+        assertTrue(pairs.stream().anyMatch(p ->
+                        p.relation().completeness() == RoofSpatialRelation.Completeness.COMPLETE
+                                || p.relation().vertical() != RoofSpatialRelation.Vertical.UNKNOWN),
+                "expected at least one pair with usable vertical/height completeness");
     }
 
     @Test
@@ -302,16 +307,26 @@ class RoofSurfaceIntersection02422Test {
 
     @Test
     void rs17_budgetExceededNotFakeDisjoint() {
-        var incomplete = RoofSpatialRelation.classifyAll(List.of(
-                rect("a", 0, 0, 2, 2),
-                rect("b", 10, 0, 2, 2)));
-        // Small set completes; force incomplete via helper semantics:
-        assertFalse(incomplete.isEmpty());
-        // Direct incomplete factory path through oversize is hard; assert enum contract.
-        assertNotEquals(RoofSpatialRelation.Horizontal.DISJOINT,
-                RoofSpatialRelation.Horizontal.UNKNOWN);
-        assertEquals(RoofSpatialRelation.Completeness.BUDGET_EXCEEDED,
-                RoofSpatialRelation.Completeness.BUDGET_EXCEEDED);
+        // Construct oversize footprints that trip MAX_FOOTPRINT_CELLS without claiming DISJOINT.
+        LinkedHashSet<Long> huge = new LinkedHashSet<>();
+        int side = (int) Math.ceil(Math.sqrt(RoofSpatialRelation.MAX_FOOTPRINT_CELLS + 10));
+        for (int x = 0; x < side; x++) {
+            for (int z = 0; z < side; z++) {
+                if (MassBooleanComposition.inPackRange2(x, z)) {
+                    huge.add(MassBooleanComposition.pack2(x, z));
+                }
+            }
+        }
+        assertTrue(huge.size() > RoofSpatialRelation.MAX_FOOTPRINT_CELLS);
+        var a = new RoofSurfaceQuery.Surface(
+                "a", "h", "r", huge, huge, Set.of(), Map.of(), Map.of(),
+                0, false, 1, 1, 0, side - 1, 0, side - 1, false);
+        var b = rect("b", 0, 0, 2, 2);
+        var q = RoofSpatialRelation.classify(a, b);
+        assertEquals(RoofSpatialRelation.Completeness.BUDGET_EXCEEDED, q.completeness());
+        assertNotEquals(RoofSpatialRelation.Horizontal.DISJOINT, q.horizontal(),
+                "budget trip must not fake DISJOINT");
+        assertEquals(RoofSpatialRelation.Horizontal.UNKNOWN, q.horizontal());
     }
 
     @Test

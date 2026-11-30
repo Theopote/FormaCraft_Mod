@@ -22,9 +22,6 @@ import java.util.List;
 final class RoofRelationAudit {
     private RoofRelationAudit() {}
 
-    /** Pair graph retained for compile diagnostics / tests (no valley carve). */
-    private static final ThreadLocal<List<PairFact>> LAST_PAIRS = new ThreadLocal<>();
-
     record PairFact(
             String roofIdA,
             String roofIdB,
@@ -34,12 +31,11 @@ final class RoofRelationAudit {
     ) {}
 
     static List<PairFact> lastPairs() {
-        List<PairFact> p = LAST_PAIRS.get();
-        return p == null ? List.of() : List.copyOf(p);
+        return RoofSurfaceRegistry.pairFacts();
     }
 
     static void clearLastPairs() {
-        LAST_PAIRS.remove();
+        RoofSurfaceRegistry.clearPairFacts();
     }
 
     static void inspect(List<Component> components) {
@@ -53,7 +49,7 @@ final class RoofRelationAudit {
             roofs.add(c);
         }
         if (roofs.size() < 2) {
-            LAST_PAIRS.set(List.of());
+            RoofSurfaceRegistry.setPairFacts(List.<PairFact>of());
             return;
         }
 
@@ -86,7 +82,7 @@ final class RoofRelationAudit {
                             "roof pair query budget exceeded (" + RoofSpatialRelation.MAX_PAIR_QUERIES + ")",
                             "ROOF",
                             "pair_budget");
-                    LAST_PAIRS.set(pairs);
+                    RoofSurfaceRegistry.setPairFacts(pairs);
                     return;
                 }
                 if (RoofSurfaceRegistry.isActive()) {
@@ -130,6 +126,6 @@ final class RoofRelationAudit {
                 }
             }
         }
-        LAST_PAIRS.set(pairs);
+        RoofSurfaceRegistry.setPairFacts(pairs);
     }
 }

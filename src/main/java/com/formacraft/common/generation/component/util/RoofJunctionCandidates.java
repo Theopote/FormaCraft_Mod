@@ -193,12 +193,17 @@ public final class RoofJunctionCandidates {
         if (relation.completeness() == RoofSpatialRelation.Completeness.BUDGET_EXCEEDED) {
             return PossibleJoin.UNKNOWN;
         }
-        if (relation.vertical() == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
-                || (ev != null && !ev.crossingEdges().isEmpty())) {
-            return PossibleJoin.VALLEY_CANDIDATE;
-        }
-        if (relation.vertical() == RoofSpatialRelation.Vertical.COINCIDENT_SURFACE) {
-            return PossibleJoin.RIDGE_CANDIDATE;
+        // P0-04: prefer slope-derived JoinClass over intersect⇒valley / coincident⇒ridge.
+        if (ev != null && ev.joinClass() != null) {
+            PossibleJoin fromSlope = switch (ev.joinClass()) {
+                case VALLEY -> PossibleJoin.VALLEY_CANDIDATE;
+                case RIDGE -> PossibleJoin.RIDGE_CANDIDATE;
+                case HIP -> PossibleJoin.SHARED_EAVE_CANDIDATE;
+                case COPLANAR_SEAM -> PossibleJoin.RIDGE_CANDIDATE;
+                case TOUCH_ONLY -> PossibleJoin.NONE;
+                case INVALID_OR_UNKNOWN -> null;
+            };
+            if (fromSlope != null) return fromSlope;
         }
         if (relation.eaveOnlyOverlap()
                 || relation.eaveHorizontal() == RoofSpatialRelation.Horizontal.PROJECTED_OVERLAP) {

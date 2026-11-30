@@ -175,7 +175,7 @@ public final class RoofSpatialRelation {
                     -heightDeltaMin,
                     junctionCandidates,
                     eaveOnlyOverlap,
-                    intersection,
+                    intersection == null ? null : intersection.swapped(),
                     completeness
             );
         }

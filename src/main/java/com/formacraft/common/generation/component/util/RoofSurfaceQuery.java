@@ -4,41 +4,37 @@ import com.formacraft.common.llm.dto.Component;
 import com.formacraft.common.llm.dto.Dimensions;
 import com.formacraft.common.llm.dto.Vec3i;
 import com.formacraft.common.patch.BlockPatch;
+import net.minecraft.util.math.BlockPos;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
- * Unified roof surface query view for spatial relations (Phase 02.4.2.1 / 02.4.2.2-A).
+ * Unified roof surface query view (Phase 02.4.2.1 / 02.4.2.2-A/C).
  * <p>
- * Extends existing ROOF component + {@link RoofExposedSurface.Region} facts —
- * does not invent a parallel RoofSpec authority. Classification: GEOMETRY.
- * <p>
- * Prefer {@link #fromEmittedPatches} (Plan-space, real RoofGenerator output) over
- * {@link #fromComponent} (parameter derivation with empty heights).
+ * Prefer {@link #fromEmittedPatches} over {@link #fromComponent}. Classification: GEOMETRY.
  */
 public final class RoofSurfaceQuery {
     private RoofSurfaceQuery() {}
 
-    /** HARD_CONSTRAINT — refuse pathological mask allocation. */
     public static final int MAX_MASK_CELLS = 250_000;
     public static final int MAX_EXPAND_WORK = 2_000_000;
 
     /**
-     * @param footprintMask      core plan footprint (Plan-space pack2)
-     * @param eaveFootprint      footprint expanded by eave overhang (Plan-space pack2)
-     * @param openingProjection  protected / open-to-sky XZ (Plan-space pack2)
-     * @param surfaceHeightByXz  discrete column max Y (Plan pack2 → height); empty if unknown
-     * @param surfaceMinYByXz    discrete column min PLACE Y (thickness floor); empty if unknown
-     * @param attachmentY        host attach plane Y in Plan frame
-     * @param ridgeAlongDepth    ridge parallel to depth (Z) when true
-     * @param thickness          roof thickness in blocks
-     * @param designRise         continuous design rise (may exceed discrete voxel height)
-     * @param authoritative      true when captured from real emit patches
+     * @param footprintMask       accepted core footprint (Plan pack2)
+     * @param eaveFootprint       accepted eave / occupied XZ after trim (not theoretical expand)
+     * @param intendedFootprint   design/bind expected core before trim
+     * @param openingProjection   open-to-sky XZ
+     * @param surfaceHeightByXz   roof-surface column max Y (excludes gable fill when roles known)
+     * @param surfaceMinYByXz     roof-surface column min Y (surface band only)
+     * @param occupiedYsByXz      sparse discrete occupied Y set per column (all PLACE after fold)
      */
     public record Surface(
             String roofId,
@@ -46,9 +42,11 @@ public final class RoofSurfaceQuery {
             String regionId,
             Set<Long> footprintMask,
             Set<Long> eaveFootprint,
+            Set<Long> intendedFootprint,
             Set<Long> openingProjection,
             Map<Long, Integer> surfaceHeightByXz,
             Map<Long, Integer> surfaceMinYByXz,
+            Map<Long, Set<Integer>> occupiedYsByXz,
             int attachmentY,
             boolean ridgeAlongDepth,
             int thickness,
@@ -65,12 +63,47 @@ public final class RoofSurfaceQuery {
             regionId = regionId == null ? "" : regionId.trim();
             footprintMask = footprintMask == null ? Set.of() : Set.copyOf(footprintMask);
             eaveFootprint = eaveFootprint == null ? Set.of() : Set.copyOf(eaveFootprint);
+            intendedFootprint = intendedFootprint == null ? Set.of() : Set.copyOf(intendedFootprint);
             openingProjection = openingProjection == null ? Set.of() : Set.copyOf(openingProjection);
             surfaceHeightByXz = surfaceHeightByXz == null ? Map.of() : Map.copyOf(surfaceHeightByXz);
             surfaceMinYByXz = surfaceMinYByXz == null ? Map.of() : Map.copyOf(surfaceMinYByXz);
+            if (occupiedYsByXz == null || occupiedYsByXz.isEmpty()) {
+                occupiedYsByXz = Map.of();
+            } else {
+                LinkedHashMap<Long, Set<Integer>> copy = new LinkedHashMap<>();
+                for (var e : occupiedYsByXz.entrySet()) {
+                    copy.put(e.getKey(), Set.copyOf(e.getValue()));
+                }
+                occupiedYsByXz = Map.copyOf(copy);
+            }
         }
 
-        /** Compat constructor — empty min-Y map, non-authoritative. */
+        /** Compat for 02.4.2.1 callers — empty intended/occupied maps. */
+        public Surface(
+                String roofId,
+                String hostId,
+                String regionId,
+                Set<Long> footprintMask,
+                Set<Long> eaveFootprint,
+                Set<Long> openingProjection,
+                Map<Long, Integer> surfaceHeightByXz,
+                Map<Long, Integer> surfaceMinYByXz,
+                int attachmentY,
+                boolean ridgeAlongDepth,
+                int thickness,
+                int designRise,
+                int minX,
+                int maxX,
+                int minZ,
+                int maxZ,
+                boolean authoritative
+        ) {
+            this(roofId, hostId, regionId, footprintMask, eaveFootprint, footprintMask, openingProjection,
+                    surfaceHeightByXz, surfaceMinYByXz, Map.of(),
+                    attachmentY, ridgeAlongDepth, thickness, designRise,
+                    minX, maxX, minZ, maxZ, authoritative);
+        }
+
         public Surface(
                 String roofId,
                 String hostId,
@@ -88,8 +121,9 @@ public final class RoofSurfaceQuery {
                 int minZ,
                 int maxZ
         ) {
-            this(roofId, hostId, regionId, footprintMask, eaveFootprint, openingProjection,
-                    surfaceHeightByXz, Map.of(), attachmentY, ridgeAlongDepth, thickness, designRise,
+            this(roofId, hostId, regionId, footprintMask, eaveFootprint, footprintMask, openingProjection,
+                    surfaceHeightByXz, Map.of(), Map.of(),
+                    attachmentY, ridgeAlongDepth, thickness, designRise,
                     minX, maxX, minZ, maxZ, false);
         }
 
@@ -101,10 +135,6 @@ public final class RoofSurfaceQuery {
             return !surfaceHeightByXz.isEmpty();
         }
 
-        /**
-         * AABB broad-phase in Plan-space XZ, including face/corner adjacency
-         * (half-open footprints that share an edge still pass).
-         */
         public boolean aabbTouches(Surface other) {
             if (other == null || isEmpty() || other.isEmpty()) return false;
             return minX <= other.maxX + 1 && maxX + 1 >= other.minX
@@ -118,13 +148,13 @@ public final class RoofSurfaceQuery {
         public Integer minYAt(long pack2) {
             return surfaceMinYByXz.get(pack2);
         }
+
+        public Set<Integer> occupiedYsAt(long pack2) {
+            Set<Integer> ys = occupiedYsByXz.get(pack2);
+            return ys == null ? Set.of() : ys;
+        }
     }
 
-    /**
-     * Build a surface from an authored ROOF component pose (emit-frame before slot shift).
-     * Uses dimensions + optional {@code roof_region_mask} / {@code roof_opening_mask}.
-     * Heights remain empty — prefer {@link #fromEmittedPatches} in production.
-     */
     public static Surface fromComponent(Component roof) {
         if (roof == null || roof.relativePosition() == null || roof.dimensions() == null) {
             return empty("", "", "");
@@ -160,20 +190,11 @@ public final class RoofSurfaceQuery {
         }
         int[] b = aabbOf(eave.isEmpty() ? core : eave);
         return new Surface(
-                id, host, region, core, eave, openings, Map.of(), Map.of(),
+                id, host, region, core, eave, core, openings, Map.of(), Map.of(), Map.of(),
                 rp.y(), alongDepth, thickness, rise,
                 b[0], b[1], b[2], b[3], false);
     }
 
-    /**
-     * Authoritative Plan-space surface from real RoofGenerator (post-trim) patches.
-     * Does not re-derive slope heights — reads occupied PLACE columns.
-     *
-     * @param planSpacePatches patches already shifted by slot anchor (Plan frame)
-     * @param corePlan         bound/expected core footprint in Plan pack2 (optional)
-     * @param openingPlan      openings already clipped, Plan pack2
-     * @param attachmentYPlan  attach elevation in Plan Y
-     */
     public static Surface fromEmittedPatches(
             Component roof,
             List<BlockPatch> planSpacePatches,
@@ -181,9 +202,24 @@ public final class RoofSurfaceQuery {
             Set<Long> openingPlan,
             int attachmentYPlan
     ) {
+        return fromEmittedPatches(roof, planSpacePatches, corePlan, openingPlan, attachmentYPlan, Set.of());
+    }
+
+    /**
+     * @param roofSurfaceCells Plan-space positions captured as {@link GeneratedSurfaceCapture.Role#ROOF}
+     */
+    public static Surface fromEmittedPatches(
+            Component roof,
+            List<BlockPatch> planSpacePatches,
+            Set<Long> corePlan,
+            Set<Long> openingPlan,
+            int attachmentYPlan,
+            Set<BlockPos> roofSurfaceCells
+    ) {
         long t0 = System.nanoTime();
         try {
-            return fromEmittedPatchesTimed(roof, planSpacePatches, corePlan, openingPlan, attachmentYPlan);
+            return fromEmittedPatchesTimed(
+                    roof, planSpacePatches, corePlan, openingPlan, attachmentYPlan, roofSurfaceCells);
         } finally {
             if (RoofSurfaceRegistry.isActive()) {
                 RoofSurfaceRegistry.stats().captureNanos += System.nanoTime() - t0;
@@ -196,12 +232,12 @@ public final class RoofSurfaceQuery {
             List<BlockPatch> planSpacePatches,
             Set<Long> corePlan,
             Set<Long> openingPlan,
-            int attachmentYPlan
+            int attachmentYPlan,
+            Set<BlockPos> roofSurfaceCells
     ) {
         String id = roof == null ? "" : param(roof, "component_id", "componentId");
         String host = roof == null ? "" : param(roof, "host_id", "hostId");
         String region = roof == null ? "" : param(roof, "roof_region_id", "region_id");
-        int overhang = roof == null ? 0 : Math.max(0, intParam(roof, 0, "eave_overhang", "overhang", "eaveOverhang"));
         int thickness = roof == null ? 1 : Math.max(1, intParam(roof, 1, "roof_thickness", "thickness"));
         int w = roof == null || roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().width());
         int depth = roof == null || roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().depth());
@@ -210,36 +246,73 @@ public final class RoofSurfaceQuery {
             try {
                 rise = Math.max(rise, RoofPitchGeometry.resolveRise(w, depth, rise, roof.params()));
             } catch (RuntimeException ignored) {
-                // keep dimension height
             }
         }
         boolean alongDepth = roof != null && ridgeAlongDepth(roof.params(), w, depth);
 
-        Map<Long, Integer> maxY = new LinkedHashMap<>();
-        Map<Long, Integer> minY = new LinkedHashMap<>();
-        LinkedHashSet<Long> occupiedXz = new LinkedHashSet<>();
-        if (planSpacePatches != null) {
-            for (BlockPatch patch : planSpacePatches) {
-                if (!GeneratedSurfaceCapture.occupied(patch)) continue;
-                if (!MassBooleanComposition.inPackRange2(patch.dx(), patch.dz())) continue;
-                long xz = MassBooleanComposition.pack2(patch.dx(), patch.dz());
-                occupiedXz.add(xz);
-                maxY.merge(xz, patch.dy(), Math::max);
-                minY.merge(xz, patch.dy(), Math::min);
+        // Fold PLACE/REMOVE last-write-wins before capture (P0-01).
+        Map<BlockPos, BlockPatch> folded = foldPatches(planSpacePatches);
+        Set<BlockPos> roofRoles = roofSurfaceCells == null ? Set.of() : roofSurfaceCells;
+        boolean haveRoles = !roofRoles.isEmpty();
+
+        Map<Long, Integer> surfaceMax = new LinkedHashMap<>();
+        Map<Long, Integer> surfaceMin = new LinkedHashMap<>();
+        Map<Long, Set<Integer>> occupiedYs = new LinkedHashMap<>();
+        LinkedHashSet<Long> acceptedXz = new LinkedHashSet<>();
+
+        for (var e : folded.entrySet()) {
+            BlockPatch patch = e.getValue();
+            if (!GeneratedSurfaceCapture.occupied(patch)) continue;
+            BlockPos pos = e.getKey();
+            if (!MassBooleanComposition.inPackRange2(pos.getX(), pos.getZ())) continue;
+            long xz = MassBooleanComposition.pack2(pos.getX(), pos.getZ());
+            acceptedXz.add(xz);
+            occupiedYs.computeIfAbsent(xz, k -> new TreeSet<>()).add(pos.getY());
+
+            boolean roofSurface = !haveRoles || roofRoles.contains(pos);
+            if (roofSurface) {
+                surfaceMax.merge(xz, pos.getY(), Math::max);
+                surfaceMin.merge(xz, pos.getY(), Math::min);
             }
         }
 
-        Set<Long> core;
-        if (corePlan != null && !corePlan.isEmpty()) {
-            core = Set.copyOf(corePlan);
-        } else if (!occupiedXz.isEmpty()) {
-            core = Set.copyOf(occupiedXz);
+        // Without ROOF roles: surface band = top contiguous cells within thickness of column max.
+        if (!haveRoles) {
+            surfaceMax.clear();
+            surfaceMin.clear();
+            for (var e : occupiedYs.entrySet()) {
+                TreeSet<Integer> ys = new TreeSet<>(e.getValue());
+                int top = ys.last();
+                int bandFloor = top - Math.max(0, thickness - 1);
+                int minSurf = top;
+                for (int y = top; y >= bandFloor; y--) {
+                    if (!ys.contains(y)) break;
+                    minSurf = y;
+                }
+                surfaceMax.put(e.getKey(), top);
+                surfaceMin.put(e.getKey(), minSurf);
+            }
+        }
+
+        Set<Long> intended = corePlan != null && !corePlan.isEmpty()
+                ? Set.copyOf(corePlan)
+                : Set.copyOf(acceptedXz);
+        Set<Long> acceptedCore;
+        if (corePlan != null && !corePlan.isEmpty() && !acceptedXz.isEmpty()) {
+            LinkedHashSet<Long> clipped = new LinkedHashSet<>();
+            for (long k : corePlan) {
+                if (acceptedXz.contains(k)) clipped.add(k);
+            }
+            acceptedCore = clipped.isEmpty() ? Set.copyOf(acceptedXz) : clipped;
+        } else if (!acceptedXz.isEmpty()) {
+            acceptedCore = Set.copyOf(acceptedXz);
         } else if (roof != null) {
             Surface fallback = fromComponent(roof);
             return new Surface(
                     fallback.roofId(), fallback.hostId(), fallback.regionId(),
-                    fallback.footprintMask(), fallback.eaveFootprint(), fallback.openingProjection(),
-                    Map.of(), Map.of(),
+                    fallback.footprintMask(), fallback.eaveFootprint(), fallback.intendedFootprint(),
+                    fallback.openingProjection(),
+                    Map.of(), Map.of(), Map.of(),
                     attachmentYPlan != Integer.MIN_VALUE ? attachmentYPlan : fallback.attachmentY(),
                     fallback.ridgeAlongDepth(), fallback.thickness(), fallback.designRise(),
                     fallback.minX(), fallback.maxX(), fallback.minZ(), fallback.maxZ(),
@@ -248,32 +321,27 @@ public final class RoofSurfaceQuery {
             return empty(id, host, region);
         }
 
-        Set<Long> eave = expandOverhang(core, overhang);
-        if (eave == null) {
-            return budgetExceededSurface(id, host, region);
-        }
-        // Actual eaves include any occupied columns beyond core (trimmed overhang residual).
-        if (!occupiedXz.isEmpty()) {
-            LinkedHashSet<Long> merged = new LinkedHashSet<>(eave);
-            merged.addAll(occupiedXz);
-            eave = merged;
-        }
+        // Accepted eave = post-trim occupied XZ only (no theoretical expandOverhang merge).
+        Set<Long> acceptedEave = Set.copyOf(acceptedXz.isEmpty() ? acceptedCore : acceptedXz);
         Set<Long> openings = openingPlan == null ? Set.of() : Set.copyOf(openingPlan);
-        int[] b = aabbOf(eave.isEmpty() ? core : eave);
+        int[] b = aabbOf(acceptedEave.isEmpty() ? acceptedCore : acceptedEave);
         int attach = attachmentYPlan == Integer.MIN_VALUE
                 ? (roof != null && roof.relativePosition() != null ? roof.relativePosition().y() : 0)
                 : attachmentYPlan;
+
+        Map<Long, Set<Integer>> occupiedCopy = new LinkedHashMap<>();
+        for (var e : occupiedYs.entrySet()) {
+            occupiedCopy.put(e.getKey(), Set.copyOf(e.getValue()));
+        }
+
         return new Surface(
-                id, host, region, core, eave, openings,
-                maxY, minY,
+                id, host, region, acceptedCore, acceptedEave, intended, openings,
+                surfaceMax, surfaceMin, occupiedCopy,
                 attach, alongDepth, thickness, rise,
                 b[0], b[1], b[2], b[3],
-                !maxY.isEmpty());
+                !surfaceMax.isEmpty());
     }
 
-    /**
-     * Build from a bound top region (host-local cells) + emit-frame host origin.
-     */
     public static Surface fromRegion(
             Component roof,
             RoofExposedSurface.Region region,
@@ -302,36 +370,42 @@ public final class RoofSurfaceQuery {
         int[] b = aabbOf(eave.isEmpty() ? core : eave);
         String id = roof == null ? "" : param(roof, "component_id", "componentId");
         return new Surface(
-                id,
-                region.hostId(),
-                region.regionId(),
-                core,
-                eave,
-                openings,
-                Map.of(),
-                Map.of(),
+                id, region.hostId(), region.regionId(),
+                core, eave, core, openings,
+                Map.of(), Map.of(), Map.of(),
                 hostMin.y() + region.attachBaseY(),
-                alongDepth,
-                thickness,
-                rise,
-                b[0], b[1], b[2], b[3],
-                false);
+                alongDepth, thickness, rise,
+                b[0], b[1], b[2], b[3], false);
     }
 
     public static Surface empty(String roofId, String hostId, String regionId) {
-        return new Surface(roofId, hostId, regionId, Set.of(), Set.of(), Set.of(), Map.of(), Map.of(),
+        return new Surface(roofId, hostId, regionId, Set.of(), Set.of(), Set.of(), Set.of(),
+                Map.of(), Map.of(), Map.of(),
                 0, false, 1, 1, 0, -1, 0, -1, false);
     }
 
-    /** Marker surface when mask work exceeds budget — callers treat as incomplete. */
     public static Surface budgetExceededSurface(String roofId, String hostId, String regionId) {
-        return new Surface(roofId, hostId, regionId, Set.of(), Set.of(), Set.of(), Map.of(), Map.of(),
+        return new Surface(roofId, hostId, regionId, Set.of(), Set.of(), Set.of(), Set.of(),
+                Map.of(), Map.of(), Map.of(),
                 0, false, 1, 1, 0, -1, 0, -1, false);
     }
 
-    /**
-     * @return null when area exceeds {@link #MAX_MASK_CELLS}
-     */
+    /** PLACE/REMOVE last-write-wins fold. */
+    public static Map<BlockPos, BlockPatch> foldPatches(List<BlockPatch> patches) {
+        Map<BlockPos, BlockPatch> folded = new LinkedHashMap<>();
+        if (patches == null) return folded;
+        for (BlockPatch p : patches) {
+            if (p == null) continue;
+            BlockPos key = new BlockPos(p.dx(), p.dy(), p.dz());
+            if (BlockPatch.REMOVE.equalsIgnoreCase(p.action())) {
+                folded.remove(key);
+            } else {
+                folded.put(key, p);
+            }
+        }
+        return folded;
+    }
+
     static Set<Long> rectPack2(int ox, int oz, int w, int d) {
         long area = (long) Math.max(0, w) * (long) Math.max(0, d);
         if (area > MAX_MASK_CELLS) return null;
@@ -346,9 +420,6 @@ public final class RoofSurfaceQuery {
         return out;
     }
 
-    /**
-     * @return null when expand work exceeds {@link #MAX_EXPAND_WORK}
-     */
     static Set<Long> expandOverhang(Set<Long> core, int overhang) {
         if (core == null || core.isEmpty() || overhang <= 0) {
             return core == null ? Set.of() : Set.copyOf(core);

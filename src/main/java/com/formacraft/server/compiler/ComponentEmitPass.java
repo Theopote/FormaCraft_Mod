@@ -141,6 +141,11 @@ final class ComponentEmitPass {
         var surfaceLedger = new SurfaceOwnershipLedger();
         var patchOccupancy = new PatchOccupancyIndex();
         var dormerSupport = new RoofHostedDormerSupport();
+        // Phase 02.4.2.2-C: junction-intent gable groups defer occupancy/result commit.
+        Set<String> deferredRoofIds = com.formacraft.common.generation.component.util.RoofCompositionPlanner
+                .deferredRoofIds(components);
+        Map<String, com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate>
+                deferredCandidates = new LinkedHashMap<>();
         // Known roofs start without support; disabled/empty emission must not silently pass.
         for (Component candidate : ordered) if (candidate != null) dormerSupport.record(candidate, List.of());
         for (Component authored : ordered) {
@@ -695,54 +700,59 @@ final class ComponentEmitPass {
                             return patchOccupancy;
                         }
                     }
-                    var occupancyConflict = patchOccupancy.validate(c, shiftedPatches, connectorAccess, flightOffset);
-                    if (occupancyConflict.isPresent()) {
-                        var oc = occupancyConflict.get();
-                        var previous = patchOccupancy.placeAt(oc.position());
-                        var attribution = WriteAttribution.fromOccupancyConflict(c, oc, surfaceLedger);
-                        FormacraftMod.LOGGER.info("WriteAttribution rejected:\n{}", attribution.formatDeveloper());
-                        AssemblyCompileDiagnostics.set(new CapabilityGap("E_PATCH_CONFLICT",
-                                "未授权 Patch 覆盖：pos=" + oc.position().toShortString()
-                                        + " prev=" + oc.previousWriter() + "/" + oc.previousBlock()
-                                        + " writer=" + oc.writer() + "/" + oc.newBlock()
-                                        + " id=" + ComponentPlanTypes.paramIdentity(c) + " host=" + ComponentPlanTypes.getParamString(c.params(), "host_id")
-                                        + " previous_id=" + (previous == null || previous.owner() == null ? "?" : ComponentPlanTypes.paramIdentity(previous.owner()))
-                                        + " (" + oc.reason() + ")"
-                                        + " [" + attribution.violation() + "]",
-                                "components[]",
-                                List.of("为开口类构件授权覆盖", "或设置 allow_patch_overwrite=true",
-                                        "禁止无关构件互相覆盖同坐标"),
-                                attribution.toDetails()));
-                        return patchOccupancy;
-                    }
-                    patchOccupancy.commit(c, shiftedPatches, connectorAccess, flightOffset);
-                    // Final plan-space ownership for FinalSpatialValidator (writer + role).
-                    if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
-                        String writerId = ComponentPlanTypes.paramIdentity(c);
-                        String hostParam = ComponentPlanTypes.getParamString(c.params(), "host_id");
-                        String writerHost = (hostParam == null || hostParam.isBlank()) ? writerId : hostParam;
-                        var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
-                                .parseSemanticRole(normalizedType);
-                        int ox = slotAnchor == null ? 0 : slotAnchor.x();
-                        int oy = slotAnchor == null ? 0 : slotAnchor.y();
-                        int oz = slotAnchor == null ? 0 : slotAnchor.z();
-                        for (BlockPatch p : shiftedPatches) {
-                            if (p == null) continue;
-                            if (!com.formacraft.common.generation.component.util.MassBooleanComposition
-                                    .inPackRange3(p.dx(), p.dy(), p.dz())) {
-                                continue;
-                            }
-                            var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
-                                    .parseWriteOp(p.action());
-                            var role = com.formacraft.common.generation.component.util.PatchSemanticIndex
-                                    .roleForCurrentWrite(p.dx() - ox, p.dy() - oy, p.dz() - oz, batchRole);
-                            com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
-                                    p.dx(), p.dy(), p.dz(), writerId, writerHost, role, op);
+                    boolean deferRoofCommit = ComponentPlanTypes.isRoofType(normalizedType)
+                            && deferredRoofIds.contains(ComponentPlanTypes.paramIdentity(c));
+                    if (!deferRoofCommit) {
+                        var occupancyConflict = patchOccupancy.validate(c, shiftedPatches, connectorAccess, flightOffset);
+                        if (occupancyConflict.isPresent()) {
+                            var oc = occupancyConflict.get();
+                            var previous = patchOccupancy.placeAt(oc.position());
+                            var attribution = WriteAttribution.fromOccupancyConflict(c, oc, surfaceLedger);
+                            FormacraftMod.LOGGER.info("WriteAttribution rejected:\n{}", attribution.formatDeveloper());
+                            AssemblyCompileDiagnostics.set(new CapabilityGap("E_PATCH_CONFLICT",
+                                    "未授权 Patch 覆盖：pos=" + oc.position().toShortString()
+                                            + " prev=" + oc.previousWriter() + "/" + oc.previousBlock()
+                                            + " writer=" + oc.writer() + "/" + oc.newBlock()
+                                            + " id=" + ComponentPlanTypes.paramIdentity(c) + " host=" + ComponentPlanTypes.getParamString(c.params(), "host_id")
+                                            + " previous_id=" + (previous == null || previous.owner() == null ? "?" : ComponentPlanTypes.paramIdentity(previous.owner()))
+                                            + " (" + oc.reason() + ")"
+                                            + " [" + attribution.violation() + "]",
+                                    "components[]",
+                                    List.of("为开口类构件授权覆盖", "或设置 allow_patch_overwrite=true",
+                                            "禁止无关构件互相覆盖同坐标"),
+                                    attribution.toDetails()));
+                            return patchOccupancy;
                         }
-                        com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
+                        patchOccupancy.commit(c, shiftedPatches, connectorAccess, flightOffset);
+                        // Final plan-space ownership for FinalSpatialValidator (writer + role).
+                        if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
+                            String writerId = ComponentPlanTypes.paramIdentity(c);
+                            String hostParam = ComponentPlanTypes.getParamString(c.params(), "host_id");
+                            String writerHost = (hostParam == null || hostParam.isBlank()) ? writerId : hostParam;
+                            var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                    .parseSemanticRole(normalizedType);
+                            int ox = slotAnchor == null ? 0 : slotAnchor.x();
+                            int oy = slotAnchor == null ? 0 : slotAnchor.y();
+                            int oz = slotAnchor == null ? 0 : slotAnchor.z();
+                            for (BlockPatch p : shiftedPatches) {
+                                if (p == null) continue;
+                                if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                                        .inPackRange3(p.dx(), p.dy(), p.dz())) {
+                                    continue;
+                                }
+                                var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                        .parseWriteOp(p.action());
+                                var role = com.formacraft.common.generation.component.util.PatchSemanticIndex
+                                        .roleForCurrentWrite(p.dx() - ox, p.dy() - oy, p.dz() - oz, batchRole);
+                                com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                                        p.dx(), p.dy(), p.dz(), writerId, writerHost, role, op);
+                            }
+                            com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
+                        }
                     }
 
                     // Phase 1 building-edit: stamp roof provenance for part-index registration.
+                    com.formacraft.common.generation.component.util.RoofSurfaceQuery.Surface capturedSurface = null;
                     if (ComponentPlanTypes.isRoofType(normalizedType)) {
                         var roofSource = new com.formacraft.common.build.GeometrySource(
                                 normalizedType,
@@ -760,7 +770,7 @@ final class ComponentEmitPass {
                                 shiftedPatches.set(i, p.withSource(roofSource));
                             }
                         }
-                        // Phase 02.4.2.2-A: capture authoritative Plan-space surface from real emit.
+                        // Phase 02.4.2.2-A/C: capture authoritative Plan-space surface + ROOF roles.
                         Set<Long> corePlan = roofExpectedPack2 == null || roofExpectedPack2.isEmpty()
                                 ? Set.of()
                                 : com.formacraft.common.generation.component.util.RoofCoordinateContract
@@ -773,13 +783,30 @@ final class ComponentEmitPass {
                                 ? (c.relativePosition() == null ? 0
                                 : c.relativePosition().y() + flightOffset.getY())
                                 : roofSupportY + flightOffset.getY();
-                        var surface = com.formacraft.common.generation.component.util.RoofSurfaceQuery
-                                .fromEmittedPatches(c, shiftedPatches, corePlan, openingPlan, attachPlan);
-                        com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(surface);
+                        Set<BlockPos> roofRolePlan = new HashSet<>();
+                        for (var cell : surfaceCells) {
+                            if (cell == null || cell.role() != GeneratedSurfaceCapture.Role.ROOF) continue;
+                            roofRolePlan.add(cell.shift(flightOffset).position());
+                        }
+                        capturedSurface = com.formacraft.common.generation.component.util.RoofSurfaceQuery
+                                .fromEmittedPatches(c, shiftedPatches, corePlan, openingPlan, attachPlan, roofRolePlan);
+                        com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(capturedSurface);
+                        if (deferRoofCommit) {
+                            deferredCandidates.put(ComponentPlanTypes.paramIdentity(c),
+                                    new com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate(
+                                            c,
+                                            new ArrayList<>(shiftedPatches),
+                                            Set.copyOf(roofRolePlan),
+                                            flightOffset,
+                                            connectorAccess == null ? Set.of() : Set.copyOf(connectorAccess),
+                                            capturedSurface));
+                        }
                     }
 
-                    // Commit boundary: patches + ledgers + protected sets together.
-                    result.addAll(shiftedPatches);
+                    // Commit boundary: patches + ledgers + protected sets together (unless deferred).
+                    if (!deferRoofCommit) {
+                        result.addAll(shiftedPatches);
+                    }
                     // Stairs / entrances / gates supersede mass-intrinsic window cells they write.
                     // Otherwise OpeningMaterialAudit hard-fails glass→air (door carve) or
                     // glass→iron (door sill/jamb PLACE from WALL_ACCENT).
@@ -890,6 +917,13 @@ final class ComponentEmitPass {
                 }
             }
         }
+        // Phase 02.4.2.2-C: compose deferred junction-intent gable groups, then atomic commit.
+        if (!deferredCandidates.isEmpty()) {
+            if (!flushDeferredRoofCompositions(
+                    deferredCandidates, deferredRoofIds, patchOccupancy, result, components)) {
+                return patchOccupancy;
+            }
+        }
         // P1-01 / Phase 01.9: publish opening provenance for flat-roof exemptions.
         // Flat set remains for host-coverage clearance; by-owner map isolates multi-building roofs.
         if (authorizedRoofOpenings != null) {
@@ -940,6 +974,222 @@ final class ComponentEmitPass {
         }
         return patchOccupancy;
         }
+    }
+
+    /**
+     * Compose deferred roof candidates per junction group; atomic occupancy + result commit.
+     * On failure drops the whole composition batch (no half-trimmed roofs in result).
+     */
+    private static boolean flushDeferredRoofCompositions(
+            Map<String, com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate> deferred,
+            Set<String> deferredIds,
+            PatchOccupancyIndex patchOccupancy,
+            List<BlockPatch> result,
+            List<Component> components
+    ) {
+        var groups = com.formacraft.common.generation.component.util.RoofCompositionPlanner
+                .detectGroups(components);
+        Set<String> committed = new HashSet<>();
+        for (var group : groups) {
+            if (!group.executable()) {
+                // Fall back: commit raw candidates individually without composition.
+                for (String id : group.roofIds()) {
+                    var cand = deferred.get(id);
+                    if (cand == null || committed.contains(id)) continue;
+                    if (!commitDeferredCandidate(cand, patchOccupancy, result)) return false;
+                    committed.add(id);
+                }
+                continue;
+            }
+            List<com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate>
+                    members = new ArrayList<>();
+            for (String id : group.roofIds()) {
+                var cand = deferred.get(id);
+                if (cand != null) members.add(cand);
+            }
+            if (members.size() < 2) {
+                for (var cand : members) {
+                    String id = ComponentPlanTypes.paramIdentity(cand.component());
+                    if (committed.contains(id)) continue;
+                    if (!commitDeferredCandidate(cand, patchOccupancy, result)) return false;
+                    committed.add(id);
+                }
+                continue;
+            }
+            var composed = com.formacraft.common.generation.component.util.RoofCompositionPlanner
+                    .compose(members);
+            if (!composed.success()) {
+                composed.gap().ifPresent(AssemblyCompileDiagnostics::set);
+                return false;
+            }
+            List<BlockPatch> batch = composed.composedPatches();
+            // Atomic multi-writer commit: validate every member's owned cells first; on any
+            // failure drop the whole composition (no half-trimmed roofs in result/occupancy).
+            record MemberBatch(
+                    com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate cand,
+                    List<BlockPatch> patches
+            ) {}
+            List<MemberBatch> memberBatches = new ArrayList<>();
+            Set<BlockPos> assigned = new HashSet<>();
+            for (var m : members) {
+                Set<BlockPos> owned = new HashSet<>();
+                for (BlockPatch p : m.shiftedPatches()) {
+                    if (p != null) owned.add(new BlockPos(p.dx(), p.dy(), p.dz()));
+                }
+                owned.addAll(m.roofRoleCells());
+                List<BlockPatch> mine = new ArrayList<>();
+                for (BlockPatch p : batch) {
+                    if (p == null) continue;
+                    BlockPos key = new BlockPos(p.dx(), p.dy(), p.dz());
+                    if (owned.contains(key) || m.roofRoleCells().contains(key)) {
+                        mine.add(p);
+                        assigned.add(key);
+                    }
+                }
+                memberBatches.add(new MemberBatch(m, mine));
+            }
+            // Valley/ridge voxels not owned by any member → attach to primary.
+            var primary = members.getFirst();
+            List<BlockPatch> remainder = new ArrayList<>();
+            for (BlockPatch p : batch) {
+                if (p == null) continue;
+                BlockPos key = new BlockPos(p.dx(), p.dy(), p.dz());
+                if (!assigned.contains(key)) remainder.add(p);
+            }
+            if (!remainder.isEmpty()) {
+                memberBatches.set(0, new MemberBatch(primary,
+                        concatPatches(memberBatches.getFirst().patches(), remainder)));
+            }
+            boolean occupancyOk = true;
+            for (MemberBatch mb : memberBatches) {
+                var conflict = patchOccupancy.validate(
+                        withPatchOverwrite(mb.cand().component()), mb.patches(),
+                        mb.cand().connectorAccess(), mb.cand().flightOffset());
+                if (conflict.isPresent()) {
+                    occupancyOk = false;
+                    AssemblyCompileDiagnostics.addSoftWarning(
+                            "E_ROOF_COMPOSITION_OCCUPANCY",
+                            "composed roof batch occupancy conflict at "
+                                    + conflict.get().position().toShortString()
+                                    + " (" + conflict.get().reason()
+                                    + ") — falling back to per-roof emit without trim",
+                            "ROOF",
+                            group.groupId());
+                    break;
+                }
+            }
+            if (!occupancyOk) {
+                // Safe skip of destructive composition: commit raw deferred candidates.
+                for (var cand : members) {
+                    String id = ComponentPlanTypes.paramIdentity(cand.component());
+                    if (committed.contains(id)) continue;
+                    if (!commitDeferredCandidate(cand, patchOccupancy, result)) return false;
+                    committed.add(id);
+                }
+                continue;
+            }
+            for (MemberBatch mb : memberBatches) {
+                patchOccupancy.commit(withPatchOverwrite(mb.cand().component()), mb.patches(),
+                        mb.cand().connectorAccess(), mb.cand().flightOffset());
+                if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
+                    String writerId = ComponentPlanTypes.paramIdentity(mb.cand().component());
+                    String hostParam = ComponentPlanTypes.getParamString(
+                            mb.cand().component().params(), "host_id");
+                    String writerHost = (hostParam == null || hostParam.isBlank()) ? writerId : hostParam;
+                    var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                            .parseSemanticRole("ROOF");
+                    for (BlockPatch p : mb.patches()) {
+                        if (p == null) continue;
+                        if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                                .inPackRange3(p.dx(), p.dy(), p.dz())) {
+                            continue;
+                        }
+                        var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                .parseWriteOp(p.action());
+                        com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                                p.dx(), p.dy(), p.dz(), writerId, writerHost, batchRole, op);
+                    }
+                    com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
+                }
+                result.addAll(mb.patches());
+            }
+            for (var m : members) {
+                committed.add(ComponentPlanTypes.paramIdentity(m.component()));
+            }
+            FormacraftMod.LOGGER.info(
+                    "RoofCompositionPlanner: committed group={} topology={} roofs={} patches={}",
+                    group.groupId(), composed.topology(), group.roofIds(), batch.size());
+        }
+        // Any leftover deferred roofs (not in a group) commit raw.
+        for (var e : deferred.entrySet()) {
+            if (committed.contains(e.getKey())) continue;
+            if (!commitDeferredCandidate(e.getValue(), patchOccupancy, result)) return false;
+            committed.add(e.getKey());
+        }
+        deferredIds.retainAll(committed);
+        return true;
+    }
+
+    private static List<BlockPatch> concatPatches(List<BlockPatch> a, List<BlockPatch> b) {
+        List<BlockPatch> out = new ArrayList<>((a == null ? 0 : a.size()) + (b == null ? 0 : b.size()));
+        if (a != null) out.addAll(a);
+        if (b != null) out.addAll(b);
+        return out;
+    }
+
+    private static boolean commitDeferredCandidate(
+            com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate cand,
+            PatchOccupancyIndex patchOccupancy,
+            List<BlockPatch> result
+    ) {
+        // Junction-deferred roofs may reseal peer eaves / host tops after trim; grant overwrite
+        // for the flush writer only (GEOMETRY execution of authored junction intent).
+        Component writer = withPatchOverwrite(cand.component());
+        var conflict = patchOccupancy.validate(
+                writer, cand.shiftedPatches(), cand.connectorAccess(), cand.flightOffset());
+        if (conflict.isPresent()) {
+            AssemblyCompileDiagnostics.set(new CapabilityGap(
+                    "E_PATCH_CONFLICT",
+                    "deferred roof occupancy conflict at "
+                            + conflict.get().position().toShortString()
+                            + " (" + conflict.get().reason() + ")",
+                    "components[]",
+                    List.of("为开口类构件授权覆盖", "或设置 allow_patch_overwrite=true")));
+            return false;
+        }
+        patchOccupancy.commit(writer, cand.shiftedPatches(),
+                cand.connectorAccess(), cand.flightOffset());
+        if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
+            String writerId = ComponentPlanTypes.paramIdentity(cand.component());
+            String hostParam = ComponentPlanTypes.getParamString(cand.component().params(), "host_id");
+            String writerHost = (hostParam == null || hostParam.isBlank()) ? writerId : hostParam;
+            var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                    .parseSemanticRole("ROOF");
+            for (BlockPatch p : cand.shiftedPatches()) {
+                if (p == null) continue;
+                if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                        .inPackRange3(p.dx(), p.dy(), p.dz())) {
+                    continue;
+                }
+                var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                        .parseWriteOp(p.action());
+                com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                        p.dx(), p.dy(), p.dz(), writerId, writerHost, batchRole, op);
+            }
+            com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
+        }
+        result.addAll(cand.shiftedPatches());
+        return true;
+    }
+
+    private static Component withPatchOverwrite(Component c) {
+        if (c == null) return null;
+        Map<String, Object> params = c.params() == null
+                ? new LinkedHashMap<>()
+                : new LinkedHashMap<>(c.params());
+        params.put("allow_patch_overwrite", true);
+        return new Component(c.componentType(), c.slotId(), c.relativePosition(),
+                c.dimensions(), c.features() == null ? List.of() : c.features(), params);
     }
 
     private static void indexRoofOpeningOwner(

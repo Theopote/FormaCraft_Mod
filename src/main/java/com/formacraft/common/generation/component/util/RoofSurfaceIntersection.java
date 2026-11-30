@@ -6,12 +6,17 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Continuous + discrete roof surface intersection evidence (Phase 02.4.2.2-B).
+ * Continuous + discrete roof surface intersection evidence (Phase 02.4.2.2-B/C).
  * <p>
- * Does not carve valleys or merge heights with max/min. Classification: GEOMETRY.
+ * Intersections come from adjacent-sample sign changes inside 4-connected valid
+ * overlap domains, or same-Y discrete shared voxels — never global
+ * {@code hMin < 0 && hMax > 0}. Classification: GEOMETRY.
  */
 public final class RoofSurfaceIntersection {
     private RoofSurfaceIntersection() {}
+
+    public static final int MAX_OVERLAP_CELLS = 80_000;
+    public static final int MAX_EDGE_SAMPLES = 200_000;
 
     public enum Kind {
         NONE,
@@ -22,16 +27,27 @@ public final class RoofSurfaceIntersection {
         UNKNOWN
     }
 
+    /** Slope-based join class (P0-04) — independent of Kind aggregate. */
+    public enum JoinClass {
+        VALLEY,
+        RIDGE,
+        HIP,
+        COPLANAR_SEAM,
+        TOUCH_ONLY,
+        INVALID_OR_UNKNOWN
+    }
+
     /**
      * @param overlapCells           horizontal overlap examined
      * @param discreteTouchCells     columns where thickness intervals touch
-     * @param discreteIntersectCells columns where thickness intervals overlap interior
+     * @param discreteIntersectCells columns where thickness intervals overlap interior / same-Y
      * @param coplanarCells          columns with near-equal surface heights
      * @param crossingEdges          adjacent-sample sign-change crossings (between cells)
      * @param segments               connected crossing/touch segments (pack2 seeds)
      * @param heightDeltaMin         min (hA-hB) on overlap with both heights
      * @param heightDeltaMax         max (hA-hB)
      * @param kind                   aggregate vertical fact
+     * @param joinClass              slope-derived join class
      */
     public record Evidence(
             Set<Long> overlapCells,
@@ -42,7 +58,8 @@ public final class RoofSurfaceIntersection {
             List<Set<Long>> segments,
             int heightDeltaMin,
             int heightDeltaMax,
-            Kind kind
+            Kind kind,
+            JoinClass joinClass
     ) {
         public Evidence {
             overlapCells = overlapCells == null ? Set.of() : Set.copyOf(overlapCells);
@@ -53,6 +70,24 @@ public final class RoofSurfaceIntersection {
             crossingEdges = crossingEdges == null ? List.of() : List.copyOf(crossingEdges);
             segments = segments == null ? List.of() : List.copyOf(segments);
             kind = kind == null ? Kind.UNKNOWN : kind;
+            joinClass = joinClass == null ? JoinClass.INVALID_OR_UNKNOWN : joinClass;
+        }
+
+        /** Compat constructor without joinClass. */
+        public Evidence(
+                Set<Long> overlapCells,
+                Set<Long> discreteTouchCells,
+                Set<Long> discreteIntersectCells,
+                Set<Long> coplanarCells,
+                List<Crossing> crossingEdges,
+                List<Set<Long>> segments,
+                int heightDeltaMin,
+                int heightDeltaMax,
+                Kind kind
+        ) {
+            this(overlapCells, discreteTouchCells, discreteIntersectCells, coplanarCells,
+                    crossingEdges, segments, heightDeltaMin, heightDeltaMax, kind,
+                    JoinClass.INVALID_OR_UNKNOWN);
         }
 
         public boolean isEmpty() {
@@ -60,6 +95,30 @@ public final class RoofSurfaceIntersection {
                     && discreteIntersectCells.isEmpty()
                     && coplanarCells.isEmpty()
                     && crossingEdges.isEmpty();
+        }
+
+        public boolean intersects() {
+            return !discreteIntersectCells.isEmpty() || !crossingEdges.isEmpty()
+                    || kind == Kind.SURFACE_INTERSECTION;
+        }
+
+        /** Negate height deltas / reverse crossings for Query.swapped(). */
+        public Evidence swapped() {
+            List<Crossing> rev = new ArrayList<>(crossingEdges.size());
+            for (Crossing c : crossingEdges) {
+                rev.add(new Crossing(c.cellB(), c.cellA(), -c.deltaB(), -c.deltaA()));
+            }
+            return new Evidence(
+                    overlapCells,
+                    discreteTouchCells,
+                    discreteIntersectCells,
+                    coplanarCells,
+                    rev,
+                    segments,
+                    -heightDeltaMax,
+                    -heightDeltaMin,
+                    kind,
+                    joinClass);
         }
     }
 
@@ -73,13 +132,18 @@ public final class RoofSurfaceIntersection {
     ) {
         if (a == null || b == null || overlapCells == null || overlapCells.isEmpty()) {
             return new Evidence(Set.of(), Set.of(), Set.of(), Set.of(), List.of(), List.of(),
-                    0, 0, Kind.UNKNOWN);
+                    0, 0, Kind.UNKNOWN, JoinClass.INVALID_OR_UNKNOWN);
+        }
+        if (overlapCells.size() > MAX_OVERLAP_CELLS) {
+            return new Evidence(overlapCells, Set.of(), Set.of(), Set.of(), List.of(), List.of(),
+                    0, 0, Kind.UNKNOWN, JoinClass.INVALID_OR_UNKNOWN);
         }
         if (!a.hasHeights() || !b.hasHeights()) {
             return new Evidence(overlapCells, Set.of(), Set.of(), Set.of(), List.of(), List.of(),
-                    0, 0, Kind.UNKNOWN);
+                    0, 0, Kind.UNKNOWN, JoinClass.INVALID_OR_UNKNOWN);
         }
 
+        LinkedHashSet<Long> valid = new LinkedHashSet<>();
         LinkedHashSet<Long> touch = new LinkedHashSet<>();
         LinkedHashSet<Long> intersect = new LinkedHashSet<>();
         LinkedHashSet<Long> coplanar = new LinkedHashSet<>();
@@ -91,6 +155,7 @@ public final class RoofSurfaceIntersection {
             Integer ha = a.heightAt(xz);
             Integer hb = b.heightAt(xz);
             if (ha == null || hb == null) continue;
+            valid.add(xz);
             sampled++;
             int d = ha - hb;
             hMin = Math.min(hMin, d);
@@ -98,6 +163,33 @@ public final class RoofSurfaceIntersection {
             if (Math.abs(d) == 0) {
                 coplanar.add(xz);
             }
+
+            // Prefer sparse occupied Y sets (P0-01/02): same-Y shared voxel = INTERSECT.
+            Set<Integer> ya = a.occupiedYsAt(xz);
+            Set<Integer> yb = b.occupiedYsAt(xz);
+            if (!ya.isEmpty() && !yb.isEmpty()) {
+                boolean shared = false;
+                for (int y : ya) {
+                    if (yb.contains(y)) {
+                        shared = true;
+                        break;
+                    }
+                }
+                if (shared) {
+                    intersect.add(xz);
+                    continue;
+                }
+                // Face-adjacent thickness without shared Y → touch
+                int aMin = ya.stream().mapToInt(Integer::intValue).min().orElse(ha);
+                int aMax = ya.stream().mapToInt(Integer::intValue).max().orElse(ha);
+                int bMin = yb.stream().mapToInt(Integer::intValue).min().orElse(hb);
+                int bMax = yb.stream().mapToInt(Integer::intValue).max().orElse(hb);
+                if (aMax == bMin - 1 || bMax == aMin - 1) {
+                    touch.add(xz);
+                }
+                continue;
+            }
+
             Interval ia = intervalAt(a, xz);
             Interval ib = intervalAt(b, xz);
             if (ia == null || ib == null) continue;
@@ -106,7 +198,29 @@ public final class RoofSurfaceIntersection {
             else if (rel > 0) intersect.add(xz);
         }
 
-        List<Crossing> crossings = findSignChangeCrossings(a, b, overlapCells);
+        // Crossings only inside 4-connected valid domains (P0-03) — no global hMin/hMax rule
+        // across disconnected domains. Within a connected component, opposite-sign deltas
+        // (including zero-band samples that break adjacent-edge detection) still count.
+        List<Crossing> crossings = findSignChangeCrossingsInDomains(a, b, valid);
+        if (crossings.size() > MAX_EDGE_SAMPLES) {
+            crossings = crossings.subList(0, MAX_EDGE_SAMPLES);
+        }
+        boolean componentStraddle = false;
+        for (Set<Long> component : connectedComponents(valid)) {
+            int cMin = Integer.MAX_VALUE;
+            int cMax = Integer.MIN_VALUE;
+            for (long k : component) {
+                Integer d = deltaAt(a, b, k);
+                if (d == null) continue;
+                cMin = Math.min(cMin, d);
+                cMax = Math.max(cMax, d);
+            }
+            if (cMin < Integer.MAX_VALUE && cMin < 0 && cMax > 0) {
+                componentStraddle = true;
+                break;
+            }
+        }
+
         LinkedHashSet<Long> seed = new LinkedHashSet<>();
         seed.addAll(touch);
         seed.addAll(intersect);
@@ -115,11 +229,18 @@ public final class RoofSurfaceIntersection {
             seed.add(c.cellA());
             seed.add(c.cellB());
         }
+        if (componentStraddle) {
+            // Seed zero-band / near-zero cells so segments stay connected across the join.
+            for (long k : valid) {
+                Integer d = deltaAt(a, b, k);
+                if (d != null && Math.abs(d) <= 1) seed.add(k);
+            }
+        }
         List<Set<Long>> segments = connectedComponents(seed);
 
         if (sampled == 0) {
             return new Evidence(overlapCells, Set.of(), Set.of(), Set.of(), List.of(), List.of(),
-                    0, 0, Kind.UNKNOWN);
+                    0, 0, Kind.UNKNOWN, JoinClass.INVALID_OR_UNKNOWN);
         }
         if (hMin == Integer.MAX_VALUE) {
             hMin = 0;
@@ -127,25 +248,21 @@ public final class RoofSurfaceIntersection {
         }
 
         Kind kind;
-        // Opposite-sign height deltas anywhere on the overlap imply a continuous crossing
-        // (including when the zero band lands on a sample and adjacent-edge detection misses).
-        if (!intersect.isEmpty() || !crossings.isEmpty() || (hMin < 0 && hMax > 0)) {
+        // P0-03: global hMin/hMax across disconnected domains is NOT enough;
+        // require crossings, discrete intersect, or per-component sign straddle.
+        if (!intersect.isEmpty() || !crossings.isEmpty() || componentStraddle) {
             kind = Kind.SURFACE_INTERSECTION;
         } else if (!coplanar.isEmpty() && coplanar.size() == sampled) {
-            // Exact equal heights across the whole overlap — coincident even if
-            // interval relation also labels the shared plane as "touch".
             kind = Kind.COINCIDENT_SURFACE;
         } else if (!touch.isEmpty() || !coplanar.isEmpty()) {
             kind = Kind.SURFACE_TOUCH;
-        } else if (hMin > 0 && hMax < 0) {
-            // Should be unreachable without crossings; keep safe fallback.
-            kind = Kind.SURFACE_INTERSECTION;
         } else if (hMin > 1 || hMax < -1) {
             kind = Kind.VERTICAL_SEPARATION;
         } else {
-            // |Δh|≤1 on some columns without sign change → contact band.
             kind = Kind.SURFACE_TOUCH;
         }
+
+        JoinClass join = classifyJoin(a, b, valid, intersect, coplanar, crossings, kind);
 
         if (RoofSurfaceRegistry.isActive()) {
             RoofSurfaceRegistry.stats().intersectionSegments += segments.size();
@@ -153,7 +270,93 @@ public final class RoofSurfaceIntersection {
 
         return new Evidence(
                 overlapCells, touch, intersect, coplanar, crossings, segments,
-                hMin, hMax, kind);
+                hMin, hMax, kind, join);
+    }
+
+    /**
+     * Slope-based join class (P0-04): valley vs ridge vs hip vs coplanar —
+     * not intersect⇒valley / coincident⇒ridge.
+     */
+    static JoinClass classifyJoin(
+            RoofSurfaceQuery.Surface a,
+            RoofSurfaceQuery.Surface b,
+            Set<Long> valid,
+            Set<Long> discreteIntersect,
+            Set<Long> coplanar,
+            List<Crossing> crossings,
+            Kind kind
+    ) {
+        if (kind == Kind.COINCIDENT_SURFACE) {
+            return JoinClass.COPLANAR_SEAM;
+        }
+        if (kind == Kind.VERTICAL_SEPARATION || kind == Kind.NONE) {
+            return JoinClass.TOUCH_ONLY;
+        }
+        if (kind == Kind.SURFACE_TOUCH
+                && crossings.isEmpty()
+                && discreteIntersect.isEmpty()) {
+            return JoinClass.TOUCH_ONLY;
+        }
+
+        long probe;
+        if (!crossings.isEmpty()) {
+            probe = crossings.get(0).cellA();
+        } else if (!discreteIntersect.isEmpty()) {
+            probe = discreteIntersect.iterator().next();
+        } else if (coplanar != null && !coplanar.isEmpty()) {
+            probe = coplanar.iterator().next();
+        } else if (valid != null && !valid.isEmpty()) {
+            probe = valid.iterator().next();
+        } else {
+            return JoinClass.INVALID_OR_UNKNOWN;
+        }
+        double[] ga = gradient(a, probe);
+        double[] gb = gradient(b, probe);
+        if (ga == null || gb == null) {
+            return JoinClass.INVALID_OR_UNKNOWN;
+        }
+        double dot = ga[0] * gb[0] + ga[1] * gb[1];
+        double magA = Math.hypot(ga[0], ga[1]);
+        double magB = Math.hypot(gb[0], gb[1]);
+        if (magA < 1e-6 && magB < 1e-6) {
+            return JoinClass.COPLANAR_SEAM;
+        }
+        if (magA < 1e-6 || magB < 1e-6) {
+            return JoinClass.HIP;
+        }
+        if (dot < -0.05) {
+            return JoinClass.VALLEY;
+        }
+        if (dot > 0.05) {
+            return JoinClass.RIDGE;
+        }
+        return JoinClass.HIP;
+    }
+
+    private static double[] gradient(RoofSurfaceQuery.Surface s, long pack2) {
+        Integer h = s.heightAt(pack2);
+        if (h == null) return null;
+        int x = MassBooleanComposition.unpackX(pack2);
+        int z = MassBooleanComposition.unpackZ(pack2);
+        double gx = 0;
+        double gz = 0;
+        int nx = 0;
+        int nz = 0;
+        Integer hx1 = heightAt(s, x + 1, z);
+        Integer hx0 = heightAt(s, x - 1, z);
+        if (hx1 != null) { gx += hx1 - h; nx++; }
+        if (hx0 != null) { gx += h - hx0; nx++; }
+        Integer hz1 = heightAt(s, x, z + 1);
+        Integer hz0 = heightAt(s, x, z - 1);
+        if (hz1 != null) { gz += hz1 - h; nz++; }
+        if (hz0 != null) { gz += h - hz0; nz++; }
+        if (nx == 0 && nz == 0) return new double[]{0, 0};
+        return new double[]{nx == 0 ? 0 : gx / nx, nz == 0 ? 0 : gz / nz};
+    }
+
+    private static Integer heightAt(RoofSurfaceQuery.Surface s, int x, int z) {
+        if (!MassBooleanComposition.inPackRange2(x, z)) return null;
+        return s.heightAt(MassBooleanComposition.pack2(x, z));
     }
 
     private record Interval(int min, int max) {}
@@ -176,13 +379,10 @@ public final class RoofSurfaceIntersection {
     private static int intervalRelation(Interval a, Interval b) {
         if (a.max < b.min - 1 || b.max < a.min - 1) return -1;
         if (a.max == b.min - 1 || b.max == a.min - 1 || a.max == b.min || b.max == a.min) {
-            // Adjacent or shared boundary face → touch
             if (a.max < b.min || b.max < a.min) return 0;
-            // Shared single plane
             if (a.min == a.max && b.min == b.max && a.min == b.min) return 0;
             if ((a.max == b.min && a.min < a.max) || (b.max == a.min && b.min < b.max)) return 0;
         }
-        // Interior overlap
         int lo = Math.max(a.min, b.min);
         int hi = Math.min(a.max, b.max);
         if (lo < hi) return 1;
@@ -191,33 +391,49 @@ public final class RoofSurfaceIntersection {
     }
 
     /**
-     * Adjacent samples whose height delta changes sign (or crosses through zero band)
-     * imply a continuous crossing between grid cells — even when neither cell has |d|≤1.
+     * Sign-change crossings only within each 4-connected component of valid height samples.
      */
+    static List<Crossing> findSignChangeCrossingsInDomains(
+            RoofSurfaceQuery.Surface a,
+            RoofSurfaceQuery.Surface b,
+            Set<Long> valid
+    ) {
+        List<Crossing> out = new ArrayList<>();
+        if (valid == null || valid.isEmpty()) return out;
+        for (Set<Long> component : connectedComponents(valid)) {
+            for (long k : component) {
+                Integer da = deltaAt(a, b, k);
+                if (da == null) continue;
+                int x = MassBooleanComposition.unpackX(k);
+                int z = MassBooleanComposition.unpackZ(k);
+                tryCrossing(out, a, b, component, k, da, x + 1, z);
+                tryCrossing(out, a, b, component, k, da, x, z + 1);
+                if (out.size() > MAX_EDGE_SAMPLES) return out;
+            }
+        }
+        return out;
+    }
+
+    /** @deprecated Prefer {@link #findSignChangeCrossingsInDomains}; kept for tests. */
     static List<Crossing> findSignChangeCrossings(
             RoofSurfaceQuery.Surface a,
             RoofSurfaceQuery.Surface b,
             Set<Long> overlapCells
     ) {
-        List<Crossing> out = new ArrayList<>();
-        if (overlapCells == null || overlapCells.isEmpty()) return out;
-        // Check +X and +Z neighbors only (each edge once).
-        for (long k : overlapCells) {
-            Integer da = deltaAt(a, b, k);
-            if (da == null) continue;
-            int x = MassBooleanComposition.unpackX(k);
-            int z = MassBooleanComposition.unpackZ(k);
-            tryCrossing(out, a, b, overlapCells, k, da, x + 1, z);
-            tryCrossing(out, a, b, overlapCells, k, da, x, z + 1);
+        LinkedHashSet<Long> valid = new LinkedHashSet<>();
+        if (overlapCells != null) {
+            for (long k : overlapCells) {
+                if (deltaAt(a, b, k) != null) valid.add(k);
+            }
         }
-        return out;
+        return findSignChangeCrossingsInDomains(a, b, valid);
     }
 
     private static void tryCrossing(
             List<Crossing> out,
             RoofSurfaceQuery.Surface a,
             RoofSurfaceQuery.Surface b,
-            Set<Long> overlap,
+            Set<Long> domain,
             long cellA,
             int deltaA,
             int nx,
@@ -225,7 +441,7 @@ public final class RoofSurfaceIntersection {
     ) {
         if (!MassBooleanComposition.inPackRange2(nx, nz)) return;
         long cellB = MassBooleanComposition.pack2(nx, nz);
-        if (!overlap.contains(cellB)) return;
+        if (!domain.contains(cellB)) return;
         Integer deltaB = deltaAt(a, b, cellB);
         if (deltaB == null) return;
         if (crossesBetween(deltaA, deltaB)) {
@@ -236,7 +452,6 @@ public final class RoofSurfaceIntersection {
     /**
      * True when adjacent height deltas have opposite signs — the continuous design
      * surface crosses between samples (including +2/−2 and +1/−1).
-     * Zero on either side is coplanar at a sample and handled as discrete touch.
      */
     public static boolean crossesBetween(int d0, int d1) {
         return (long) d0 * (long) d1 < 0;
