@@ -621,27 +621,30 @@ public final class PatchOccupancyIndex {
                 // Attached / colliding chimney shafts pierce host mass, roof, and façade openings
                 // on the same cell (terrain case_1: house_chimney vs house_windows at wall attach).
                 String prevType = prev.writerType() == null ? "" : prev.writerType();
-                boolean chimneyFooting = "CHIMNEY".equals(type)
-                        && (Set.of("FOUNDATION", "ROOF", "ROOF_STRUCTURE").contains(prevType)
-                            || OPENING_WRITERS.contains(prevType)
-                            || (prev.owner() != null && prev.owner().params() != null
-                                && bindsToOwner(writer,
-                                    prev.owner().params().get("component_id") == null ? null
-                                            : String.valueOf(prev.owner().params().get("component_id")).trim(),
-                                    prev.owner().params().get("host_id") == null ? null
-                                            : String.valueOf(prev.owner().params().get("host_id")).trim())
-                                && Set.of("MASS_MAIN", "MAIN_MASS", "MASS_SECONDARY", "MASS_ANCILLARY", "TOWER",
-                                        "FOUNDATION", "ROOF", "ROOF_STRUCTURE").contains(prevType))
-                            || (prev.owner() != null
-                                && java.util.Objects.equals(writer.slotId(), prev.owner().slotId())
-                                && Set.of("MASS_MAIN", "MAIN_MASS", "MASS_SECONDARY", "MASS_ANCILLARY", "TOWER",
-                                        "FOUNDATION", "ROOF", "ROOF_STRUCTURE").contains(prevType))
-                            // Unbound industrial stacks still need to pierce adjacent masses/roofs.
-                            || (writer.params() != null
-                                && writer.params().get("host_id") == null
-                                && writer.params().get("hostId") == null
-                                && Set.of("MASS_MAIN", "MAIN_MASS", "MASS_SECONDARY", "MASS_ANCILLARY", "TOWER",
-                                        "FOUNDATION", "ROOF", "ROOF_STRUCTURE").contains(prevType)));
+                boolean chimneyFooting = false;
+                if (writer != null) {
+                    chimneyFooting = "CHIMNEY".equals(type)
+                            && (Set.of("FOUNDATION", "ROOF", "ROOF_STRUCTURE").contains(prevType)
+                                || OPENING_WRITERS.contains(prevType)
+                                || (prev.owner() != null && prev.owner().params() != null
+                                    && bindsToOwner(writer,
+                                        prev.owner().params().get("component_id") == null ? null
+                                                : String.valueOf(prev.owner().params().get("component_id")).trim(),
+                                        prev.owner().params().get("host_id") == null ? null
+                                                : String.valueOf(prev.owner().params().get("host_id")).trim())
+                                    && Set.of("MASS_MAIN", "MAIN_MASS", "MASS_SECONDARY", "MASS_ANCILLARY", "TOWER",
+                                            "FOUNDATION", "ROOF", "ROOF_STRUCTURE").contains(prevType))
+                                || (prev.owner() != null
+                                    && java.util.Objects.equals(writer.slotId(), prev.owner().slotId())
+                                    && Set.of("MASS_MAIN", "MAIN_MASS", "MASS_SECONDARY", "MASS_ANCILLARY", "TOWER",
+                                            "FOUNDATION", "ROOF", "ROOF_STRUCTURE").contains(prevType))
+                                // Unbound industrial stacks still need to pierce adjacent masses/roofs.
+                                || (writer.params() != null
+                                    && writer.params().get("host_id") == null
+                                    && writer.params().get("hostId") == null
+                                    && Set.of("MASS_MAIN", "MAIN_MASS", "MASS_SECONDARY", "MASS_ANCILLARY", "TOWER",
+                                            "FOUNDATION", "ROOF", "ROOF_STRUCTURE").contains(prevType)));
+                }
                 boolean gateOnPath = "GATE".equals(type)
                         && prev.writerType() != null
                         && GATE_PATH_SURFACES.contains(prev.writerType());
