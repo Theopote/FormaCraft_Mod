@@ -51,6 +51,11 @@ Explicit `RoofCompositionPlanner.Outcome`: `COMPOSED | INDEPENDENT | UNSUPPORTED
 | `RoofJunctionExecution02422CTest` (RV01–RV22) | PASS — L/T assert COMPOSED; CROSS authored geometry CROSS + production COMPOSED |
 | `RoofCompositionCorrectness02422C1Test` (RC01–RC22 + production bars) | PASS |
 | `RoofSurfaceIntersection02422Test` (RS) | PASS |
+| `ComplexBuildRetest` (incl. oct18_4) | PASS |
+| Full `./gradlew test` | PASS on composition-related + ComplexBuild; one intermittent `CommunityGameProtocolTest` storage flake (passes in isolation, unrelated to roof composition) |
+| `scripts/check_architecture.py` | PASS |
+| `scripts/check_design_authority_invariants.py` | PASS |
+| Python `tests/test_pr_b_ci_gates.py` | PASS (3) |
 
 ### Notable GEOMETRY fixes beyond the task book
 

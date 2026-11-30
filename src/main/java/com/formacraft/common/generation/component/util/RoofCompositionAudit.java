@@ -14,6 +14,9 @@ public final class RoofCompositionAudit {
             String groupId,
             RoofCompositionPlanner.Outcome outcome,
             RoofCompositionTrim.Topology topology,
+            RoofCompositionTrim.Topology authoredTopology,
+            RoofCompositionTrim.Topology resolvedTopology,
+            RoofCompositionTrim.Topology executedTopology,
             List<String> roofIds,
             int patchCount,
             String detail
@@ -21,8 +24,23 @@ public final class RoofCompositionAudit {
         public FlushRecord {
             outcome = outcome == null ? RoofCompositionPlanner.Outcome.REJECTED : outcome;
             topology = topology == null ? RoofCompositionTrim.Topology.UNKNOWN : topology;
+            authoredTopology = authoredTopology == null ? topology : authoredTopology;
+            resolvedTopology = resolvedTopology == null ? topology : resolvedTopology;
+            executedTopology = executedTopology == null ? topology : executedTopology;
             roofIds = roofIds == null ? List.of() : List.copyOf(roofIds);
             detail = detail == null ? "" : detail;
+        }
+
+        /** Compat ctor — topology used for authored/resolved/executed. */
+        public FlushRecord(
+                String groupId,
+                RoofCompositionPlanner.Outcome outcome,
+                RoofCompositionTrim.Topology topology,
+                List<String> roofIds,
+                int patchCount,
+                String detail
+        ) {
+            this(groupId, outcome, topology, topology, topology, topology, roofIds, patchCount, detail);
         }
     }
 
@@ -50,7 +68,19 @@ public final class RoofCompositionAudit {
 
     public static boolean anyComposed(RoofCompositionTrim.Topology topology) {
         for (FlushRecord r : LAST.get()) {
-            if (r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED && r.topology() == topology) {
+            if (r.outcome() != RoofCompositionPlanner.Outcome.COMPOSED) continue;
+            // Prefer executed topology when geometry differs from authored bind.
+            if (r.executedTopology() == topology || r.topology() == topology) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean anyExecuted(RoofCompositionTrim.Topology topology) {
+        for (FlushRecord r : LAST.get()) {
+            if (r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED
+                    && r.executedTopology() == topology) {
                 return true;
             }
         }

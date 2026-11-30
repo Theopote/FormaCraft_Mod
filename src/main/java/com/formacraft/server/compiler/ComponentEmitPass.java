@@ -1058,43 +1058,97 @@ final class ComponentEmitPass {
                     com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate cand,
                     List<BlockPatch> patches
             ) {}
-            List<MemberBatch> memberBatches = new ArrayList<>();
-            Set<BlockPos> assigned = new HashSet<>();
+            // Ownership from per-writer retained sets + explicit seam writers (Final Gate Task 2/5).
+            Map<String, com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate>
+                    candById = new LinkedHashMap<>();
             for (var m : members) {
-                Set<BlockPos> owned = new HashSet<>();
-                for (BlockPatch p : m.shiftedPatches()) {
-                    if (p != null) owned.add(new BlockPos(p.dx(), p.dy(), p.dz()));
-                }
-                if (m.roofRoleCells() != null) owned.addAll(m.roofRoleCells());
-                List<BlockPatch> mine = new ArrayList<>();
-                for (BlockPatch p : batch) {
-                    if (p == null) continue;
-                    BlockPos key = new BlockPos(p.dx(), p.dy(), p.dz());
-                    if (assigned.contains(key)) continue; // exclusive first-claimer
-                    if (owned.contains(key)) {
-                        mine.add(p);
-                        assigned.add(key);
+                candById.put(ComponentPlanTypes.paramIdentity(m.component()), m);
+            }
+            Map<String, List<BlockPatch>> ownedByWriter = new LinkedHashMap<>();
+            for (String id : candById.keySet()) {
+                ownedByWriter.put(id, new ArrayList<>());
+            }
+            Map<BlockPos, String> cellWriter = composed.cellWriter();
+            Set<BlockPos> assigned = new HashSet<>();
+            if (composed.patchesByWriter() != null && !composed.patchesByWriter().isEmpty()) {
+                for (var e : composed.patchesByWriter().entrySet()) {
+                    String wid = e.getKey();
+                    if (!ownedByWriter.containsKey(wid)) {
+                        // Seam may tag a known member via case-insensitive id.
+                        String matched = matchWriterId(wid, ownedByWriter.keySet());
+                        if (matched == null) continue;
+                        wid = matched;
+                    }
+                    for (BlockPatch p : e.getValue()) {
+                        if (p == null) continue;
+                        BlockPos key = new BlockPos(p.dx(), p.dy(), p.dz());
+                        if (!assigned.add(key)) continue;
+                        ownedByWriter.get(wid).add(p);
                     }
                 }
-                memberBatches.add(new MemberBatch(m, mine));
             }
-            var primary = members.getFirst();
-            List<BlockPatch> remainder = new ArrayList<>();
+            // Remainder: assign by cellWriter, else edge winner (first edge's higher surface).
+            String fallbackWinner = members.isEmpty() ? ""
+                    : ComponentPlanTypes.paramIdentity(members.getFirst().component());
             for (BlockPatch p : batch) {
                 if (p == null) continue;
                 BlockPos key = new BlockPos(p.dx(), p.dy(), p.dz());
-                if (!assigned.contains(key)) {
-                    remainder.add(p);
-                    assigned.add(key);
+                if (assigned.contains(key)) continue;
+                String wid = cellWriter == null ? null : cellWriter.get(key);
+                if (wid != null) {
+                    String matched = matchWriterId(wid, ownedByWriter.keySet());
+                    if (matched != null) wid = matched;
                 }
+                if (wid == null || !ownedByWriter.containsKey(wid)) {
+                    wid = fallbackWinner;
+                }
+                if (!ownedByWriter.containsKey(wid)) continue;
+                assigned.add(key);
+                ownedByWriter.get(wid).add(p);
             }
-            if (!remainder.isEmpty()) {
-                memberBatches.set(0, new MemberBatch(primary,
-                        concatPatches(memberBatches.getFirst().patches(), remainder)));
+            List<MemberBatch> memberBatches = new ArrayList<>();
+            Set<BlockPos> exclusive = new HashSet<>();
+            for (var m : members) {
+                String id = ComponentPlanTypes.paramIdentity(m.component());
+                List<BlockPatch> mine = new ArrayList<>();
+                for (BlockPatch p : ownedByWriter.getOrDefault(id, List.of())) {
+                    if (p == null) continue;
+                    BlockPos key = new BlockPos(p.dx(), p.dy(), p.dz());
+                    if (!exclusive.add(key)) continue;
+                    mine.add(p);
+                }
+                memberBatches.add(new MemberBatch(m, mine));
             }
 
-            // Edge-scoped JunctionGrantIndex cells (no component-wide overwrite).
-            registerRoofCompositionGrants(group.edges(), batch);
+            // Per-edge grants only; snapshot so abandon/REJECTED can revoke.
+            var grantSnap = com.formacraft.common.generation.component.util.JunctionGrantIndex.snapshot();
+            registerRoofCompositionGrants(composed.edgeGrants());
+            // Also authorize the union of each edge pair's EmitPass batch cells (pair-scoped).
+            for (var edge : group.edges()) {
+                LinkedHashSet<Long> cells = new LinkedHashSet<>();
+                for (MemberBatch mb : memberBatches) {
+                    String id = ComponentPlanTypes.paramIdentity(mb.cand().component());
+                    if (!edge.involves(id)) continue;
+                    for (BlockPatch p : mb.patches()) {
+                        if (p == null) continue;
+                        if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                                .inPackRange3(p.dx(), p.dy(), p.dz())) {
+                            continue;
+                        }
+                        cells.add(com.formacraft.common.generation.component.util.MassBooleanComposition
+                                .pack3(p.dx(), p.dy(), p.dz()));
+                    }
+                }
+                if (cells.isEmpty()) continue;
+                com.formacraft.common.generation.component.util.JunctionGrantIndex.putOp(
+                        edge.roofIdA(), edge.roofIdB(),
+                        com.formacraft.common.generation.component.util.JunctionGrantIndex.Op.OVERWRITE,
+                        cells, "roof_composition_batch");
+                com.formacraft.common.generation.component.util.JunctionGrantIndex.putOp(
+                        edge.roofIdA(), edge.roofIdB(),
+                        com.formacraft.common.generation.component.util.JunctionGrantIndex.Op.PLACE,
+                        cells, "roof_composition_batch");
+            }
 
             patchOccupancy.beginBatch();
             boolean occupancyOk = true;
@@ -1117,33 +1171,43 @@ final class ComponentEmitPass {
             }
             if (!occupancyOk) {
                 patchOccupancy.abandonBatch();
+                // Revoke composition grants so raw path does not inherit failed compose authority.
+                com.formacraft.common.generation.component.util.JunctionGrantIndex.restore(grantSnap);
                 com.formacraft.common.generation.component.util.RoofCompositionAudit.record(
                         new com.formacraft.common.generation.component.util.RoofCompositionAudit.FlushRecord(
                                 group.groupId(),
                                 com.formacraft.common.generation.component.util.RoofCompositionPlanner.Outcome.FALLBACK_RAW,
-                                composed.topology(),
+                                composed.executedTopology(),
+                                composed.authoredTopology(),
+                                composed.resolvedTopology(),
+                                composed.executedTopology(),
                                 group.roofIds(),
                                 0,
                                 "occupancy_batch_failed"));
-                for (var cand : members) {
-                    String id = ComponentPlanTypes.paramIdentity(cand.component());
-                    if (committed.contains(id)) continue;
-                    if (!commitDeferredCandidate(cand, patchOccupancy, result)) return false;
-                    committed.add(id);
+                // Raw peer emit still needs exact cell grants for mutual roof overlap (no bypass).
+                registerRawPeerOverlapGrants(members);
+                if (!commitDeferredMembersRawBatch(members, committed, patchOccupancy, result, group.groupId())) {
+                    return false;
                 }
                 continue;
             }
             // Unified formal commit from shared simulation.
             patchOccupancy.commitBatch();
+            int acceptedCount = 0;
+            Map<String, List<BlockPatch>> acceptedByWriter = new LinkedHashMap<>();
             for (MemberBatch mb : memberBatches) {
+                String writerId = ComponentPlanTypes.paramIdentity(mb.cand().component());
+                List<BlockPatch> accepted = filterAcceptedPatches(
+                        mb.patches(), mb.cand().component(), patchOccupancy);
+                acceptedByWriter.put(writerId, accepted);
+                acceptedCount += accepted.size();
                 if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
-                    String writerId = ComponentPlanTypes.paramIdentity(mb.cand().component());
                     String hostParam = ComponentPlanTypes.getParamString(
                             mb.cand().component().params(), "host_id");
                     String writerHost = (hostParam == null || hostParam.isBlank()) ? writerId : hostParam;
                     var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
                             .parseSemanticRole("ROOF");
-                    for (BlockPatch p : mb.patches()) {
+                    for (BlockPatch p : accepted) {
                         if (p == null) continue;
                         if (!com.formacraft.common.generation.component.util.MassBooleanComposition
                                 .inPackRange3(p.dx(), p.dy(), p.dz())) {
@@ -1156,28 +1220,33 @@ final class ComponentEmitPass {
                     }
                     com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
                 }
-                result.addAll(mb.patches());
+                result.addAll(accepted);
             }
-            // Refresh registry with composed surface capture for primary writer identity.
-            refreshComposedSurfaces(members, batch);
+            // Per-roof registry refresh: owned ∪ shared seam for that member only.
+            refreshComposedSurfacesPerRoof(members, acceptedByWriter, composed.edgeGrants());
             for (var m : members) {
                 committed.add(ComponentPlanTypes.paramIdentity(m.component()));
             }
-            // Prefer group topology from authored footprints (pre host-bind rewrite).
-            var auditTopo = group.topology() != com.formacraft.common.generation.component.util
+            var executedTopo = composed.executedTopology() != com.formacraft.common.generation.component.util
                     .RoofCompositionTrim.Topology.UNKNOWN
-                    ? group.topology() : composed.topology();
+                    ? composed.executedTopology()
+                    : (group.topology() != com.formacraft.common.generation.component.util
+                    .RoofCompositionTrim.Topology.UNKNOWN
+                    ? group.topology() : composed.topology());
             com.formacraft.common.generation.component.util.RoofCompositionAudit.record(
                     new com.formacraft.common.generation.component.util.RoofCompositionAudit.FlushRecord(
                             group.groupId(),
                             com.formacraft.common.generation.component.util.RoofCompositionPlanner.Outcome.COMPOSED,
-                            auditTopo,
+                            executedTopo,
+                            composed.authoredTopology(),
+                            composed.resolvedTopology(),
+                            executedTopo,
                             group.roofIds(),
-                            batch.size(),
+                            acceptedCount,
                             "composed"));
             FormacraftMod.LOGGER.info(
                     "RoofCompositionPlanner: COMPOSED group={} topology={} roofs={} patches={}",
-                    group.groupId(), auditTopo, group.roofIds(), batch.size());
+                    group.groupId(), executedTopo, group.roofIds(), acceptedCount);
         }
         for (var e : deferred.entrySet()) {
             if (committed.contains(e.getKey())) continue;
@@ -1188,46 +1257,67 @@ final class ComponentEmitPass {
         return true;
     }
 
+    /** Register only per-edge seam/trim/voxel cells — never the whole composed batch. */
     private static void registerRoofCompositionGrants(
-            List<com.formacraft.common.generation.component.util.RoofCompositionPlanner.VerifiedEdge> edges,
-            List<BlockPatch> batch
+            List<com.formacraft.common.generation.component.util.RoofCompositionPlanner.EdgeGrantCells> edgeGrants
     ) {
         if (!com.formacraft.common.generation.component.util.JunctionGrantIndex.isActive()) return;
-        if (edges == null || batch == null) return;
-        LinkedHashSet<Long> cells = new LinkedHashSet<>();
-        for (BlockPatch p : batch) {
-            if (p == null) continue;
-            if (!com.formacraft.common.generation.component.util.MassBooleanComposition
-                    .inPackRange3(p.dx(), p.dy(), p.dz())) {
-                continue;
-            }
-            cells.add(com.formacraft.common.generation.component.util.MassBooleanComposition
-                    .pack3(p.dx(), p.dy(), p.dz()));
-        }
-        if (cells.isEmpty()) return;
-        for (var edge : edges) {
+        if (edgeGrants == null || edgeGrants.isEmpty()) return;
+        for (var eg : edgeGrants) {
+            if (eg == null || eg.edge() == null || eg.cells3d().isEmpty()) continue;
             com.formacraft.common.generation.component.util.JunctionGrantIndex.putOp(
-                    edge.roofIdA(), edge.roofIdB(),
+                    eg.edge().roofIdA(), eg.edge().roofIdB(),
                     com.formacraft.common.generation.component.util.JunctionGrantIndex.Op.OVERWRITE,
-                    cells, "roof_composition");
+                    eg.cells3d(), "roof_composition");
             com.formacraft.common.generation.component.util.JunctionGrantIndex.putOp(
-                    edge.roofIdA(), edge.roofIdB(),
+                    eg.edge().roofIdA(), eg.edge().roofIdB(),
                     com.formacraft.common.generation.component.util.JunctionGrantIndex.Op.PLACE,
-                    cells, "roof_composition");
+                    eg.cells3d(), "roof_composition");
         }
     }
 
-    private static void refreshComposedSurfaces(
+    /**
+     * Refresh each roof from its accepted owned patches ∪ shared seam cells for edges it belongs to.
+     */
+    private static void refreshComposedSurfacesPerRoof(
             List<com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate> members,
-            List<BlockPatch> batch
+            Map<String, List<BlockPatch>> acceptedByWriter,
+            List<com.formacraft.common.generation.component.util.RoofCompositionPlanner.EdgeGrantCells> edgeGrants
     ) {
-        if (members == null || batch == null || batch.isEmpty()) return;
+        if (members == null || acceptedByWriter == null) return;
+        Map<String, Set<Long>> seamXzByRoof = new HashMap<>();
+        if (edgeGrants != null) {
+            for (var eg : edgeGrants) {
+                if (eg == null || eg.edge() == null) continue;
+                for (String id : List.of(eg.edge().roofIdA(), eg.edge().roofIdB())) {
+                    seamXzByRoof.computeIfAbsent(id, k -> new HashSet<>()).addAll(eg.xzBand());
+                }
+            }
+        }
         for (var m : members) {
             if (m.component() == null || m.surface() == null) continue;
+            String id = ComponentPlanTypes.paramIdentity(m.component());
+            List<BlockPatch> owned = new ArrayList<>(acceptedByWriter.getOrDefault(id, List.of()));
+            Set<Long> seamBand = seamXzByRoof.getOrDefault(id, Set.of());
+            if (!seamBand.isEmpty()) {
+                for (var e : acceptedByWriter.entrySet()) {
+                    if (id.equals(e.getKey())) continue;
+                    for (BlockPatch p : e.getValue()) {
+                        if (p == null) continue;
+                        if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                                .inPackRange2(p.dx(), p.dz())) {
+                            continue;
+                        }
+                        long xz = com.formacraft.common.generation.component.util.MassBooleanComposition
+                                .pack2(p.dx(), p.dz());
+                        if (seamBand.contains(xz)) owned.add(p);
+                    }
+                }
+            }
             var refreshed = com.formacraft.common.generation.component.util.RoofSurfaceQuery
                     .fromEmittedPatches(
                             m.component(),
-                            batch,
+                            owned,
                             m.surface().intendedFootprint(),
                             m.surface().openingProjection(),
                             m.surface().attachmentY(),
@@ -1236,11 +1326,141 @@ final class ComponentEmitPass {
         }
     }
 
-    private static List<BlockPatch> concatPatches(List<BlockPatch> a, List<BlockPatch> b) {
-        List<BlockPatch> out = new ArrayList<>((a == null ? 0 : a.size()) + (b == null ? 0 : b.size()));
-        if (a != null) out.addAll(a);
-        if (b != null) out.addAll(b);
+    /** Keep PLACE patches that survived soft-omit (still owned in occupancy after commit). */
+    private static List<BlockPatch> filterAcceptedPatches(
+            List<BlockPatch> patches,
+            Component writer,
+            PatchOccupancyIndex patchOccupancy
+    ) {
+        if (patches == null || patches.isEmpty()) return List.of();
+        List<BlockPatch> out = new ArrayList<>(patches.size());
+        String writerId = ComponentPlanTypes.paramIdentity(writer);
+        for (BlockPatch p : patches) {
+            if (p == null) continue;
+            if (!BlockPatch.PLACE.equals(p.action())) {
+                out.add(p);
+                continue;
+            }
+            var rec = patchOccupancy.placeAt(new BlockPos(p.dx(), p.dy(), p.dz()));
+            if (rec == null || rec.owner() == null) continue; // soft-omitted / never placed
+            String ownerId = ComponentPlanTypes.paramIdentity(rec.owner());
+            if (writerId.equals(ownerId)) {
+                out.add(p);
+            }
+        }
         return out;
+    }
+
+    private static String matchWriterId(String raw, Set<String> known) {
+        if (raw == null || known == null) return null;
+        if (known.contains(raw)) return raw;
+        for (String k : known) {
+            if (k != null && k.equalsIgnoreCase(raw)) return k;
+        }
+        return null;
+    }
+
+    /**
+     * Exact-cell peer grants for raw deferred roofs that share junction peers (Final Gate:
+     * peers never bypass {@code allowsCell}, even on FALLBACK_RAW).
+     */
+    private static void registerRawPeerOverlapGrants(
+            List<com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate> members
+    ) {
+        if (!com.formacraft.common.generation.component.util.JunctionGrantIndex.isActive()) return;
+        if (members == null || members.size() < 2) return;
+        for (int i = 0; i < members.size(); i++) {
+            for (int j = i + 1; j < members.size(); j++) {
+                var a = members.get(i);
+                var b = members.get(j);
+                String idA = ComponentPlanTypes.paramIdentity(a.component());
+                String idB = ComponentPlanTypes.paramIdentity(b.component());
+                LinkedHashSet<Long> cells = new LinkedHashSet<>();
+                for (var cand : List.of(a, b)) {
+                    for (BlockPatch p : cand.shiftedPatches()) {
+                        if (p == null) continue;
+                        if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                                .inPackRange3(p.dx(), p.dy(), p.dz())) {
+                            continue;
+                        }
+                        cells.add(com.formacraft.common.generation.component.util.MassBooleanComposition
+                                .pack3(p.dx(), p.dy(), p.dz()));
+                    }
+                }
+                if (cells.isEmpty()) continue;
+                com.formacraft.common.generation.component.util.JunctionGrantIndex.putOp(
+                        idA, idB,
+                        com.formacraft.common.generation.component.util.JunctionGrantIndex.Op.OVERWRITE,
+                        cells, "roof_raw_peer_fallback");
+                com.formacraft.common.generation.component.util.JunctionGrantIndex.putOp(
+                        idA, idB,
+                        com.formacraft.common.generation.component.util.JunctionGrantIndex.Op.PLACE,
+                        cells, "roof_raw_peer_fallback");
+            }
+        }
+    }
+
+    /** Shared-batch commit of raw deferred members (after composition occupancy failure). */
+    private static boolean commitDeferredMembersRawBatch(
+            List<com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate> members,
+            Set<String> committed,
+            PatchOccupancyIndex patchOccupancy,
+            List<BlockPatch> result,
+            String groupId
+    ) {
+        patchOccupancy.beginBatch();
+        for (var cand : members) {
+            String id = ComponentPlanTypes.paramIdentity(cand.component());
+            if (committed.contains(id)) continue;
+            var conflict = patchOccupancy.validateInBatch(
+                    cand.component(), cand.shiftedPatches(),
+                    cand.connectorAccess(), cand.flightOffset());
+            if (conflict.isPresent()) {
+                patchOccupancy.abandonBatch();
+                // Last resort: sequential raw (may still gap).
+                for (var c2 : members) {
+                    String id2 = ComponentPlanTypes.paramIdentity(c2.component());
+                    if (committed.contains(id2)) continue;
+                    if (!commitDeferredCandidate(c2, patchOccupancy, result)) return false;
+                    committed.add(id2);
+                }
+                return true;
+            }
+        }
+        patchOccupancy.commitBatch();
+        for (var cand : members) {
+            String id = ComponentPlanTypes.paramIdentity(cand.component());
+            if (committed.contains(id)) continue;
+            List<BlockPatch> accepted = filterAcceptedPatches(
+                    cand.shiftedPatches(), cand.component(), patchOccupancy);
+            if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
+                String hostParam = ComponentPlanTypes.getParamString(
+                        cand.component().params(), "host_id");
+                String writerHost = (hostParam == null || hostParam.isBlank()) ? id : hostParam;
+                var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                        .parseSemanticRole("ROOF");
+                for (BlockPatch p : accepted) {
+                    if (p == null) continue;
+                    if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                            .inPackRange3(p.dx(), p.dy(), p.dz())) {
+                        continue;
+                    }
+                    var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                            .parseWriteOp(p.action());
+                    com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                            p.dx(), p.dy(), p.dz(), id, writerHost, batchRole, op);
+                }
+                com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
+            }
+            result.addAll(accepted);
+            committed.add(id);
+        }
+        AssemblyCompileDiagnostics.addSoftWarning(
+                "E_ROOF_COMPOSITION_FALLBACK_BATCH",
+                "raw peer batch commit after composition occupancy failure",
+                "ROOF",
+                groupId == null ? "" : groupId);
+        return true;
     }
 
     private static boolean commitDeferredCandidate(

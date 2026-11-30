@@ -1,8 +1,12 @@
 package com.formacraft.common.generation.component.util;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -115,9 +119,8 @@ public final class RoofIntersectionCurves {
                         cross.cellA(), cross.cellB()));
             }
             if (points.isEmpty()) {
-                List<Long> ordered = new ArrayList<>(cells);
-                ordered.sort(Long::compare);
-                for (long k : ordered) {
+                // 4-adjacent polyline order (not Long::compare alone).
+                for (long k : orderByAdjacency(cells)) {
                     Integer ha = a.heightAt(k);
                     Integer hb = b.heightAt(k);
                     if (ha == null || hb == null) continue;
@@ -153,6 +156,90 @@ public final class RoofIntersectionCurves {
             }
         }
         return new CurveSet(out, aggregate);
+    }
+
+    /**
+     * Relabel segments after slope retention (Final Gate Task 3).
+     * Upper-envelope retention → VALLEY; peak retention → RIDGE.
+     */
+    public static CurveSet relabelAfterRetention(
+            CurveSet prior,
+            RoofSurfaceQuery.Surface a,
+            RoofSurfaceQuery.Surface b,
+            Set<Long> edgeBand
+    ) {
+        if (prior == null || prior.isEmpty()) {
+            return new CurveSet(List.of(), RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN);
+        }
+        List<Segment> out = new ArrayList<>();
+        RoofSurfaceIntersection.JoinClass aggregate = RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN;
+        for (Segment seg : prior.segments()) {
+            if (seg.label() == Label.COPLANAR_SEAM || seg.label() == Label.TOUCH_ONLY) {
+                out.add(seg);
+                continue;
+            }
+            long probe = !seg.discreteCells().isEmpty()
+                    ? seg.discreteCells().iterator().next()
+                    : (edgeBand != null && !edgeBand.isEmpty() ? edgeBand.iterator().next() : 0L);
+            if (!seg.points().isEmpty()) {
+                var pt = seg.points().get(seg.points().size() / 2);
+                probe = pt.cellA();
+            }
+            var jc = RoofSurfaceIntersection.classifyAfterRetention(a, b, probe);
+            Label label = toLabel(jc);
+            out.add(new Segment(label, seg.points(), seg.discreteCells(), seg.slopeA(), seg.slopeB()));
+            if (jc == RoofSurfaceIntersection.JoinClass.VALLEY
+                    || jc == RoofSurfaceIntersection.JoinClass.RIDGE) {
+                aggregate = jc;
+            } else if (aggregate == RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN) {
+                aggregate = jc;
+            }
+        }
+        return new CurveSet(out, aggregate);
+    }
+
+    /** Walk 4-adjacent cells into a stable polyline order from an endpoint. */
+    static List<Long> orderByAdjacency(Set<Long> cells) {
+        if (cells == null || cells.isEmpty()) return List.of();
+        Map<Long, List<Long>> adj = new HashMap<>();
+        for (long k : cells) {
+            int x = MassBooleanComposition.unpackX(k);
+            int z = MassBooleanComposition.unpackZ(k);
+            long[] nbs = {
+                    MassBooleanComposition.pack2(x + 1, z),
+                    MassBooleanComposition.pack2(x - 1, z),
+                    MassBooleanComposition.pack2(x, z + 1),
+                    MassBooleanComposition.pack2(x, z - 1)
+            };
+            List<Long> list = new ArrayList<>();
+            for (long n : nbs) {
+                if (cells.contains(n)) list.add(n);
+            }
+            adj.put(k, list);
+        }
+        long start = cells.iterator().next();
+        for (var e : adj.entrySet()) {
+            if (e.getValue().size() <= 1) {
+                start = e.getKey();
+                break;
+            }
+        }
+        List<Long> ordered = new ArrayList<>();
+        HashSet<Long> seen = new HashSet<>();
+        ArrayDeque<Long> q = new ArrayDeque<>();
+        q.add(start);
+        seen.add(start);
+        while (!q.isEmpty()) {
+            long cur = q.removeFirst();
+            ordered.add(cur);
+            for (long n : adj.getOrDefault(cur, List.of())) {
+                if (seen.add(n)) q.addLast(n);
+            }
+        }
+        for (long k : cells) {
+            if (seen.add(k)) ordered.add(k);
+        }
+        return ordered;
     }
 
     private static Label toLabel(RoofSurfaceIntersection.JoinClass jc) {

@@ -12,13 +12,54 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Trim overlapping roof slope cells for multi-gable composition (Phase 02.4.2.2-C.1 Task F).
- * Classification: GEOMETRY. Preserves winner thickness; never blanket-deletes a column.
+ * Trim overlapping roof slope cells for multi-gable composition
+ * (Phase 02.4.2.2-C.1 / Final Gate Task 2).
+ * Classification: GEOMETRY. Edge-aware; preserves winner thickness; no pre-merge LWW.
  */
 public final class RoofCompositionTrim {
     private RoofCompositionTrim() {}
 
-    public enum Topology { L, T, CROSS, UNKNOWN }
+    public enum Topology { L, T, CROSS, UNKNOWN, CONTAINMENT, COINCIDENT }
+
+    /** Authorized overlap band for one verified edge — never unioned across foreign peers. */
+    public record EdgeBand(String roofIdA, String roofIdB, Set<Long> xzBand) {
+        public EdgeBand {
+            roofIdA = roofIdA == null ? "" : roofIdA.trim();
+            roofIdB = roofIdB == null ? "" : roofIdB.trim();
+            xzBand = xzBand == null ? Set.of() : Set.copyOf(xzBand);
+        }
+
+        public boolean involves(String id) {
+            if (id == null || id.isBlank()) return false;
+            return roofIdA.equalsIgnoreCase(id) || roofIdB.equalsIgnoreCase(id);
+        }
+
+        public boolean matches(String a, String b) {
+            if (a == null || b == null) return false;
+            return (roofIdA.equalsIgnoreCase(a) && roofIdB.equalsIgnoreCase(b))
+                    || (roofIdA.equalsIgnoreCase(b) && roofIdB.equalsIgnoreCase(a));
+        }
+    }
+
+    public record TrimResult(
+            List<BlockPatch> patches,
+            Map<String, List<BlockPatch>> patchesByWriter,
+            Map<BlockPos, String> cellWriter
+    ) {
+        public TrimResult {
+            patches = patches == null ? List.of() : List.copyOf(patches);
+            if (patchesByWriter == null) {
+                patchesByWriter = Map.of();
+            } else {
+                LinkedHashMap<String, List<BlockPatch>> copy = new LinkedHashMap<>();
+                for (var e : patchesByWriter.entrySet()) {
+                    copy.put(e.getKey(), List.copyOf(e.getValue() == null ? List.of() : e.getValue()));
+                }
+                patchesByWriter = Map.copyOf(copy);
+            }
+            cellWriter = cellWriter == null ? Map.of() : Map.copyOf(cellWriter);
+        }
+    }
 
     /**
      * Cull internal crossing slope cells under the other retained envelope.
@@ -33,38 +74,147 @@ public final class RoofCompositionTrim {
             Topology topology,
             boolean equalEaveOrthoGable
     ) {
-        if (patchesA == null) patchesA = List.of();
-        if (patchesB == null) patchesB = List.of();
-        if (overlapBand == null || overlapBand.isEmpty()) {
-            List<BlockPatch> both = new ArrayList<>(patchesA.size() + patchesB.size());
-            both.addAll(patchesA);
-            both.addAll(patchesB);
-            return both;
-        }
-
-        Map<BlockPos, BlockPatch> foldedA = RoofSurfaceQuery.foldPatches(patchesA);
-        Map<BlockPos, BlockPatch> foldedB = RoofSurfaceQuery.foldPatches(patchesB);
-        Set<Long> band = Set.copyOf(overlapBand);
-
-        if (equalEaveOrthoGable && (topology == Topology.L || topology == Topology.T
-                || topology == Topology.CROSS)) {
-            cullLoserUnderWinner(foldedA, foldedB, surfaceA, surfaceB, band);
-        } else {
-            cullPiercing(foldedA, surfaceB, band);
-            cullPiercing(foldedB, surfaceA, band);
-        }
-
-        List<BlockPatch> out = new ArrayList<>(foldedA.size() + foldedB.size());
-        out.addAll(foldedA.values());
-        out.addAll(foldedB.values());
-        return out;
+        TrimResult r = trimGroupRoleAware(
+                List.of(patchesA == null ? List.of() : patchesA,
+                        patchesB == null ? List.of() : patchesB),
+                List.of("a", "b"),
+                Map.of(),
+                List.of(surfaceA, surfaceB),
+                List.of(new EdgeBand("a", "b", overlapBand == null ? Set.of() : overlapBand)),
+                topology,
+                equalEaveOrthoGable);
+        return r.patches();
     }
 
     /**
-     * Role-aware group trim: precompute per-XZ cull of loser slope cells only, single pass.
-     * Keeps winner thickness; does not delete wall/fill/support outside roof roles when roles known.
+     * Edge-aware role trim: keep per-writer maps until after winner decision; single O(P) cull.
      */
-    public static List<BlockPatch> trimGroupRoleAware(
+    public static TrimResult trimGroupRoleAware(
+            List<List<BlockPatch>> patchLists,
+            List<String> writerIds,
+            Map<String, Set<BlockPos>> roofRolesByWriter,
+            List<RoofSurfaceQuery.Surface> surfaces,
+            List<EdgeBand> edgeBands,
+            Topology topology,
+            boolean equalEaveOrthoGable
+    ) {
+        if (patchLists == null || patchLists.isEmpty()) {
+            return new TrimResult(List.of(), Map.of(), Map.of());
+        }
+        int n = patchLists.size();
+        List<Map<BlockPos, BlockPatch>> folded = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            List<BlockPatch> list = patchLists.get(i);
+            folded.add(RoofSurfaceQuery.foldPatches(list == null ? List.of() : list));
+        }
+
+        if (!equalEaveOrthoGable || surfaces == null || surfaces.size() < 2
+                || edgeBands == null || edgeBands.isEmpty()) {
+            return flattenKeepAll(folded, writerIds);
+        }
+
+        Map<String, Integer> indexById = new LinkedHashMap<>();
+        for (int i = 0; i < writerIds.size(); i++) {
+            String id = writerIds.get(i);
+            if (id != null && !id.isBlank()) indexById.put(id, i);
+        }
+
+        // Per edge: only the two members compete inside that band.
+        Map<Long, int[]> cullPlan = new HashMap<>(); // xz -> {winnerIdx, winnerMaxY, winnerMinY}
+        for (EdgeBand band : edgeBands) {
+            if (band == null || band.xzBand().isEmpty()) continue;
+            Integer ia = indexById.get(band.roofIdA());
+            Integer ib = indexById.get(band.roofIdB());
+            if (ia == null || ib == null) {
+                // case-insensitive fallback
+                for (var e : indexById.entrySet()) {
+                    if (ia == null && e.getKey().equalsIgnoreCase(band.roofIdA())) ia = e.getValue();
+                    if (ib == null && e.getKey().equalsIgnoreCase(band.roofIdB())) ib = e.getValue();
+                }
+            }
+            if (ia == null || ib == null) continue;
+            RoofSurfaceQuery.Surface sa = surfaces.get(ia);
+            RoofSurfaceQuery.Surface sb = surfaces.get(ib);
+            if (sa == null || sb == null) continue;
+            for (long xz : band.xzBand()) {
+                Integer ha = sa.heightAt(xz);
+                Integer hb = sb.heightAt(xz);
+                if (ha == null && hb == null) continue;
+                int bestY;
+                int bestIdx;
+                if (ha == null) {
+                    bestY = hb;
+                    bestIdx = ib;
+                } else if (hb == null) {
+                    bestY = ha;
+                    bestIdx = ia;
+                } else if (ha >= hb) {
+                    bestY = ha;
+                    bestIdx = ia;
+                } else {
+                    bestY = hb;
+                    bestIdx = ib;
+                }
+                RoofSurfaceQuery.Surface win = surfaces.get(bestIdx);
+                Integer minY = win.minYAt(xz);
+                int bandFloor = minY != null ? minY : bestY - Math.max(0, win.thickness() - 1);
+                // Later edges may refine the same XZ only if involving the same winners;
+                // never let a third roof win an A–B band.
+                int[] prev = cullPlan.get(xz);
+                if (prev == null || bestY >= prev[1]) {
+                    cullPlan.put(xz, new int[]{bestIdx, bestY, bandFloor});
+                }
+            }
+        }
+
+        Map<String, List<BlockPatch>> byWriter = new LinkedHashMap<>();
+        Map<BlockPos, String> cellWriter = new LinkedHashMap<>();
+        List<BlockPatch> out = new ArrayList<>();
+
+        for (int i = 0; i < n; i++) {
+            String wid = writerIds != null && i < writerIds.size() ? writerIds.get(i) : ("w" + i);
+            Set<BlockPos> roles = roofRolesByWriter == null ? null : roofRolesByWriter.get(wid);
+            for (var e : folded.get(i).entrySet()) {
+                BlockPos pos = e.getKey();
+                BlockPatch patch = e.getValue();
+                if (!MassBooleanComposition.inPackRange2(pos.getX(), pos.getZ())) {
+                    accept(out, byWriter, cellWriter, wid, pos, patch);
+                    continue;
+                }
+                long xz = MassBooleanComposition.pack2(pos.getX(), pos.getZ());
+                int[] plan = cullPlan.get(xz);
+                if (plan == null) {
+                    accept(out, byWriter, cellWriter, wid, pos, patch);
+                    continue;
+                }
+                int winnerIdx = plan[0];
+                int winnerMax = plan[1];
+                if (i == winnerIdx) {
+                    accept(out, byWriter, cellWriter, wid, pos, patch);
+                    continue;
+                }
+                // Non-roof-role cells of losers kept when roles known.
+                if (roles != null && !roles.isEmpty() && !roles.contains(pos)) {
+                    accept(out, byWriter, cellWriter, wid, pos, patch);
+                    continue;
+                }
+                // Cull loser slope cells under retained winner envelope (y <= winnerMax).
+                // Winner thickness is retained via i==winnerIdx; non-roof roles already skipped.
+                // No magic winnerMin-2 — floor is implicit via role filter + envelope top.
+                if (pos.getY() <= winnerMax) {
+                    continue;
+                }
+                accept(out, byWriter, cellWriter, wid, pos, patch);
+            }
+        }
+        return new TrimResult(out, byWriter, cellWriter);
+    }
+
+    /**
+     * Legacy entry — converts bare pair-overlap bands to EdgeBands (writerIds order).
+     * Named distinctly because List&lt;EdgeBand&gt; and List&lt;Set&lt;Long&gt;&gt; erase identically.
+     */
+    public static List<BlockPatch> trimGroupRoleAwareFromPairBands(
             List<List<BlockPatch>> patchLists,
             List<String> writerIds,
             Map<String, Set<BlockPos>> roofRolesByWriter,
@@ -73,112 +223,21 @@ public final class RoofCompositionTrim {
             Topology topology,
             boolean equalEaveOrthoGable
     ) {
-        if (patchLists == null || patchLists.isEmpty()) return List.of();
-
-        // Tag each folded cell with writer index.
-        record Owned(BlockPatch patch, int writer) {}
-        Map<BlockPos, Owned> merged = new LinkedHashMap<>();
-        for (int i = 0; i < patchLists.size(); i++) {
-            List<BlockPatch> list = patchLists.get(i);
-            if (list == null) continue;
-            for (var e : RoofSurfaceQuery.foldPatches(list).entrySet()) {
-                merged.put(e.getKey(), new Owned(e.getValue(), i));
-            }
-        }
-        if (!equalEaveOrthoGable || surfaces == null || surfaces.size() < 2) {
-            List<BlockPatch> out = new ArrayList<>(merged.size());
-            for (Owned o : merged.values()) out.add(o.patch);
-            return out;
-        }
-
-        Set<Long> unionBand = new HashSet<>();
-        if (pairOverlapBands != null) {
-            for (Set<Long> b : pairOverlapBands) {
-                if (b != null) unionBand.addAll(b);
-            }
-        }
-        if (unionBand.isEmpty()) {
-            for (int i = 0; i < surfaces.size(); i++) {
-                for (int j = i + 1; j < surfaces.size(); j++) {
-                    var a = surfaces.get(i);
-                    var b = surfaces.get(j);
-                    if (a == null || b == null) continue;
-                    for (long k : a.surfaceHeightByXz().keySet()) {
-                        if (b.surfaceHeightByXz().containsKey(k)) unionBand.add(k);
-                    }
+        List<EdgeBand> bands = new ArrayList<>();
+        if (pairOverlapBands != null && writerIds != null) {
+            int k = 0;
+            for (int i = 0; i < writerIds.size(); i++) {
+                for (int j = i + 1; j < writerIds.size(); j++) {
+                    Set<Long> band = k < pairOverlapBands.size() ? pairOverlapBands.get(k) : Set.of();
+                    bands.add(new EdgeBand(writerIds.get(i), writerIds.get(j), band));
+                    k++;
                 }
             }
         }
-
-        // Per XZ: winner surface index + winner height + winner min Y (thickness band).
-        Map<Long, int[]> cullPlan = new HashMap<>(); // xz -> {winnerIdx, winnerMaxY, winnerMinY}
-        for (long xz : unionBand) {
-            int bestY = Integer.MIN_VALUE;
-            int bestIdx = -1;
-            for (int i = 0; i < surfaces.size(); i++) {
-                RoofSurfaceQuery.Surface s = surfaces.get(i);
-                if (s == null) continue;
-                Integer h = s.heightAt(xz);
-                if (h != null && h >= bestY) {
-                    bestY = h;
-                    bestIdx = i;
-                }
-            }
-            if (bestIdx < 0) continue;
-            RoofSurfaceQuery.Surface win = surfaces.get(bestIdx);
-            Integer minY = win.minYAt(xz);
-            int bandFloor = minY != null ? minY : bestY - Math.max(0, win.thickness() - 1);
-            cullPlan.put(xz, new int[]{bestIdx, bestY, bandFloor});
-        }
-
-        // Single O(P) pass.
-        List<BlockPatch> out = new ArrayList<>(merged.size());
-        for (var e : merged.entrySet()) {
-            BlockPos pos = e.getKey();
-            Owned owned = e.getValue();
-            if (!MassBooleanComposition.inPackRange2(pos.getX(), pos.getZ())) {
-                out.add(owned.patch);
-                continue;
-            }
-            long xz = MassBooleanComposition.pack2(pos.getX(), pos.getZ());
-            int[] plan = cullPlan.get(xz);
-            if (plan == null) {
-                out.add(owned.patch);
-                continue;
-            }
-            int winnerIdx = plan[0];
-            int winnerMax = plan[1];
-            int winnerMin = plan[2];
-
-            // Winner keeps full thickness band.
-            if (owned.writer == winnerIdx) {
-                out.add(owned.patch);
-                continue;
-            }
-
-            // Non-roof-role cells of losers (gable fill / support) kept when roles known.
-            String wid = writerIds != null && owned.writer < writerIds.size()
-                    ? writerIds.get(owned.writer) : null;
-            Set<BlockPos> roles = wid == null || roofRolesByWriter == null
-                    ? null : roofRolesByWriter.get(wid);
-            if (roles != null && !roles.isEmpty() && !roles.contains(pos)) {
-                out.add(owned.patch);
-                continue;
-            }
-
-            // Cull loser slope cells at or below winner envelope (piercing / buried).
-            if (pos.getY() <= winnerMax && pos.getY() >= winnerMin - 2) {
-                // Buried under or coplanar-piercing winner surface → drop.
-                if (pos.getY() < winnerMax) continue;
-                // At exact winnerMax: drop duplicate loser surface cell.
-                continue;
-            }
-            out.add(owned.patch);
-        }
-        return out;
+        return trimGroupRoleAware(patchLists, writerIds, roofRolesByWriter, surfaces,
+                bands, topology, equalEaveOrthoGable).patches();
     }
 
-    /** Legacy entry — delegates to role-unaware path for compat. */
     public static List<BlockPatch> trimGroup(
             List<List<BlockPatch>> patchLists,
             List<RoofSurfaceQuery.Surface> surfaces,
@@ -186,85 +245,85 @@ public final class RoofCompositionTrim {
             Topology topology,
             boolean equalEaveOrthoGable
     ) {
-        return trimGroupRoleAware(patchLists, List.of(), Map.of(), surfaces,
+        return trimGroupRoleAwareFromPairBands(patchLists, List.of(), Map.of(), surfaces,
                 pairOverlapBands, topology, equalEaveOrthoGable);
+    }
+
+    private static TrimResult flattenKeepAll(
+            List<Map<BlockPos, BlockPatch>> folded, List<String> writerIds
+    ) {
+        Map<String, List<BlockPatch>> byWriter = new LinkedHashMap<>();
+        Map<BlockPos, String> cellWriter = new LinkedHashMap<>();
+        List<BlockPatch> out = new ArrayList<>();
+        for (int i = 0; i < folded.size(); i++) {
+            String wid = writerIds != null && i < writerIds.size() ? writerIds.get(i) : ("w" + i);
+            for (var e : folded.get(i).entrySet()) {
+                // Prefer first writer when merge-only (no envelope) — stable ownership.
+                if (cellWriter.containsKey(e.getKey())) continue;
+                accept(out, byWriter, cellWriter, wid, e.getKey(), e.getValue());
+            }
+        }
+        return new TrimResult(out, byWriter, cellWriter);
+    }
+
+    private static void accept(
+            List<BlockPatch> out,
+            Map<String, List<BlockPatch>> byWriter,
+            Map<BlockPos, String> cellWriter,
+            String wid,
+            BlockPos pos,
+            BlockPatch patch
+    ) {
+        String existing = cellWriter.get(pos);
+        if (existing != null && !existing.equals(wid)) {
+            // Conflict after cull: keep existing winner ownership.
+            return;
+        }
+        cellWriter.put(pos, wid);
+        out.add(patch);
+        byWriter.computeIfAbsent(wid, k -> new ArrayList<>()).add(patch);
     }
 
     /**
      * Keep winner thickness; remove only loser cells that pierce under winner max
      * without deleting winner's own thickness band.
      */
-    private static void cullLoserUnderWinner(
-            Map<BlockPos, BlockPatch> a,
-            Map<BlockPos, BlockPatch> b,
-            RoofSurfaceQuery.Surface sa,
-            RoofSurfaceQuery.Surface sb,
+    static void cullLoserUnderWinner(
+            Map<BlockPos, BlockPatch> foldedA,
+            Map<BlockPos, BlockPatch> foldedB,
+            RoofSurfaceQuery.Surface surfaceA,
+            RoofSurfaceQuery.Surface surfaceB,
             Set<Long> band
     ) {
-        Map<Long, Integer> winner = new HashMap<>();
-        Map<Long, Boolean> aWins = new HashMap<>();
         for (long xz : band) {
-            Integer ha = sa == null ? null : sa.heightAt(xz);
-            Integer hb = sb == null ? null : sb.heightAt(xz);
+            Integer ha = surfaceA == null ? null : surfaceA.heightAt(xz);
+            Integer hb = surfaceB == null ? null : surfaceB.heightAt(xz);
             if (ha == null && hb == null) continue;
-            if (ha == null) {
-                winner.put(xz, hb);
-                aWins.put(xz, false);
-            } else if (hb == null || ha >= hb) {
-                winner.put(xz, ha);
-                aWins.put(xz, true);
-            } else {
-                winner.put(xz, hb);
-                aWins.put(xz, false);
-            }
+            boolean aWins = hb == null || (ha != null && ha >= hb);
+            int winnerMax = aWins ? ha : hb;
+            Map<BlockPos, BlockPatch> loser = aWins ? foldedB : foldedA;
+            int x = MassBooleanComposition.unpackX(xz);
+            int z = MassBooleanComposition.unpackZ(xz);
+            loser.entrySet().removeIf(e -> {
+                BlockPos p = e.getKey();
+                return p.getX() == x && p.getZ() == z && p.getY() <= winnerMax;
+            });
         }
-        a.entrySet().removeIf(e -> shouldCullLoser(e.getKey(), winner, aWins, true, sa));
-        b.entrySet().removeIf(e -> shouldCullLoser(e.getKey(), winner, aWins, false, sb));
     }
 
-    private static boolean shouldCullLoser(
-            BlockPos p,
-            Map<Long, Integer> winner,
-            Map<Long, Boolean> aWins,
-            boolean isA,
-            RoofSurfaceQuery.Surface self
-    ) {
-        if (!MassBooleanComposition.inPackRange2(p.getX(), p.getZ())) return false;
-        long xz = MassBooleanComposition.pack2(p.getX(), p.getZ());
-        Integer w = winner.get(xz);
-        if (w == null) return false;
-        boolean thisWins = Boolean.TRUE.equals(aWins.get(xz)) == isA;
-        if (thisWins) return false; // keep winner thickness
-        return p.getY() <= w;
-    }
-
-    private static void cullPiercing(
-            Map<BlockPos, BlockPatch> patches,
+    static void cullPiercing(
+            Map<BlockPos, BlockPatch> folded,
             RoofSurfaceQuery.Surface other,
             Set<Long> band
     ) {
-        if (other == null || !other.hasHeights()) return;
-        patches.entrySet().removeIf(e -> {
+        if (folded == null || other == null || band == null) return;
+        folded.entrySet().removeIf(e -> {
             BlockPos p = e.getKey();
             if (!MassBooleanComposition.inPackRange2(p.getX(), p.getZ())) return false;
             long xz = MassBooleanComposition.pack2(p.getX(), p.getZ());
             if (!band.contains(xz)) return false;
-            Integer oh = other.heightAt(xz);
-            return oh != null && p.getY() < oh;
+            Integer h = other.heightAt(xz);
+            return h != null && p.getY() < h;
         });
-    }
-
-    public static List<BlockPatch> filterRoofOnly(List<BlockPatch> patches, Set<BlockPos> roofCells) {
-        if (patches == null) return List.of();
-        if (roofCells == null || roofCells.isEmpty()) return List.copyOf(patches);
-        List<BlockPatch> out = new ArrayList<>();
-        for (BlockPatch p : patches) {
-            if (p == null) continue;
-            BlockPos key = new BlockPos(p.dx(), p.dy(), p.dz());
-            if (roofCells.contains(key) || BlockPatch.REMOVE.equalsIgnoreCase(p.action())) {
-                out.add(p);
-            }
-        }
-        return out;
     }
 }

@@ -183,6 +183,21 @@ public final class JunctionGrantIndex {
         return cache == null ? Map.of() : Map.copyOf(cache);
     }
 
+    /**
+     * Restore a prior snapshot (Phase 02.4.2.2 Final Gate — revoke failed composition grants).
+     * When {@code snap} is empty/null, clears the active cache without closing the scope.
+     */
+    public static void restore(Map<String, Grant> snap) {
+        var cache = CACHE.get();
+        if (cache == null) return;
+        cache.clear();
+        if (snap == null || snap.isEmpty()) return;
+        for (var e : snap.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null) continue;
+            cache.put(e.getKey(), e.getValue());
+        }
+    }
+
     /** Persist grants for emit rehydration after the repair-scope ThreadLocal closes. */
     public static List<Map<String, Object>> toMetaList() {
         var cache = CACHE.get();

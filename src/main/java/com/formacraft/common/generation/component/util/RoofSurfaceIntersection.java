@@ -316,8 +316,9 @@ public final class RoofSurfaceIntersection {
     }
 
     /**
-     * Valley vs ridge from drop relative to the intersection curve — not raw gradient dot.
-     * Both sides rise away from the curve → VALLEY; both fall away → RIDGE; else HIP.
+     * Valley vs ridge from how each slope drops relative to the intersection curve.
+     * Final Gate: do not use n=(gA-gB) which makes the RIDGE branch unreachable.
+     * Both sides rise away from the curve → VALLEY; both fall away → RIDGE; mixed → HIP.
      */
     public static JoinClass classifyAtProbe(
             RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b, long probe, long probeB
@@ -335,44 +336,105 @@ public final class RoofSurfaceIntersection {
         if (magA < 1e-6 || magB < 1e-6) {
             return JoinClass.HIP;
         }
-        // Horizontal normal from opposing gradient difference (points toward A's uphill).
-        double nx = ga[0] - gb[0];
-        double nz = ga[1] - gb[1];
-        double nMag = Math.hypot(nx, nz);
-        if (nMag < 1e-6 && probeB >= 0) {
-            // Fall back to crossing edge perpendicular.
+        // Curve tangent from crossing edge when available; else from gradient cross.
+        double tx;
+        double tz;
+        if (probeB >= 0) {
             int x0 = MassBooleanComposition.unpackX(probe);
             int z0 = MassBooleanComposition.unpackZ(probe);
             int x1 = MassBooleanComposition.unpackX(probeB);
             int z1 = MassBooleanComposition.unpackZ(probeB);
-            nx = -(z1 - z0);
-            nz = (x1 - x0);
-            nMag = Math.hypot(nx, nz);
+            tx = x1 - x0;
+            tz = z1 - z0;
+        } else {
+            // Perpendicular to average gradient as a stand-in tangent.
+            tx = -(ga[1] + gb[1]);
+            tz = ga[0] + gb[0];
         }
-        if (nMag < 1e-6) {
-            return JoinClass.HIP;
+        double tMag = Math.hypot(tx, tz);
+        // Opposing collinear gradients make average-tangent degenerate — use perpendicular to ga.
+        if (tMag < 1e-6) {
+            tx = -ga[1];
+            tz = ga[0];
+            tMag = Math.hypot(tx, tz);
+            if (tMag < 1e-6) return JoinClass.HIP;
         }
-        nx /= nMag;
-        nz /= nMag;
-        double dAdN = ga[0] * nx + ga[1] * nz;
-        double dBdN = gb[0] * nx + gb[1] * nz;
-        // Opposing projections along n: valley if A rises into +n and B into -n.
-        if (dAdN > 0.05 && dBdN < -0.05) {
-            return JoinClass.VALLEY;
-        }
-        if (dAdN < -0.05 && dBdN > 0.05) {
-            return JoinClass.RIDGE;
-        }
-        // Near-orthogonal facing (common for ortho gable valleys) — prefer valley when
-        // surfaces straddle zero height delta near the probe.
+        tx /= tMag;
+        tz /= tMag;
+        // Horizontal normal to the curve (left of tangent).
+        double nx = -tz;
+        double nz = tx;
+        // Drop toward curve: projection of -gradient onto n (positive = falls toward +n side).
+        // Rise away from curve on both sides of a valley when each slope falls toward the seam.
+        double fallA = -(ga[0] * nx + ga[1] * nz);
+        double fallB = -(gb[0] * nx + gb[1] * nz);
+        // Sample neighbor heights on both sides of the tangent to see if height increases away.
+        int px = MassBooleanComposition.unpackX(probe);
+        int pz = MassBooleanComposition.unpackZ(probe);
+        long plus = MassBooleanComposition.pack2(px + (int) Math.round(nx), pz + (int) Math.round(nz));
+        long minus = MassBooleanComposition.pack2(px - (int) Math.round(nx), pz - (int) Math.round(nz));
         Integer ha = a.heightAt(probe);
         Integer hb = b.heightAt(probe);
-        if (ha != null && hb != null && Math.abs(ha - hb) <= 1) {
-            if (dAdN * dBdN < 0) {
-                return dAdN > 0 ? JoinClass.VALLEY : JoinClass.RIDGE;
-            }
+        Integer aPlus = a.heightAt(plus);
+        Integer aMinus = a.heightAt(minus);
+        Integer bPlus = b.heightAt(plus);
+        Integer bMinus = b.heightAt(minus);
+        boolean aRisesAway = risesAway(ha, aPlus, aMinus);
+        boolean bRisesAway = risesAway(hb, bPlus, bMinus);
+        boolean aFallsAway = fallsAway(ha, aPlus, aMinus);
+        boolean bFallsAway = fallsAway(hb, bPlus, bMinus);
+        if (aRisesAway && bRisesAway) return JoinClass.VALLEY;
+        if (aFallsAway && bFallsAway) return JoinClass.RIDGE;
+        // Gradient-only: opposing slopes (dot < 0) facing a shared seam → VALLEY; aligned → RIDGE.
+        double dot = ga[0] * gb[0] + ga[1] * gb[1];
+        if (magA > 0.05 && magB > 0.05) {
+            if (dot < -0.05) return JoinClass.VALLEY;
+            if (dot > 0.05 && aFallsAway && bFallsAway) return JoinClass.RIDGE;
+        }
+        if (fallA * fallB < 0 && Math.abs(fallA) > 0.05 && Math.abs(fallB) > 0.05) {
+            return JoinClass.VALLEY;
+        }
+        if (ha != null && hb != null && Math.abs(ha - hb) <= 1 && magA > 0.05 && magB > 0.05) {
+            if (dot < -0.05) return JoinClass.VALLEY;
+            if (dot > 0.05) return JoinClass.RIDGE;
         }
         return JoinClass.HIP;
+    }
+
+    /** Post-retention: upper envelope (max height) at seam → VALLEY; peak retained → RIDGE. */
+    public static JoinClass classifyAfterRetention(
+            RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b, long probe
+    ) {
+        if (a == null || b == null) return JoinClass.INVALID_OR_UNKNOWN;
+        Integer ha = a.heightAt(probe);
+        Integer hb = b.heightAt(probe);
+        if (ha == null && hb == null) return JoinClass.INVALID_OR_UNKNOWN;
+        if (ha == null || hb == null) return JoinClass.HIP;
+        if (Math.abs(ha - hb) <= 1) {
+            // Coplanar-ish retained seam: use gradient rise-away test.
+            return classifyAtProbe(a, b, probe, -1);
+        }
+        // Upper envelope retention keeps max(ha,hb) → classic valley fill under eaves.
+        // When both slopes fall away from a retained peak, ridge.
+        JoinClass base = classifyAtProbe(a, b, probe, -1);
+        if (base == JoinClass.RIDGE || base == JoinClass.VALLEY || base == JoinClass.COPLANAR_SEAM) {
+            return base;
+        }
+        return ha >= hb || hb >= ha ? JoinClass.VALLEY : JoinClass.HIP;
+    }
+
+    private static boolean risesAway(Integer h0, Integer plus, Integer minus) {
+        if (h0 == null) return false;
+        boolean upPlus = plus != null && plus > h0;
+        boolean upMinus = minus != null && minus > h0;
+        return upPlus || upMinus;
+    }
+
+    private static boolean fallsAway(Integer h0, Integer plus, Integer minus) {
+        if (h0 == null) return false;
+        boolean downPlus = plus != null && plus < h0;
+        boolean downMinus = minus != null && minus < h0;
+        return downPlus || downMinus;
     }
 
     private static double[] gradient(RoofSurfaceQuery.Surface s, long pack2) {

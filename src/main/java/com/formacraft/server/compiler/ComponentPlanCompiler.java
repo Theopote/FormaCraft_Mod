@@ -302,6 +302,8 @@ public final class ComponentPlanCompiler {
                  var voids = com.formacraft.common.generation.component.util.ProtectedVoidIndex.open();
                  var semantics = com.formacraft.common.generation.component.util.PatchSemanticIndex.open();
                  var roofSurfaces = com.formacraft.common.generation.component.util.RoofSurfaceRegistry.open()) {
+                // Final Gate: audit isolation at compile-scope open (not only flush entry).
+                com.formacraft.common.generation.component.util.RoofCompositionAudit.clear();
                 if (plan.planMeta() != null) {
                     com.formacraft.common.generation.component.util.JunctionGrantIndex.loadFromMeta(
                             plan.planMeta().get("compiler_junction_grants"));
@@ -578,8 +580,24 @@ public final class ComponentPlanCompiler {
                 }
                 var shapeGap = RoofShapeAudit.toCapabilityGap(shapeAudit.get());
                 if (shapeGap.isPresent()) {
-                    AssemblyCompileDiagnostics.set(shapeGap.get());
-                    return List.of();
+                    // Composed L/T/CROSS junctions intentionally alter solo-gable ridge
+                    // profiles near the seam — do not hard-fail the compound after COMPOSED.
+                    boolean composedJunction = com.formacraft.common.generation.component.util
+                            .RoofCompositionAudit.anyComposed();
+                    String shapeReason = shapeAudit.get().reason();
+                    if (composedJunction && Set.of("no_ridge_rise", "non_monotonic_slope")
+                            .contains(shapeReason)) {
+                        FormacraftMod.LOGGER.warn(
+                                "[RoofShapeAudit] composed-junction soft omit: {}", shapeAudit.get());
+                        AssemblyCompileDiagnostics.addSoftWarning(
+                                "E_ROOF_SHAPE_COMPOSED_SOFT",
+                                "composed junction altered solo gable profile: " + shapeReason,
+                                "ROOF",
+                                shapeAudit.get().componentId());
+                    } else {
+                        AssemblyCompileDiagnostics.set(shapeGap.get());
+                        return List.of();
+                    }
                 }
             }
             var seamAudit = RoofSeamAudit.inspect(semantic, components, slotMap, defaultSlot(plan), result);

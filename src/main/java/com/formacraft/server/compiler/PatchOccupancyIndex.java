@@ -647,31 +647,7 @@ public final class PatchOccupancyIndex {
                         && GATE_PATH_SURFACES.contains(prev.writerType());
                 boolean sameSlotRoofJoin = false;
                 if (writer != null) {
-                    String prevWriter = prev.writerType() == null ? "" : prev.writerType();
-                    // Host-bound roof may reseal same-slot mass/tower AND openings/entrances that
-                    // auto-satellites placed into the crown band (GEOMETRY seal continuity).
-                    sameSlotRoofJoin = Set.of("ROOF", "ROOF_STRUCTURE").contains(type)
-                            && prev.owner() != null
-                            && java.util.Objects.equals(writer.slotId(), prev.owner().slotId())
-                            && (prevWriter.startsWith("MASS")
-                                || "TOWER".equals(prevWriter)
-                                || "FOUNDATION".equals(prevWriter)
-                                || OPENING_WRITERS.contains(prevWriter)
-                                || "GATE".equals(prevWriter)
-                                || "GATE_STRUCTURE".equals(prevWriter));
-                    // Authored junction peers may reseal each other's eaves in the same slot
-                    // without component-wide allow_patch_overwrite (Phase 02.4.2.2-C.1).
-                    if (!sameSlotRoofJoin
-                            && Set.of("ROOF", "ROOF_STRUCTURE").contains(type)
-                            && Set.of("ROOF", "ROOF_STRUCTURE").contains(prevWriter)
-                            && prev.owner() != null
-                            && java.util.Objects.equals(writer.slotId(), prev.owner().slotId())) {
-                        String wid = componentIdOf(writer);
-                        String pid = componentIdOf(prev.owner());
-                        sameSlotRoofJoin = !wid.isEmpty() && !pid.isEmpty()
-                                && peerIdsOf(writer).contains(pid)
-                                && peerIdsOf(prev.owner()).contains(wid);
-                    }
+                    sameSlotRoofJoin = isScopedRoofJoin(writer, type, prev, pos, offset);
                 }
                 // Cross-slot compound join: a roof may reseal foreign MASS/TOWER cells
                 // that lie inside its own footprint (link corridor meeting a hall wall).
@@ -909,6 +885,13 @@ public final class PatchOccupancyIndex {
         // ledger still protects roofs and openings from decoration; REMOVE uses
         // the separate stair/carve rules.
         String writerType = writer.componentType().toUpperCase(Locale.ROOT);
+        // Final Gate: roof↔roof peers must not use host-bind structural join to bypass
+        // JunctionGrantIndex — only isScopedRoofJoin (allowsCell) authorizes that path.
+        String prevWt = previous.writerType() == null ? "" : previous.writerType();
+        if (Set.of("ROOF", "ROOF_STRUCTURE").contains(writerType)
+                && Set.of("ROOF", "ROOF_STRUCTURE").contains(prevWt)) {
+            return false;
+        }
         if (Set.of("ROOF", "ROOF_STRUCTURE", "CROWN", "CUPOLA", "DOME",
                 "BALCONY", "TERRACE", "DECOR_DETAIL", "TOWER", "CHIMNEY", "GATE",
                 "PRIMITIVE", "SHAPE")
@@ -1241,6 +1224,68 @@ public final class PatchOccupancyIndex {
 
     private static boolean isRoofWriter(String writerType) {
         return "ROOF".equals(writerType) || "ROOF_STRUCTURE".equals(writerType);
+    }
+
+    /**
+     * Final Gate: same-slot roof join scoped to host attach band / junction grants.
+     * Mutual peers alone do not bypass {@link JunctionGrantIndex}.
+     */
+    private static boolean isScopedRoofJoin(
+            Component writer, String type, PlaceRecord prev, BlockPos pos, BlockPos slotOffset
+    ) {
+        if (writer == null || prev == null || prev.owner() == null || pos == null) return false;
+        if (!Set.of("ROOF", "ROOF_STRUCTURE").contains(type)) return false;
+        if (!java.util.Objects.equals(writer.slotId(), prev.owner().slotId())) return false;
+        String prevWriter = prev.writerType() == null ? "" : prev.writerType();
+        BlockPos offset = slotOffset == null ? BlockPos.ORIGIN : slotOffset;
+        int lx = pos.getX() - offset.getX();
+        int ly = pos.getY() - offset.getY();
+        int lz = pos.getZ() - offset.getZ();
+
+        boolean massLike = prevWriter.startsWith("MASS")
+                || "TOWER".equals(prevWriter)
+                || "FOUNDATION".equals(prevWriter)
+                || OPENING_WRITERS.contains(prevWriter)
+                || "GATE".equals(prevWriter)
+                || "GATE_STRUCTURE".equals(prevWriter);
+        if (massLike) {
+            String ownerId = componentIdOf(prev.owner());
+            Object ownerHost = prev.owner().params() == null ? null : prev.owner().params().get("host_id");
+            String ownerHostStr = ownerHost == null ? null : String.valueOf(ownerHost).trim();
+            // Hosted roof must bind to this mass/opening host (or same-slot MASS without host is OK).
+            boolean hostOk = bindsToOwner(writer, ownerId, ownerHostStr)
+                    || (ownerId.isEmpty() && (prevWriter.startsWith("MASS") || "TOWER".equals(prevWriter)
+                    || "FOUNDATION".equals(prevWriter)));
+            if (!hostOk && OPENING_WRITERS.contains(prevWriter)) {
+                // Opening owned by satellite id like mA#entrance — bind via host_id on opening.
+                hostOk = bindsToOwner(writer, ownerHostStr, ownerId);
+            }
+            if (!hostOk) return false;
+            var origin = ComponentPlanCompiler.resolveMassOrigin(writer);
+            var dims = writer.dimensions();
+            if (origin == null || dims == null) return false;
+            int attachY = origin.y();
+            int thickness = Math.max(1, dims.height());
+            if (ly < attachY - 1 || ly > attachY + thickness + 1) return false;
+            return lx >= origin.x() && lx < origin.x() + Math.max(1, dims.width())
+                    && lz >= origin.z() && lz < origin.z() + Math.max(1, dims.depth());
+        }
+
+        if (Set.of("ROOF", "ROOF_STRUCTURE").contains(prevWriter)) {
+            String wid = componentIdOf(writer);
+            String pid = componentIdOf(prev.owner());
+            if (wid.isEmpty() || pid.isEmpty()) return false;
+            if (!peerIdsOf(writer).contains(pid) || !peerIdsOf(prev.owner()).contains(wid)) {
+                return false;
+            }
+            // Peers must have an exact cell grant — no whole-component bypass.
+            if (!JunctionGrantIndex.isActive()) return false;
+            if (!MassBooleanComposition.inPackRange3(pos.getX(), pos.getY(), pos.getZ())) return false;
+            long key = MassBooleanComposition.pack3(pos.getX(), pos.getY(), pos.getZ());
+            return JunctionGrantIndex.allowsCell(wid, pid, key, JunctionGrantIndex.Op.OVERWRITE)
+                    || JunctionGrantIndex.allowsCell(wid, pid, key, JunctionGrantIndex.Op.PLACE);
+        }
+        return false;
     }
 
     /**
