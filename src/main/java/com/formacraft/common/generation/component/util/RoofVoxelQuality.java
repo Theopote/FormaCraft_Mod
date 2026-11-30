@@ -177,27 +177,29 @@ public final class RoofVoxelQuality {
     /**
      * Cells reachable from the host support interface through the roof volume.
      * <p>
-     * Seed rule (GEOMETRY, 02.4.2.2-A Task G): plane-band cells in
-     * {@code [supportY, supportY+1]} that lie on {@code supportXz} <strong>or</strong>
-     * are face-adjacent to a support column (legal overhung eaves / pavilion rim).
-     * Distant same-Y islands are not seeds. Connectivity still floods through the
-     * roof volume (6-face + stepped diagonal) so cones/spires remain attached
-     * once a legitimate eave seed exists.
+     * Seed rule (GEOMETRY, 02.4.2.2-A Task G):
+     * <ol>
+     *   <li>Seed every roof voxel in the attach plane band {@code [supportY, supportY+1]}
+     *       (overhung cone/pavilion rims often sit outside the host XZ while host
+     *       columns jump above the plane).</li>
+     *   <li>Flood through the roof volume (6-face + stepped diagonal).</li>
+     *   <li>When {@code supportXz} is known, keep only flood components that touch
+     *       the host support (a cell on/face-adjacent to {@code supportXz}).
+     *       Distant same-Y islands that never meet the host are rejected.</li>
+     * </ol>
      */
     private static Set<Vec3i> anchoredRoofCells(
             Set<Vec3i> places, Set<Long> supportXz, int supportY
     ) {
         Set<Vec3i> placeSet = places == null ? Set.of() : places;
-        Set<Vec3i> anchored = new HashSet<>();
+        Set<Vec3i> reached = new HashSet<>();
         ArrayList<Vec3i> queue = new ArrayList<>();
-        boolean haveSupportXz = supportXz != null && !supportXz.isEmpty();
         for (Vec3i p : placeSet) {
             if (p.y() < supportY || p.y() > supportY + 1) continue;
-            if (haveSupportXz && !isSupportSeedColumn(p.x(), p.z(), supportXz)) continue;
-            if (anchored.add(p)) queue.add(p);
+            if (reached.add(p)) queue.add(p);
         }
         while (!queue.isEmpty()) {
-            Vec3i c = queue.remove(queue.size() - 1);
+            Vec3i c = queue.removeLast();
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dz = -1; dz <= 1; dz++) {
@@ -207,16 +209,35 @@ public final class RoofVoxelQuality {
                         if (manhattan > 1 && dy == 0) continue;
                         if (manhattan > 2) continue;
                         Vec3i n = new Vec3i(c.x() + dx, c.y() + dy, c.z() + dz);
-                        if (!placeSet.contains(n) || !anchored.add(n)) continue;
+                        if (!placeSet.contains(n) || !reached.add(n)) continue;
                         queue.add(n);
                     }
                 }
             }
         }
+        boolean haveSupportXz = supportXz != null && !supportXz.isEmpty();
+        if (!haveSupportXz || reached.isEmpty()) {
+            return reached;
+        }
+        // Retain only components that actually meet the host support footprint.
+        Set<Vec3i> anchored = new HashSet<>();
+        for (Set<Vec3i> cluster : clusters6(reached)) {
+            if (clusterTouchesSupport(cluster, supportXz)) {
+                anchored.addAll(cluster);
+            }
+        }
         return anchored;
     }
 
-    /** On support XZ or face-adjacent (Chebyshev=1 on axis) to a support column. */
+    /** True when any cell of the cluster lies on or face-adjacent to support XZ. */
+    private static boolean clusterTouchesSupport(Set<Vec3i> cluster, Set<Long> supportXz) {
+        for (Vec3i p : cluster) {
+            if (isSupportSeedColumn(p.x(), p.z(), supportXz)) return true;
+        }
+        return false;
+    }
+
+    /** On support XZ or face-adjacent (axis neighbors) to a support column. */
     private static boolean isSupportSeedColumn(int x, int z, Set<Long> supportXz) {
         if (MassBooleanComposition.inPackRange2(x, z)
                 && supportXz.contains(MassBooleanComposition.pack2(x, z))) {
@@ -245,7 +266,7 @@ public final class RoofVoxelQuality {
             q.add(start);
             remaining.remove(start);
             while (!q.isEmpty()) {
-                Vec3i c = q.remove(q.size() - 1);
+                Vec3i c = q.removeLast();
                 comp.add(c);
                 for (Vec3i n : new Vec3i[]{
                         new Vec3i(c.x() + 1, c.y(), c.z()),
