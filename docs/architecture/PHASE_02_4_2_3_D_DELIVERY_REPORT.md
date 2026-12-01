@@ -1,10 +1,11 @@
 # Phase 02.4.2.3-D — Delivery Report
 
-**Status:** PASS (D + D.1 Execution Correctness Gate) — ready for Phase 02.4.2.3-E  
+**Status:** PASS (D + D.1 Final Closure) — ready for Phase 02.4.2.3-E  
 **Date:** 2026-12-02  
 **Baseline (B/C):** `99fc013b439665ec04aeacf1ca42004fa4186bd5`  
 **D delivery HEAD:** `78e200a88b7fa7b8c2c1e4837c26f157558a6d46`  
-**D.1 gate HEAD:** `bd06f8683c04f8a9c6ac87d52e3b943c60454b78` (plus docs/samples follow-ups)
+**D.1 gate HEAD:** `bd06f8683c04f8a9c6ac87d52e3b943c60454b78`  
+**D.1 Final Closure:** uncommitted on master (sole-path + accepted txn + strict presence)
 
 ## Scope
 
@@ -164,25 +165,41 @@ Closes P0-01…P0-06 from D acceptance without redesigning relation modules.
 | 4 Aggregate gate | By `lowRoofId`; any UNSUPPORTED / opening / multi-host blocks all partial exec |
 | 5 Missing seam | Seam = wallContact + outwardNormal absent from kept; local column/neighbor BlockState |
 | 6 Accepted output | Occupancy filter + semantic sync; production outcome ThreadLocal |
-| 7 Tests | DW06/DW07 tightened; DG01–DG07, DG10–DG12 (DG08/09 deferred — budget/perf soak) |
+| 7 Tests | DW06/DW07 tightened; DG01–DG07, DG10–DG14 (DG08/09 deferred — budget/perf soak) |
 | 8 Samples | Export helper + **production_outcomes** trim/seal from same compile |
 
-### DG matrix (D.1)
+## Addendum — Phase 02.4.2.3-D.1 Final Closure
+
+Closes dual-path / premature EXECUTED / accepted-output / wall-presence / conservative seam P0s.
+
+| Task | Closure | Classification |
+|------|---------|----------------|
+| 1 Single execution authority | Deleted `applyLowerRoofToWallExecutions`; sole entry `commitWallAbutmentDeferred`; audit read-only | HARD_CONSTRAINT |
+| 2 Unified evidence gate | Reuses `RoofHighLowAudit.analyzeRoofAgainstMasses` + `MAX_PAIR_ANALYSES`; multi-host / opening / budget block | HARD_CONSTRAINT |
+| 3 Accepted txn closure | Propose → validate → commit → `filterAcceptedPatches` → registry/semantics/result; then `EXECUTED` | HARD_CONSTRAINT |
+| 4 Strict wall presence | PLACE-first; stale semantic WALL → ABSENT; outward-normal shell check | HARD_CONSTRAINT / GEOMETRY |
+| 5 Conservative seam | Seal only design `exteriorAdjacent` / fragment roofAdj; 3D material; no global fallback | GEOMETRY |
+| 6 Production regression | DG01/05/06 tightened; DG13 sole flush; DG14 stale semantic | — |
+| 7 Samples + close | Samples export sole path; helper trim + production flush/no-op evidenced | — |
+
+### DG matrix (D.1 Final)
 
 | ID | Focus |
 |----|-------|
-| DG01 | Penetrating roof trim — helper + production outcome |
-| DG02 | Missing-seam seal with local material |
+| DG01 | Helper penetrating trim; production sole EXECUTED (flush or trim) |
+| DG02 | Design-abutment missing seam seal + local 3D material |
 | DG03 | 2–3 block thickness preserved |
 | DG04 | Executor never emits wall/opening cells |
-| DG05 | Slot offset / negative coords still classify/exec |
-| DG06 | Multi-host → overall UNSUPPORTED; no partial trim |
-| DG07 | Opening conflict blocks even with other wall contact |
+| DG05 | Slot offset / negative coords must authorize exec |
+| DG06 | Two executable hosts → production UNSUPPORTED; zero trim/seal |
+| DG07 | Opening conflict blocks roof-side exec |
 | DG10 | Foreign writer patches not treated as roof-owned |
-| DG11 | Component rename/order does not change contact geometry |
-| DG12 | No `wall_abutment` intent → no production trim/seal |
+| DG11 | Rename/order does not change contact geometry |
+| DG12 | No `wall_abutment` → no production trim/seal |
+| DG13 | Flush abutment → sole EXECUTED already_flush |
+| DG14 | Stale semantic WALL without PLACE → ABSENT |
 
-### Evidence (D.1)
+### Evidence (D.1 Final)
 
 ```
 ./gradlew.bat test --tests com.formacraft.server.compiler.RoofHighLowWallContact02423BCTest
@@ -191,7 +208,7 @@ Closes P0-01…P0-06 from D acceptance without redesigning relation modules.
                  --tests com.formacraft.server.compiler.RoofCompositionFinalGate02422Test
 ```
 
-**Result:** PASS — HB/DW 36, DG 10, Samples 3, FG 18.
+**Result:** PASS — HB/DW 36, DG 12, Samples 3, FG 18.
 
 ```
 python scripts/check_dead_code.py
@@ -203,10 +220,11 @@ python scripts/check_design_authority_invariants.py
 
 ### Known capability boundary
 
-- Flush abutment (already correct) → production `EXECUTED` / `already_flush` (valid no-op).
-- Penetration trim proven on helper + DG01; missing-seam seal on DG02.
+- Flush abutment → production `EXECUTED` / `already_flush` (valid no-op; sample1).
+- Helper invading voxels → non-zero trim (DG01 helper, DW06, sample1 helper).
+- Production gable emit often has `pen=0` vs hollow shell → already_flush; trim runs when candidate voxels invade.
+- Production seam fill: helper DG02 supported; production seal not claimed unless `sealed>0` (currently frozen / rare).
 - Multi-host abutment → aggregate UNSUPPORTED / no partial trim (DG06).
-- Opening conflict blocks roof-side exec (DG07); rename/order stable (DG11); intent-off fingerprint safe (DG12).
 - Different-height roof–roof slope construction still **not open** (02.4.2.3-E).
 
 ## Stop condition

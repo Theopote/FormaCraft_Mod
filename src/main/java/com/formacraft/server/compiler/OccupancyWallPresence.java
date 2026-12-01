@@ -7,10 +7,11 @@ import com.formacraft.common.generation.component.util.WallPresenceQuery;
 import net.minecraft.util.math.BlockPos;
 
 /**
- * Server adapter: plan-space wall presence from occupancy + semantic ownership (02.4.2.3-D.1 Task3).
+ * Server adapter: plan-space wall presence from occupancy + semantic ownership (02.4.2.3-D.1).
  * <p>
- * SOLID_WALL requires real PLACE + wall-capable writer/role. Never defaults unknown types to wall.
- * Common geometry receives only this interface — never PatchOccupancyIndex directly.
+ * Order: protected opening → real PLACE → host/writer → semantic role → cell kind.
+ * Stale semantic WALL without PLACE never proves a wall (ABSENT).
+ * Classification: GEOMETRY / HARD_CONSTRAINT.
  */
 public final class OccupancyWallPresence implements WallPresenceQuery {
     private final PatchOccupancyIndex occupancy;
@@ -34,6 +35,21 @@ public final class OccupancyWallPresence implements WallPresenceQuery {
     @Override
     public String ownerIdAt(int planX, int planY, int planZ) {
         if (!MassBooleanComposition.inPackRange3(planX, planY, planZ)) return "";
+        // PLACE is authoritative for existence; stale semantic alone does not invent owners.
+        var rec = occupancy.placeAt(new BlockPos(planX, planY, planZ));
+        if (rec == null || rec.owner() == null) return "";
+        if (rec.owner().params() != null) {
+            Object host = rec.owner().params().get("host_id");
+            if (host == null) host = rec.owner().params().get("hostId");
+            if (host != null && !String.valueOf(host).isBlank()) {
+                return String.valueOf(host).trim();
+            }
+            Object id = rec.owner().params().get("component_id");
+            if (id == null) id = rec.owner().params().get("componentId");
+            if (id != null && !String.valueOf(id).isBlank()) {
+                return String.valueOf(id).trim();
+            }
+        }
         long key = MassBooleanComposition.pack3(planX, planY, planZ);
         var ownership = PatchSemanticIndex.getOwnership(key);
         if (ownership != null) {
@@ -44,17 +60,20 @@ public final class OccupancyWallPresence implements WallPresenceQuery {
                 return ownership.writerId().trim();
             }
         }
-        var rec = occupancy.placeAt(new BlockPos(planX, planY, planZ));
-        if (rec == null || rec.owner() == null || rec.owner().params() == null) return "";
-        Object id = rec.owner().params().get("component_id");
-        if (id == null) id = rec.owner().params().get("componentId");
-        return id == null ? "" : String.valueOf(id).trim();
+        return "";
     }
 
     @Override
     public CellKind kindAt(int planX, int planY, int planZ) {
         if (!MassBooleanComposition.inPackRange3(planX, planY, planZ)) return CellKind.UNKNOWN;
+        // 1) Protected openings beat solid wall claims.
         if (ProtectedVoidIndex.isProtected(planX, planY, planZ)) return CellKind.OPENING;
+
+        // 2) Real PLACE required — stale semantic WALL without PLACE → ABSENT.
+        var rec = occupancy.placeAt(new BlockPos(planX, planY, planZ));
+        if (rec == null || rec.owner() == null) {
+            return CellKind.ABSENT;
+        }
 
         long key = MassBooleanComposition.pack3(planX, planY, planZ);
         var ownership = PatchSemanticIndex.getOwnership(key);
@@ -73,13 +92,9 @@ public final class OccupancyWallPresence implements WallPresenceQuery {
                     || role == ProtectedVoidIndex.SemanticRole.RAILING) {
                 return CellKind.EXTERIOR;
             }
-            // GENERIC / LANDSCAPE / others: do not invent SOLID_WALL from role alone.
+            // GENERIC / LANDSCAPE: fall through to writer-type checks.
         }
 
-        var rec = occupancy.placeAt(new BlockPos(planX, planY, planZ));
-        if (rec == null || rec.owner() == null) {
-            return CellKind.ABSENT;
-        }
         String type = rec.writerType() == null ? "" : rec.writerType().toUpperCase();
         if (type.contains("ROOF")) return CellKind.EXTERIOR;
         if (type.contains("FLOOR") || type.contains("SLAB") || type.contains("FOUNDATION")) {

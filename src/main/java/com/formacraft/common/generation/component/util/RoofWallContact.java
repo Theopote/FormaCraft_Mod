@@ -303,7 +303,9 @@ public final class RoofWallContact {
                     }
 
                     // Horizontal exterior shell only — floor/ceiling adjacency ≠ vertical wall (D1).
-                    if (!domain.contains(lx, ly, lz) || !isHorizontalShell(domain, lx, ly, lz)) {
+                    // Contact direction must be the true outward face (wall → roof), not any air neighbor.
+                    if (!domain.contains(lx, ly, lz)
+                            || !isOutwardHorizontalShell(domain, lx, ly, lz, ndx, ndz)) {
                         continue;
                     }
                     sawShellCandidate = true;
@@ -525,6 +527,18 @@ public final class RoofWallContact {
         if (domain == null || !domain.contains(x, y, z)) return false;
         return !domain.contains(x - 1, y, z) || !domain.contains(x + 1, y, z)
                 || !domain.contains(x, y, z - 1) || !domain.contains(x, y, z + 1);
+    }
+
+    /**
+     * Vertical wall shell whose missing neighbor matches the contact outward normal
+     * (wall → exterior / roof). Prevents interior faces from counting as abutment.
+     */
+    static boolean isOutwardHorizontalShell(
+            MassBooleanComposition.CsgResult domain, int x, int y, int z, int outwardDx, int outwardDz
+    ) {
+        if (!isHorizontalShell(domain, x, y, z)) return false;
+        if (outwardDx == 0 && outwardDz == 0) return false;
+        return !domain.contains(x + outwardDx, y, z + outwardDz);
     }
 
     private static Set<Long> carveKeySet(MassBooleanComposition.CsgResult domain) {

@@ -901,16 +901,15 @@ final class ComponentEmitPass {
                 return patchOccupancy;
             }
         }
-        // Phase 02.4.2.3-D: high/low audit with Slot + occupancy wall presence, then roof-side exec
-        // for any already-committed abutment roofs (deferred path trims pre-commit).
+        // Phase 02.4.2.3-D.1: read-only high/low audit only — wall abutment construction
+        // already ran once in commitWallAbutmentDeferred (no post-hoc second exec path).
         try {
             com.formacraft.common.generation.component.util.RoofHighLowAudit.analyzeReadOnly(
                     components,
                     slotMap,
                     OccupancyWallPresence.from(patchOccupancy));
-            applyLowerRoofToWallExecutions(patchOccupancy, result, components);
         } catch (RuntimeException auditEx) {
-            FormacraftMod.LOGGER.warn("RoofHighLowAudit/Exec failed (non-fatal): {}", auditEx.toString());
+            FormacraftMod.LOGGER.warn("RoofHighLowAudit failed (non-fatal): {}", auditEx.toString());
         }
         // P1-01 / Phase 01.9: publish opening provenance for flat-roof exemptions.
         // Flat set remains for host-coverage clearance; by-owner map isolates multi-building roofs.
@@ -1325,7 +1324,8 @@ final class ComponentEmitPass {
     }
 
     /**
-     * Pre-commit roof-side trim/seal against established high-wall occupancy (D.1 Task2).
+     * Sole lower-roof→wall construction entry (D.1 Final Closure Task1–3).
+     * Propose trim/seal → occupancy simulate → accepted filter → formal commit → then EXECUTED.
      */
     private static boolean commitWallAbutmentDeferred(
             com.formacraft.common.generation.component.util.RoofCompositionPlanner.DeferredCandidate cand,
@@ -1340,123 +1340,181 @@ final class ComponentEmitPass {
                 : com.formacraft.common.generation.component.util.RoofSurfaceRegistry.get(roofId);
         com.formacraft.common.generation.component.util.WallPresenceQuery presence =
                 OccupancyWallPresence.from(patchOccupancy);
+
         List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> hits =
-                new ArrayList<>();
-        if (components != null && surf != null) {
-            for (Component high : components) {
-                if (high == null) continue;
-                String type = high.componentType() == null ? ""
-                        : high.componentType().trim().toUpperCase(Locale.ROOT);
-                if (!(type.contains("MASS") || type.contains("TOWER") || type.contains("BODY"))) {
-                    continue;
-                }
-                String highId = ComponentPlanTypes.paramIdentity(high);
-                if (highId == null || highId.isBlank() || highId.equalsIgnoreCase(roofId)) continue;
-                if (highId.equalsIgnoreCase(surf.hostId())) continue;
-                Vec3i slotAnchor = com.formacraft.common.generation.component.util.RoofCoordinateContract
-                        .slotAnchor(high, slotMap == null ? Map.of() : slotMap);
-                var rel = com.formacraft.common.generation.component.util.RoofHighLowRelation.classify(
-                        surf, high, slotAnchor, null, null, presence);
-                if (rel.suggestsLowerRoofToWall() || rel.wallContact().hasOpeningConflict()
-                        || rel.kind() == com.formacraft.common.generation.component.util
-                        .RoofHighLowRelation.Kind.UNSUPPORTED) {
-                    hits.add(rel);
-                }
-            }
-        }
+                surf == null ? List.of()
+                        : com.formacraft.common.generation.component.util.RoofHighLowAudit
+                        .analyzeRoofAgainstMasses(surf, components, slotMap, presence);
+
+        // Block only on hard aggregate failures — not unrelated distant hosts with no contact.
+        boolean incompleteOrUnsupported = hits.stream().anyMatch(r ->
+                r.kind() == com.formacraft.common.generation.component.util
+                        .RoofHighLowRelation.Kind.UNSUPPORTED
+                        || r.kind() == com.formacraft.common.generation.component.util
+                        .RoofHighLowRelation.Kind.OPENING_CONFLICT
+                        || r.completeness() == com.formacraft.common.generation.component.util
+                        .RoofHighLowRelation.Completeness.BUDGET_EXCEEDED
+                        || r.wallContact().hasOpeningConflict()
+                        || r.wallContact().completeness() == com.formacraft.common.generation
+                        .component.util.RoofWallContact.Completeness.BUDGET_EXCEEDED);
         long execHosts = hits.stream()
                 .filter(com.formacraft.common.generation.component.util.RoofHighLowRelation.Result::suggestsLowerRoofToWall)
                 .map(r -> r.highHostId() == null ? "" : r.highHostId().toLowerCase(Locale.ROOT))
                 .filter(h -> !h.isBlank())
                 .distinct()
                 .count();
-        boolean openingBlock = hits.stream().anyMatch(r ->
-                r.kind() == com.formacraft.common.generation.component.util
-                        .RoofHighLowRelation.Kind.OPENING_CONFLICT
-                        || r.wallContact().hasOpeningConflict());
-        List<BlockPatch> patches = new ArrayList<>(cand.shiftedPatches());
-        if (openingBlock || execHosts > 1) {
+
+        if (incompleteOrUnsupported || execHosts > 1) {
             FormacraftMod.LOGGER.info(
-                    "LowerRoofToWall pre-commit skip roof={} opening={} hosts={}",
-                    roofId, openingBlock, execHosts);
-            // Still commit raw deferred — do not invent partial trim across hosts.
+                    "LowerRoofToWall sole-path block roof={} incomplete={} hosts={}",
+                    roofId, incompleteOrUnsupported, execHosts);
+            com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.recordProduction(
+                    com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.Result
+                            .unsupported(roofId,
+                                    incompleteOrUnsupported
+                                            ? "aggregate_incomplete_or_unsupported"
+                                            : "multi_host=" + execHosts));
+            // Commit raw candidate without claiming EXECUTED / without inventing partial trim.
             return commitDeferredCandidate(cand, patchOccupancy, result);
         }
-        if (execHosts == 1) {
-            var rel = hits.stream()
-                    .filter(com.formacraft.common.generation.component.util.RoofHighLowRelation.Result::suggestsLowerRoofToWall)
-                    .findFirst()
-                    .orElse(null);
-            if (rel != null) {
-                var exec = com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
-                        .execute(roofId, patches, rel.wallContact(), rel);
-                FormacraftMod.LOGGER.info(
-                        "LowerRoofToWall pre-commit roof={} outcome={} trimmed={} sealed={}",
-                        roofId, exec.outcome(), exec.trimmed(), exec.sealed());
-                com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
-                        .recordProduction(exec);
-                if (exec.outcome() == com.formacraft.common.generation.component.util
-                        .LowerRoofToWallExecutor.Outcome.EXECUTED) {
-                    patches = new ArrayList<>(exec.patches());
-                    var refreshed = com.formacraft.common.generation.component.util.RoofSurfaceQuery
-                            .fromEmittedPatches(
-                                    cand.component(),
-                                    patches,
-                                    surf == null ? Set.of() : surf.intendedFootprint(),
-                                    surf == null ? Set.of() : surf.openingProjection(),
-                                    surf == null ? 0 : surf.attachmentY(),
-                                    cand.roofRoleCells() == null ? Set.of() : cand.roofRoleCells());
-                    com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(refreshed);
-                    cand = new com.formacraft.common.generation.component.util.RoofCompositionPlanner
-                            .DeferredCandidate(
-                            cand.component(),
-                            patches,
-                            cand.roofRoleCells(),
-                            cand.flightOffset(),
-                            cand.connectorAccess(),
-                            refreshed);
+
+        if (execHosts != 1) {
+            // Intent requested abutment but no executable host — diagnose, commit raw, no EXECUTED.
+            com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.recordProduction(
+                    com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.Result
+                            .independent(roofId, "no_executable_wall_host"));
+            return commitDeferredCandidate(cand, patchOccupancy, result);
+        }
+
+        var rel = hits.stream()
+                .filter(com.formacraft.common.generation.component.util.RoofHighLowRelation.Result::suggestsLowerRoofToWall)
+                .findFirst()
+                .orElse(null);
+        if (rel == null) {
+            return commitDeferredCandidate(cand, patchOccupancy, result);
+        }
+
+        List<BlockPatch> proposedRaw = new ArrayList<>(cand.shiftedPatches());
+        var proposed = com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
+                .execute(roofId, proposedRaw, rel.wallContact(), rel);
+        FormacraftMod.LOGGER.info(
+                "LowerRoofToWall propose roof={} outcome={} trimmed={} sealed={} detail={}",
+                roofId, proposed.outcome(), proposed.trimmed(), proposed.sealed(), proposed.detail());
+
+        if (proposed.outcome() != com.formacraft.common.generation.component.util
+                .LowerRoofToWallExecutor.Outcome.EXECUTED) {
+            com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
+                    .recordProduction(proposed);
+            return commitDeferredCandidate(cand, patchOccupancy, result);
+        }
+
+        // Occupancy simulate → accept filter → formal commit. EXECUTED only after accept.
+        var conflict = patchOccupancy.validate(
+                cand.component(), proposed.patches(), cand.connectorAccess(), cand.flightOffset());
+        if (conflict.isPresent()) {
+            FormacraftMod.LOGGER.warn(
+                    "LowerRoofToWall occupancy reject roof={} at {}",
+                    roofId, conflict.get().position().toShortString());
+            com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.recordProduction(
+                    com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.Result
+                            .rejected(roofId, "occupancy_reject"));
+            return commitDeferredCandidate(cand, patchOccupancy, result);
+        }
+
+        // Commit proposed into formal occupancy, then accept-filter soft-omits.
+        patchOccupancy.commit(
+                cand.component(), proposed.patches(), cand.connectorAccess(), cand.flightOffset());
+        List<BlockPatch> accepted = filterAcceptedPatches(
+                proposed.patches(), cand.component(), patchOccupancy);
+        if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
+            String writerId = ComponentPlanTypes.paramIdentity(cand.component());
+            String hostParam = ComponentPlanTypes.getParamString(cand.component().params(), "host_id");
+            String writerHost = (hostParam == null || hostParam.isBlank()) ? writerId : hostParam;
+            var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                    .parseSemanticRole("ROOF");
+            Set<Long> acceptedKeys = new HashSet<>();
+            for (BlockPatch p : accepted) {
+                if (p == null) continue;
+                if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                        .inPackRange3(p.dx(), p.dy(), p.dz())) continue;
+                var op = com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                        .parseWriteOp(p.action());
+                com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                        p.dx(), p.dy(), p.dz(), writerId, writerHost, batchRole, op);
+                if (BlockPatch.PLACE.equals(p.action())) {
+                    acceptedKeys.add(com.formacraft.common.generation.component.util
+                            .MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()));
                 }
             }
+            // Clear ownership for trimmed PLACE cells that did not survive accept.
+            for (BlockPatch old : proposedRaw) {
+                if (old == null || !BlockPatch.PLACE.equals(old.action())) continue;
+                if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                        .inPackRange3(old.dx(), old.dy(), old.dz())) continue;
+                long key = com.formacraft.common.generation.component.util.MassBooleanComposition
+                        .pack3(old.dx(), old.dy(), old.dz());
+                if (!acceptedKeys.contains(key)) {
+                    com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                            old.dx(), old.dy(), old.dz(), writerId, writerHost, batchRole,
+                            com.formacraft.common.generation.component.util.ProtectedVoidIndex
+                                    .WriteOp.REMOVE);
+                }
+            }
+            com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
         }
-        return commitDeferredCandidate(cand, patchOccupancy, result);
+
+        var refreshed = com.formacraft.common.generation.component.util.RoofSurfaceQuery
+                .fromEmittedPatches(
+                        cand.component(),
+                        accepted,
+                        surf == null ? Set.of() : surf.intendedFootprint(),
+                        surf == null ? Set.of() : surf.openingProjection(),
+                        surf == null ? 0 : surf.attachmentY(),
+                        cand.roofRoleCells() == null ? Set.of() : cand.roofRoleCells());
+        com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(refreshed);
+
+        int trimmedAccepted = countMissingPlaces(proposedRaw, accepted);
+        int sealedAccepted = Math.max(0, countPlaces(accepted) - (countPlaces(proposedRaw) - trimmedAccepted));
+        com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.recordProduction(
+                com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.Result
+                        .executedAccepted(
+                                roofId,
+                                rel.wallContact().wallOwnerId(),
+                                accepted,
+                                Math.max(proposed.trimmed(), trimmedAccepted),
+                                Math.max(0, Math.min(proposed.sealed(), sealedAccepted)),
+                                proposed.detail()));
+        result.addAll(accepted);
+        return true;
     }
 
-    /** True when the roof writer authored wall_abutment / stepped_attachment intent. */
-    private static boolean hasWallAbutmentIntent(
-            com.formacraft.common.generation.component.util.RoofSurfaceQuery.Surface surf,
-            String roofId,
-            List<BlockPatch> result
-    ) {
-        // Prefer component params via semantic ownership → scan result writers is insufficient.
-        // Surface registry does not store intent; look up deferred/live component ids in result
-        // ownership host. Fall back: check any ROOF component id match via PatchSemanticIndex
-        // is unavailable for intent — read from RoofSurfaceRegistry host and scan is weak.
-        // Intent is stored on Component at emit; recover from occupancy owner params if present.
-        for (BlockPatch p : result == null ? List.<BlockPatch>of() : result) {
-            if (p == null) continue;
+    private static int countPlaces(List<BlockPatch> patches) {
+        int n = 0;
+        for (BlockPatch p : patches == null ? List.<BlockPatch>of() : patches) {
+            if (p != null && BlockPatch.PLACE.equals(p.action())) n++;
+        }
+        return n;
+    }
+
+    private static int countMissingPlaces(List<BlockPatch> before, List<BlockPatch> after) {
+        Set<Long> afterKeys = new HashSet<>();
+        for (BlockPatch p : after == null ? List.<BlockPatch>of() : after) {
+            if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
             if (!com.formacraft.common.generation.component.util.MassBooleanComposition
                     .inPackRange3(p.dx(), p.dy(), p.dz())) continue;
-            var own = com.formacraft.common.generation.component.util.PatchSemanticIndex
-                    .getOwnership(com.formacraft.common.generation.component.util.MassBooleanComposition
-                            .pack3(p.dx(), p.dy(), p.dz()));
-            if (own == null || own.writerId() == null || !own.writerId().equalsIgnoreCase(roofId)) {
-                continue;
-            }
-            // Ownership alone isn't enough — check ThreadLocal intent map if published.
-            break;
+            afterKeys.add(com.formacraft.common.generation.component.util.MassBooleanComposition
+                    .pack3(p.dx(), p.dy(), p.dz()));
         }
-        String intent = WALL_ABUTMENT_INTENT.get().get(roofId == null ? "" : roofId.trim().toLowerCase());
-        if (intent == null && surf != null) {
-            intent = WALL_ABUTMENT_INTENT.get().get(surf.roofId().toLowerCase());
+        int missing = 0;
+        for (BlockPatch p : before == null ? List.<BlockPatch>of() : before) {
+            if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
+            if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                    .inPackRange3(p.dx(), p.dy(), p.dz())) continue;
+            long key = com.formacraft.common.generation.component.util.MassBooleanComposition
+                    .pack3(p.dx(), p.dy(), p.dz());
+            if (!afterKeys.contains(key)) missing++;
         }
-        if (intent == null) return false;
-        var parsed = com.formacraft.common.generation.component.util.RoofJunctionIntent
-                .parseTokenStrict(intent);
-        if (parsed.invalid()) return false;
-        return parsed.intent() == com.formacraft.common.generation.component.util
-                .RoofJunctionIntent.WALL_ABUTMENT
-                || parsed.intent() == com.formacraft.common.generation.component.util
-                .RoofJunctionIntent.STEPPED_ATTACHMENT;
+        return missing;
     }
 
     /** Compile-scoped roofId → junction intent (populated during emit). */
@@ -1473,214 +1531,6 @@ final class ComponentEmitPass {
                 "roof_junction_intent", "junction_intent", "roofJunctionIntent");
         if (raw == null || raw.isBlank()) return;
         WALL_ABUTMENT_INTENT.get().put(roofId.trim().toLowerCase(), raw.trim().toLowerCase());
-    }
-
-    /**
-     * First-batch lower-roof→wall execution: trim penetrating roof cells + exterior seal.
-     * Aggregates by lowRoofId (D.1 Task4); ownership-strict (Task3); accepted-output only (Task6).
-     */
-    private static void applyLowerRoofToWallExecutions(
-            PatchOccupancyIndex patchOccupancy,
-            List<BlockPatch> result,
-            List<Component> components
-    ) {
-        if (result == null || patchOccupancy == null) return;
-        var relations = com.formacraft.common.generation.component.util.RoofHighLowRelation.lastResults();
-        if (relations.isEmpty()) return;
-
-        Map<String, List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result>>
-                byRoof = new LinkedHashMap<>();
-        for (var rel : relations) {
-            if (rel == null || rel.lowRoofId() == null || rel.lowRoofId().isBlank()) continue;
-            byRoof.computeIfAbsent(rel.lowRoofId().trim().toLowerCase(), k -> new ArrayList<>()).add(rel);
-        }
-
-        for (var entry : byRoof.entrySet()) {
-            String roofKey = entry.getKey();
-            List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> group =
-                    entry.getValue();
-            // Aggregate gate: any UNSUPPORTED / opening / incomplete → no partial exec (D.1 Task4).
-            boolean blocked = false;
-            for (var r : group) {
-                if (r.kind() == com.formacraft.common.generation.component.util
-                        .RoofHighLowRelation.Kind.UNSUPPORTED
-                        || r.kind() == com.formacraft.common.generation.component.util
-                        .RoofHighLowRelation.Kind.OPENING_CONFLICT
-                        || r.completeness() == com.formacraft.common.generation.component.util
-                        .RoofHighLowRelation.Completeness.BUDGET_EXCEEDED
-                        || r.wallContact().hasOpeningConflict()
-                        || r.wallContact().completeness() == com.formacraft.common.generation
-                        .component.util.RoofWallContact.Completeness.BUDGET_EXCEEDED) {
-                    blocked = true;
-                    break;
-                }
-            }
-            if (blocked) {
-                FormacraftMod.LOGGER.info(
-                        "LowerRoofToWallExecutor: roof={} skipped aggregate_block", roofKey);
-                continue;
-            }
-            List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> execable =
-                    new ArrayList<>();
-            for (var r : group) {
-                if (r.suggestsLowerRoofToWall()) execable.add(r);
-            }
-            long hosts = execable.stream()
-                    .map(com.formacraft.common.generation.component.util.RoofHighLowRelation.Result::highHostId)
-                    .filter(h -> h != null && !h.isBlank())
-                    .map(h -> h.toLowerCase(Locale.ROOT))
-                    .distinct()
-                    .count();
-            if (hosts != 1 || execable.isEmpty()) {
-                if (hosts > 1) {
-                    FormacraftMod.LOGGER.info(
-                            "LowerRoofToWallExecutor: roof={} skipped multi_host={}", roofKey, hosts);
-                }
-                continue;
-            }
-            var rel = execable.getFirst();
-            String roofId = rel.lowRoofId();
-            var surf = com.formacraft.common.generation.component.util.RoofSurfaceRegistry.get(roofId);
-            if (!hasWallAbutmentIntent(surf, roofId, result)) continue;
-
-            // Strict ownership only — never infer writer from surface occupancy (D.1 Task3 / P0-03).
-            List<BlockPatch> owned = new ArrayList<>();
-            List<Integer> ownedIdx = new ArrayList<>();
-            for (int i = 0; i < result.size(); i++) {
-                BlockPatch p = result.get(i);
-                if (p == null) continue;
-                if (!com.formacraft.common.generation.component.util.MassBooleanComposition
-                        .inPackRange3(p.dx(), p.dy(), p.dz())) {
-                    continue;
-                }
-                long key = com.formacraft.common.generation.component.util.MassBooleanComposition
-                        .pack3(p.dx(), p.dy(), p.dz());
-                var own = com.formacraft.common.generation.component.util.PatchSemanticIndex
-                        .getOwnership(key);
-                if (own != null && own.writerId() != null
-                        && own.writerId().equalsIgnoreCase(roofId)) {
-                    owned.add(p);
-                    ownedIdx.add(i);
-                }
-            }
-            if (owned.isEmpty()) continue;
-
-            var exec = com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
-                    .execute(roofId, owned, rel.wallContact(), rel);
-            FormacraftMod.LOGGER.info(
-                    "LowerRoofToWallExecutor: roof={} outcome={} trimmed={} sealed={} detail={}",
-                    roofId, exec.outcome(), exec.trimmed(), exec.sealed(), exec.detail());
-            com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
-                    .recordProduction(exec);
-            if (exec.outcome() != com.formacraft.common.generation.component.util
-                    .LowerRoofToWallExecutor.Outcome.EXECUTED) {
-                continue;
-            }
-
-            Component writer = findRoofWriter(components, roofId);
-            if (writer == null) {
-                FormacraftMod.LOGGER.warn(
-                        "LowerRoofToWallExecutor: missing real roof writer id={}", roofId);
-                continue;
-            }
-            patchOccupancy.beginBatch();
-            Set<BlockPos> nextKeys = new HashSet<>();
-            for (BlockPatch p : exec.patches()) {
-                if (p != null) nextKeys.add(new BlockPos(p.dx(), p.dy(), p.dz()));
-            }
-            List<BlockPatch> delta = new ArrayList<>();
-            for (BlockPatch old : owned) {
-                if (old == null || !BlockPatch.PLACE.equals(old.action())) continue;
-                BlockPos pos = new BlockPos(old.dx(), old.dy(), old.dz());
-                if (!nextKeys.contains(pos)) {
-                    delta.add(new BlockPatch(BlockPatch.REMOVE, old.dx(), old.dy(), old.dz(),
-                            old.targetBlock()));
-                }
-            }
-            delta.addAll(exec.patches());
-            var conflict = patchOccupancy.validateInBatch(writer, delta, Set.of(), BlockPos.ORIGIN);
-            if (conflict.isPresent()) {
-                patchOccupancy.abandonBatch();
-                FormacraftMod.LOGGER.warn(
-                        "LowerRoofToWallExecutor: occupancy reject roof={} at {}",
-                        roofId, conflict.get().position().toShortString());
-                continue;
-            }
-            // Capture accepted PLACE from batch simulation before commit (soft-omit safe).
-            List<BlockPatch> accepted = filterAcceptedAgainstOccupancy(
-                    exec.patches(), patchOccupancy, roofId, true);
-            patchOccupancy.commitBatch();
-            syncRoofOwnershipAfterExec(roofId, rel, owned, accepted);
-
-            for (int i = ownedIdx.size() - 1; i >= 0; i--) {
-                result.remove((int) ownedIdx.get(i));
-            }
-            result.addAll(accepted);
-        }
-    }
-
-    private static Component findRoofWriter(List<Component> components, String roofId) {
-        if (components == null || roofId == null || roofId.isBlank()) return null;
-        for (Component c : components) {
-            if (c == null) continue;
-            String id = ComponentPlanTypes.paramIdentity(c);
-            if (roofId.equalsIgnoreCase(id)) return c;
-        }
-        return null;
-    }
-
-    private static List<BlockPatch> filterAcceptedAgainstOccupancy(
-            List<BlockPatch> proposed,
-            PatchOccupancyIndex occupancy,
-            String roofId,
-            boolean preferBatch
-    ) {
-        List<BlockPatch> out = new ArrayList<>();
-        if (proposed == null) return out;
-        for (BlockPatch p : proposed) {
-            if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
-            BlockPos pos = new BlockPos(p.dx(), p.dy(), p.dz());
-            var rec = preferBatch ? occupancy.effectivePlaceAt(pos) : occupancy.placeAt(pos);
-            if (rec == null || rec.owner() == null) continue;
-            String id = ComponentPlanTypes.paramIdentity(rec.owner());
-            if (roofId.equalsIgnoreCase(id)) out.add(p);
-        }
-        return out;
-    }
-
-    private static void syncRoofOwnershipAfterExec(
-            String roofId,
-            com.formacraft.common.generation.component.util.RoofHighLowRelation.Result rel,
-            List<BlockPatch> previousOwned,
-            List<BlockPatch> accepted
-    ) {
-        String host = rel == null || rel.wallContact() == null ? "" : rel.wallContact().roofHostId();
-        Set<Long> next = new HashSet<>();
-        for (BlockPatch p : accepted == null ? List.<BlockPatch>of() : accepted) {
-            if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
-            if (!com.formacraft.common.generation.component.util.MassBooleanComposition
-                    .inPackRange3(p.dx(), p.dy(), p.dz())) continue;
-            long key = com.formacraft.common.generation.component.util.MassBooleanComposition
-                    .pack3(p.dx(), p.dy(), p.dz());
-            next.add(key);
-            com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
-                    key, roofId, host,
-                    com.formacraft.common.generation.component.util.ProtectedVoidIndex.SemanticRole.GENERIC,
-                    com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.PLACE);
-        }
-        for (BlockPatch old : previousOwned == null ? List.<BlockPatch>of() : previousOwned) {
-            if (old == null || !BlockPatch.PLACE.equals(old.action())) continue;
-            if (!com.formacraft.common.generation.component.util.MassBooleanComposition
-                    .inPackRange3(old.dx(), old.dy(), old.dz())) continue;
-            long key = com.formacraft.common.generation.component.util.MassBooleanComposition
-                    .pack3(old.dx(), old.dy(), old.dz());
-            if (!next.contains(key)) {
-                com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
-                        key, roofId, host,
-                        com.formacraft.common.generation.component.util.ProtectedVoidIndex.SemanticRole.GENERIC,
-                        com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.REMOVE);
-            }
-        }
     }
 
     /** Register only per-edge seam/trim/voxel cells — never the whole composed batch. */
@@ -1760,7 +1610,10 @@ final class ComponentEmitPass {
         }
     }
 
-    /** Keep PLACE patches that survived soft-omit (still owned in occupancy after commit). */
+    /**
+     * Keep patches that survived soft-omit: final coords + PLACE/REMOVE + writer + BlockState.
+     * Soft-omitted PLACE must not enter result / registry / production EXECUTED counts.
+     */
     private static List<BlockPatch> filterAcceptedPatches(
             List<BlockPatch> patches,
             Component writer,
@@ -1775,15 +1628,27 @@ final class ComponentEmitPass {
                 out.add(p);
                 continue;
             }
-            // Prefer batch simulation when active so A2 can gate before commitBatch.
             var rec = patchOccupancy.effectivePlaceAt(new BlockPos(p.dx(), p.dy(), p.dz()));
             if (rec == null || rec.owner() == null) continue; // soft-omitted / never placed
             String ownerId = ComponentPlanTypes.paramIdentity(rec.owner());
-            if (writerId.equals(ownerId)) {
-                out.add(p);
+            if (!writerId.equals(ownerId)) continue;
+            // Same-material ownership replace may keep prior BlockState string; require match
+            // when occupancy still holds a concrete target for this writer.
+            if (rec.targetBlock() != null && p.targetBlock() != null
+                    && !rec.targetBlock().equals(p.targetBlock())
+                    && !canonicalBlockEquals(rec.targetBlock(), p.targetBlock())) {
+                continue;
             }
+            out.add(p);
         }
         return out;
+    }
+
+    private static boolean canonicalBlockEquals(String a, String b) {
+        if (a == null || b == null) return false;
+        String ca = a.contains("[") ? a.substring(0, a.indexOf('[')) : a;
+        String cb = b.contains("[") ? b.substring(0, b.indexOf('[')) : b;
+        return ca.equalsIgnoreCase(cb);
     }
 
     private static String matchWriterId(String raw, Set<String> known) {
@@ -1886,13 +1751,16 @@ final class ComponentEmitPass {
         }
         patchOccupancy.commit(cand.component(), cand.shiftedPatches(),
                 cand.connectorAccess(), cand.flightOffset());
+        // Accepted-output authority: soft-omit PLACE must not appear in result / semantics.
+        List<BlockPatch> accepted = filterAcceptedPatches(
+                cand.shiftedPatches(), cand.component(), patchOccupancy);
         if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
             String writerId = ComponentPlanTypes.paramIdentity(cand.component());
             String hostParam = ComponentPlanTypes.getParamString(cand.component().params(), "host_id");
             String writerHost = (hostParam == null || hostParam.isBlank()) ? writerId : hostParam;
             var batchRole = com.formacraft.common.generation.component.util.ProtectedVoidIndex
                     .parseSemanticRole("ROOF");
-            for (BlockPatch p : cand.shiftedPatches()) {
+            for (BlockPatch p : accepted) {
                 if (p == null) continue;
                 if (!com.formacraft.common.generation.component.util.MassBooleanComposition
                         .inPackRange3(p.dx(), p.dy(), p.dz())) {
@@ -1905,7 +1773,7 @@ final class ComponentEmitPass {
             }
             com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
         }
-        result.addAll(cand.shiftedPatches());
+        result.addAll(accepted);
         return true;
     }
 

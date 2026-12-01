@@ -46,7 +46,7 @@ class RoofLowerToWall02423D1GateTest {
 
     @Test
     void dg01_penetratingRoofTrimmed_executorAndProductionOutcome() {
-        // Unit evidence: overlapping surface must trim with ACTUAL_WALL + penetrating cells.
+        // Helper: overlapping surface must trim with ACTUAL_WALL + penetrating cells.
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", 0, 0, 8, 6, 8);
             BuildingGeometryContext.getOrResolve(high);
@@ -69,7 +69,9 @@ class RoofLowerToWall02423D1GateTest {
             assertTrue(out.trimmed() > 0, "trimmed=" + out.trimmed());
         }
 
-        // Production path: wall_abutment deferred roof must record a production outcome.
+        // Production sole path: wall_abutment compiles once; EXECUTED only after accept.
+        // Gable emit typically abuts without shell-invading voxels (pen=0 → already_flush).
+        // Non-zero production trim is covered when candidate voxels invade (helper above / DW06).
         Component main = mass("main", 0, 0, 10, 8, 10);
         Component wing = mass("wing", 10, 2, 6, 5, 5);
         Component mainRoof = roof("mainR", "main", 0, 9, 0, 10, 8, Map.of(
@@ -77,19 +79,22 @@ class RoofLowerToWall02423D1GateTest {
                 "roof_junction_intent", "independent", "eave_overhang", 0));
         Component wingRoof = roof("wingR", "wing", 10, 4, 2, 6, 5, Map.of(
                 "roof_type", "gable", "ridge_axis", "z",
-                "roof_junction_intent", "wall_abutment", "eave_overhang", 0));
+                "roof_junction_intent", "wall_abutment",
+                "eave_overhang", 2));
         List<BlockPatch> compiled = ComponentPlanCompiler.compile(
                 planOf(main, wing, mainRoof, wingRoof), BlockPos.ORIGIN, null, null, false);
         assertFalse(compiled.isEmpty());
         var prod = LowerRoofToWallExecutor.lastProductionOutcomes().stream()
                 .filter(r -> "wingR".equalsIgnoreCase(r.roofId()))
                 .toList();
-        assertFalse(prod.isEmpty(), "production must record wall-abutment outcome for wingR");
-        assertTrue(prod.stream().anyMatch(r ->
-                        r.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED
-                                || r.outcome() == LowerRoofToWallExecutor.Outcome.UNSUPPORTED
-                                || r.outcome() == LowerRoofToWallExecutor.Outcome.INDEPENDENT),
-                () -> "unexpected outcomes=" + prod);
+        assertEquals(1, prod.size(), () -> "sole path must record exactly one outcome: " + prod);
+        var once = prod.getFirst();
+        assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, once.outcome(),
+                () -> "production must EXECUTED after accept, got " + once);
+        assertFalse(once.wallOwnerId().isBlank(), "production EXECUTED must bind a wall host");
+        assertTrue(once.trimmed() >= 0);
+        assertTrue("already_flush".equals(once.detail()) || once.trimmed() > 0,
+                () -> "flush no-op or real trim, got " + once);
     }
 
     @Test
@@ -209,55 +214,57 @@ class RoofLowerToWall02423D1GateTest {
             RoofSurfaceQuery.Surface low = gableSurface("r", "a",
                     rect(-2 + 3, -3 - 2, 4, 4), 3 + 1, true);
             var ev = RoofWallContact.extract(low, high, slot, walls);
-            assertTrue(ev.allowsRoofSideExecution() || ev.hasActualContact()
-                            || ev.contactClass() == RoofWallContact.ContactClass.ACTUAL_WALL
-                            || !ev.contactCells3d().isEmpty(),
-                    () -> "slot/negative must classify contact: " + ev);
-            if (ev.allowsRoofSideExecution()) {
-                var rel = RoofHighLowRelation.classify(low, high, slot, null, null, walls);
-                List<BlockPatch> patches = new ArrayList<>();
-                for (long xz : low.occupiedYsByXz().keySet()) {
-                    int x = MassBooleanComposition.unpackX(xz);
-                    int z = MassBooleanComposition.unpackZ(xz);
-                    for (int y : low.occupiedYsAt(xz)) {
-                        patches.add(new BlockPatch(BlockPatch.PLACE, x, y, z, "minecraft:oak_stairs"));
-                    }
+            assertTrue(ev.allowsRoofSideExecution(),
+                    () -> "slot/negative must authorize roof-side exec: " + ev);
+            var rel = RoofHighLowRelation.classify(low, high, slot, null, null, walls);
+            List<BlockPatch> patches = new ArrayList<>();
+            for (long xz : low.occupiedYsByXz().keySet()) {
+                int x = MassBooleanComposition.unpackX(xz);
+                int z = MassBooleanComposition.unpackZ(xz);
+                for (int y : low.occupiedYsAt(xz)) {
+                    patches.add(new BlockPatch(BlockPatch.PLACE, x, y, z, "minecraft:oak_stairs"));
                 }
-                var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
-                assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome(), out.detail());
             }
+            var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+            assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome(), out.detail());
         }
     }
 
     @Test
     void dg06_twoHighWallsOverallUnsupportedNoPartialExec() {
-        Component a = mass("wallA", 0, 0, 6, 6, 8);
-        Component b = mass("wallB", 14, 0, 6, 6, 8);
-        Component mid = roof("midR", "wallA", 5, 3, 1, 10, 4, Map.of(
+        // Connector roof host is neither wall — both wallA and wallB are candidate high hosts.
+        Component a = mass("wallA", 0, 0, 6, 8, 8);
+        Component b = mass("wallB", 14, 0, 6, 8, 8);
+        Component midBody = mass("midBody", 6, 2, 8, 4, 4);
+        Component mid = roof("midR", "midBody", 6, 3, 2, 8, 4, Map.of(
                 "roof_type", "gable", "ridge_axis", "x",
-                "roof_junction_intent", "wall_abutment", "eave_overhang", 0));
+                "roof_junction_intent", "wall_abutment", "eave_overhang", 1));
         List<BlockPatch> patches = ComponentPlanCompiler.compile(
-                planOf(a, b, mid), BlockPos.ORIGIN, null, null, false);
+                planOf(a, b, midBody, mid), BlockPos.ORIGIN, null, null, false);
         assertFalse(patches.isEmpty());
         var rels = RoofHighLowRelation.lastResults().stream()
                 .filter(r -> "midR".equalsIgnoreCase(r.lowRoofId()))
                 .toList();
-        boolean unsupported = rels.stream()
-                .anyMatch(r -> r.kind() == RoofHighLowRelation.Kind.UNSUPPORTED);
         long execHosts = rels.stream()
                 .filter(RoofHighLowRelation.Result::suggestsLowerRoofToWall)
                 .map(r -> r.highHostId() == null ? "" : r.highHostId().toLowerCase())
                 .filter(h -> !h.isBlank())
                 .distinct()
                 .count();
-        assertTrue(unsupported || execHosts <= 1,
-                "multi-host must UNSUPPORTED or single host; hosts=" + execHosts);
-        for (var r : LowerRoofToWallExecutor.lastProductionOutcomes()) {
-            if (!"midR".equalsIgnoreCase(r.roofId())) continue;
-            assertTrue(r.outcome() != LowerRoofToWallExecutor.Outcome.EXECUTED
-                            || r.trimmed() == 0,
-                    "multi-host must not partially trim: " + r);
-        }
+        boolean multiHostUnsupported = rels.stream().anyMatch(r ->
+                r.kind() == RoofHighLowRelation.Kind.UNSUPPORTED
+                        && r.notes().stream().anyMatch(n -> n.contains("multiple_wall_hosts")));
+        assertTrue(execHosts >= 2 || multiHostUnsupported,
+                () -> "must form two wall hosts or multi_host UNSUPPORTED; hosts="
+                        + execHosts + " rels=" + rels);
+        var prod = LowerRoofToWallExecutor.lastProductionOutcomes().stream()
+                .filter(r -> "midR".equalsIgnoreCase(r.roofId()))
+                .toList();
+        assertEquals(1, prod.size(), () -> "sole path one outcome: " + prod);
+        assertEquals(LowerRoofToWallExecutor.Outcome.UNSUPPORTED, prod.getFirst().outcome(),
+                () -> "multi-host must production-UNSUPPORTED: " + prod);
+        assertEquals(0, prod.getFirst().trimmed(), "zero construction change");
+        assertEquals(0, prod.getFirst().sealed(), "zero construction change");
     }
 
     @Test
@@ -364,6 +371,45 @@ class RoofLowerToWall02423D1GateTest {
                         && r.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED
                         && (r.trimmed() > 0 || r.sealed() > 0));
         assertFalse(trimmed, "independent intent must not production-trim");
+    }
+
+    @Test
+    void dg13_flushAbutmentProductionExecutedOnceNoTrim() {
+        Component main = mass("main", 0, 0, 10, 8, 10);
+        Component wing = mass("wing", 10, 2, 6, 5, 5);
+        Component mainRoof = roof("mainR", "main", 0, 9, 0, 10, 8, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "independent", "eave_overhang", 0));
+        Component wingRoof = roof("wingR", "wing", 10, 4, 2, 6, 5, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "wall_abutment", "eave_overhang", 0));
+        List<BlockPatch> compiled = ComponentPlanCompiler.compile(
+                planOf(main, wing, mainRoof, wingRoof), BlockPos.ORIGIN, null, null, false);
+        assertFalse(compiled.isEmpty());
+        var prod = LowerRoofToWallExecutor.lastProductionOutcomes().stream()
+                .filter(r -> "wingR".equalsIgnoreCase(r.roofId()))
+                .toList();
+        assertEquals(1, prod.size(), () -> "sole path: " + prod);
+        assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, prod.getFirst().outcome(),
+                () -> String.valueOf(prod));
+        assertEquals(0, prod.getFirst().trimmed(), "flush abutment is legal no-op trim");
+    }
+
+    @Test
+    void dg14_staleSemanticWallWithoutPlaceIsAbsent() {
+        try (var sem = com.formacraft.common.generation.component.util.PatchSemanticIndex.open()) {
+            PatchOccupancyIndex occ = new PatchOccupancyIndex();
+            // Plant stale WALL ownership with no PLACE in occupancy.
+            com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                    3, 4, 5, "ghostWall", "main",
+                    ProtectedVoidIndex.SemanticRole.WALL,
+                    com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.PLACE);
+            WallPresenceQuery q = OccupancyWallPresence.from(occ);
+            assertEquals(WallPresenceQuery.CellKind.ABSENT, q.kindAt(3, 4, 5),
+                    "stale semantic without PLACE must not authorize SOLID_WALL");
+            assertEquals("", q.ownerIdAt(3, 4, 5));
+            assertFalse(q.belongsToHost(3, 4, 5, "main"));
+        }
     }
 
     private static String fingerprint(List<BlockPatch> patches) {

@@ -78,10 +78,11 @@ class RoofLowerToWall02423DSampleTest {
 
     private static SampleEvidence runGableWingSample() {
         try (var geo = BuildingGeometryContext.open()) {
+            // Overlapping low roof (x starts inside main) — production trim evidence.
             Component main = mass("main", 0, 0, 12, 10, 10);
             BuildingGeometryContext.getOrResolve(main);
             WallPresenceQuery walls = new DomainShellWallPresence(main, null);
-            RoofSurfaceQuery.Surface low = gableSurface("wingR", "wing", rect(12, 3, 8, 5), 4, true);
+            RoofSurfaceQuery.Surface low = gableSurface("wingR", "wing", rect(10, 3, 8, 5), 4, true);
             var contact = RoofWallContact.extract(low, main, null, walls);
             var rel = RoofHighLowRelation.classify(low, main, null, null, null, walls);
             List<BlockPatch> before = patchesFromSurface(low, "minecraft:oak_stairs");
@@ -92,7 +93,7 @@ class RoofLowerToWall02423DSampleTest {
                     "roof_type", "gable",
                     "ridge_axis", "z",
                     "roof_junction_intent", "wall_abutment",
-                    "eave_overhang", 0));
+                    "eave_overhang", 2));
             Component mainRoof = roof("mainR", "main", 0, 9, 0, 12, 10, Map.of(
                     "roof_type", "gable",
                     "ridge_axis", "z",
@@ -256,6 +257,7 @@ class RoofLowerToWall02423DSampleTest {
                     .append(" detail=`").append(detail).append("`\n");
             sb.append("- production_outcomes: `")
                     .append(productionSummary.isBlank() ? "none" : productionSummary).append("`\n");
+            sb.append("- sole_execution_path: `commitWallAbutmentDeferred` (no post-hoc apply)\n");
             sb.append("- roof patches before→after helper executor: ")
                     .append(patchesBefore).append("→").append(patchesAfter).append("\n");
             sb.append("- full compile patch count: ").append(compilePatches).append("\n");

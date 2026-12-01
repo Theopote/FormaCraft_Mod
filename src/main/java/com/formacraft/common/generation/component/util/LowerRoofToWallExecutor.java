@@ -14,9 +14,12 @@ import java.util.Set;
  * First-batch lower-roof → high-wall execution (Phase 02.4.2.3-D / D.1).
  * <p>
  * Only mutates the low roof writer's own candidate patches: trim penetrating cells,
- * place exterior seal in <em>missing</em> wall-adjacent exterior cells. Never modifies
- * high wall / openings. Kind alone does not grant writes — requires
+ * place exterior seal in missing design-abutment cells. Never modifies high wall / openings.
+ * Kind alone does not grant writes — requires
  * {@link RoofWallContact.Evidence#allowsRoofSideExecution()}.
+ * <p>
+ * {@link Outcome#EXECUTED} from {@link #execute} means a <em>proposed</em> candidate only.
+ * Production must record EXECUTED only after occupancy accept + formal commit.
  * Classification: GEOMETRY / HARD_CONSTRAINT.
  */
 public final class LowerRoofToWallExecutor {
@@ -24,7 +27,7 @@ public final class LowerRoofToWallExecutor {
 
     public static final int MAX_EXEC_CELLS = 20_000;
 
-    /** Compile-scoped production outcomes (D.1 Task6/7) — not helper-only EXECUTED. */
+    /** Compile-scoped production outcomes — formal commit success only. */
     private static final ThreadLocal<List<Result>> PRODUCTION_OUTCOMES =
             ThreadLocal.withInitial(ArrayList::new);
 
@@ -41,6 +44,7 @@ public final class LowerRoofToWallExecutor {
     }
 
     public enum Outcome {
+        /** Formal occupancy accept + commit succeeded (production) or proposed candidate (helper). */
         EXECUTED,
         INDEPENDENT,
         UNSUPPORTED,
@@ -75,10 +79,18 @@ public final class LowerRoofToWallExecutor {
         public static Result rejected(String roofId, String detail) {
             return new Result(Outcome.REJECTED, roofId, "", List.of(), 0, 0, detail);
         }
+
+        /** Production EXECUTED after accept — patches are accepted cells only. */
+        public static Result executedAccepted(
+                String roofId, String wallOwnerId, List<BlockPatch> accepted,
+                int trimmed, int sealed, String detail
+        ) {
+            return new Result(Outcome.EXECUTED, roofId, wallOwnerId, accepted, trimmed, sealed, detail);
+        }
     }
 
     /**
-     * Apply roof-side trim + exterior seal to low-roof patches using confirmed wall evidence.
+     * Propose roof-side trim + conservative exterior seal using confirmed wall evidence.
      *
      * @param lowRoofPatches owned PLACE/REMOVE candidates for the low roof writer only
      * @param evidence       dual-validated wall contact
@@ -121,14 +133,13 @@ public final class LowerRoofToWallExecutor {
         Set<Long> openings = evidence.protectedOpenings();
 
         Map<BlockPos, BlockPatch> kept = new LinkedHashMap<>();
-        // Local material index for seal BlockState (facing/half/slab) — not first global PLACE.
-        Map<Long, String> materialByXz = new LinkedHashMap<>();
+        // 3D local material index — facing/half/slab fidelity; no global first-PLACE fallback.
+        Map<Long, String> materialByCell = new LinkedHashMap<>();
         int trimmed = 0;
         for (BlockPatch p : lowRoofPatches == null ? List.<BlockPatch>of() : lowRoofPatches) {
             if (p == null) continue;
             if (!MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) continue;
             long key = MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz());
-            // Trim cells that invade wall / interior keep-out / marked penetrating.
             if (penetrate.contains(key) || interior.contains(key) || wallCells.contains(key)
                     || openings.contains(key)) {
                 trimmed++;
@@ -137,17 +148,30 @@ public final class LowerRoofToWallExecutor {
             BlockPos pos = new BlockPos(p.dx(), p.dy(), p.dz());
             kept.put(pos, p);
             if (BlockPatch.PLACE.equals(p.action()) && p.targetBlock() != null) {
-                long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
-                materialByXz.putIfAbsent(xz, p.targetBlock());
+                materialByCell.put(key, p.targetBlock());
             }
             if (kept.size() > MAX_EXEC_CELLS) {
                 return Result.unsupported(roofWriterId, "exec_cell_budget");
             }
         }
 
-        // D.1 Task5: missing seam = wallContact + outwardNormal, absent from kept/input.
-        // Do not treat already-present roofAdjacent as seal targets.
+        // Conservative seam: design abutment cells (exteriorAdjacent / roofAdj) missing after trim.
+        // wallContact+outwardNormal alone is not enough when contact was never established for that Y.
         Set<Long> missingSeam = new LinkedHashSet<>();
+        for (long exterior : evidence.exteriorAdjacentCells()) {
+            if (penetrate.contains(exterior) || interior.contains(exterior)
+                    || wallCells.contains(exterior) || openings.contains(exterior)) {
+                continue;
+            }
+            int x = MassBooleanComposition.unpack3X(exterior);
+            int y = MassBooleanComposition.unpack3Y(exterior);
+            int z = MassBooleanComposition.unpack3Z(exterior);
+            if (!MassBooleanComposition.inPackRange3(x, y, z)) continue;
+            if (kept.containsKey(new BlockPos(x, y, z))) continue;
+            missingSeam.add(exterior);
+        }
+        // After trim of invading cells that doubled as abutment, restore wall+outward only when
+        // that cell was part of design exteriorAdjacent (already covered) or fragment roofAdj.
         for (RoofWallContact.Fragment f : evidence.fragments()) {
             int ndx = f.outwardNormalDx();
             int ndz = f.outwardNormalDz();
@@ -160,26 +184,33 @@ public final class LowerRoofToWallExecutor {
                 int sz = wz + ndz;
                 if (!MassBooleanComposition.inPackRange3(sx, wy, sz)) continue;
                 long seam = MassBooleanComposition.pack3(sx, wy, sz);
+                // Only seal when this cell was a known roofAdj in the fragment (design abutment).
+                if (!f.roofAdjacentCells3d().contains(seam)
+                        && !evidence.exteriorAdjacentCells().contains(seam)) {
+                    continue;
+                }
                 if (penetrate.contains(seam) || interior.contains(seam)
                         || wallCells.contains(seam) || openings.contains(seam)) {
                     continue;
                 }
-                BlockPos seamPos = new BlockPos(sx, wy, sz);
-                if (kept.containsKey(seamPos)) continue; // already present — not missing
+                if (kept.containsKey(new BlockPos(sx, wy, sz))) continue;
                 missingSeam.add(seam);
             }
         }
 
         int sealed = 0;
-        String fallbackMat = materialByXz.isEmpty() ? null : materialByXz.values().iterator().next();
+        int skippedNoMat = 0;
         for (long seam : missingSeam) {
             int x = MassBooleanComposition.unpack3X(seam);
             int y = MassBooleanComposition.unpack3Y(seam);
             int z = MassBooleanComposition.unpack3Z(seam);
             BlockPos pos = new BlockPos(x, y, z);
             if (kept.containsKey(pos)) continue;
-            String mat = nearestMaterial(materialByXz, x, z, fallbackMat);
-            if (mat == null) continue;
+            String mat = nearestMaterial3d(materialByCell, x, y, z);
+            if (mat == null) {
+                skippedNoMat++;
+                continue;
+            }
             kept.put(pos, new BlockPatch(BlockPatch.PLACE, x, y, z, mat));
             sealed++;
             if (kept.size() > MAX_EXEC_CELLS) {
@@ -187,26 +218,46 @@ public final class LowerRoofToWallExecutor {
             }
         }
 
+        if (!missingSeam.isEmpty() && sealed == 0 && skippedNoMat > 0 && trimmed == 0) {
+            // Cannot invent BlockState — freeze seam rather than global fallback EXECUTED.
+            return Result.unsupported(roofWriterId, "seam_material_unknown skipped=" + skippedNoMat);
+        }
+
+        String detail;
         if (trimmed == 0 && sealed == 0) {
-            return new Result(Outcome.EXECUTED, roofWriterId, evidence.wallOwnerId(),
-                    new ArrayList<>(kept.values()), 0, 0, "already_flush");
+            detail = skippedNoMat > 0 ? "already_flush_seam_skipped=" + skippedNoMat : "already_flush";
+        } else if (sealed > 0) {
+            detail = "roof_side_trim_seal";
+        } else {
+            detail = skippedNoMat > 0 ? "roof_side_trim_seam_skipped=" + skippedNoMat : "roof_side_trim";
         }
         return new Result(Outcome.EXECUTED, roofWriterId, evidence.wallOwnerId(),
-                new ArrayList<>(kept.values()), trimmed, sealed,
-                sealed > 0 ? "roof_side_trim_seal" : "roof_side_trim");
+                new ArrayList<>(kept.values()), trimmed, sealed, detail);
     }
 
-    /** Prefer same-column then 4-neighbor material for local BlockState fidelity. */
-    private static String nearestMaterial(Map<Long, String> byXz, int x, int z, String fallback) {
-        if (byXz == null || byXz.isEmpty()) return fallback;
-        long self = MassBooleanComposition.pack2(x, z);
-        String m = byXz.get(self);
+    /**
+     * Prefer exact 3D cell, then same XZ ±1 Y, then 4-neighbor at same Y.
+     * No global first-material fallback.
+     */
+    private static String nearestMaterial3d(Map<Long, String> byCell, int x, int y, int z) {
+        if (byCell == null || byCell.isEmpty()) return null;
+        String m = byCell.get(MassBooleanComposition.pack3(x, y, z));
+        if (m != null) return m;
+        m = byCell.get(MassBooleanComposition.pack3(x, y - 1, z));
+        if (m != null) return m;
+        m = byCell.get(MassBooleanComposition.pack3(x, y + 1, z));
         if (m != null) return m;
         int[][] n4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (int[] d : n4) {
-            m = byXz.get(MassBooleanComposition.pack2(x + d[0], z + d[1]));
+            m = byCell.get(MassBooleanComposition.pack3(x + d[0], y, z + d[1]));
             if (m != null) return m;
         }
-        return fallback;
+        for (int[] d : n4) {
+            m = byCell.get(MassBooleanComposition.pack3(x + d[0], y - 1, z + d[1]));
+            if (m != null) return m;
+            m = byCell.get(MassBooleanComposition.pack3(x + d[0], y + 1, z + d[1]));
+            if (m != null) return m;
+        }
+        return null;
     }
 }
