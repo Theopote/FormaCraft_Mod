@@ -100,7 +100,8 @@ class RoofLowerToWall02423DSampleTest {
                     "eave_overhang", 0));
             List<BlockPatch> compiled = ComponentPlanCompiler.compile(
                     planOf(main, wing, mainRoof, wingRoof), BlockPos.ORIGIN, null, null, false);
-            return SampleEvidence.of("high_main_low_gable_wing", contact, rel, out, beforeN, compiled);
+            return SampleEvidence.of("high_main_low_gable_wing", contact, rel, out, beforeN, compiled,
+                    LowerRoofToWallExecutor.lastProductionOutcomes());
         }
     }
 
@@ -128,7 +129,8 @@ class RoofLowerToWall02423DSampleTest {
                     "eave_overhang", 0));
             List<BlockPatch> compiled = ComponentPlanCompiler.compile(
                     planOf(main, porch, porchRoof), BlockPos.ORIGIN, null, null, false);
-            return SampleEvidence.of("high_main_low_shed_porch", contact, rel, out, beforeN, compiled);
+            return SampleEvidence.of("high_main_low_shed_porch", contact, rel, out, beforeN, compiled,
+                    LowerRoofToWallExecutor.lastProductionOutcomes());
         }
     }
 
@@ -151,7 +153,8 @@ class RoofLowerToWall02423DSampleTest {
                     "eave_overhang", 0));
             List<BlockPatch> compiled = ComponentPlanCompiler.compile(
                     planOf(tower, link, linkRoof), BlockPos.ORIGIN, null, null, false);
-            return SampleEvidence.of("tower_low_connector", contact, rel, out, beforeN, compiled);
+            return SampleEvidence.of("tower_low_connector", contact, rel, out, beforeN, compiled,
+                    LowerRoofToWallExecutor.lastProductionOutcomes());
         }
     }
 
@@ -178,7 +181,8 @@ class RoofLowerToWall02423DSampleTest {
             int patchesAfter,
             int compilePatches,
             List<String> contactSample,
-            String detail
+            String detail,
+            String productionSummary
     ) {
         static SampleEvidence of(
                 String id,
@@ -186,7 +190,8 @@ class RoofLowerToWall02423DSampleTest {
                 RoofHighLowRelation.Result rel,
                 LowerRoofToWallExecutor.Result out,
                 int beforeN,
-                List<BlockPatch> compiled
+                List<BlockPatch> compiled,
+                List<LowerRoofToWallExecutor.Result> production
         ) {
             List<Long> sorted = new ArrayList<>(contact.contactCells3d());
             sorted.sort(Long::compareUnsigned);
@@ -196,6 +201,14 @@ class RoofLowerToWall02423DSampleTest {
                 sample.add(MassBooleanComposition.unpack3X(c) + ","
                         + MassBooleanComposition.unpack3Y(c) + ","
                         + MassBooleanComposition.unpack3Z(c));
+            }
+            StringBuilder prod = new StringBuilder();
+            for (var r : production == null ? List.<LowerRoofToWallExecutor.Result>of() : production) {
+                if (prod.length() > 0) prod.append("; ");
+                prod.append(r.roofId()).append(':').append(r.outcome())
+                        .append(" trim=").append(r.trimmed())
+                        .append(" seal=").append(r.sealed())
+                        .append(" (").append(r.detail()).append(')');
             }
             return new SampleEvidence(
                     id,
@@ -213,7 +226,8 @@ class RoofLowerToWall02423DSampleTest {
                     out.patches().size(),
                     compiled == null ? 0 : compiled.size(),
                     sample,
-                    out.detail()
+                    out.detail(),
+                    prod.toString()
             );
         }
 
@@ -224,7 +238,8 @@ class RoofLowerToWall02423DSampleTest {
                     + " pen=" + penetrating + " exec=" + executorOutcome
                     + " trim=" + trimmed + "/" + sealed
                     + " patches=" + patchesBefore + "→" + patchesAfter
-                    + " compile=" + compilePatches + " " + detail;
+                    + " compile=" + compilePatches
+                    + " production=[" + productionSummary + "] " + detail;
         }
 
         String toMarkdown() {
@@ -236,10 +251,12 @@ class RoofLowerToWall02423DSampleTest {
             sb.append("- contact_cells: ").append(contactCells).append("\n");
             sb.append("- protected_openings: ").append(openings).append("\n");
             sb.append("- penetrating_roof_cells: ").append(penetrating).append("\n");
-            sb.append("- executor: `").append(executorOutcome).append("` trimmed=")
+            sb.append("- helper_executor: `").append(executorOutcome).append("` trimmed=")
                     .append(trimmed).append(" sealed=").append(sealed)
                     .append(" detail=`").append(detail).append("`\n");
-            sb.append("- roof patches before→after executor: ")
+            sb.append("- production_outcomes: `")
+                    .append(productionSummary.isBlank() ? "none" : productionSummary).append("`\n");
+            sb.append("- roof patches before→after helper executor: ")
                     .append(patchesBefore).append("→").append(patchesAfter).append("\n");
             sb.append("- full compile patch count: ").append(compilePatches).append("\n");
             sb.append("- contact sample (≤12): ").append(contactSample).append("\n");

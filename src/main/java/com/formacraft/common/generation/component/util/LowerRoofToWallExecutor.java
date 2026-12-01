@@ -11,11 +11,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * First-batch lower-roof → high-wall execution (Phase 02.4.2.3-D4/D5).
+ * First-batch lower-roof → high-wall execution (Phase 02.4.2.3-D / D.1).
  * <p>
  * Only mutates the low roof writer's own candidate patches: trim penetrating cells,
- * place exterior seal adjacent to confirmed wall. Never modifies high wall / openings.
- * Kind alone does not grant writes — requires {@link RoofWallContact.Evidence#allowsRoofSideExecution()}.
+ * place exterior seal in <em>missing</em> wall-adjacent exterior cells. Never modifies
+ * high wall / openings. Kind alone does not grant writes — requires
+ * {@link RoofWallContact.Evidence#allowsRoofSideExecution()}.
  * Classification: GEOMETRY / HARD_CONSTRAINT.
  */
 public final class LowerRoofToWallExecutor {
@@ -117,74 +118,95 @@ public final class LowerRoofToWallExecutor {
         Set<Long> penetrate = evidence.penetratingRoofCells();
         Set<Long> interior = evidence.interiorKeepOut();
         Set<Long> wallCells = evidence.contactCells3d();
-        Set<Long> sealTargets = new LinkedHashSet<>();
-        for (RoofWallContact.Fragment f : evidence.fragments()) {
-            // Exterior seal: roof-side adjacent cells that are empty in input — fill if needed.
-            for (long roofAdj : f.roofAdjacentCells3d()) {
-                sealTargets.add(roofAdj);
-            }
-        }
+        Set<Long> openings = evidence.protectedOpenings();
 
         Map<BlockPos, BlockPatch> kept = new LinkedHashMap<>();
+        // Local material index for seal BlockState (facing/half/slab) — not first global PLACE.
+        Map<Long, String> materialByXz = new LinkedHashMap<>();
         int trimmed = 0;
-        String sealBlock = null;
         for (BlockPatch p : lowRoofPatches == null ? List.<BlockPatch>of() : lowRoofPatches) {
             if (p == null) continue;
             if (!MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) continue;
             long key = MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz());
             // Trim cells that invade wall / interior keep-out / marked penetrating.
-            if (penetrate.contains(key) || interior.contains(key) || wallCells.contains(key)) {
+            if (penetrate.contains(key) || interior.contains(key) || wallCells.contains(key)
+                    || openings.contains(key)) {
                 trimmed++;
                 continue;
             }
             BlockPos pos = new BlockPos(p.dx(), p.dy(), p.dz());
             kept.put(pos, p);
-            if (BlockPatch.PLACE.equals(p.action()) && sealBlock == null && p.targetBlock() != null) {
-                sealBlock = p.targetBlock();
+            if (BlockPatch.PLACE.equals(p.action()) && p.targetBlock() != null) {
+                long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
+                materialByXz.putIfAbsent(xz, p.targetBlock());
             }
             if (kept.size() > MAX_EXEC_CELLS) {
                 return Result.unsupported(roofWriterId, "exec_cell_budget");
             }
         }
 
-        int sealed = 0;
-        if (sealBlock != null) {
-            for (long adj : sealTargets) {
-                // Never re-place trimmed invasion / wall / keep-out cells (D.1 P0-01 / Task5).
-                if (penetrate.contains(adj) || interior.contains(adj) || wallCells.contains(adj)) {
+        // D.1 Task5: missing seam = wallContact + outwardNormal, absent from kept/input.
+        // Do not treat already-present roofAdjacent as seal targets.
+        Set<Long> missingSeam = new LinkedHashSet<>();
+        for (RoofWallContact.Fragment f : evidence.fragments()) {
+            int ndx = f.outwardNormalDx();
+            int ndz = f.outwardNormalDz();
+            if (ndx == 0 && ndz == 0) continue;
+            for (long wallKey : f.wallContactCells3d()) {
+                int wx = MassBooleanComposition.unpack3X(wallKey);
+                int wy = MassBooleanComposition.unpack3Y(wallKey);
+                int wz = MassBooleanComposition.unpack3Z(wallKey);
+                int sx = wx + ndx;
+                int sz = wz + ndz;
+                if (!MassBooleanComposition.inPackRange3(sx, wy, sz)) continue;
+                long seam = MassBooleanComposition.pack3(sx, wy, sz);
+                if (penetrate.contains(seam) || interior.contains(seam)
+                        || wallCells.contains(seam) || openings.contains(seam)) {
                     continue;
                 }
-                int x = MassBooleanComposition.unpack3X(adj);
-                int y = MassBooleanComposition.unpack3Y(adj);
-                int z = MassBooleanComposition.unpack3Z(adj);
-                BlockPos pos = new BlockPos(x, y, z);
-                if (kept.containsKey(pos)) continue;
-                // Only seal in exterior air next to wall — never inside wall cells.
-                long wallProbe = -1;
-                for (RoofWallContact.Fragment f : evidence.fragments()) {
-                    int wx = x - f.outwardNormalDx();
-                    int wz = z - f.outwardNormalDz();
-                    long wk = MassBooleanComposition.pack3(wx, y, wz);
-                    if (f.wallContactCells3d().contains(wk) || wallCells.contains(wk)) {
-                        wallProbe = wk;
-                        break;
-                    }
-                }
-                if (wallProbe < 0) continue;
-                kept.put(pos, new BlockPatch(BlockPatch.PLACE, x, y, z, sealBlock));
-                sealed++;
-                if (kept.size() > MAX_EXEC_CELLS) {
-                    return Result.unsupported(roofWriterId, "exec_cell_budget_seal");
-                }
+                BlockPos seamPos = new BlockPos(sx, wy, sz);
+                if (kept.containsKey(seamPos)) continue; // already present — not missing
+                missingSeam.add(seam);
+            }
+        }
+
+        int sealed = 0;
+        String fallbackMat = materialByXz.isEmpty() ? null : materialByXz.values().iterator().next();
+        for (long seam : missingSeam) {
+            int x = MassBooleanComposition.unpack3X(seam);
+            int y = MassBooleanComposition.unpack3Y(seam);
+            int z = MassBooleanComposition.unpack3Z(seam);
+            BlockPos pos = new BlockPos(x, y, z);
+            if (kept.containsKey(pos)) continue;
+            String mat = nearestMaterial(materialByXz, x, z, fallbackMat);
+            if (mat == null) continue;
+            kept.put(pos, new BlockPatch(BlockPatch.PLACE, x, y, z, mat));
+            sealed++;
+            if (kept.size() > MAX_EXEC_CELLS) {
+                return Result.unsupported(roofWriterId, "exec_cell_budget_seal");
             }
         }
 
         if (trimmed == 0 && sealed == 0) {
-            // Already flush — still EXECUTED with unchanged patches (valid no-op construction).
             return new Result(Outcome.EXECUTED, roofWriterId, evidence.wallOwnerId(),
                     new ArrayList<>(kept.values()), 0, 0, "already_flush");
         }
         return new Result(Outcome.EXECUTED, roofWriterId, evidence.wallOwnerId(),
-                new ArrayList<>(kept.values()), trimmed, sealed, "roof_side_trim_seal");
+                new ArrayList<>(kept.values()), trimmed, sealed,
+                sealed > 0 ? "roof_side_trim_seal" : "roof_side_trim");
+    }
+
+    /** Prefer same-column then 4-neighbor material for local BlockState fidelity. */
+    private static String nearestMaterial(Map<Long, String> byXz, int x, int z, String fallback) {
+        if (byXz == null || byXz.isEmpty()) return fallback;
+        long self = MassBooleanComposition.pack2(x, z);
+        String m = byXz.get(self);
+        if (m != null) return m;
+        int[][] n4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : n4) {
+            m = byXz.get(MassBooleanComposition.pack2(x + d[0], z + d[1]));
+            if (m != null) return m;
+        }
+        return fallback;
     }
 }

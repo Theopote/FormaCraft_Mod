@@ -555,19 +555,16 @@ class RoofHighLowWallContact02423BCTest {
             RoofSurfaceQuery.Surface low = surfaceOccupied("r", "a",
                     Set.of(MassBooleanComposition.pack2(8, 2)), h, occ, 3, true);
             var ev = RoofWallContact.extract(low, high, null, walls);
-            if (ev.hasActualContact()) {
-                var rel = new RoofHighLowRelation.Result(
-                        RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL,
-                        "r", "main", "", ev, RoofSpatialRelation.Vertical.UNKNOWN,
-                        false, RoofHighLowRelation.Completeness.COMPLETE, List.of());
-                var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
-                if (out.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED) {
-                    long ys = out.patches().stream()
-                            .filter(p -> p.dx() == 8 && p.dz() == 2)
-                            .map(BlockPatch::dy).distinct().count();
-                    assertTrue(ys >= 2, "thickness should remain ≥2 after trim/seal");
-                }
-            }
+            assertTrue(ev.allowsRoofSideExecution(), () -> String.valueOf(ev));
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            assertTrue(rel.suggestsLowerRoofToWall(), () -> String.valueOf(rel));
+            var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+            assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome(),
+                    () -> out.detail());
+            long ys = out.patches().stream()
+                    .filter(p -> p.dx() == 8 && p.dz() == 2)
+                    .map(BlockPatch::dy).distinct().count();
+            assertEquals(3, ys, "3-thick abutment column must remain 3 after flush exec");
         }
     }
 

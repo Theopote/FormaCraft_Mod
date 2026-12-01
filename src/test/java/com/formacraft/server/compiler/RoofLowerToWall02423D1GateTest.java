@@ -92,6 +92,75 @@ class RoofLowerToWall02423D1GateTest {
     }
 
     @Test
+    void dg02_missingSeamSealedWithLocalMaterial() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            // Surface claims abutment at x=8, but omit y=5 seam cell from patches → must seal.
+            Map<Long, Set<Integer>> occ = Map.of(
+                    MassBooleanComposition.pack2(8, 2), Set.of(4, 5),
+                    MassBooleanComposition.pack2(9, 2), Set.of(4, 5));
+            Map<Long, Integer> h = Map.of(
+                    MassBooleanComposition.pack2(8, 2), 5,
+                    MassBooleanComposition.pack2(9, 2), 5);
+            RoofSurfaceQuery.Surface low = new RoofSurfaceQuery.Surface(
+                    "r", "a", "r",
+                    Set.of(MassBooleanComposition.pack2(8, 2), MassBooleanComposition.pack2(9, 2)),
+                    Set.of(MassBooleanComposition.pack2(8, 2), MassBooleanComposition.pack2(9, 2)),
+                    Set.of(MassBooleanComposition.pack2(8, 2), MassBooleanComposition.pack2(9, 2)),
+                    Set.of(), h, Map.of(), occ, 3, false, 1, 3, 8, 9, 2, 2, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertTrue(ev.allowsRoofSideExecution(), () -> String.valueOf(ev));
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            List<BlockPatch> patches = new ArrayList<>();
+            // Intentionally omit (8,5,2) which should be the wall-outward seam at contact Y.
+            patches.add(new BlockPatch(BlockPatch.PLACE, 8, 4, 2, "minecraft:oak_stairs[facing=east,half=bottom]"));
+            patches.add(new BlockPatch(BlockPatch.PLACE, 9, 4, 2, "minecraft:oak_stairs[facing=east,half=bottom]"));
+            patches.add(new BlockPatch(BlockPatch.PLACE, 9, 5, 2, "minecraft:oak_stairs[facing=east,half=bottom]"));
+            var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+            assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome(), out.detail());
+            assertTrue(out.sealed() > 0, "missing wall-adjacent seam must seal, sealed=" + out.sealed());
+            boolean sealedLocal = out.patches().stream().anyMatch(p ->
+                    p.dx() == 8 && p.dy() == 5 && p.dz() == 2
+                            && p.targetBlock() != null
+                            && p.targetBlock().contains("oak_stairs"));
+            assertTrue(sealedLocal, "seal must use local oak_stairs material at missing seam");
+        }
+    }
+
+    @Test
+    void dg03_twoAndThreeBlockThicknessPreserved() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            Map<Long, Set<Integer>> occ = Map.of(
+                    MassBooleanComposition.pack2(8, 2), Set.of(3, 4, 5));
+            Map<Long, Integer> h = Map.of(MassBooleanComposition.pack2(8, 2), 5);
+            RoofSurfaceQuery.Surface low = new RoofSurfaceQuery.Surface(
+                    "r", "a", "r",
+                    Set.of(MassBooleanComposition.pack2(8, 2)),
+                    Set.of(MassBooleanComposition.pack2(8, 2)),
+                    Set.of(MassBooleanComposition.pack2(8, 2)),
+                    Set.of(), h, Map.of(), occ, 3, false, 1, 3, 8, 8, 2, 2, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertTrue(ev.allowsRoofSideExecution(), () -> String.valueOf(ev));
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            List<BlockPatch> patches = List.of(
+                    new BlockPatch(BlockPatch.PLACE, 8, 3, 2, "minecraft:oak_stairs"),
+                    new BlockPatch(BlockPatch.PLACE, 8, 4, 2, "minecraft:oak_stairs"),
+                    new BlockPatch(BlockPatch.PLACE, 8, 5, 2, "minecraft:oak_stairs"));
+            var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+            assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome());
+            long ys = out.patches().stream()
+                    .filter(p -> p.dx() == 8 && p.dz() == 2)
+                    .map(BlockPatch::dy).distinct().count();
+            assertEquals(3, ys, "3-thick column must remain");
+        }
+    }
+
+    @Test
     void dg06_twoHighWallsOverallUnsupportedNoPartialExec() {
         Component a = mass("wallA", 0, 0, 6, 6, 8);
         Component b = mass("wallB", 14, 0, 6, 6, 8);
