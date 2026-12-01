@@ -412,6 +412,82 @@ class RoofLowerToWall02423D1GateTest {
         }
     }
 
+    @Test
+    void dg08_txnRejectDoesNotLeaveExecutedOrWipeWallSemantic() {
+        try (var sem = com.formacraft.common.generation.component.util.PatchSemanticIndex.open()) {
+            // Wall owns the cell formally; roof candidate never committed there.
+            long wallKey = MassBooleanComposition.pack3(9, 4, 3);
+            com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                    wallKey, "main", "main",
+                    ProtectedVoidIndex.SemanticRole.WALL,
+                    com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.PLACE);
+            // E0 path only PLACE-commits accepted roof cells — must not REMOVE foreign wall.
+            com.formacraft.common.generation.component.util.PatchSemanticIndex.commitOwnership(
+                    10, 4, 3, "wingR", "wing",
+                    ProtectedVoidIndex.SemanticRole.GENERIC,
+                    com.formacraft.common.generation.component.util.ProtectedVoidIndex.WriteOp.PLACE);
+            var wallOwn = com.formacraft.common.generation.component.util.PatchSemanticIndex
+                    .getOwnership(wallKey);
+            assertTrue(wallOwn != null && "main".equalsIgnoreCase(wallOwn.writerId()),
+                    "wall semantic must survive roof accept PLACE elsewhere");
+        }
+
+        // Production: opening conflict / multi-host must not publish EXECUTED.
+        Component a = mass("wallA", 0, 0, 6, 8, 8);
+        Component b = mass("wallB", 14, 0, 6, 8, 8);
+        Component midBody = mass("midBody", 6, 2, 8, 4, 4);
+        Component mid = roof("midR", "midBody", 6, 3, 2, 8, 4, Map.of(
+                "roof_type", "gable", "ridge_axis", "x",
+                "roof_junction_intent", "wall_abutment", "eave_overhang", 1));
+        ComponentPlanCompiler.compile(planOf(a, b, midBody, mid), BlockPos.ORIGIN, null, null, false);
+        var prod = LowerRoofToWallExecutor.lastProductionOutcomes().stream()
+                .filter(r -> "midR".equalsIgnoreCase(r.roofId()))
+                .toList();
+        assertFalse(prod.isEmpty());
+        assertTrue(prod.stream().noneMatch(r ->
+                        r.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED),
+                () -> "blocked abutment must not EXECUTED: " + prod);
+    }
+
+    @Test
+    void dg09_softOmittedProtectedCellsAbsentFromFinalOutput() {
+        try (var voids = ProtectedVoidIndex.open()) {
+            Component main = mass("main", 0, 0, 10, 8, 10);
+            Component wing = mass("wing", 10, 2, 6, 5, 5);
+            // Protect a cell on the high wall face that overhang could soft-omit against.
+            Set<Long> openCells = Set.of(MassBooleanComposition.pack3(9, 5, 4));
+            ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
+                    "win", "main", ProtectedVoidIndex.Kind.GENERIC_PROTECTED_VOID,
+                    ProtectedVoidIndex.Policy.PROTECT,
+                    openCells, Set.of(), Set.of(), "test", "WINDOW"));
+            Component wingRoof = roof("wingR", "wing", 10, 4, 2, 6, 5, Map.of(
+                    "roof_type", "gable", "ridge_axis", "z",
+                    "roof_junction_intent", "wall_abutment", "eave_overhang", 2));
+            Component mainRoof = roof("mainR", "main", 0, 9, 0, 10, 8, Map.of(
+                    "roof_type", "gable", "ridge_axis", "z",
+                    "roof_junction_intent", "independent", "eave_overhang", 0));
+            List<BlockPatch> compiled = ComponentPlanCompiler.compile(
+                    planOf(main, wing, mainRoof, wingRoof), BlockPos.ORIGIN, null, null, false);
+            assertFalse(compiled.isEmpty());
+            for (BlockPatch p : compiled) {
+                if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
+                long k = MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz());
+                assertFalse(openCells.contains(k),
+                        "protected opening cell must not appear in final PLACE output");
+            }
+            var prod = LowerRoofToWallExecutor.lastProductionOutcomes().stream()
+                    .filter(r -> "wingR".equalsIgnoreCase(r.roofId()))
+                    .toList();
+            // Soft-omit / opening may UNSUPPORTED or EXECUTED flush — never PLACE into protect.
+            assertTrue(prod.stream().noneMatch(r ->
+                            r.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED
+                                    && r.patches().stream().anyMatch(p ->
+                                    openCells.contains(MassBooleanComposition.pack3(
+                                            p.dx(), p.dy(), p.dz())))),
+                    () -> "EXECUTED must not include soft-omitted protect cells: " + prod);
+        }
+    }
+
     private static String fingerprint(List<BlockPatch> patches) {
         StringBuilder sb = new StringBuilder();
         List<BlockPatch> sorted = new ArrayList<>(patches == null ? List.of() : patches);
