@@ -739,4 +739,8 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.2.3-D.1 Task4 aggregate gate | First executable host still trimmed under multi-host UNSUPPORTED | **Fixed:** aggregate by `lowRoofId`; any UNSUPPORTED/opening/multi-host blocks all. HARD_CONSTRAINT. Tests: DG06 |
 | Phase 02.4.2.3-D.1 Task5 missing seam | Seal reused existing `roofAdjacent` (no-op fill) + first PLACE material | **Fixed:** missing seam = wallContact+outwardNormal absent from kept; local column/neighbor BlockState. GEOMETRY. Tests: DG02, DW07 |
 | Phase 02.4.2.3-D.1 Task6/7 production outcomes | Helper EXECUTED confused with production txn | **Added:** `LowerRoofToWallExecutor` production outcome ThreadLocal; samples export production trim/seal. Tests: DG01, samples |
-| Phase 02.4.2.3-D.1 Task7 DG gates | Acceptance P0s lacked dedicated DG coverage | **Added:** DG01–DG07, DG10–DG12 in `RoofLowerToWall02423D1GateTest` (DG08/09 deferred). HARD_CONSTRAINT/GEOMETRY. |
+| Phase 02.4.2.3-D.1 Task7 DG gates | Acceptance P0s lacked dedicated DG coverage | **Added:** DG01–DG07, DG10–DG14 in `RoofLowerToWall02423D1GateTest` (DG08/09 deferred). HARD_CONSTRAINT/GEOMETRY. |
+| Phase 02.4.2.3-D.1 Final sole path | Dual `commitWallAbutmentDeferred` + `applyLowerRoofToWallExecutions` | **Fixed:** deleted post-hoc apply; audit read-only; one txn/roof. HARD_CONSTRAINT. |
+| Phase 02.4.2.3-D.1 Final accepted txn | EXECUTED before occupancy accept; raw shiftedPatches in result | **Fixed:** propose→validate→commit→filterAccepted→then EXECUTED; registry from accepted. HARD_CONSTRAINT. |
+| Phase 02.4.2.3-D.1 Final wall presence | Semantic WALL without PLACE proved wall | **Fixed:** PLACE-first ABSENT; outward-normal shell. HARD_CONSTRAINT. |
+| Phase 02.4.2.3-D.1 Final seam | wallContact+normal + global material fallback | **Fixed:** design exteriorAdjacent only; 3D material; no global fallback. GEOMETRY. |
