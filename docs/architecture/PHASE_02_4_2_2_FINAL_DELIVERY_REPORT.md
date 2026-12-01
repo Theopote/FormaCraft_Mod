@@ -1,102 +1,94 @@
-# Phase 02.4.2.2 — Final Execution Gate Delivery
+# Phase 02.4.2.2 — Final Delivery (Capability Freeze)
 
-**Status:** Final Gate closed — stop before 02.4.2.3.  
+**Status:** Closed — Level-2 pair composition frozen. **Stop before 02.4.2.3.**  
 **Date:** 2026-12-01  
-**Baseline (plan):** `48c52c6` (C.1). Working tree on top of current HEAD.
+**Baseline (freeze plan):** `fbe0b05` / prior Final Gate worktree.
+
+## Capability freeze statement
+
+| Level | Scope | Status |
+|-------|--------|--------|
+| **Level-1** | Native single-roof generators (hip / shed / xieshan / wudian / L-hip / CrossGable module, etc.) | **Retained** — untouched by composition path |
+| **Level-2** | Exactly **two** rectangular equal-eave ortho gables with verified `VALLEY_JOIN` / `CROSS_GABLE` → executable **L / T / CROSS** | **Frozen** — only supported multi-roof `COMPOSED` path |
+| **Level-3** | 3+ roofs, shared A–B–C projection cull, multi-edge graphs | **Deferred** — relation analysis may keep topology labels; **never** `COMPOSED` (`UNSUPPORTED` / non-executable) |
 
 ## Design authority
 
 | Decision | Owner | Classification |
 |----------|-------|----------------|
 | Junction intent / peer edges | USER/AI | Design authority — no A–C auto-authorize |
-| Trim / grants / occupancy / join class after retention | Java | GEOMETRY + HARD_CONSTRAINT |
-| Roof type / pitch / materials | USER/AI | Unchanged; fake COMPOSED banned |
-| Authored / resolved / executed topology labels | Java from footprints/surfaces | GEOMETRY (report quality; not a template swap) |
+| Level-2 pair freeze (size>2 → non-executable / UNSUPPORTED) | Java gate | GEOMETRY + HARD_CONSTRAINT |
+| Trim / grants / occupancy / join after retention | Java | GEOMETRY + HARD_CONSTRAINT |
+| Roof type / pitch / materials | USER/AI | Unchanged; fake `COMPOSED` banned |
+| Authored arm footprints under shared host | USER/AI + aligner keep | GEOMETRY — not mass-template overwrite |
 
-No parallel `RoofGenerator`. No new roof kinds. No `DESIGN_OVERRIDE`. Native L-hip / L-mansard / CrossGable retained.
+No parallel `RoofGenerator`. No new roof kinds. No `DESIGN_OVERRIDE`.
 
-## Pipeline (Final Gate)
+## Pipeline (frozen)
 
 ```
-VerifiedEdge seam cells
-  → per-edge JunctionGrantIndex (snapshot → putOp → restore on abandon)
-  → EdgeBand trim (retain winner thickness → cull losers → winner writer identity)
-  → JoinClass after retention + 4-adjacent curves
-  → BlockState seam voxels (replace allowed)
-  → exclusive MemberBatch + shared occupancy txn
-  → accepted-only result + per-roof registry refresh
-  → COMPOSED only with gates + join/overlap evidence
+Pair-only Level-2 gate
+  → VerifiedEdge seam cells only
+  → Per-edge JunctionGrantIndex (snapshot → putOp → restore on abandon; no union re-grant)
+  → Edge-bound cull (writer on that edge only; no global xz→winner)
+  → Join from retained / prior analyze evidence (per-edge; no crossOverlapOk)
+  → Shared occupancy txn + exclusive MemberBatch
+  → Accepted patches ∪ seam 3D grants → per-roof registry
+  → COMPOSED iff every required edge has join evidence
+  → executedTopology from final writer footprints
 ```
 
-## P0 closures (Final Gate)
+## P0 closures (capability freeze)
 
 | ID | Defect | Fix |
 |----|--------|-----|
-| P0-01 | Whole-batch grants on every edge; no revoke on abandon | Per-edge `EdgeGrantCells` + EmitPass batch union for that pair only; `JunctionGrantIndex.snapshot`/`restore` on occupancy fail |
-| P0-02 | Peer roofs / MASS join bypassed `allowsCell` | `isScopedRoofJoin`: peers require grants; MASS/OPENING need host or same-slot foreign-mass footprint+attach band; mutual junction peers cannot use structural-join bypass |
-| P0-03/04 | Pre-merge LWW; union band; `winnerMin-2` | `EdgeBand` trim; per-writer maps until cull; cull under winner max; winner writer identity / exclusive MemberBatch |
-| P0-05 | RIDGE unreachable (`n=gA-gB`) | `classifyAtProbe` tangent/normal + opposing-gradient VALLEY; `classifyAfterRetention` / curve relabel post-trim |
-| P0-06 | Merge-only / `allowEnvelope=false` still COMPOSED | Envelope gates required; join evidence (or CROSS authorized overlap) required; else UNSUPPORTED |
-| Registry/result/audit | Whole-batch refresh; denied PLACE in result; audit clear only at flush | Accepted-patch filter; per-roof owned∪seam refresh; audit clear at compile open + flush |
+| P0-01 | Planner / EmitPass / raw **union** grants over whole roofs | Deleted whole-roof and MemberBatch union re-grants; `registerRawPeerOverlapGrants` removed; seam-only `EdgeGrantCells`; restore on abandon |
+| P0-02 | Global `cullPlan` xz→winner culled non-edge writers | Per-edge cull maps; writer must be edge member |
+| P0-03 | `classifyAfterRetention` tautology `ha>=hb \|\| hb>=ha` | Deleted; non VALLEY/RIDGE/COPLANAR → `INVALID_OR_UNKNOWN` |
+| P0-04 | CROSS_GABLE→CROSS coercion; `executedTopology` from pre-compose surfaces | Coercion deleted; topology from final writer patches |
+| P0-05 | `crossOverlapOk` COMPOSED bypass; group-wide join boolean | Deleted; **per-edge** join evidence |
+| P0-06 | `anyComposed()` soft-omitted **any** roof shape | Soft-omit scoped via `isComposedRoof(componentId)` (+ continuity soft for composed seam) |
 
-## FG01–FG12
+**Host-bind / aligner:** `alignRoofToMass` no longer replaces composition-arm dims/XZ with mass template; `RoofFoundationEmitSupport` clips `roof_region_mask` to authored/seated AABB (no expand-smaller-rect-to-host).
 
-| ID | Assertion | Suite |
-|----|-----------|-------|
-| FG01 | Edge grant bounds (no foreign wall / A–C) | `RoofCompositionFinalGate02422Test` |
-| FG02 | Grant txn restore on abandon | same |
-| FG03 | Peer cannot bypass `allowsCell` | same |
-| FG04 | A–B / B–C trim does not cull unauthorized A–C | same |
-| FG05–06 | Winner duplicate coords + thickness 2/3 | same |
-| FG07 | Valley ≠ ridge | same |
-| FG08 | OPEN_TO_SKY soft-omit after seam PLACE | same |
-| FG09 | Occupancy/result/registry evidence after COMPOSED | same |
-| FG10 | Audit isolation across compiles | same |
-| FG11–12 | Budget / unequal-eave / parallel ridges ≠ COMPOSED | same |
+## Samples A / B / C
 
-## L / T / CROSS voxel evidence (compile output)
+| Sample | Fixture | Asserts |
+|--------|---------|---------|
+| **A** L | Equal-eave ortho pair (two masses) | `COMPOSED` + topology L; seam band coverage; cull/footprint diff vs solo |
+| **B** T | Bar + stem | `COMPOSED` + topology T; stem/bar section columns |
+| **C** CROSS | Shared host, distinct arms | `COMPOSED` + executed CROSS; four arms W/E/S/N |
 
-Production asserts require `COMPOSED` (or executed topology) plus geometry:
+Negatives covered in FG / FinalGate: peer cell outside seam grant; 3-roof shared projection → UNSUPPORTED / non-executable; grant restore; OPEN_TO_SKY; independent roof not soft-omitted by sibling COMPOSED; audit isolation without flush-local clear masking; FG04 shared-projection A–C; FG09 occupancy/result/audit consistency (no `patches.size()>50` OR).
 
-| Topology | Evidence |
-|----------|----------|
-| **L** | Seam band x∈[7,9], z∈[0,5] retains ≥6 roof columns; audit `Topology.L` |
-| **T** | Stem/bar region x∈[4,7], z∈[4,8] retains ≥8 columns; audit `Topology.T` |
-| **CROSS** | Four arms (west/east/south/north sample columns) all covered; CROSS_GABLE + ortho may recover from host-bind COINCIDENT |
+## FG01–FG12 / RC / RV
 
-Example compile logs (focused suite): `COMPOSED group=… topology=L|T|CROSS` with non-empty accepted patch counts.
-
-## Evidence (commands)
-
-| Check | Result |
+| Suite | Result |
 |-------|--------|
-| `RoofCompositionFinalGate02422Test` (FG01–12) | PASS |
-| `RoofCompositionCorrectness02422C1Test` (RC + production) | PASS |
-| `RoofJunctionExecution02422CTest` (RV) | PASS |
-| `ComplexBuildRetest` (99, incl. oct18 family) | PASS (0 failures) |
-| Live2221 / Live2252 / Oct20 / MassBooleanSamples (focused) | PASS after scoped mass reseal |
+| `RoofCompositionFinalGate02422Test` (FG + Samples A/B/C + negatives) | PASS |
+| `RoofCompositionCorrectness02422C1Test` (RC + production L/T/CROSS) | PASS |
+| `RoofJunctionExecution02422CTest` (RV, incl. order independence) | PASS |
 | `scripts/check_architecture.py` | PASS |
 | `scripts/check_design_authority_invariants.py` | PASS |
-| Full `./gradlew test` | Prior full run: unrelated flakes (`CommunityGameProtocolTest`, `ComponentSourceBindingTest`); roof/ComplexBuild green in focused re-runs |
-| Python `tests/test_pr_b_ci_gates.py` | **Not run** — file not present in this tree / pytest path unavailable |
 
 ## Design-authority audit
 
 | Finding | File | Classification | Notes |
 |---------|------|----------------|-------|
-| Per-edge grants + restore | `ComponentEmitPass`, `JunctionGrantIndex` | HARD_CONSTRAINT | No whole-batch grant to every edge |
-| Peer `allowsCell` | `PatchOccupancyIndex.isScopedRoofJoin` | HARD_CONSTRAINT | Mutual junction peers only |
-| Same-slot foreign MASS under roof footprint (+eave) | `isScopedRoofJoin` | GEOMETRY | Keeps ComplexBuild/pagoda; not aesthetic |
-| EdgeBand trim / no winnerMin-2 | `RoofCompositionTrim` | GEOMETRY | |
-| Strict COMPOSED + topology triad | `RoofCompositionPlanner`, `RoofCompositionAudit` | GEOMETRY | No fake COMPOSED |
+| Pair-only freeze | `RoofCompositionPlanner.detectGroups/compose` | HARD_CONSTRAINT | 3+ never COMPOSED |
+| Seam-only grants | Planner / EmitPass / `JunctionGrantIndex` | HARD_CONSTRAINT | No whole-roof / raw union |
+| Edge-bound trim | `RoofCompositionTrim` | GEOMETRY | |
+| Honest COMPOSED / topology | Planner + Audit | GEOMETRY | No CROSS invent; final footprints |
+| Scoped soft-omit | `ComponentPlanCompiler` | GEOMETRY diagnostics | Composed members only |
+| Keep composition-arm footprint | `ComponentSatelliteAligner.alignRoofToMass` | GEOMETRY | Was mass-template overwrite |
 | Keyword / preset / typology routers | — | — | None added |
 
-**Verdict:** PASS (WARN only for host-bind CROSS footprint collapse still requiring intent+ortho recovery — documented, not DESIGN_OVERRIDE).
+**Verdict:** PASS (WARN: Level-3 multi-roof execution explicitly deferred; raw FALLBACK after UNSUPPORTED remains grant-gated and may hard-fail peer overwrite — honest, not fake success).
 
 ## Inventory
 
-See `DESIGN_DECISION_INVENTORY.md` entries for Phase 02.4.2.2 Final Gate.
+See `DESIGN_DECISION_INVENTORY.md` — Phase 02.4.2.2 Capability Freeze entries.
 
 ## Next
 
-**Stop here.** Request Phase **02.4.2.3** (high/low abutment / courtyards / traditional roofs) explicitly when ready — do not start it from this gate.
+**Stop here.** Request Phase **02.4.2.3** (high/low abutment / courtyards / traditional multi-roof) explicitly when ready — do not start it from this freeze.

@@ -731,33 +731,24 @@ final class ComponentSatelliteAligner {
     }
 
     /**
-     * True when the roof is an authored composition arm (peer junction / distinct footprint),
-     * not a lone mass-sized template seat. Classification: GEOMETRY — preserves USER/AI arms.
+     * True when the roof is an authored multi-roof composition arm (explicit junction peer
+     * / valley / cross / merged). Lone roofs still take the mass template seat.
+     * Classification: GEOMETRY — preserves USER/AI junction arms only.
      */
     private static boolean isCompositionRoofArm(
             Component llmRoof, Component mass, Map<String, Object> params
     ) {
-        if (llmRoof == null || llmRoof.dimensions() == null) return false;
-        if (params != null) {
-            Object intent = params.get("roof_junction_intent");
-            if (intent == null) intent = params.get("roofJunctionIntent");
-            if (intent != null) {
-                String s = String.valueOf(intent).trim().toLowerCase(Locale.ROOT).replace('-', '_');
-                if (s.contains("valley") || s.contains("cross") || s.contains("merged")) return true;
-            }
-            if (params.get("roof_junction_peer_id") != null
-                    || params.get("roofJunctionPeerId") != null
-                    || params.get("roof_junction_by_peer") != null) {
-                return true;
-            }
+        if (llmRoof == null) return false;
+        if (params == null || params.isEmpty()) return false;
+        Object intent = params.get("roof_junction_intent");
+        if (intent == null) intent = params.get("roofJunctionIntent");
+        if (intent != null) {
+            String s = String.valueOf(intent).trim().toLowerCase(Locale.ROOT).replace('-', '_');
+            if (s.contains("valley") || s.contains("cross") || s.contains("merged")) return true;
         }
-        if (mass == null || mass.dimensions() == null) return false;
-        int mw = Math.max(1, mass.dimensions().width());
-        int md = Math.max(1, mass.dimensions().depth());
-        int rw = Math.max(1, llmRoof.dimensions().width());
-        int rd = Math.max(1, llmRoof.dimensions().depth());
-        // Distinct from host AABB → treat as an authored arm even without peer params.
-        return rw != mw || rd != md;
+        return params.get("roof_junction_peer_id") != null
+                || params.get("roofJunctionPeerId") != null
+                || params.get("roof_junction_by_peer") != null;
     }
 
     static Component alignFacadeToMass(
