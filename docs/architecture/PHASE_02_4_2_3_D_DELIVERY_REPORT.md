@@ -197,10 +197,12 @@ Closes dual-path / premature EXECUTED / accepted-output / wall-presence / conser
 | DG10 | Foreign writer patches not treated as roof-owned |
 | DG11 | Rename/order does not change contact geometry |
 | DG12 | No `wall_abutment` → no production trim/seal |
+| DG08 | Txn reject must not EXECUTED; foreign wall semantic survives |
+| DG09 | Soft-omitted protected cells absent from final PLACE |
 | DG13 | Flush abutment → sole EXECUTED already_flush |
 | DG14 | Stale semantic WALL without PLACE → ABSENT |
 
-### Evidence (D.1 Final)
+### Evidence (D.1 Final + E0)
 
 ```
 ./gradlew.bat test --tests com.formacraft.server.compiler.RoofHighLowWallContact02423BCTest
@@ -209,7 +211,7 @@ Closes dual-path / premature EXECUTED / accepted-output / wall-presence / conser
                  --tests com.formacraft.server.compiler.RoofCompositionFinalGate02422Test
 ```
 
-**Result:** PASS — HB/DW 36, DG 12, Samples 3, FG 18.
+**Result:** PASS — HB/DW 36, DG 14, Samples 3, FG 18.
 
 ```
 python scripts/check_dead_code.py
@@ -228,6 +230,17 @@ python scripts/check_design_authority_invariants.py
 - Multi-host abutment → aggregate UNSUPPORTED / no partial trim (DG06).
 - Different-height roof–roof slope construction still **not open** (02.4.2.3-E).
 
+## Addendum — E0 entry gate (consumed by Phase E)
+
+D.1 conditional PASS leftovers closed without a D.2 phase:
+
+1. Removed uncommitted-candidate semantic `REMOVE` (no foreign wall ownership wipe).
+2. Wall abutment uses occupancy batch simulate → accept → commit; full BlockState equality.
+3. Unsafe raw fallback (invade / opening) strips or skips — never submits known-bad raw roof.
+4. DG08 / DG09 added as transaction correctness (not perf soak).
+
+See `docs/architecture/PHASE_02_4_2_3_E_DELIVERY_REPORT.md`.
+
 ## Stop condition
 
-Stop here. Apply for **Phase 02.4.2.3-E — Different-height Roof Junction** when ready. Do not start 02.4.2.4 courtyard execution from this delivery.
+D closed under declared capabilities. Phase E continues for different-eave **relation** first; do not start 02.4.2.4 courtyard execution from this delivery.

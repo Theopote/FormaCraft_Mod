@@ -744,3 +744,7 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.2.3-D.1 Final accepted txn | EXECUTED before occupancy accept; raw shiftedPatches in result | **Fixed:** propose→validate→commit→filterAccepted→then EXECUTED; registry from accepted. HARD_CONSTRAINT. |
 | Phase 02.4.2.3-D.1 Final wall presence | Semantic WALL without PLACE proved wall | **Fixed:** PLACE-first ABSENT; outward-normal shell. HARD_CONSTRAINT. |
 | Phase 02.4.2.3-D.1 Final seam | wallContact+normal + global material fallback | **Fixed:** design exteriorAdjacent only; 3D material; no global fallback. GEOMETRY. |
+| Phase 02.4.2.3-E0 semantic REMOVE | Uncommitted roof trim REMOVEd foreign wall ownership | **Fixed:** no REMOVE for never-committed candidates; PLACE accepted only. HARD_CONSTRAINT. Tests: DG08 |
+| Phase 02.4.2.3-E0 batch accept | validate→commit→filter after formal commit | **Fixed:** beginBatch/validateInBatch/accept/geometry→commitBatch; exact BlockState. HARD_CONSTRAINT. Tests: DG09 |
+| Phase 02.4.2.3-E0 unsafe fallback | Invade/opening still committed raw deferred roof | **Fixed:** strip forbidden cells or skip; independent legal still OK. HARD_CONSTRAINT. |
+| Phase 02.4.2.3-E2 multi high roof | Only max attachmentY high roof analyzed | **Fixed:** all spatially relevant high roofs; attachY alone ≠ intersection. GEOMETRY. Tests: ER01/04 |
