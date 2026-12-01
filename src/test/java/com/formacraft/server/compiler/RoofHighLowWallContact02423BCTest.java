@@ -500,12 +500,20 @@ class RoofHighLowWallContact02423BCTest {
     @Test
     void dw06_penetratingRoofTrimmedByExecutor() {
         try (var geo = BuildingGeometryContext.open()) {
-            Component high = mass("main", 0, 0, 8, 6, 6);
+            // Host x=0..7; low roof x=6..9 overlaps host → real penetrating voxels on surface.
+            Component high = mass("main", 0, 0, 8, 6, 8);
             BuildingGeometryContext.getOrResolve(high);
             WallPresenceQuery walls = new DomainShellWallPresence(high, null);
             RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(6, 1, 4, 4), 3, true);
             var ev = RoofWallContact.extract(low, high, null, walls);
+            assertTrue(ev.allowsRoofSideExecution(),
+                    () -> "invasion+wall must allow roof-side exec: " + ev.contactClass()
+                            + " pen=" + ev.penetratingRoofCells().size()
+                            + " contact=" + ev.contactCells3d().size());
+            assertFalse(ev.penetratingRoofCells().isEmpty(),
+                    "overlapping roof columns must produce penetrating cells");
             var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            assertTrue(rel.suggestsLowerRoofToWall(), () -> String.valueOf(rel));
             List<BlockPatch> patches = new ArrayList<>();
             for (long k : low.occupiedYsByXz().keySet()) {
                 int x = MassBooleanComposition.unpackX(k);
@@ -514,27 +522,20 @@ class RoofHighLowWallContact02423BCTest {
                     patches.add(new BlockPatch(BlockPatch.PLACE, x, y, z, "minecraft:oak_stairs"));
                 }
             }
-            // Force a penetrating cell inside host.
-            patches.add(new BlockPatch(BlockPatch.PLACE, 4, 3, 2, "minecraft:oak_stairs"));
-            if (rel.suggestsLowerRoofToWall() || ev.hasActualContact()) {
-                // Build evidence-compatible relation if needed.
-                RoofHighLowRelation.Result execRel = rel.suggestsLowerRoofToWall() ? rel
-                        : new RoofHighLowRelation.Result(
-                        RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL,
-                        "r", "main", "", ev, RoofSpatialRelation.Vertical.UNKNOWN,
-                        false, RoofHighLowRelation.Completeness.COMPLETE, List.of("test"));
-                // Ensure evidence is ACTUAL for execute path.
-                if (ev.hasActualContact()) {
-                    var out = LowerRoofToWallExecutor.execute("r", patches, ev, execRel);
-                    if (out.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED) {
-                        for (BlockPatch p : out.patches()) {
-                            assertFalse(p.dx() == 4 && p.dy() == 3 && p.dz() == 2,
-                                    "penetrating interior cell must be trimmed");
-                        }
-                    }
-                }
+            var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+            assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome(),
+                    () -> "outcome=" + out.outcome() + " detail=" + out.detail());
+            assertTrue(out.trimmed() > 0, "must trim penetrating roof cells, trimmed=" + out.trimmed());
+            Set<Long> remaining = new LinkedHashSet<>();
+            for (BlockPatch p : out.patches()) {
+                remaining.add(MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()));
             }
-            assertNotNull(ev.contactClass());
+            for (long pen : ev.penetratingRoofCells()) {
+                assertFalse(remaining.contains(pen),
+                        "penetrating cell must be removed: " + MassBooleanComposition.unpack3X(pen)
+                                + "," + MassBooleanComposition.unpack3Y(pen)
+                                + "," + MassBooleanComposition.unpack3Z(pen));
+            }
         }
     }
 

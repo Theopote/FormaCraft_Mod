@@ -22,6 +22,14 @@ public final class DomainShellWallPresence implements WallPresenceQuery {
     }
 
     @Override
+    public String ownerIdAt(int planX, int planY, int planZ) {
+        if (host == null || host.params() == null) return "";
+        Object id = host.params().get("component_id");
+        if (id == null) id = host.params().get("componentId");
+        return id == null ? "" : String.valueOf(id).trim();
+    }
+
+    @Override
     public CellKind kindAt(int planX, int planY, int planZ) {
         if (host == null) return CellKind.UNKNOWN;
         if (ProtectedVoidIndex.isProtected(planX, planY, planZ)) return CellKind.OPENING;

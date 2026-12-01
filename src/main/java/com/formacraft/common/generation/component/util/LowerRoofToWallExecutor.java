@@ -134,6 +134,10 @@ public final class LowerRoofToWallExecutor {
         int sealed = 0;
         if (sealBlock != null) {
             for (long adj : sealTargets) {
+                // Never re-place trimmed invasion / wall / keep-out cells (D.1 P0-01 / Task5).
+                if (penetrate.contains(adj) || interior.contains(adj) || wallCells.contains(adj)) {
+                    continue;
+                }
                 int x = MassBooleanComposition.unpack3X(adj);
                 int y = MassBooleanComposition.unpack3Y(adj);
                 int z = MassBooleanComposition.unpack3Z(adj);

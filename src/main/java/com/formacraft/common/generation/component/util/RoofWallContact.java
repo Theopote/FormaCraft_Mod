@@ -108,6 +108,21 @@ public final class RoofWallContact {
                     ContactClass.NONE, Completeness.COMPLETE, 0);
         }
 
+        /**
+         * Confirmed exterior wall contact cells exist (independent of penetration class label).
+         * D.1 Task1: invasion and wall contact are separate facts.
+         */
+        public boolean hasConfirmedWallContact() {
+            return completeness == Completeness.COMPLETE
+                    && !contactCells3d.isEmpty()
+                    && !fragments.isEmpty()
+                    && (contactClass == ContactClass.ACTUAL_WALL
+                    || (!penetratingRoofCells.isEmpty()
+                    && (contactClass == ContactClass.ROOF_INVADES_WALL
+                    || contactClass == ContactClass.ROOF_INVADES_INTERIOR
+                    || contactClass == ContactClass.CANTILEVER_TOUCH)));
+        }
+
         public boolean hasActualContact() {
             return contactClass == ContactClass.ACTUAL_WALL
                     && completeness == Completeness.COMPLETE
@@ -123,14 +138,26 @@ public final class RoofWallContact {
                     || !protectedOpenings.isEmpty();
         }
 
+        /** Penetration fact — independent of primary contactClass when wall contact also exists. */
         public boolean roofInvadesInterior() {
-            return contactClass == ContactClass.ROOF_INVADES_INTERIOR
+            return !penetratingRoofCells.isEmpty()
+                    || contactClass == ContactClass.ROOF_INVADES_INTERIOR
                     || contactClass == ContactClass.ROOF_INVADES_WALL;
         }
 
-        /** Executable wall abutment for first-batch construction (openings still block). */
+        /**
+         * Roof-side trim/seal may run when a confirmed exterior wall abutment exists and
+         * openings do not block. Penetration alone does not authorize; confirmed wall +
+         * trimable invasion does (D.1 P0-01).
+         */
         public boolean allowsRoofSideExecution() {
-            return hasActualContact() && !hasOpeningConflict();
+            if (hasOpeningConflict()) return false;
+            if (completeness != Completeness.COMPLETE) return false;
+            if (contactCells3d.isEmpty() || fragments.isEmpty()) return false;
+            // Preferred: dual-validated ACTUAL_WALL (may also carry penetrating cells).
+            if (contactClass == ContactClass.ACTUAL_WALL) return true;
+            // Legacy/pathological: invasion class but confirmed shell+presence contact retained.
+            return hasConfirmedWallContact();
         }
     }
 
@@ -304,6 +331,11 @@ public final class RoofWallContact {
                         if (wallKind != WallPresenceQuery.CellKind.SOLID_WALL) {
                             continue;
                         }
+                        // D.1 Task3: confirmed wall cell must belong to the analyzed high host.
+                        String hostId = idOf(highHost);
+                        if (!hostId.isBlank() && !presence.belongsToHost(nx, y, nz, hostId)) {
+                            continue;
+                        }
                         sawConfirmedWall = true;
                     }
 
@@ -389,10 +421,17 @@ public final class RoofWallContact {
             }
         }
 
+        // D.1 Task1: wall contact, penetration, openings are independent facts.
+        // When confirmed exterior wall exists, primary class is ACTUAL_WALL even if
+        // penetratingRoofCells is non-empty — invasion is carried in those sets for trim.
+        // Invasion-only (no confirmed wall) keeps ROOF_INVADES_* and does not authorize exec.
         ContactClass cls;
         Completeness outComp = comp;
+        boolean confirmedWall = !contact.isEmpty() && presence.isAuthoritative() && sawConfirmed;
         if (!openingAcc.isEmpty()) {
             cls = ContactClass.OPENING_CONFLICT;
+        } else if (confirmedWall) {
+            cls = ContactClass.ACTUAL_WALL;
         } else if (invadeInterior) {
             cls = ContactClass.ROOF_INVADES_INTERIOR;
         } else if (invadeWall) {
@@ -400,9 +439,7 @@ public final class RoofWallContact {
         } else if (cantilever && !contact.isEmpty()) {
             cls = ContactClass.CANTILEVER_TOUCH;
         } else if (!contact.isEmpty()) {
-            if (presence.isAuthoritative() && sawConfirmed) {
-                cls = ContactClass.ACTUAL_WALL;
-            } else if (presence.isAuthoritative()) {
+            if (presence.isAuthoritative()) {
                 // Shell existed but no confirmed solid wall occupancy.
                 cls = ContactClass.CANDIDATE_SHELL;
                 outComp = Completeness.MISSING_WALL_DATA;

@@ -153,16 +153,19 @@ public final class RoofHighLowRelation {
         } else if (contact.hasOpeningConflict()) {
             wallKind = Kind.OPENING_CONFLICT;
             notes.add("opening_conflict_cells=" + contact.protectedOpenings().size());
-        } else if (contact.hasActualContact()) {
+        } else if (contact.hasActualContact() || contact.allowsRoofSideExecution()) {
             wallKind = isTowerHost(highHost) ? Kind.ROOF_TO_TOWER_WALL : Kind.LOWER_ROOF_TO_HIGH_WALL;
             notes.add("wall_contact_cells=" + contact.contactCells3d().size()
                     + " fragments=" + contact.fragments().size());
+            if (contact.roofInvadesInterior()) {
+                notes.add("penetrating_cells=" + contact.penetratingRoofCells().size());
+            }
         } else if (contact.contactClass() == RoofWallContact.ContactClass.CANDIDATE_SHELL) {
             notes.add("candidate_shell_only");
             // Not a wallKind — leave null so roof-roof VERTICAL_SEPARATION can surface.
         } else if (contact.roofInvadesInterior()) {
-            notes.add("roof_invades host");
-            // Invasion noted but does not erase independent roof-roof vertical fact.
+            notes.add("roof_invades_without_confirmed_wall");
+            // Invasion without confirmed exterior wall — not executable (D.1 Task1).
         } else if (contact.projectionTouchOnly()) {
             notes.add("projection_touch_without_wall");
         } else if (contact.contactClass() == RoofWallContact.ContactClass.CANTILEVER_TOUCH) {
