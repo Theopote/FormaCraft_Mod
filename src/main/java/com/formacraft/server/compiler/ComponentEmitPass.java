@@ -1393,6 +1393,8 @@ final class ComponentEmitPass {
                 FormacraftMod.LOGGER.info(
                         "LowerRoofToWall pre-commit roof={} outcome={} trimmed={} sealed={}",
                         roofId, exec.outcome(), exec.trimmed(), exec.sealed());
+                com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
+                        .recordProduction(exec);
                 if (exec.outcome() == com.formacraft.common.generation.component.util
                         .LowerRoofToWallExecutor.Outcome.EXECUTED) {
                     patches = new ArrayList<>(exec.patches());
@@ -1568,6 +1570,8 @@ final class ComponentEmitPass {
             FormacraftMod.LOGGER.info(
                     "LowerRoofToWallExecutor: roof={} outcome={} trimmed={} sealed={} detail={}",
                     roofId, exec.outcome(), exec.trimmed(), exec.sealed(), exec.detail());
+            com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
+                    .recordProduction(exec);
             if (exec.outcome() != com.formacraft.common.generation.component.util
                     .LowerRoofToWallExecutor.Outcome.EXECUTED) {
                 continue;

@@ -23,6 +23,22 @@ public final class LowerRoofToWallExecutor {
 
     public static final int MAX_EXEC_CELLS = 20_000;
 
+    /** Compile-scoped production outcomes (D.1 Task6/7) — not helper-only EXECUTED. */
+    private static final ThreadLocal<List<Result>> PRODUCTION_OUTCOMES =
+            ThreadLocal.withInitial(ArrayList::new);
+
+    public static void clearProductionOutcomes() {
+        PRODUCTION_OUTCOMES.get().clear();
+    }
+
+    public static void recordProduction(Result result) {
+        if (result != null) PRODUCTION_OUTCOMES.get().add(result);
+    }
+
+    public static List<Result> lastProductionOutcomes() {
+        return List.copyOf(PRODUCTION_OUTCOMES.get());
+    }
+
     public enum Outcome {
         EXECUTED,
         INDEPENDENT,

@@ -114,6 +114,7 @@ public final class ComponentPlanCompiler {
         com.formacraft.common.generation.component.util.RoofCompositionAudit.clear();
         com.formacraft.common.generation.component.util.RoofSurfaceRegistry.clearPairFacts();
         com.formacraft.common.generation.component.util.RoofHighLowRelation.clearAudit();
+        com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.clearProductionOutcomes();
         ComponentEmitPass.clearWallAbutmentIntents();
 
         if (plan == null) {
