@@ -1,12 +1,17 @@
 # Sample A — Rectangular enclosed courtyard
 
+Production compile host `cyA` (`plan_pattern=courtyard`, 12×12×5, ratio 0.35).
+
 | Field | Value |
 |---|---|
-| cover | 10×10 ring, hole (3..6)×(3..6) |
-| domain | `CourtyardRoofDomain.analyzeMask` → COMPLETE |
-| enclosed courtyard | non-empty, OPEN_TO_SKY |
-| exterior recess | empty |
-| boundaries | INNER_EAVE toward yard; OUTER/CONVEX on perimeter |
+| domain completeness | COMPLETE |
+| cover cells | 128 |
+| courtyard cells | 16 (1 component, OPEN_TO_SKY) |
+| exterior recess | 0 |
+| boundary edges | 64 (INNER_EAVE=16, outerish=48) |
+| segments | 5 |
+| patch PLACE cells | 540 |
 | construction | **not authorized** (analysis only) |
 
-Evidence: `CourtyardRoof02424ABTest.cy01_rectangularEnclosedCourtyard`
+Raw export: [`exports/sampleA_rectangular_courtyard.txt`](exports/sampleA_rectangular_courtyard.txt)  
+Evidence: `CourtyardRoof02424ABTest.taskF_exportProductionCompileSamplesABC`

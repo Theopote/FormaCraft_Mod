@@ -1,5 +1,6 @@
 package com.formacraft.server.compiler;
 
+import com.formacraft.common.generation.component.util.BuildingGeometryContext;
 import com.formacraft.common.generation.component.util.CourtyardEaveCapability;
 import com.formacraft.common.generation.component.util.CourtyardRoofAudit;
 import com.formacraft.common.generation.component.util.CourtyardRoofBoundary;
@@ -19,6 +20,9 @@ import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -268,6 +272,115 @@ class CourtyardRoof02424ABTest {
         assertFalse(patches.isEmpty());
     }
 
+    @Test
+    void taskF_exportProductionCompileSamplesABC() throws Exception {
+        Path outDir = Path.of("docs/architecture/samples/phase_02_4_2_4_ab/exports");
+        Files.createDirectories(outDir);
+
+        // A: rectangular courtyard footprint via plan_pattern (real compile domain).
+        Component massA = courtyardMass("cyA", 0, 0, 12, 12, 5, 0.35);
+        exportProductionSample("sampleA_rectangular_courtyard", massA, outDir);
+
+        // B: L-recess (open to exterior) — must not be enclosed COURTYARD.
+        Component massB = patternedMass("cyB", 0, 0, 12, 12, 5, "l_shape");
+        exportProductionSample("sampleB_u_open_recess", massB, outDir);
+
+        // C: two CSG subtract voids → two independent interior holes.
+        Component massC = dualCourtyardMass("cyC", 0, 0, 16, 10, 5);
+        exportProductionSample("sampleC_two_courtyards", massC, outDir);
+
+        assertTrue(Files.size(outDir.resolve("sampleA_rectangular_courtyard.txt")) > 40);
+        assertTrue(Files.size(outDir.resolve("sampleB_u_open_recess.txt")) > 40);
+        assertTrue(Files.size(outDir.resolve("sampleC_two_courtyards.txt")) > 40);
+    }
+
+    private static void exportProductionSample(String name, Component mass, Path outDir) throws Exception {
+        CourtyardRoofAudit.clear();
+        CourtyardRoofAudit.setEnabled(true);
+        List<BlockPatch> patches = ComponentPlanCompiler.compile(
+                plan(mass), BlockPos.ORIGIN, null, null, false);
+        assertFalse(patches.isEmpty(), name + " production patches empty");
+
+        CourtyardRoofDomain.Analysis domain;
+        try (var scope = BuildingGeometryContext.open()) {
+            BuildingGeometryContext.putMass(mass);
+            domain = CourtyardRoofDomain.analyze(mass, ProtectedVoidIndex.Snapshot.empty());
+        }
+        var boundary = CourtyardRoofBoundary.extract(domain);
+        var cap = CourtyardEaveCapability.evaluate(domain, boundary, Set.of());
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("sample=").append(name).append('\n');
+        sb.append("host=").append(domain.hostId()).append('\n');
+        sb.append("completeness=").append(domain.completeness()).append('\n');
+        sb.append("coverCells=").append(domain.unionCoverable().size()).append('\n');
+        sb.append("courtyardCells=").append(domain.enclosedCourtyardCells().size()).append('\n');
+        sb.append("recessCells=").append(domain.exteriorRecessCells().size()).append('\n');
+        sb.append("openToSky=").append(domain.openToSkyCells().size()).append('\n');
+        sb.append("courtyardComponents=")
+                .append(CourtyardRoofDomain.connectedComponents(domain.enclosedCourtyardCells()).size())
+                .append('\n');
+        sb.append("boundaryEdges=").append(boundary.edges().size()).append('\n');
+        sb.append("boundarySegments=").append(boundary.segments().size()).append('\n');
+        long inner = boundary.edges().stream()
+                .filter(e -> e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE).count();
+        long outer = boundary.edges().stream()
+                .filter(e -> e.type() == CourtyardRoofBoundary.EdgeType.OUTER_EAVE
+                        || e.type() == CourtyardRoofBoundary.EdgeType.CONVEX_EDGE
+                        || e.type() == CourtyardRoofBoundary.EdgeType.CONCAVE_EDGE).count();
+        sb.append("innerEaveEdges=").append(inner).append('\n');
+        sb.append("outerishEdges=").append(outer).append('\n');
+        sb.append("capabilityDenied=").append(cap.anyDenied()).append('\n');
+        sb.append("auditRecords=").append(CourtyardRoofAudit.lastRecords().size()).append('\n');
+        sb.append("patchPlaces=").append(placeKeySet(patches).size()).append('\n');
+        sb.append("---cover_pack2_sample---\n");
+        int n = 0;
+        for (long k : domain.unionCoverable()) {
+            sb.append(MassBooleanComposition.unpackX(k)).append(',')
+                    .append(MassBooleanComposition.unpackZ(k)).append('\n');
+            if (++n >= 80) break;
+        }
+        sb.append("---courtyard_pack2---\n");
+        for (long k : domain.enclosedCourtyardCells()) {
+            sb.append(MassBooleanComposition.unpackX(k)).append(',')
+                    .append(MassBooleanComposition.unpackZ(k)).append('\n');
+        }
+        sb.append("---recess_pack2---\n");
+        n = 0;
+        for (long k : domain.exteriorRecessCells()) {
+            sb.append(MassBooleanComposition.unpackX(k)).append(',')
+                    .append(MassBooleanComposition.unpackZ(k)).append('\n');
+            if (++n >= 80) break;
+        }
+        sb.append("---edge_normals_sample---\n");
+        n = 0;
+        for (var e : boundary.edges()) {
+            sb.append(e.type()).append('\t')
+                    .append(MassBooleanComposition.unpackX(e.pack2())).append(',')
+                    .append(MassBooleanComposition.unpackZ(e.pack2())).append('\t')
+                    .append("n=").append(e.normalDx()).append(',').append(e.normalDz())
+                    .append("\tseg=").append(e.segmentId()).append('\n');
+            if (++n >= 60) break;
+        }
+        Files.writeString(outDir.resolve(name + ".txt"), sb.toString(), StandardCharsets.UTF_8);
+
+        if (name.contains("sampleA")) {
+            assertEquals(CourtyardRoofDomain.Completeness.COMPLETE, domain.completeness(), name);
+            assertFalse(domain.enclosedCourtyardCells().isEmpty(), name + " courtyard empty");
+            assertTrue(inner > 0, name + " missing INNER_EAVE");
+        }
+        if (name.contains("sampleB")) {
+            assertTrue(domain.enclosedCourtyardCells().isEmpty(),
+                    name + " L/U recess must not be COURTYARD");
+            assertFalse(domain.exteriorRecessCells().isEmpty(), name + " recess empty");
+        }
+        if (name.contains("sampleC")) {
+            assertTrue(
+                    CourtyardRoofDomain.connectedComponents(domain.enclosedCourtyardCells()).size() >= 2,
+                    name + " expected ≥2 courtyards: " + domain.detail());
+        }
+    }
+
     // ---- helpers ----
 
     private static boolean inwardTowardYard(CourtyardRoofBoundary.EdgeCell e, Set<Long> yard) {
@@ -367,6 +480,47 @@ class CourtyardRoof02424ABTest {
         p.put("roof_type", "none");
         return new Component("MASS_MAIN", "main", new Vec3i(x, 0, z),
                 new Dimensions(w, d, h), List.of(), p);
+    }
+
+    private static Component courtyardMass(
+            String id, int x, int z, int w, int d, int h, double ratio
+    ) {
+        Component c = mass(id, x, z, w, d, h);
+        Map<String, Object> p = new HashMap<>(c.params());
+        p.put("plan_pattern", "courtyard");
+        p.put("courtyard_ratio", ratio);
+        return new Component(c.componentType(), c.slotId(), c.relativePosition(),
+                c.dimensions(), c.features(), p);
+    }
+
+    private static Component patternedMass(
+            String id, int x, int z, int w, int d, int h, String pattern
+    ) {
+        Component c = mass(id, x, z, w, d, h);
+        Map<String, Object> p = new HashMap<>(c.params());
+        p.put("plan_pattern", pattern);
+        return new Component(c.componentType(), c.slotId(), c.relativePosition(),
+                c.dimensions(), c.features(), p);
+    }
+
+    private static Component dualCourtyardMass(
+            String id, int x, int z, int w, int d, int h
+    ) {
+        Component c = mass(id, x, z, w, d, h);
+        Map<String, Object> p = new HashMap<>(c.params());
+        p.put("masses", List.of(
+                Map.of("operation", "add",
+                        "offset", Map.of("x", 0, "y", 0, "z", 0),
+                        "dimensions", Map.of("width", w, "depth", d, "height", h)),
+                Map.of("operation", "subtract",
+                        "offset", Map.of("x", 2, "y", 0, "z", 2),
+                        "dimensions", Map.of("width", 3, "depth", 4, "height", h)),
+                Map.of("operation", "subtract",
+                        "offset", Map.of("x", w - 5, "y", 0, "z", 2),
+                        "dimensions", Map.of("width", 3, "depth", 4, "height", h))
+        ));
+        return new Component(c.componentType(), c.slotId(), c.relativePosition(),
+                c.dimensions(), c.features(), p);
     }
 
     private static Component roof(String id, String host, int x, int y, int z, int w, int d) {
