@@ -1202,12 +1202,32 @@ final class ComponentEmitPass {
             for (var m : members) {
                 committed.add(ComponentPlanTypes.paramIdentity(m.component()));
             }
-            var executedTopo = composed.executedTopology() != com.formacraft.common.generation.component.util
+            // A2: revalidate executed topology from accepted occupancy writers (no UNKNOWN→candidate).
+            var postTopo = com.formacraft.common.generation.component.util.RoofCompositionPlanner
+                    .detectTopologyFromWriterPatches(acceptedByWriter, composed.edges());
+            var executedTopo = postTopo != com.formacraft.common.generation.component.util
                     .RoofCompositionTrim.Topology.UNKNOWN
-                    ? composed.executedTopology()
-                    : (group.topology() != com.formacraft.common.generation.component.util
-                    .RoofCompositionTrim.Topology.UNKNOWN
-                    ? group.topology() : composed.topology());
+                    ? postTopo
+                    : composed.executedTopology();
+            if (executedTopo == com.formacraft.common.generation.component.util
+                    .RoofCompositionTrim.Topology.UNKNOWN) {
+                AssemblyCompileDiagnostics.addSoftWarning(
+                        "E_ROOF_COMPOSITION_TOPOLOGY",
+                        "accepted writers yield UNKNOWN executed topology — keeping compose label",
+                        "ROOF",
+                        group.groupId());
+                executedTopo = composed.executedTopology();
+            }
+            // A5: seam bands for spatially scoped quality soft-omit.
+            if (composed.edgeGrants() != null) {
+                for (var eg : composed.edgeGrants()) {
+                    if (eg == null || eg.edge() == null || eg.xzBand().isEmpty()) continue;
+                    com.formacraft.common.generation.component.util.RoofCompositionAudit.recordSeamBand(
+                            eg.edge().roofIdA(), eg.xzBand());
+                    com.formacraft.common.generation.component.util.RoofCompositionAudit.recordSeamBand(
+                            eg.edge().roofIdB(), eg.xzBand());
+                }
+            }
             com.formacraft.common.generation.component.util.RoofCompositionAudit.record(
                     new com.formacraft.common.generation.component.util.RoofCompositionAudit.FlushRecord(
                             group.groupId(),

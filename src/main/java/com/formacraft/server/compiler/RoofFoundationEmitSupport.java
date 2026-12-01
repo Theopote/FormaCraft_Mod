@@ -622,14 +622,14 @@ final class RoofFoundationEmitSupport {
                     roofLocalMask.add(MassBooleanComposition.pack2(rx, rz));
                 }
             }
+            // A3: empty clip is legitimate (courtyard / ring / void under authored AABB) —
+            // never invent a solid rectangle. Omit mask key when empty so dims AABB applies;
+            // do not refill a fake full rectangle.
             if (roofLocalMask.isEmpty()) {
-                for (int x = 0; x < finalW; x++) {
-                    for (int z = 0; z < finalD; z++) {
-                        roofLocalMask.add(MassBooleanComposition.pack2(x, z));
-                    }
-                }
+                params.remove("roof_region_mask");
+            } else {
+                params.put("roof_region_mask", roofLocalMask);
             }
-            params.put("roof_region_mask", roofLocalMask);
         } else if (dims == null) {
             dims = new Dimensions(1, 1, Math.max(1, resolved.rise()));
         }

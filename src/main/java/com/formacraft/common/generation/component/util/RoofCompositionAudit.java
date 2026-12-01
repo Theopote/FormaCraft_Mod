@@ -1,10 +1,14 @@
 package com.formacraft.common.generation.component.util;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Compile-scoped audit of roof composition flush outcomes (Phase 02.4.2.2-C.1).
+ * Compile-scoped audit of roof composition flush outcomes (Phase 02.4.2.2-C.1 / 02.4.2.3-A).
  * Classification: GEOMETRY diagnostics — not a design authority.
  */
 public final class RoofCompositionAudit {
@@ -45,14 +49,24 @@ public final class RoofCompositionAudit {
     }
 
     private static final ThreadLocal<List<FlushRecord>> LAST = ThreadLocal.withInitial(ArrayList::new);
+    /** Per composed roof: seam XZ bands for spatially scoped quality soft-omit (Task A5). */
+    private static final ThreadLocal<Map<String, Set<Long>>> SEAM_XZ =
+            ThreadLocal.withInitial(HashMap::new);
 
     public static void clear() {
         LAST.get().clear();
+        SEAM_XZ.get().clear();
     }
 
     public static void record(FlushRecord record) {
         if (record == null) return;
         LAST.get().add(record);
+    }
+
+    /** Register seam XZ for a composed roof member (pack2 keys). */
+    public static void recordSeamBand(String roofId, Set<Long> xzBand) {
+        if (roofId == null || roofId.isBlank() || xzBand == null || xzBand.isEmpty()) return;
+        SEAM_XZ.get().computeIfAbsent(roofId, k -> new HashSet<>()).addAll(xzBand);
     }
 
     public static List<FlushRecord> lastRecords() {
@@ -66,7 +80,7 @@ public final class RoofCompositionAudit {
         return false;
     }
 
-    /** True when {@code roofId} is a member of a COMPOSED flush record (scoped soft-omit). */
+    /** True when {@code roofId} is a member of a COMPOSED flush record. */
     public static boolean isComposedRoof(String roofId) {
         if (roofId == null || roofId.isBlank()) return false;
         for (FlushRecord r : LAST.get()) {
@@ -78,10 +92,40 @@ public final class RoofCompositionAudit {
         return false;
     }
 
+    /**
+     * True when (x,z) lies on/near a recorded composed seam band for this roof.
+     * Soft quality omit must use this — not whole-roof membership alone.
+     */
+    public static boolean isNearComposedSeam(String roofId, int x, int z, int dilate) {
+        if (roofId == null || roofId.isBlank()) return false;
+        if (!MassBooleanComposition.inPackRange2(x, z)) return false;
+        Set<Long> band = lookupSeam(roofId);
+        if (band == null || band.isEmpty()) return false;
+        int d = Math.max(0, dilate);
+        for (int dx = -d; dx <= d; dx++) {
+            for (int dz = -d; dz <= d; dz++) {
+                int xx = x + dx;
+                int zz = z + dz;
+                if (!MassBooleanComposition.inPackRange2(xx, zz)) continue;
+                if (band.contains(MassBooleanComposition.pack2(xx, zz))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static Set<Long> lookupSeam(String roofId) {
+        Map<String, Set<Long>> map = SEAM_XZ.get();
+        Set<Long> band = map.get(roofId);
+        if (band != null) return band;
+        for (var e : map.entrySet()) {
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(roofId)) return e.getValue();
+        }
+        return null;
+    }
+
     public static boolean anyComposed(RoofCompositionTrim.Topology topology) {
         for (FlushRecord r : LAST.get()) {
             if (r.outcome() != RoofCompositionPlanner.Outcome.COMPOSED) continue;
-            // Prefer executed topology when geometry differs from authored bind.
             if (r.executedTopology() == topology || r.topology() == topology) {
                 return true;
             }

@@ -110,6 +110,8 @@ public final class ComponentPlanCompiler {
             boolean applyTerrainAdaptation
     ) {
         List<BlockPatch> result = new ArrayList<>();
+        // A4: outermost compile entry — isolate composition audit before any early return.
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.clear();
 
         if (plan == null) {
             FormacraftMod.LOGGER.warn("ComponentPlanCompiler: plan is null");
@@ -564,19 +566,17 @@ public final class ComponentPlanCompiler {
             var shapeAudit = RoofShapeAudit.inspect(semantic, roofOwnedPatches, offset, occludedColumns);
             var continuityGap = RoofSurfaceContinuityAudit.inspect(semantic, continuityPatches, offset, occludedColumns);
             if (continuityGap.isPresent()) {
-                // Composed L/T/CROSS seams intentionally rewrite solo slope rows near the
-                // junction — soft-omit only for COMPOSED members (not independent siblings).
-                boolean composedMember = com.formacraft.common.generation.component.util
-                        .RoofCompositionAudit.isComposedRoof(roofIdentity);
+                // A5: soft-omit only when failure column is near a composed seam band.
+                boolean nearSeam = continuityNearComposedSeam(roofIdentity, continuityGap.get().message());
                 String contMsg = continuityGap.get().message() == null ? "" : continuityGap.get().message();
-                if (composedMember && contMsg.contains("disconnected_slope_rows")) {
+                if (nearSeam && contMsg.contains("disconnected_slope_rows")) {
                     diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
                             result, continuityPatches, auditOccupancy, continuityGap.get());
                     FormacraftMod.LOGGER.warn(
-                            "[RoofContinuityAudit] composed-junction soft omit: {}", continuityGap.get());
+                            "[RoofContinuityAudit] seam-scoped composed soft omit: {}", continuityGap.get());
                     AssemblyCompileDiagnostics.addSoftWarning(
                             "E_ROOF_CONTINUITY_COMPOSED_SOFT",
-                            "composed junction altered solo slope continuity: disconnected_slope_rows",
+                            "composed seam altered solo slope continuity: disconnected_slope_rows",
                             "ROOF",
                             roofIdentity);
                 } else {
@@ -597,18 +597,17 @@ public final class ComponentPlanCompiler {
                 }
                 var shapeGap = RoofShapeAudit.toCapabilityGap(shapeAudit.get());
                 if (shapeGap.isPresent()) {
-                    // Soft-omit only for roofs that are members of a COMPOSED flush —
-                    // independent sibling roofs keep hard E_ROOF_SHAPE_FAILED.
-                    boolean composedMember = com.formacraft.common.generation.component.util
-                            .RoofCompositionAudit.isComposedRoof(shapeAudit.get().componentId());
+                    // A5: soft-omit only when the failing section intersects a composed seam band.
                     String shapeReason = shapeAudit.get().reason();
-                    if (composedMember && Set.of("no_ridge_rise", "non_monotonic_slope")
+                    boolean nearSeam = shapeNearComposedSeam(
+                            shapeAudit.get().componentId(), roof, offset, shapeAudit.get());
+                    if (nearSeam && Set.of("no_ridge_rise", "non_monotonic_slope")
                             .contains(shapeReason)) {
                         FormacraftMod.LOGGER.warn(
-                                "[RoofShapeAudit] composed-junction soft omit: {}", shapeAudit.get());
+                                "[RoofShapeAudit] seam-scoped composed soft omit: {}", shapeAudit.get());
                         AssemblyCompileDiagnostics.addSoftWarning(
                                 "E_ROOF_SHAPE_COMPOSED_SOFT",
-                                "composed junction altered solo gable profile: " + shapeReason,
+                                "composed seam altered solo gable profile: " + shapeReason,
                                 "ROOF",
                                 shapeAudit.get().componentId());
                     } else {
@@ -1014,6 +1013,74 @@ public final class ComponentPlanCompiler {
                 || writerType.startsWith("STAIR")
                 || writerType.contains("CHIMNEY")
                 || writerType.startsWith("DECOR");
+    }
+
+    /** Parse continuity gap column=x, y, z and test seam proximity (Task A5). */
+    private static boolean continuityNearComposedSeam(String roofId, String message) {
+        if (roofId == null || message == null) return false;
+        int marker = message.lastIndexOf("column=");
+        if (marker < 0) return false;
+        String col = message.substring(marker + "column=".length()).trim();
+        String[] parts = col.split("[,\\s]+");
+        if (parts.length < 3) return false;
+        try {
+            int cx = Integer.parseInt(parts[0]);
+            int cz = Integer.parseInt(parts[2]);
+            return com.formacraft.common.generation.component.util.RoofCompositionAudit
+                    .isNearComposedSeam(roofId, cx, cz, 1);
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    /** Soft-omit shape only when the failing gable section intersects a composed seam (Task A5). */
+    private static boolean shapeNearComposedSeam(
+            String roofId,
+            Component roof,
+            BlockPos offset,
+            RoofShapeAudit.Result audit
+    ) {
+        if (roofId == null || roof == null || audit == null) return false;
+        if (!com.formacraft.common.generation.component.util.RoofCompositionAudit.isComposedRoof(roofId)) {
+            return false;
+        }
+        if (roof.relativePosition() == null || roof.dimensions() == null) return false;
+        int ox = roof.relativePosition().x() + (offset == null ? 0 : offset.getX());
+        int oz = roof.relativePosition().z() + (offset == null ? 0 : offset.getZ());
+        int w = Math.max(1, roof.dimensions().width());
+        int d = Math.max(1, roof.dimensions().depth());
+        int section = audit.sectionIndex();
+        boolean alongDepth = com.formacraft.common.generation.component.impl.RoofGenerator
+                .resolveGableAlongDepth(roof.params(), w, d);
+        if (section < 0) {
+            for (int x = 0; x < w; x++) {
+                for (int z = 0; z < d; z++) {
+                    if (com.formacraft.common.generation.component.util.RoofCompositionAudit
+                            .isNearComposedSeam(roofId, ox + x, oz + z, 1)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        if (alongDepth) {
+            int z = oz + section;
+            for (int x = ox; x < ox + w; x++) {
+                if (com.formacraft.common.generation.component.util.RoofCompositionAudit
+                        .isNearComposedSeam(roofId, x, z, 1)) {
+                    return true;
+                }
+            }
+        } else {
+            int x = ox + section;
+            for (int z = oz; z < oz + d; z++) {
+                if (com.formacraft.common.generation.component.util.RoofCompositionAudit
+                        .isNearComposedSeam(roofId, x, z, 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

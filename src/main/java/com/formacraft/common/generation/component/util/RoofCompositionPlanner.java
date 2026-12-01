@@ -425,14 +425,14 @@ public final class RoofCompositionPlanner {
         List<EdgeGrantCells> edgeGrants = new ArrayList<>();
         for (int i = 0; i < edges.size(); i++) {
             var curves = labeledCurves.get(i);
-            var priorCurves = allCurves.get(i);
-            // Per-edge evidence: retained-slope labels preferred; prior analyze join still
-            // counts when retention classify is inconclusive (no tautology invent).
-            boolean edgeHasJoin = hasJoinEvidence(curves) || hasJoinEvidence(priorCurves);
             VerifiedEdge edge = edges.get(i);
             boolean edgeNeedsJoin = edge.intent() == RoofJunctionIntent.VALLEY_JOIN
                     || edge.intent() == RoofJunctionIntent.CROSS_GABLE
                     || edge.intent() == RoofJunctionIntent.MERGED_ROOF;
+            // A1: post-retention evidence only — never priorCurves alone.
+            boolean edgeHasJoin = hasJoinEvidence(curves)
+                    || hasRetainedJoinAcrossBand(
+                            edgeA.get(i).surface(), edgeB.get(i).surface(), edgeDomains.get(i));
             if (edgeNeedsJoin && !edgeHasJoin) {
                 return ComposeResult.unsupported(
                         "COMPOSED refused: edge " + edge.roofIdA() + "/" + edge.roofIdB()
@@ -490,9 +490,12 @@ public final class RoofCompositionPlanner {
         for (var e : byWriter.entrySet()) {
             frozenWriters.put(e.getKey(), List.copyOf(e.getValue()));
         }
-        // executedTopology from final accepted writer footprints, not pre-compose surfaces.
+        // A2: executedTopology from final writer footprints — never silent UNKNOWN→candidate.
         RoofCompositionTrim.Topology executedTopo = detectTopologyFromWriterPatches(frozenWriters, edges);
-        if (executedTopo == RoofCompositionTrim.Topology.UNKNOWN) executedTopo = resolvedTopo;
+        if (executedTopo == RoofCompositionTrim.Topology.UNKNOWN) {
+            return ComposeResult.unsupported(
+                    "COMPOSED refused: executed topology UNKNOWN after retention footprints");
+        }
 
         return new ComposeResult(true, Outcome.COMPOSED, finalPatches,
                 Optional.empty(), executedTopo, labeledCurves, edges, "composed",
@@ -598,8 +601,32 @@ public final class RoofCompositionPlanner {
         return false;
     }
 
-    /** Topology from final retained writer patch footprints (post trim+voxels). */
-    static RoofCompositionTrim.Topology detectTopologyFromWriterPatches(
+    /** Probe retained surfaces on the edge band — not pre-trim priorCurves. */
+    private static boolean hasRetainedJoinAcrossBand(
+            RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b, Set<Long> band
+    ) {
+        if (a == null || b == null || band == null || band.isEmpty()) return false;
+        int hits = 0;
+        int checked = 0;
+        for (long xz : band) {
+            var jc = RoofSurfaceIntersection.classifyAfterRetention(a, b, xz);
+            if (jc == RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN) {
+                jc = RoofSurfaceIntersection.classifyAtProbe(a, b, xz, -1);
+            }
+            checked++;
+            if (jc == RoofSurfaceIntersection.JoinClass.VALLEY
+                    || jc == RoofSurfaceIntersection.JoinClass.RIDGE
+                    || jc == RoofSurfaceIntersection.JoinClass.HIP) {
+                hits++;
+            }
+            if (hits >= 1 && checked >= 1) return true;
+            if (checked >= 64) break;
+        }
+        return hits > 0;
+    }
+
+    /** Topology from final retained / accepted writer patch footprints (post trim+voxels). */
+    public static RoofCompositionTrim.Topology detectTopologyFromWriterPatches(
             Map<String, List<BlockPatch>> patchesByWriter, List<VerifiedEdge> edges
     ) {
         if (patchesByWriter == null || patchesByWriter.size() < 2) {

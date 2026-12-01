@@ -242,12 +242,17 @@ class RoofCompositionFinalGate02422Test {
                 "COMPOSED flush must report accepted occupancy writers");
         assertEquals(2, composed.get().roofIds().size(),
                 "Level-2 L pair must record exactly two writers");
-        long placeCount = patches.stream().filter(p -> p != null && p.action() == BlockPatch.PLACE).count();
-        assertTrue(placeCount > 0, "result must contain PLACE patches from accepted writers");
-        // Occupancy/result/audit writers agree: accepted count must be covered by result volume.
-        assertTrue(placeCount >= composed.get().patchCount()
-                        || placeCount + composed.get().patchCount() > 20,
-                "occupancy accepted writers and result PLACE volume must be consistent");
+        long roofPlace = patches.stream()
+                .filter(p -> isRoofOwnedPlace(p) && p.dy() >= 4)
+                .count();
+        assertTrue(roofPlace > 0, "result must contain roof-owned PLACE patches");
+        // Strict consistency (no loose OR): accepted count must be reflected in roof volume,
+        // allowing soft-omit shrinkage of at most 25% vs occupancy-accepted composed cells.
+        assertTrue(roofPlace * 4 >= composed.get().patchCount() * 3,
+                "roof PLACE=" + roofPlace + " inconsistent with accepted composed="
+                        + composed.get().patchCount());
+        assertEquals(composed.get().executedTopology(), RoofCompositionTrim.Topology.L,
+                "FG09 executed topology must stay L");
     }
 
     @Test
@@ -323,22 +328,22 @@ class RoofCompositionFinalGate02422Test {
                 mass("mA", "main", 0, 0, 8, 6, 5),
                 roof("rA", "mA", "main", 0, 4, 0, 8, 6, Map.of(
                         "roof_type", "gable", "ridge_axis", "z", "eave_overhang", 1))));
-        Map<Long, Integer> beforeCols = columnMaxY(beforeSolo);
+        Map<Long, Integer> beforeCols = roofColumnMaxY(beforeSolo, 4);
         List<BlockPatch> patches = compileL();
         assertTrue(RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.L)
                         || RoofCompositionAudit.anyExecuted(RoofCompositionTrim.Topology.L),
                 () -> String.valueOf(RoofCompositionAudit.lastRecords()));
-        Map<Long, Integer> after = columnMaxY(patches);
+        Map<Long, Integer> after = roofColumnMaxY(patches, 4);
         int seamCovered = 0;
         for (int x = 7; x <= 9; x++) {
             for (int z = 0; z <= 5; z++) {
                 if (after.containsKey(MassBooleanComposition.pack2(x, z))) seamCovered++;
             }
         }
-        assertTrue(seamCovered >= 6, "Sample A L seam band covered=" + seamCovered);
+        assertTrue(seamCovered >= 6, "Sample A L roof-owned seam band covered=" + seamCovered);
         assertTrue(after.size() != beforeCols.size() || after.values().stream().mapToInt(i -> i).sum()
                         != beforeCols.values().stream().mapToInt(i -> i).sum(),
-                "before/after cull diff expected for composed L vs solo");
+                "before/after roof-owned cull diff expected for composed L vs solo");
     }
 
     @Test
@@ -347,14 +352,14 @@ class RoofCompositionFinalGate02422Test {
         assertTrue(RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.T)
                         || RoofCompositionAudit.anyExecuted(RoofCompositionTrim.Topology.T),
                 () -> String.valueOf(RoofCompositionAudit.lastRecords()));
-        Map<Long, Integer> maxY = columnMaxY(patches);
+        Map<Long, Integer> maxY = roofColumnMaxY(patches, 4);
         int stem = 0;
         for (int x = 4; x <= 7; x++) {
             for (int z = 4; z <= 8; z++) {
                 if (maxY.containsKey(MassBooleanComposition.pack2(x, z))) stem++;
             }
         }
-        assertTrue(stem >= 8, "Sample B T stem/bar columns stem=" + stem);
+        assertTrue(stem >= 8, "Sample B T roof-owned stem/bar columns stem=" + stem);
     }
 
     @Test
@@ -366,13 +371,25 @@ class RoofCompositionFinalGate02422Test {
         assertTrue(RoofCompositionAudit.anyExecuted(RoofCompositionTrim.Topology.CROSS)
                         || RoofCompositionAudit.anyComposed(RoofCompositionTrim.Topology.CROSS),
                 () -> "Sample C executedTopology CROSS required: " + RoofCompositionAudit.lastRecords());
-        Map<Long, Integer> maxY = columnMaxY(patches);
+        // Roof-owned only (y>=4, non-mass wall) — host 12x12 must not satisfy arm asserts alone.
+        Map<Long, Integer> maxY = roofColumnMaxY(patches, 4);
         boolean west = maxY.containsKey(MassBooleanComposition.pack2(1, 4));
         boolean east = maxY.containsKey(MassBooleanComposition.pack2(10, 4));
         boolean south = maxY.containsKey(MassBooleanComposition.pack2(5, 0));
         boolean north = maxY.containsKey(MassBooleanComposition.pack2(5, 9));
         assertTrue(west && east && south && north,
-                "Sample C four arms w/e/s/n=" + west + east + south + north);
+                "Sample C roof-owned four arms w/e/s/n=" + west + east + south + north);
+    }
+
+    @Test
+    void a4_auditIsolationOnNullPlanAndEarlyFail() {
+        RoofCompositionAudit.record(new RoofCompositionAudit.FlushRecord(
+                "stale", RoofCompositionPlanner.Outcome.COMPOSED, RoofCompositionTrim.Topology.L,
+                List.of("x"), 1, "stale"));
+        assertTrue(RoofCompositionAudit.anyComposed());
+        ComponentPlanCompiler.compile(null, BlockPos.ORIGIN, null, null, false);
+        assertFalse(RoofCompositionAudit.anyComposed(),
+                "null plan must clear composition audit at outermost entry");
     }
 
     @Test
@@ -434,6 +451,25 @@ class RoofCompositionFinalGate02422Test {
             maxY.merge(xz, p.dy(), Math::max);
         }
         return maxY;
+    }
+
+    /** Roof-owned columns: PLACE at/above attachY, excluding mass wall blocks (Task A6). */
+    private static Map<Long, Integer> roofColumnMaxY(List<BlockPatch> patches, int attachY) {
+        Map<Long, Integer> maxY = new HashMap<>();
+        for (BlockPatch p : patches) {
+            if (!isRoofOwnedPlace(p) || p.dy() < attachY) continue;
+            if (!MassBooleanComposition.inPackRange2(p.dx(), p.dz())) continue;
+            long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
+            maxY.merge(xz, p.dy(), Math::max);
+        }
+        return maxY;
+    }
+
+    private static boolean isRoofOwnedPlace(BlockPatch p) {
+        if (p == null || p.action() != BlockPatch.PLACE) return false;
+        String b = p.targetBlock() == null ? "" : p.targetBlock().toLowerCase();
+        // Exclude mass wall / glazing; keep stairs/slabs/planks and other roof skins.
+        return !(b.contains("stone_bricks") || b.contains("cobblestone") || b.contains("glass"));
     }
 
     private static List<BlockPatch> compileL() {

@@ -186,10 +186,19 @@ public final class RoofIntersectionCurves {
                 probe = pt.cellA();
             }
             var jc = RoofSurfaceIntersection.classifyAfterRetention(a, b, probe);
-            Label label = toLabel(jc);
+            Label label;
+            if (jc == RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN) {
+                // Retention classify inconclusive — keep prior segment label (do not invent).
+                // Compose still requires post-relabel CurveSet evidence (not priorCurves alone).
+                label = seg.label();
+                jc = fromLabel(label);
+            } else {
+                label = toLabel(jc);
+            }
             out.add(new Segment(label, seg.points(), seg.discreteCells(), seg.slopeA(), seg.slopeB()));
             if (jc == RoofSurfaceIntersection.JoinClass.VALLEY
-                    || jc == RoofSurfaceIntersection.JoinClass.RIDGE) {
+                    || jc == RoofSurfaceIntersection.JoinClass.RIDGE
+                    || jc == RoofSurfaceIntersection.JoinClass.HIP) {
                 aggregate = jc;
             } else if (aggregate == RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN) {
                 aggregate = jc;
@@ -251,6 +260,18 @@ public final class RoofIntersectionCurves {
             case COPLANAR_SEAM -> Label.COPLANAR_SEAM;
             case TOUCH_ONLY -> Label.TOUCH_ONLY;
             case INVALID_OR_UNKNOWN -> Label.INVALID_OR_UNKNOWN;
+        };
+    }
+
+    private static RoofSurfaceIntersection.JoinClass fromLabel(Label label) {
+        if (label == null) return RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN;
+        return switch (label) {
+            case VALLEY -> RoofSurfaceIntersection.JoinClass.VALLEY;
+            case RIDGE -> RoofSurfaceIntersection.JoinClass.RIDGE;
+            case HIP -> RoofSurfaceIntersection.JoinClass.HIP;
+            case COPLANAR_SEAM -> RoofSurfaceIntersection.JoinClass.COPLANAR_SEAM;
+            case TOUCH_ONLY -> RoofSurfaceIntersection.JoinClass.TOUCH_ONLY;
+            case INVALID_OR_UNKNOWN -> RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN;
         };
     }
 
