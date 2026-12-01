@@ -22,6 +22,8 @@ public final class CourtyardRoofAudit {
             int outerEaveEdges,
             int segments,
             boolean analysisEnabled,
+            boolean eaveCapabilityDenied,
+            int eaveFindings,
             String detail
     ) {
         public Record {
@@ -31,6 +33,26 @@ public final class CourtyardRoofAudit {
             boundaryCompleteness = boundaryCompleteness == null
                     ? CourtyardRoofDomain.Completeness.INCOMPLETE : boundaryCompleteness;
             detail = detail == null ? "" : detail;
+        }
+
+        /** Compat without eave capability fields. */
+        public Record(
+                String hostId,
+                CourtyardRoofDomain.Completeness domainCompleteness,
+                CourtyardRoofDomain.Completeness boundaryCompleteness,
+                int coverCells,
+                int courtyardCells,
+                int recessCells,
+                int openToSkyCells,
+                int innerEaveEdges,
+                int outerEaveEdges,
+                int segments,
+                boolean analysisEnabled,
+                String detail
+        ) {
+            this(hostId, domainCompleteness, boundaryCompleteness, coverCells, courtyardCells,
+                    recessCells, openToSkyCells, innerEaveEdges, outerEaveEdges, segments,
+                    analysisEnabled, false, 0, detail);
         }
     }
 
@@ -58,6 +80,14 @@ public final class CourtyardRoofAudit {
             CourtyardRoofDomain.Analysis domain,
             CourtyardRoofBoundary.Analysis boundary
     ) {
+        recordAnalysis(domain, boundary, null);
+    }
+
+    public static void recordAnalysis(
+            CourtyardRoofDomain.Analysis domain,
+            CourtyardRoofBoundary.Analysis boundary,
+            CourtyardEaveCapability.Report eaveReport
+    ) {
         if (!isEnabled() || domain == null) return;
         int inner = 0;
         int outer = 0;
@@ -75,6 +105,8 @@ public final class CourtyardRoofAudit {
                 }
             }
         }
+        boolean denied = eaveReport != null && eaveReport.anyDenied();
+        int findings = eaveReport == null ? 0 : eaveReport.findings().size();
         record(new Record(
                 domain.hostId(),
                 domain.completeness(),
@@ -87,7 +119,10 @@ public final class CourtyardRoofAudit {
                 outer,
                 segs,
                 true,
-                domain.detail() + "|" + (boundary == null ? "" : boundary.detail())));
+                denied,
+                findings,
+                domain.detail() + "|" + (boundary == null ? "" : boundary.detail())
+                        + (eaveReport == null ? "" : "|" + eaveReport.detail())));
     }
 
     public static List<Record> lastRecords() {

@@ -335,8 +335,11 @@ public final class ComponentPlanCompiler {
                                 .analyze(mass, voidSnap);
                         var boundary = com.formacraft.common.generation.component.util.CourtyardRoofBoundary
                                 .extract(domain);
+                        // Task C: evidence-only eave capability probe — never authorizes writes.
+                        var eaveReport = com.formacraft.common.generation.component.util.CourtyardEaveCapability
+                                .evaluate(domain, boundary, java.util.Set.of());
                         com.formacraft.common.generation.component.util.CourtyardRoofAudit
-                                .recordAnalysis(domain, boundary);
+                                .recordAnalysis(domain, boundary, eaveReport);
                     }
                 }
                 var hostGeomGap = HostedPlateDesignValidator.checkHostGeometry(components);
