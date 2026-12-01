@@ -4,10 +4,8 @@ import com.formacraft.common.llm.dto.Component;
 import com.formacraft.common.llm.dto.Vec3i;
 
 /**
- * Test / analysis helper: treat horizontal domain shell cells as SOLID_WALL.
- * <p>
- * Production execution must use occupancy/semantic adapters instead. This helper
- * only simulates post-emit solid walls when a full occupancy snapshot is unavailable.
+ * Test helper: treat horizontal domain shell cells as SOLID_WALL when occupancy
+ * snapshots are unavailable. Production uses {@code OccupancyWallPresence}.
  */
 public final class DomainShellWallPresence implements WallPresenceQuery {
     private final Component host;
