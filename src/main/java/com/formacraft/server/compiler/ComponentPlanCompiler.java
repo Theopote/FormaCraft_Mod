@@ -310,6 +310,7 @@ public final class ComponentPlanCompiler {
                  var roofSurfaces = com.formacraft.common.generation.component.util.RoofSurfaceRegistry.open()) {
                 // Final Gate: audit isolation at compile-scope open (not only flush entry).
                 com.formacraft.common.generation.component.util.RoofCompositionAudit.clear();
+                com.formacraft.common.generation.component.util.CourtyardRoofAudit.clear();
                 if (plan.planMeta() != null) {
                     com.formacraft.common.generation.component.util.JunctionGrantIndex.loadFromMeta(
                             plan.planMeta().get("compiler_junction_grants"));
@@ -320,6 +321,22 @@ public final class ComponentPlanCompiler {
                 for (Component mass : components) {
                     if (com.formacraft.common.generation.component.util.MassComponentKinds.isHostMass(mass)) {
                         com.formacraft.common.generation.component.util.BuildingGeometryContext.putMass(mass);
+                    }
+                }
+                // Phase 02.4.2.4-A/B Task D: read-only courtyard domain/boundary analysis.
+                // Does not authorize courtyard roof writes or mutate JunctionGrantIndex.
+                if (com.formacraft.common.generation.component.util.CourtyardRoofAudit.isEnabled()) {
+                    var voidSnap = com.formacraft.common.generation.component.util.ProtectedVoidIndex.snapshot();
+                    for (Component mass : components) {
+                        if (!com.formacraft.common.generation.component.util.MassComponentKinds.isHostMass(mass)) {
+                            continue;
+                        }
+                        var domain = com.formacraft.common.generation.component.util.CourtyardRoofDomain
+                                .analyze(mass, voidSnap);
+                        var boundary = com.formacraft.common.generation.component.util.CourtyardRoofBoundary
+                                .extract(domain);
+                        com.formacraft.common.generation.component.util.CourtyardRoofAudit
+                                .recordAnalysis(domain, boundary);
                     }
                 }
                 var hostGeomGap = HostedPlateDesignValidator.checkHostGeometry(components);

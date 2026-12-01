@@ -534,6 +534,10 @@ public final class RoofCompositionPlanner {
                 BlockPos key = new BlockPos(v.dx(), v.dy(), v.dz());
                 // Per-cell writer from local heights — not a single probe at domain.iterator().next().
                 String cellOwner = seamWriterAt(idA, idB, ra, rb, v.dx(), v.dz());
+                if (cellOwner == null || cellOwner.isBlank()) {
+                    return ComposeResult.unsupported(
+                            "COMPOSED refused: equal-height seam ownership unresolved without roofId");
+                }
                 merged.put(key, v);
                 cellWriter.put(key, cellOwner);
                 for (var e : byWriter.entrySet()) {
@@ -562,8 +566,29 @@ public final class RoofCompositionPlanner {
                     "COMPOSED refused: executed topology not L/T/CROSS after retention: " + executedTopo);
         }
 
+        String strategy = differentEavePlan != null ? "DIFFERENT_EAVE_LOCAL" : "EQUAL_EAVE_ENVELOPE";
+        int eaveA = RoofHighLowRelation.actualEaveHeight(surfaces.get(0));
+        int eaveB = RoofHighLowRelation.actualEaveHeight(surfaces.get(1));
+        int trimA = differentEavePlan == null ? 0 : differentEavePlan.trimCells3dA().size();
+        int trimB = differentEavePlan == null ? 0 : differentEavePlan.trimCells3dB().size();
+        int seam3d = differentEavePlan == null ? 0 : differentEavePlan.seamCells3d().size();
+        String detail = "composed;strategy=" + strategy
+                + ";eaveA=" + eaveA + ";eaveB=" + eaveB
+                + ";trimA=" + trimA + ";trimB=" + trimB
+                + ";seam3d=" + seam3d;
+        RoofCompositionAudit.recordStrategy(new RoofCompositionAudit.StrategyRecord(
+                "",
+                strategy,
+                eaveA,
+                eaveB,
+                trimA,
+                trimB,
+                seam3d,
+                writerIds,
+                detail));
+
         return new ComposeResult(true, Outcome.COMPOSED, finalPatches,
-                Optional.empty(), executedTopo, labeledCurves, edges, "composed",
+                Optional.empty(), executedTopo, labeledCurves, edges, detail,
                 edgeGrants, frozenWriters, Map.copyOf(cellWriter),
                 authoredTopo, resolvedTopo, executedTopo);
     }
@@ -957,19 +982,47 @@ public final class RoofCompositionPlanner {
         Integer ha = ra == null ? null : ra.heightAt(xz);
         Integer hb = rb == null ? null : rb.heightAt(xz);
         if (ha == null && hb == null) {
-            return compareIds(idA, idB) <= 0 ? idA : idB;
+            return geometricPreferWriter(idA, idB, ra, rb);
         }
         if (ha == null) return idB;
         if (hb == null) return idA;
         if (ha > hb) return idA;
         if (hb > ha) return idB;
-        return compareIds(idA, idB) <= 0 ? idA : idB;
+        // Equal local height: never roofId lexicographic (rename must not flip materials).
+        return geometricPreferWriter(idA, idB, ra, rb);
     }
 
-    private static int compareIds(String a, String b) {
-        String aa = a == null ? "" : a;
-        String bb = b == null ? "" : b;
-        return aa.compareToIgnoreCase(bb);
+    /**
+     * Rename-stable seam ownership when heights tie. Uses geometry (rise/thickness/footprint/
+     * ridge/host), never roof component id. Returns null when unresolved → caller refuses.
+     */
+    static String geometricPreferWriter(
+            String idA,
+            String idB,
+            RoofSurfaceQuery.Surface ra,
+            RoofSurfaceQuery.Surface rb
+    ) {
+        if (ra == null && rb == null) return null;
+        if (ra == null) return idB;
+        if (rb == null) return idA;
+        if (ra.designRise() != rb.designRise()) {
+            return ra.designRise() >= rb.designRise() ? idA : idB;
+        }
+        if (ra.thickness() != rb.thickness()) {
+            return ra.thickness() >= rb.thickness() ? idA : idB;
+        }
+        int fa = ra.footprintMask() == null ? 0 : ra.footprintMask().size();
+        int fb = rb.footprintMask() == null ? 0 : rb.footprintMask().size();
+        if (fa != fb) return fa >= fb ? idA : idB;
+        if (ra.ridgeAlongDepth() != rb.ridgeAlongDepth()) {
+            return ra.ridgeAlongDepth() ? idA : idB;
+        }
+        String ha = ra.hostId() == null ? "" : ra.hostId();
+        String hb = rb.hostId() == null ? "" : rb.hostId();
+        int ch = ha.compareToIgnoreCase(hb);
+        if (ch < 0) return idA;
+        if (ch > 0) return idB;
+        return null;
     }
 
     static boolean ridgesOrthogonal(List<DeferredCandidate> candidates) {

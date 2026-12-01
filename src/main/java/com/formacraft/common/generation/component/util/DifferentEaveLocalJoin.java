@@ -17,8 +17,9 @@ import java.util.Set;
  * {@link RoofSpatialRelation.Vertical#SURFACE_INTERSECTION} with discrete/crossing evidence —
  * never SURFACE_TOUCH / COINCIDENT / attachmentY alone / AABB alone.
  * <p>
- * Trim is 3D: only cells whose Y overlaps the other roof's thickness interval at a
- * conflict column are removed. Vertically separated cells in the same XZ band are kept.
+ * Trim is 3D and sparse: only co-occupied Y voxels may be deleted (higher surface wins).
+ * Continuous height-interval overlap without shared Y never authorizes trim. Equal-height
+ * duplicates mark seam only — never roofId / rename-based material pick.
  * Classification: GEOMETRY. Does not authorize writes by Kind enum alone.
  */
 public final class DifferentEaveLocalJoin {
@@ -229,9 +230,9 @@ public final class DifferentEaveLocalJoin {
         List<BlockPatch> out = new ArrayList<>();
         Map<String, List<BlockPatch>> byWriter = new LinkedHashMap<>();
         Map<BlockPos, String> cellWriter = new LinkedHashMap<>();
-        emitKept3d(foldA, writerA, plan.trimCells3dA(), roofRolesByWriter,
+        emitKept3d(foldA, writerA, plan.trimCells3dA(), roofRolesByWriter, surfaceA,
                 out, byWriter, cellWriter);
-        emitKept3d(foldB, writerB, plan.trimCells3dB(), roofRolesByWriter,
+        emitKept3d(foldB, writerB, plan.trimCells3dB(), roofRolesByWriter, surfaceB,
                 out, byWriter, cellWriter);
         return new RoofCompositionTrim.TrimResult(out, byWriter, cellWriter);
     }
@@ -241,6 +242,7 @@ public final class DifferentEaveLocalJoin {
             String writer,
             Set<Long> trim3d,
             Map<String, Set<BlockPos>> roofRolesByWriter,
+            RoofSurfaceQuery.Surface surface,
             List<BlockPatch> out,
             Map<String, List<BlockPatch>> byWriter,
             Map<BlockPos, String> cellWriter
@@ -255,8 +257,8 @@ public final class DifferentEaveLocalJoin {
             }
             long key = MassBooleanComposition.pack3(pos.getX(), pos.getY(), pos.getZ());
             if (trim3d.contains(key)) {
-                // Roof-role gate: never trim non-roof roles when roles are known.
-                if (roles != null && !roles.isEmpty() && !roles.contains(pos)) {
+                // Empty roles must NOT authorize every PLACE as slope trim (Task0).
+                if (!isAuthorizedRoofSlopeCell(pos, roles, surface)) {
                     accept(out, byWriter, cellWriter, writer, pos, patch);
                     continue;
                 }
@@ -264,6 +266,33 @@ public final class DifferentEaveLocalJoin {
             }
             accept(out, byWriter, cellWriter, writer, pos, patch);
         }
+    }
+
+    /**
+     * Trim authorization: non-empty roof roles win; empty/null roles only allow cells that
+     * sit on the authoritative surface occupancy (never whole-component PLACE).
+     */
+    public static boolean isAuthorizedRoofSlopeCell(
+            BlockPos pos,
+            Set<BlockPos> roles,
+            RoofSurfaceQuery.Surface surface
+    ) {
+        if (pos == null) return false;
+        if (roles != null && !roles.isEmpty()) {
+            return roles.contains(pos);
+        }
+        if (surface == null) return false;
+        if (!MassBooleanComposition.inPackRange2(pos.getX(), pos.getZ())) return false;
+        long xz = MassBooleanComposition.pack2(pos.getX(), pos.getZ());
+        Set<Integer> occ = surface.occupiedYsAt(xz);
+        if (occ != null && !occ.isEmpty()) {
+            return occ.contains(pos.getY());
+        }
+        Integer h = surface.heightAt(xz);
+        if (h == null) return false;
+        Integer minY = surface.minYAt(xz);
+        int floor = minY != null ? minY : h - Math.max(0, surface.thickness() - 1);
+        return pos.getY() >= floor && pos.getY() <= h;
     }
 
     public record TrimSets(Set<Long> trimA, Set<Long> trimB, Set<Long> seamCells3d) {
@@ -275,8 +304,13 @@ public final class DifferentEaveLocalJoin {
     }
 
     /**
-     * Build exact 3D trim/seam cells. A column contributes only when thickness intervals
-     * touch or overlap — vertically separated stacks in the same XZ band are untouched.
+     * Build exact 3D trim/seam cells from <b>sparse occupancy</b>, not continuous height ranges.
+     * <ul>
+     *   <li>Co-occupied Y (actual duplicate voxel): trim loser by surface height; equal height →
+     *       seam only (no roofId / rename-sensitive material pick).</li>
+     *   <li>Adjacent Y (±1): seam contact only — no delete.</li>
+     *   <li>Interval overlap without shared Y: no trim (sparse counter-example).</li>
+     * </ul>
      */
     public static TrimSets buildTrimSets(
             RoofSurfaceQuery.Surface a,
@@ -291,67 +325,82 @@ public final class DifferentEaveLocalJoin {
             IntRange ra = occupiedRange(a, xz);
             IntRange rb = occupiedRange(b, xz);
             if (ra == null || rb == null) continue;
-            // Gap ≥ 1 between thickness intervals → vertically separated at this column.
-            if (ra.max() < rb.min() - 1 || rb.max() < ra.min() - 1) {
-                continue;
-            }
-            int overlapLo = Math.max(ra.min(), rb.min());
-            int overlapHi = Math.min(ra.max(), rb.max());
             Integer ha = a.heightAt(xz);
             Integer hb = b.heightAt(xz);
             if (ha == null || hb == null) continue;
-            // Deterministic winner: higher surface; tie → lexicographically smaller roofId.
-            int winner;
-            if (ha > hb) winner = 0;
-            else if (hb > ha) winner = 1;
-            else winner = compareIds(a.roofId(), b.roofId()) <= 0 ? 0 : 1;
 
-            Set<Integer> occA = occupiedYs(a, xz, ra);
-            Set<Integer> occB = occupiedYs(b, xz, rb);
-            if (overlapLo <= overlapHi) {
-                for (int y = overlapLo; y <= overlapHi; y++) {
-                    // Only authorize cells that actually exist on a writer.
-                    boolean onA = occA.contains(y);
-                    boolean onB = occB.contains(y);
-                    if (!onA && !onB) continue;
-                    if (!MassBooleanComposition.inPackRange3(
-                            MassBooleanComposition.unpackX(xz), y,
-                            MassBooleanComposition.unpackZ(xz))) continue;
-                    long k = MassBooleanComposition.pack3(
-                            MassBooleanComposition.unpackX(xz), y,
-                            MassBooleanComposition.unpackZ(xz));
-                    seam3d.add(k);
-                    if (winner == 0 && onB) trimB.add(k);
-                    if (winner == 1 && onA) trimA.add(k);
+            Set<Integer> occA = occupiedYsSparse(a, xz, ra);
+            Set<Integer> occB = occupiedYsSparse(b, xz, rb);
+            if (occA.isEmpty() || occB.isEmpty()) continue;
+
+            // 1) Actual duplicate voxels only for trim authorization.
+            for (int y : occA) {
+                if (!occB.contains(y)) continue;
+                long k = pack3At(xz, y);
+                if (k < 0) continue;
+                seam3d.add(k);
+                if (ha > hb) {
+                    trimB.add(k);
+                } else if (hb > ha) {
+                    trimA.add(k);
+                }
+                // ha == hb: seam only — never pick by roofId / rename.
+            }
+
+            // 2) Adjacent contact (±1): seam evidence, no delete.
+            for (int ya : occA) {
+                if (occB.contains(ya - 1)) {
+                    addPack(seam3d, seam3d, xz, ya);
+                    addPack(seam3d, seam3d, xz, ya - 1);
+                }
+                if (occB.contains(ya + 1)) {
+                    addPack(seam3d, seam3d, xz, ya);
+                    addPack(seam3d, seam3d, xz, ya + 1);
                 }
             }
-            // Poke-through: loser cells above winner top that still sit in loser occupied range.
-            if (winner == 0) {
-                for (int y : occB) {
-                    if (y > ra.max()) addPack(trimB, seam3d, xz, y);
-                }
-            } else {
-                for (int y : occA) {
-                    if (y > rb.max()) addPack(trimA, seam3d, xz, y);
-                }
-            }
+
             if (seamXz != null && seamXz.contains(xz)) {
-                int ySeam = winner == 0 ? ha : hb;
-                addPack(seam3d, seam3d, xz, ySeam);
+                // Prefer shared Y if any; else mark higher surface top as seam probe.
+                boolean marked = false;
+                for (int y : occA) {
+                    if (occB.contains(y)) {
+                        addPack(seam3d, seam3d, xz, y);
+                        marked = true;
+                        break;
+                    }
+                }
+                if (!marked) {
+                    int ySeam = ha >= hb ? ha : hb;
+                    addPack(seam3d, seam3d, xz, ySeam);
+                }
             }
         }
         return new TrimSets(trimA, trimB, seam3d);
     }
 
-    private static Set<Integer> occupiedYs(
+    /** Sparse occupied Ys only — never expand to a continuous [min,max] fill. */
+    private static Set<Integer> occupiedYsSparse(
             RoofSurfaceQuery.Surface s, long xz, IntRange range
     ) {
         Set<Integer> ys = s == null ? Set.of() : s.occupiedYsAt(xz);
         if (ys != null && !ys.isEmpty()) return ys;
-        if (range == null) return Set.of();
+        // Fallback when occupancy map missing: thickness band under surface height only.
+        if (s == null || range == null) return Set.of();
+        Integer h = s.heightAt(xz);
+        if (h == null) return Set.of();
         LinkedHashSet<Integer> out = new LinkedHashSet<>();
-        for (int y = range.min(); y <= range.max(); y++) out.add(y);
+        int thick = Math.max(1, s.thickness());
+        for (int i = 0; i < thick; i++) {
+            out.add(h - i);
+        }
         return out;
+    }
+
+    private static long pack3At(long xz, int y) {
+        int x = MassBooleanComposition.unpackX(xz);
+        int z = MassBooleanComposition.unpackZ(xz);
+        if (!MassBooleanComposition.inPackRange3(x, y, z)) return -1L;
+        return MassBooleanComposition.pack3(x, y, z);
     }
 
     private static void addPack(Set<Long> target, Set<Long> seam, long xz, int y) {
@@ -493,11 +542,5 @@ public final class DifferentEaveLocalJoin {
     private static boolean footprintsOverlap(RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b) {
         return a.maxX() >= b.minX() && b.maxX() >= a.minX()
                 && a.maxZ() >= b.minZ() && b.maxZ() >= a.minZ();
-    }
-
-    private static int compareIds(String a, String b) {
-        String aa = a == null ? "" : a;
-        String bb = b == null ? "" : b;
-        return aa.compareToIgnoreCase(bb);
     }
 }

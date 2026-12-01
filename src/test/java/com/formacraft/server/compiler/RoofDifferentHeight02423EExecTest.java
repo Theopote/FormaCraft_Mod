@@ -76,8 +76,9 @@ class RoofDifferentHeight02423EExecTest {
         assertEquals(RoofCompositionPlanner.Outcome.COMPOSED, composed.outcome(),
                 () -> "sample A different-eave local join must COMPOSE: " + composed.detail());
         assertFalse(composed.composedPatches().isEmpty());
-        assertTrue(plan.trimCells3dA().size() + plan.trimCells3dB().size() > 0,
-                "must authorize 3D trim");
+        // Sparse-correct join may be seam-only when slopes meet without co-occupied voxels.
+        assertTrue(plan.seamCells3d().size() + plan.trimCells3dA().size() + plan.trimCells3dB().size() > 0,
+                "must authorize 3D seam and/or trim cells");
         Set<Long> afterOutside = placeKeysOutside(composed.composedPatches(), plan.localBand());
         assertEquals(beforeOutside, afterOutside,
                 "non-seam region must be retained after different-eave compose");
@@ -171,20 +172,69 @@ class RoofDifferentHeight02423EExecTest {
                         r != null && r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED),
                 () -> "production must COMPOSE: " + RoofCompositionAudit.lastRecords());
 
-        int roofPlaces = 0;
+        assertTrue(RoofCompositionAudit.anyDifferentEaveLocal(),
+                () -> "must enter DifferentEaveLocalJoin: " + RoofCompositionAudit.lastStrategies());
+        var strat = RoofCompositionAudit.lastStrategies().stream()
+                .filter(RoofCompositionAudit.StrategyRecord::differentEaveLocal)
+                .findFirst()
+                .orElseThrow();
+        assertTrue(strat.eaveHeightA() != strat.eaveHeightB(),
+                () -> "host-bound actual eaves must differ: " + strat);
+        assertTrue(strat.trimCount() > 0,
+                () -> "production different-eave trim count must be > 0: " + strat);
+
+        Map<String, Map<Long, String>> byWriter = RoofCompositionAudit.lastAcceptedByWriter();
+        assertTrue(byWriter.containsKey("rA") || byWriter.keySet().stream()
+                        .anyMatch(k -> k != null && k.equalsIgnoreCase("rA")),
+                () -> "accepted ownership missing rA: " + byWriter.keySet());
+        assertTrue(byWriter.containsKey("rB") || byWriter.keySet().stream()
+                        .anyMatch(k -> k != null && k.equalsIgnoreCase("rB")),
+                () -> "accepted ownership missing rB: " + byWriter.keySet());
+        int roofOwnedCount = 0;
+        for (var e : byWriter.entrySet()) {
+            if (e.getKey() == null) continue;
+            String id = e.getKey();
+            if (!id.equalsIgnoreCase("rA") && !id.equalsIgnoreCase("rB")) continue;
+            roofOwnedCount += e.getValue() == null ? 0 : e.getValue().size();
+        }
+        final int roofOwned = roofOwnedCount;
+        assertTrue(roofOwned > 20,
+                () -> "lastAcceptedByWriter roof cells must be substantial, was " + roofOwned);
+
+        // Export production coordinates + BlockState for sample A evidence.
+        StringBuilder export = new StringBuilder();
+        export.append("strategy=").append(strat.strategy())
+                .append(" eaveA=").append(strat.eaveHeightA())
+                .append(" eaveB=").append(strat.eaveHeightB())
+                .append(" trim=").append(strat.trimCount())
+                .append('\n');
+        int exported = 0;
+        for (var we : byWriter.entrySet()) {
+            if (we.getKey() == null || we.getValue() == null) continue;
+            if (!we.getKey().equalsIgnoreCase("rA") && !we.getKey().equalsIgnoreCase("rB")) continue;
+            for (var ce : we.getValue().entrySet()) {
+                long k = ce.getKey();
+                export.append(we.getKey()).append('\t')
+                        .append(MassBooleanComposition.unpack3X(k)).append(',')
+                        .append(MassBooleanComposition.unpack3Y(k)).append(',')
+                        .append(MassBooleanComposition.unpack3Z(k)).append('\t')
+                        .append(ce.getValue()).append('\n');
+                if (++exported >= 400) break;
+            }
+            if (exported >= 400) break;
+        }
+        assertTrue(export.length() > 40, "production export must be non-empty");
+
+        // Non-seam wall/mass cells must remain present (stone bricks / similar).
+        int wallish = 0;
         for (BlockPatch p : patches) {
-            if (p != null && BlockPatch.PLACE.equals(p.action()) && isRoofish(p.targetBlock())) {
-                roofPlaces++;
+            if (p == null || !BlockPatch.PLACE.equals(p.action()) || p.targetBlock() == null) continue;
+            String b = p.targetBlock().toLowerCase();
+            if (b.contains("stone_bricks") || b.contains("cobblestone") || b.contains("smooth_stone")) {
+                wallish++;
             }
         }
-        assertTrue(roofPlaces > 20, "final roof must be substantial, was " + roofPlaces);
-    }
-
-    private static boolean isRoofish(String block) {
-        if (block == null) return false;
-        String b = block.toLowerCase();
-        return b.contains("stair") || b.contains("slab") || b.contains("plank")
-                || b.contains("wood") || b.contains("copper") || b.contains("brick");
+        assertTrue(wallish > 10, "walls/mass must remain after compose, was " + wallish);
     }
 
     private static Set<Long> placeKeysOutside(List<BlockPatch> patches, Set<Long> band) {
@@ -265,7 +315,12 @@ class RoofDifferentHeight02423EExecTest {
         Map<Long, Set<Integer>> occupied = new LinkedHashMap<>();
         for (var e : heights.entrySet()) {
             int hi = e.getValue();
-            occupied.put(e.getKey(), hi > attachY ? Set.of(hi - 1, hi) : Set.of(hi));
+            // Dense under-slope column so true interpenetration yields co-occupied Y
+            // (sparse shell tops alone must not fabricate continuous-interval trims).
+            LinkedHashSet<Integer> ys = new LinkedHashSet<>();
+            for (int y = attachY; y <= hi; y++) ys.add(y);
+            if (ys.isEmpty()) ys.add(hi);
+            occupied.put(e.getKey(), ys);
         }
         return new RoofSurfaceQuery.Surface(
                 id, host, "r", fp, fp, fp, Set.of(), heights, Map.of(), occupied,

@@ -48,7 +48,40 @@ public final class RoofCompositionAudit {
         }
     }
 
+    /**
+     * Execution strategy + trim stats for composed flushes (Phase 02.4.2.4-A Task0).
+     * Classification: GEOMETRY diagnostics — not design authority.
+     */
+    public record StrategyRecord(
+            String groupId,
+            String strategy,
+            int eaveHeightA,
+            int eaveHeightB,
+            int trimCountA,
+            int trimCountB,
+            int seamCount3d,
+            List<String> roofIds,
+            String detail
+    ) {
+        public StrategyRecord {
+            groupId = groupId == null ? "" : groupId;
+            strategy = strategy == null ? "" : strategy;
+            roofIds = roofIds == null ? List.of() : List.copyOf(roofIds);
+            detail = detail == null ? "" : detail;
+        }
+
+        public boolean differentEaveLocal() {
+            return "DIFFERENT_EAVE_LOCAL".equalsIgnoreCase(strategy);
+        }
+
+        public int trimCount() {
+            return Math.max(0, trimCountA) + Math.max(0, trimCountB);
+        }
+    }
+
     private static final ThreadLocal<List<FlushRecord>> LAST = ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<List<StrategyRecord>> STRATEGIES =
+            ThreadLocal.withInitial(ArrayList::new);
     /** Per composed roof: seam XZ bands for spatially scoped quality soft-omit (Task A5). */
     private static final ThreadLocal<Map<String, Set<Long>>> SEAM_XZ =
             ThreadLocal.withInitial(HashMap::new);
@@ -61,6 +94,7 @@ public final class RoofCompositionAudit {
 
     public static void clear() {
         LAST.get().clear();
+        STRATEGIES.get().clear();
         SEAM_XZ.get().clear();
         ACCEPTED_BY_WRITER.get().clear();
     }
@@ -68,6 +102,22 @@ public final class RoofCompositionAudit {
     public static void record(FlushRecord record) {
         if (record == null) return;
         LAST.get().add(record);
+    }
+
+    public static void recordStrategy(StrategyRecord record) {
+        if (record == null) return;
+        STRATEGIES.get().add(record);
+    }
+
+    public static List<StrategyRecord> lastStrategies() {
+        return List.copyOf(STRATEGIES.get());
+    }
+
+    public static boolean anyDifferentEaveLocal() {
+        for (StrategyRecord r : STRATEGIES.get()) {
+            if (r != null && r.differentEaveLocal()) return true;
+        }
+        return false;
     }
 
     /** Record accepted occupancy PLACE cells for a composed writer (A6). */

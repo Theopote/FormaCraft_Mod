@@ -1282,6 +1282,8 @@ final class ComponentEmitPass {
                             eg.edge().roofIdB(), eg.xzBand());
                 }
             }
+            String composeDetail = composed.detail() == null || composed.detail().isBlank()
+                    ? "composed" : composed.detail();
             com.formacraft.common.generation.component.util.RoofCompositionAudit.record(
                     new com.formacraft.common.generation.component.util.RoofCompositionAudit.FlushRecord(
                             group.groupId(),
@@ -1292,10 +1294,29 @@ final class ComponentEmitPass {
                             postTopo,
                             group.roofIds(),
                             acceptedCount,
-                            "composed"));
+                            composeDetail));
+            // Bind groupId onto the most recent strategy record from planner compose.
+            var strategies = com.formacraft.common.generation.component.util.RoofCompositionAudit
+                    .lastStrategies();
+            if (!strategies.isEmpty()) {
+                var last = strategies.get(strategies.size() - 1);
+                if (last.groupId() == null || last.groupId().isBlank()) {
+                    com.formacraft.common.generation.component.util.RoofCompositionAudit.recordStrategy(
+                            new com.formacraft.common.generation.component.util.RoofCompositionAudit.StrategyRecord(
+                                    group.groupId(),
+                                    last.strategy(),
+                                    last.eaveHeightA(),
+                                    last.eaveHeightB(),
+                                    last.trimCountA(),
+                                    last.trimCountB(),
+                                    last.seamCount3d(),
+                                    group.roofIds(),
+                                    composeDetail));
+                }
+            }
             FormacraftMod.LOGGER.info(
-                    "RoofCompositionPlanner: COMPOSED group={} topology={} roofs={} patches={}",
-                    group.groupId(), postTopo, group.roofIds(), acceptedCount);
+                    "RoofCompositionPlanner: COMPOSED group={} topology={} roofs={} patches={} detail={}",
+                    group.groupId(), postTopo, group.roofIds(), acceptedCount, composeDetail);
         }
         for (var e : deferred.entrySet()) {
             if (committed.contains(e.getKey())) continue;

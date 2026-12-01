@@ -758,3 +758,9 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.2.3-E/F/G compose grant | Whole XZ domain PLACE granted | **Fixed:** different-eave grants = seam/trim 3D cells; per-cell writer. HARD_CONSTRAINT |
 | Phase 02.4.2.3-E/F/G compose accept | Topology L/T/CROSS alone allowed commit | **Fixed:** exact proposed↔accepted PLACE. HARD_CONSTRAINT |
 | Phase 02.4.2.3-E/F/G production | Honest OR (compose or fail) | **Fixed:** production_differentEaveL_mustCompose requires COMPOSED. GEOMETRY |
+| Phase 02.4.2.4-A/B Task0 sparse trim | Continuous Y-interval overlap deleted non-duplicate voxels | **Fixed:** trim only co-occupied Y; adjacent=seam; equal-height never roofId. GEOMETRY. ER08c/d/e |
+| Phase 02.4.2.4-A/B Task0 seam owner | Equal-height seam used roofId lexicographic | **Fixed:** `geometricPreferWriter` (rise/thickness/footprint/ridge/host); refuse if unresolved. GEOMETRY |
+| Phase 02.4.2.4-A/B Task0 empty roles | Empty roles authorized all PLACE as trim | **Fixed:** require roof roles or surface occupancy. HARD_CONSTRAINT |
+| Phase 02.4.2.4-A/B Task0 audit | FlushRecord lacked strategy/trim stats | **Added:** `StrategyRecord` + production asserts DifferentEaveLocalJoin+trim>0+lastAcceptedByWriter. GEOMETRY |
+| Phase 02.4.2.4-A/B courtyard domain | AABB hole heuristics risk U→courtyard | **Added:** `CourtyardRoofDomain` via enclosedInteriorHoles + exterior flood recess; no AABB courtyard. GEOMETRY. CY01–16 |
+| Phase 02.4.2.4-A/B boundary/eave | Perimeter treated as one outer eave | **Added:** INNER/OUTER/CONCAVE/CONVEX/PROTECTED + outward normals; capability denies auto-cap/OPEN_TO_SKY invade. GEOMETRY — analysis only, no write grant |

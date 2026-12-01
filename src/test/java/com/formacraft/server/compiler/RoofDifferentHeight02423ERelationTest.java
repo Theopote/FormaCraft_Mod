@@ -246,6 +246,76 @@ class RoofDifferentHeight02423ERelationTest {
     }
 
     @Test
+    void er08c_sparseOccupancyIntervalOverlap_notTrimmed() {
+        // Counter-example: A={6,10} B={7,8} — interval overlaps, zero duplicate voxels.
+        long xz = MassBooleanComposition.pack2(3, 3);
+        Set<Long> fp = Set.of(xz);
+        Map<Long, Integer> hA = Map.of(xz, 10);
+        Map<Long, Integer> hB = Map.of(xz, 8);
+        Map<Long, Set<Integer>> occA = Map.of(xz, Set.of(6, 10));
+        Map<Long, Set<Integer>> occB = Map.of(xz, Set.of(7, 8));
+        var a = new RoofSurfaceQuery.Surface(
+                "roof_a", "ha", "r", fp, fp, fp, Set.of(), hA, Map.of(), occA,
+                6, false, 2, 4, 3, 3, 3, 3, true);
+        var b = new RoofSurfaceQuery.Surface(
+                "roof_b", "hb", "r", fp, fp, fp, Set.of(), hB, Map.of(), occB,
+                7, true, 2, 1, 3, 3, 3, 3, true);
+        var trim = DifferentEaveLocalJoin.buildTrimSets(a, b, fp, fp);
+        assertTrue(trim.trimA().isEmpty() && trim.trimB().isEmpty(),
+                () -> "sparse non-duplicate occupancy must not trim: " + trim);
+    }
+
+    @Test
+    void er08d_roofIdRename_doesNotChangeTrimSets() {
+        long xz = MassBooleanComposition.pack2(4, 4);
+        Set<Long> fp = Set.of(xz);
+        Map<Long, Integer> hA = Map.of(xz, 9);
+        Map<Long, Integer> hB = Map.of(xz, 9);
+        Map<Long, Set<Integer>> occ = Map.of(xz, Set.of(8, 9));
+        var a1 = new RoofSurfaceQuery.Surface(
+                "roof_a", "ha", "r", fp, fp, fp, Set.of(), hA, Map.of(), occ,
+                8, false, 3, 1, 4, 4, 4, 4, true);
+        var b1 = new RoofSurfaceQuery.Surface(
+                "roof_b", "hb", "r", fp, fp, fp, Set.of(), hB, Map.of(), occ,
+                8, true, 2, 1, 4, 4, 4, 4, true);
+        var a2 = new RoofSurfaceQuery.Surface(
+                "zzz_renamed", "ha", "r", fp, fp, fp, Set.of(), hA, Map.of(), occ,
+                8, false, 3, 1, 4, 4, 4, 4, true);
+        var b2 = new RoofSurfaceQuery.Surface(
+                "aaa_renamed", "hb", "r", fp, fp, fp, Set.of(), hB, Map.of(), occ,
+                8, true, 2, 1, 4, 4, 4, 4, true);
+        var t1 = DifferentEaveLocalJoin.buildTrimSets(a1, b1, fp, fp);
+        var t2 = DifferentEaveLocalJoin.buildTrimSets(a2, b2, fp, fp);
+        assertEquals(t1.trimA(), t2.trimA());
+        assertEquals(t1.trimB(), t2.trimB());
+        assertTrue(t1.trimA().isEmpty() && t1.trimB().isEmpty(),
+                "equal-height co-occupancy must seam-only, not ID-trim");
+    }
+
+    @Test
+    void er08e_emptyRoles_doNotAuthorizeAllPlaceAsTrim() {
+        long xz = MassBooleanComposition.pack2(2, 2);
+        Set<Long> fp = Set.of(xz);
+        Map<Long, Integer> heights = Map.of(xz, 5);
+        Map<Long, Set<Integer>> occ = Map.of(xz, Set.of(5));
+        var surface = new RoofSurfaceQuery.Surface(
+                "r", "h", "r", fp, fp, fp, Set.of(), heights, Map.of(), occ,
+                5, false, 1, 0, 2, 2, 2, 2, true);
+        net.minecraft.util.math.BlockPos roofCell =
+                new net.minecraft.util.math.BlockPos(2, 5, 2);
+        net.minecraft.util.math.BlockPos wallCell =
+                new net.minecraft.util.math.BlockPos(2, 3, 2);
+        assertTrue(DifferentEaveLocalJoin.isAuthorizedRoofSlopeCell(
+                roofCell, Set.of(), surface));
+        assertFalse(DifferentEaveLocalJoin.isAuthorizedRoofSlopeCell(
+                wallCell, Set.of(), surface),
+                "empty roles must not authorize non-surface PLACE cells");
+        assertFalse(DifferentEaveLocalJoin.isAuthorizedRoofSlopeCell(
+                wallCell, Set.of(), null),
+                "null surface + empty roles must refuse trim authorization");
+    }
+
+    @Test
     void er09_kindDoesNotLumpTouchAsIntersection() {
         // Edge-adjacent parallel gables → not DIFFERENT_EAVE slope trim.
         RoofSurfaceQuery.Surface a = gableAlongX("a", "h1", rect(0, 0, 6, 6), 4, 2);
@@ -421,7 +491,10 @@ class RoofDifferentHeight02423ERelationTest {
         Map<Long, Set<Integer>> occupied = new LinkedHashMap<>();
         for (var e : heights.entrySet()) {
             int hi = e.getValue();
-            occupied.put(e.getKey(), hi > attachY ? Set.of(hi - 1, hi) : Set.of(hi));
+            LinkedHashSet<Integer> ys = new LinkedHashSet<>();
+            for (int y = attachY; y <= hi; y++) ys.add(y);
+            if (ys.isEmpty()) ys.add(hi);
+            occupied.put(e.getKey(), ys);
         }
         return new RoofSurfaceQuery.Surface(
                 id, host, "r", fp, fp, fp, Set.of(), heights, Map.of(), occupied,

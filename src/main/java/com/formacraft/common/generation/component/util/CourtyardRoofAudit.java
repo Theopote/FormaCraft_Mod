@@ -1,0 +1,96 @@
+package com.formacraft.common.generation.component.util;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Read-only courtyard domain / boundary audit (Phase 02.4.2.4-A/B Task D).
+ * Does not authorize writes or expand JunctionGrantIndex.
+ */
+public final class CourtyardRoofAudit {
+    private CourtyardRoofAudit() {}
+
+    public record Record(
+            String hostId,
+            CourtyardRoofDomain.Completeness domainCompleteness,
+            CourtyardRoofDomain.Completeness boundaryCompleteness,
+            int coverCells,
+            int courtyardCells,
+            int recessCells,
+            int openToSkyCells,
+            int innerEaveEdges,
+            int outerEaveEdges,
+            int segments,
+            boolean analysisEnabled,
+            String detail
+    ) {
+        public Record {
+            hostId = hostId == null ? "" : hostId;
+            domainCompleteness = domainCompleteness == null
+                    ? CourtyardRoofDomain.Completeness.INCOMPLETE : domainCompleteness;
+            boundaryCompleteness = boundaryCompleteness == null
+                    ? CourtyardRoofDomain.Completeness.INCOMPLETE : boundaryCompleteness;
+            detail = detail == null ? "" : detail;
+        }
+    }
+
+    private static final ThreadLocal<List<Record>> LAST = ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<Boolean> ENABLED = ThreadLocal.withInitial(() -> Boolean.TRUE);
+
+    public static void clear() {
+        LAST.get().clear();
+    }
+
+    public static void setEnabled(boolean enabled) {
+        ENABLED.set(enabled);
+    }
+
+    public static boolean isEnabled() {
+        return Boolean.TRUE.equals(ENABLED.get());
+    }
+
+    public static void record(Record record) {
+        if (record == null || !isEnabled()) return;
+        LAST.get().add(record);
+    }
+
+    public static void recordAnalysis(
+            CourtyardRoofDomain.Analysis domain,
+            CourtyardRoofBoundary.Analysis boundary
+    ) {
+        if (!isEnabled() || domain == null) return;
+        int inner = 0;
+        int outer = 0;
+        int segs = 0;
+        CourtyardRoofDomain.Completeness bComp = CourtyardRoofDomain.Completeness.INCOMPLETE;
+        if (boundary != null) {
+            bComp = boundary.completeness();
+            segs = boundary.segments().size();
+            for (var e : boundary.edges()) {
+                if (e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE) inner++;
+                else if (e.type() == CourtyardRoofBoundary.EdgeType.OUTER_EAVE
+                        || e.type() == CourtyardRoofBoundary.EdgeType.CONVEX_EDGE
+                        || e.type() == CourtyardRoofBoundary.EdgeType.CONCAVE_EDGE) {
+                    outer++;
+                }
+            }
+        }
+        record(new Record(
+                domain.hostId(),
+                domain.completeness(),
+                bComp,
+                domain.unionCoverable().size(),
+                domain.enclosedCourtyardCells().size(),
+                domain.exteriorRecessCells().size(),
+                domain.openToSkyCells().size(),
+                inner,
+                outer,
+                segs,
+                true,
+                domain.detail() + "|" + (boundary == null ? "" : boundary.detail())));
+    }
+
+    public static List<Record> lastRecords() {
+        return List.copyOf(LAST.get());
+    }
+}
