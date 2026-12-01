@@ -73,10 +73,11 @@ No DESIGN_OVERRIDE. No keyword building/style routers. `common` does not depend 
 
 | Capability | Status |
 |------------|--------|
-| Low gable / shed → orthogonal high mass wall | **Supported** (intent + ACTUAL_WALL) |
-| Low roof → tower exterior wall | **Supported** |
+| Low gable / shed → orthogonal high mass wall | **Supported** (production flush / already_flush) |
+| Low roof → tower exterior wall | **Helper analysis only** — production evidence insufficient |
 | Opening / protect void blocks execution | **Supported** |
-| Roof-side trim + exterior seal | **Supported** |
+| Roof-side penetrating trim | **Helper supported**; production trim when candidate invades |
+| Production missing-seam seal | **Frozen** — insufficient production evidence |
 | Analysis without intent (read-only) | **Supported** (no mutation) |
 | Different-eave slope join construction | **Not open** (02.4.2.3-E) |
 | Level-3 multi-roof construction | Deferred |
@@ -127,7 +128,7 @@ Exported under `docs/architecture/samples/phase_02_4_2_3_d/`:
 |--------|---------|----------|--------|-----------------|----------|
 | 1 high main + low gable wing | ACTUAL_WALL (10 cells) | LOWER_ROOF_TO_HIGH_WALL | +X | 2093 | EXECUTED (flush) |
 | 2 high main + low shed porch | ACTUAL_WALL (8 cells) | LOWER_ROOF_TO_HIGH_WALL | +X | 1093 | EXECUTED (flush) |
-| 3 tower + low connector | ACTUAL_WALL (8 cells) | ROOF_TO_TOWER_WALL | +X | 323 | EXECUTED (flush) |
+| 3 tower + low connector | helper ACTUAL_WALL (8) | helper ROOF_TO_TOWER_WALL | +X | 323 | production INDEPENDENT (no_executable_wall_host) — **not production-supported** |
 
 Contact sample coordinates are plan-space voxels from live extract (not conceptual diagrams). No Minecraft screenshot environment in this CI pass.
 

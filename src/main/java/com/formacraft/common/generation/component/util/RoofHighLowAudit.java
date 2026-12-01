@@ -112,34 +112,95 @@ public final class RoofHighLowAudit {
             int highTop = topYPlan(high, slots);
             if (highTop <= roof.attachmentY()) continue;
 
-            if (++budget.pairs > MAX_PAIR_ANALYSES) {
-                forRoof.add(new RoofHighLowRelation.Result(
-                        RoofHighLowRelation.Kind.UNSUPPORTED,
-                        roof.roofId(), highId, "",
-                        RoofWallContact.Evidence.empty(),
-                        RoofSpatialRelation.Vertical.UNKNOWN,
-                        false,
-                        RoofHighLowRelation.Completeness.BUDGET_EXCEEDED,
-                        List.of("pair_budget_exceeded")));
-                budget.exhausted = true;
-                return forRoof;
-            }
-
             List<RoofSurfaceQuery.Surface> highRoofs = roofsOnHost(allRoofs, highId);
-            RoofSpatialRelation.Query rr = null;
-            RoofSurfaceQuery.Surface highRoof = null;
-            if (!highRoofs.isEmpty()) {
-                highRoof = highRoofs.getFirst();
+            if (highRoofs.isEmpty()) {
+                if (++budget.pairs > MAX_PAIR_ANALYSES) {
+                    forRoof.add(new RoofHighLowRelation.Result(
+                            RoofHighLowRelation.Kind.UNSUPPORTED,
+                            roof.roofId(), highId, "",
+                            RoofWallContact.Evidence.empty(),
+                            RoofSpatialRelation.Vertical.UNKNOWN,
+                            false,
+                            RoofHighLowRelation.Completeness.BUDGET_EXCEEDED,
+                            List.of("pair_budget_exceeded")));
+                    budget.exhausted = true;
+                    return forRoof;
+                }
+                forRoof.add(RoofHighLowRelation.classify(
+                        roof, high, slotAnchor, null, null, presence));
+                continue;
+            }
+            // E2: analyze every spatially relevant high roof — not only max attachmentY.
+            boolean any = false;
+            for (RoofSurfaceQuery.Surface highRoof : highRoofs) {
+                if (highRoof == null) continue;
+                RoofSpatialRelation.Query rr = RoofSpatialRelation.classify(roof, highRoof);
+                if (!spatiallyRelevantRoofPair(roof, highRoof, rr)) continue;
+                if (++budget.pairs > MAX_PAIR_ANALYSES) {
+                    forRoof.add(new RoofHighLowRelation.Result(
+                            RoofHighLowRelation.Kind.UNSUPPORTED,
+                            roof.roofId(), highId, highRoof.roofId(),
+                            RoofWallContact.Evidence.empty(),
+                            RoofSpatialRelation.Vertical.UNKNOWN,
+                            false,
+                            RoofHighLowRelation.Completeness.BUDGET_EXCEEDED,
+                            List.of("pair_budget_exceeded")));
+                    budget.exhausted = true;
+                    return forRoof;
+                }
+                forRoof.add(RoofHighLowRelation.classify(
+                        roof, high, slotAnchor, highRoof, rr, presence));
+                any = true;
+            }
+            if (!any) {
+                // Fall back: wall fact against host mass with highest attachment high roof.
+                RoofSurfaceQuery.Surface highRoof = highRoofs.getFirst();
                 for (RoofSurfaceQuery.Surface s : highRoofs) {
                     if (s.attachmentY() > highRoof.attachmentY()) highRoof = s;
                 }
-                rr = RoofSpatialRelation.classify(roof, highRoof);
+                RoofSpatialRelation.Query rr = RoofSpatialRelation.classify(roof, highRoof);
+                forRoof.add(RoofHighLowRelation.classify(
+                        roof, high, slotAnchor, highRoof, rr, presence));
             }
-
-            forRoof.add(RoofHighLowRelation.classify(
-                    roof, high, slotAnchor, highRoof, rr, presence));
         }
         return forRoof;
+    }
+
+    /**
+     * Keep pairs with projection/edge evidence or clear vertical facts.
+     * attachmentY alone never proves different-eave slope intersection (E2).
+     */
+    static boolean spatiallyRelevantRoofPair(
+            RoofSurfaceQuery.Surface low,
+            RoofSurfaceQuery.Surface highRoof,
+            RoofSpatialRelation.Query rr
+    ) {
+        if (low == null || highRoof == null) return false;
+        if (rr == null) return true;
+        var v = rr.vertical();
+        if (v == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
+                || v == RoofSpatialRelation.Vertical.SURFACE_TOUCH
+                || v == RoofSpatialRelation.Vertical.COINCIDENT_SURFACE
+                || v == RoofSpatialRelation.Vertical.VERTICAL_SEPARATION) {
+            return true;
+        }
+        var h = rr.horizontal();
+        if (h == RoofSpatialRelation.Horizontal.EDGE_TOUCH
+                || h == RoofSpatialRelation.Horizontal.CORNER_TOUCH
+                || h == RoofSpatialRelation.Horizontal.PROJECTED_OVERLAP
+                || h == RoofSpatialRelation.Horizontal.CONTAINMENT
+                || h == RoofSpatialRelation.Horizontal.COINCIDENT) {
+            return true;
+        }
+        return footprintsMayOverlap(low, highRoof);
+    }
+
+    private static boolean footprintsMayOverlap(
+            RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b
+    ) {
+        if (a == null || b == null) return false;
+        return a.maxX() >= b.minX() && b.maxX() >= a.minX()
+                && a.maxZ() >= b.minZ() && b.maxZ() >= a.minZ();
     }
 
     private static List<Component> collectMassHosts(List<Component> components) {
