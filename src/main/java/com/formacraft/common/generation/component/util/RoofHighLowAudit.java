@@ -1,29 +1,36 @@
 package com.formacraft.common.generation.component.util;
 
 import com.formacraft.common.llm.dto.Component;
+import com.formacraft.common.llm.dto.Slot;
+import com.formacraft.common.llm.dto.Vec3i;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
- * Read-only high/low + wall-contact audit integration (Phase 02.4.2.3-D).
+ * Read-only high/low + wall-contact audit (Phase 02.4.2.3-D).
  * <p>
- * Does not modify patches, grants, or occupancy. Classification: GEOMETRY diagnostics.
+ * Uses real Slot map + plan origins. Does not mutate patches. Classification: GEOMETRY.
  */
 public final class RoofHighLowAudit {
     private RoofHighLowAudit() {}
 
-    /**
-     * Analyse registered roof surfaces against mass hosts. Results go to
-     * {@link RoofHighLowRelation#lastResults()} only.
-     */
+    public static final int MAX_PAIR_ANALYSES = 64;
+
     public static void analyzeReadOnly(List<Component> components) {
+        analyzeReadOnly(components, Map.of(), WallPresenceQuery.inactive());
+    }
+
+    public static void analyzeReadOnly(
+            List<Component> components,
+            Map<String, Slot> slotMap,
+            WallPresenceQuery wallPresence
+    ) {
         RoofHighLowRelation.clearAudit();
         if (components == null || components.isEmpty()) return;
-        if (!RoofSurfaceRegistry.isActive() && RoofSurfaceRegistry.size() == 0) {
-            // Surfaces may still be readable after scope if published; try all().
-        }
         List<RoofSurfaceQuery.Surface> roofs = RoofSurfaceRegistry.all();
         if (roofs.isEmpty()) return;
 
@@ -36,73 +43,92 @@ public final class RoofHighLowAudit {
             }
         }
         if (masses.isEmpty()) return;
+        // Deterministic host order (by component_id) — no first-hit order dependence.
+        masses.sort(Comparator.comparing(RoofHighLowAudit::idOf, String.CASE_INSENSITIVE_ORDER));
 
-        // Pair roofs by attachment height for optional DIFFERENT_EAVE_INTERSECTION.
+        WallPresenceQuery presence = wallPresence == null ? WallPresenceQuery.inactive() : wallPresence;
+        Map<String, Slot> slots = slotMap == null ? Map.of() : slotMap;
+        int pairs = 0;
+
         for (RoofSurfaceQuery.Surface roof : roofs) {
             if (roof == null || !roof.authoritative()) continue;
-            Component host = findMass(masses, roof.hostId());
-            // Prefer a taller neighboring mass that is not this roof's own host.
+            List<RoofHighLowRelation.Result> forRoof = new ArrayList<>();
             for (Component high : masses) {
                 if (high == null) continue;
                 String highId = idOf(high);
                 if (highId.isBlank()) continue;
                 if (highId.equalsIgnoreCase(roof.hostId())) continue;
-                int highTop = topY(high);
+
+                Vec3i slotAnchor = RoofCoordinateContract.slotAnchor(high, slots);
+                int highTop = topYPlan(high, slots);
                 if (highTop <= roof.attachmentY()) continue;
 
-                RoofSurfaceQuery.Surface highRoof = findRoofOnHost(roofs, highId);
+                if (++pairs > MAX_PAIR_ANALYSES) {
+                    RoofHighLowRelation.record(new RoofHighLowRelation.Result(
+                            RoofHighLowRelation.Kind.UNSUPPORTED,
+                            roof.roofId(), highId, "",
+                            RoofWallContact.Evidence.empty(),
+                            RoofSpatialRelation.Vertical.UNKNOWN,
+                            false,
+                            RoofHighLowRelation.Completeness.BUDGET_EXCEEDED,
+                            List.of("pair_budget_exceeded")));
+                    return;
+                }
+
+                // All roofs on high host — prefer highest attachment for eave facts.
+                List<RoofSurfaceQuery.Surface> highRoofs = roofsOnHost(roofs, highId);
                 RoofSpatialRelation.Query rr = null;
-                if (highRoof != null) {
+                RoofSurfaceQuery.Surface highRoof = null;
+                if (!highRoofs.isEmpty()) {
+                    highRoof = highRoofs.getFirst();
+                    for (RoofSurfaceQuery.Surface s : highRoofs) {
+                        if (s.attachmentY() > highRoof.attachmentY()) highRoof = s;
+                    }
                     rr = RoofSpatialRelation.classify(roof, highRoof);
                 }
-                var result = RoofHighLowRelation.classify(roof, high, null, highRoof, rr);
+
+                var result = RoofHighLowRelation.classify(
+                        roof, high, slotAnchor, highRoof, rr, presence);
+                forRoof.add(result);
                 RoofHighLowRelation.record(result);
-                // One primary high host per low roof is enough for audit volume control.
-                if (result.kind() == RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL
-                        || result.kind() == RoofHighLowRelation.Kind.ROOF_TO_TOWER_WALL
-                        || result.kind() == RoofHighLowRelation.Kind.OPENING_CONFLICT
-                        || result.kind() == RoofHighLowRelation.Kind.DIFFERENT_EAVE_INTERSECTION) {
-                    break;
-                }
             }
-            // Also probe own host when roof sits below host top (annex against main wall
-            // of same building via taller sibling already covered; own-host wing abut).
-            if (host != null) {
-                int hostTop = topY(host);
-                if (hostTop > roof.attachmentY() + 1) {
-                    var own = RoofHighLowRelation.classify(roof, host, null, null, null);
-                    if (own.kind() != RoofHighLowRelation.Kind.INDEPENDENT
-                            && own.kind() != RoofHighLowRelation.Kind.INVALID_OR_UNKNOWN) {
-                        RoofHighLowRelation.record(own);
-                    }
-                }
+
+            // Multiple executable wall hosts → UNSUPPORTED (do not pick first) — D3.
+            long execHosts = forRoof.stream()
+                    .filter(RoofHighLowRelation.Result::suggestsLowerRoofToWall)
+                    .map(RoofHighLowRelation.Result::highHostId)
+                    .distinct()
+                    .count();
+            if (execHosts > 1) {
+                RoofHighLowRelation.record(new RoofHighLowRelation.Result(
+                        RoofHighLowRelation.Kind.UNSUPPORTED,
+                        roof.roofId(), "", "",
+                        RoofWallContact.Evidence.empty(),
+                        RoofSpatialRelation.Vertical.UNKNOWN,
+                        false,
+                        RoofHighLowRelation.Completeness.COMPLETE,
+                        List.of("multiple_wall_hosts=" + execHosts)));
             }
         }
     }
 
-    private static Component findMass(List<Component> masses, String hostId) {
-        if (hostId == null || hostId.isBlank()) return null;
-        for (Component m : masses) {
-            if (hostId.equalsIgnoreCase(idOf(m))) return m;
-        }
-        return null;
-    }
-
-    private static RoofSurfaceQuery.Surface findRoofOnHost(
+    private static List<RoofSurfaceQuery.Surface> roofsOnHost(
             List<RoofSurfaceQuery.Surface> roofs, String hostId
     ) {
-        if (hostId == null || hostId.isBlank()) return null;
+        List<RoofSurfaceQuery.Surface> out = new ArrayList<>();
+        if (hostId == null || hostId.isBlank()) return out;
         for (RoofSurfaceQuery.Surface s : roofs) {
-            if (s != null && hostId.equalsIgnoreCase(s.hostId())) return s;
+            if (s != null && hostId.equalsIgnoreCase(s.hostId())) out.add(s);
         }
-        return null;
+        return out;
     }
 
-    private static int topY(Component mass) {
+    private static int topYPlan(Component mass, Map<String, Slot> slotMap) {
         if (mass == null) return Integer.MIN_VALUE;
-        int y0 = mass.relativePosition() == null ? 0 : mass.relativePosition().y();
+        Vec3i origin = RoofCoordinateContract.planOrigin(
+                idOf(mass), mass, slotMap);
         int h = mass.dimensions() == null ? 0 : Math.max(0, mass.dimensions().height());
-        return y0 + h;
+        return origin.y() + h;
     }
 
     private static String idOf(Component c) {

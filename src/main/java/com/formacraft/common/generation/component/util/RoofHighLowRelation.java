@@ -8,10 +8,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * High/low roof spatial relationship classification (Phase 02.4.2.3-B).
+ * High/low roof spatial relationship classification (Phase 02.4.2.3-B/D3).
  * <p>
- * Read-only geometry facts. Does <strong>not</strong> authorize trim, wall cut, or
- * COMPOSED grants. Classification: GEOMETRY.
+ * Roof-to-roof and roof-to-wall are independent facts. VERTICAL_SEPARATION between
+ * roofs must not suppress wall-contact analysis. Never authorizes construction.
+ * Classification: GEOMETRY.
  */
 public final class RoofHighLowRelation {
     private RoofHighLowRelation() {}
@@ -23,6 +24,7 @@ public final class RoofHighLowRelation {
         VERTICAL_SEPARATION,
         INDEPENDENT,
         OPENING_CONFLICT,
+        UNSUPPORTED,
         INVALID_OR_UNKNOWN
     }
 
@@ -33,22 +35,13 @@ public final class RoofHighLowRelation {
         MISSING_HEIGHTS
     }
 
-    /**
-     * @param kind               relation label (not an execution order)
-     * @param lowRoofId          lower attachment / surface roof
-     * @param highHostId         higher host mass / tower id
-     * @param highRoofId         optional higher roof id when slope-intersect
-     * @param wallContact        actual wall contact evidence (may be empty)
-     * @param projectionOnly     true when only XZ projection evidence exists
-     * @param completeness       data completeness
-     * @param notes              diagnostic notes
-     */
     public record Result(
             Kind kind,
             String lowRoofId,
             String highHostId,
             String highRoofId,
             RoofWallContact.Evidence wallContact,
+            RoofSpatialRelation.Vertical roofRoofVertical,
             boolean projectionOnly,
             Completeness completeness,
             List<String> notes
@@ -59,20 +52,23 @@ public final class RoofHighLowRelation {
             highHostId = highHostId == null ? "" : highHostId.trim();
             highRoofId = highRoofId == null ? "" : highRoofId.trim();
             wallContact = wallContact == null ? RoofWallContact.Evidence.empty() : wallContact;
+            roofRoofVertical = roofRoofVertical == null
+                    ? RoofSpatialRelation.Vertical.UNKNOWN : roofRoofVertical;
             completeness = completeness == null ? Completeness.COMPLETE : completeness;
             notes = notes == null ? List.of() : List.copyOf(notes);
         }
 
-        /** Never an automatic construction grant. */
+        /** Never an automatic construction grant — Kind alone is not a write authority. */
         public boolean authorizesConstruction() {
             return false;
         }
+
+        public boolean suggestsLowerRoofToWall() {
+            return (kind == Kind.LOWER_ROOF_TO_HIGH_WALL || kind == Kind.ROOF_TO_TOWER_WALL)
+                    && wallContact.allowsRoofSideExecution();
+        }
     }
 
-    /**
-     * Classify a lower roof against a higher host wall / optional higher roof.
-     * Prefer real wall-contact evidence over EDGE_TOUCH + attach ΔY alone.
-     */
     public static Result classify(
             RoofSurfaceQuery.Surface lowRoof,
             Component highHost,
@@ -80,11 +76,23 @@ public final class RoofHighLowRelation {
             RoofSurfaceQuery.Surface highRoofOrNull,
             RoofSpatialRelation.Query roofRoofRelationOrNull
     ) {
+        return classify(lowRoof, highHost, highHostSlot, highRoofOrNull, roofRoofRelationOrNull,
+                WallPresenceQuery.inactive());
+    }
+
+    public static Result classify(
+            RoofSurfaceQuery.Surface lowRoof,
+            Component highHost,
+            Vec3i highHostSlot,
+            RoofSurfaceQuery.Surface highRoofOrNull,
+            RoofSpatialRelation.Query roofRoofRelationOrNull,
+            WallPresenceQuery wallPresence
+    ) {
         List<String> notes = new ArrayList<>();
         if (lowRoof == null) {
             return new Result(Kind.INVALID_OR_UNKNOWN, "", "", "",
-                    RoofWallContact.Evidence.empty(), false,
-                    Completeness.MISSING_HEIGHTS, List.of("missing_low_roof"));
+                    RoofWallContact.Evidence.empty(), RoofSpatialRelation.Vertical.UNKNOWN,
+                    false, Completeness.MISSING_HEIGHTS, List.of("missing_low_roof"));
         }
         String lowId = lowRoof.roofId();
         String highHostId = idOf(highHost);
@@ -96,64 +104,92 @@ public final class RoofHighLowRelation {
                 && roofRoofRelationOrNull.completeness() == RoofSpatialRelation.Completeness.BUDGET_EXCEEDED) {
             return new Result(Kind.INVALID_OR_UNKNOWN, lowId, highHostId,
                     highRoofOrNull == null ? "" : highRoofOrNull.roofId(),
-                    RoofWallContact.Evidence.empty(), false,
-                    Completeness.BUDGET_EXCEEDED, List.of("pair_budget_exceeded"));
+                    RoofWallContact.Evidence.empty(), RoofSpatialRelation.Vertical.UNKNOWN,
+                    false, Completeness.BUDGET_EXCEEDED, List.of("pair_budget_exceeded"));
         }
 
-        // Different-eave slope intersection (roof↔roof) — not wall abutment.
+        // Independent roof↔roof fact (never early-returns before wall analysis) — D3 / P0-04.
+        RoofSpatialRelation.Vertical rrV = RoofSpatialRelation.Vertical.UNKNOWN;
+        Kind roofRoofKind = null;
+        String highRoofId = highRoofOrNull == null ? "" : highRoofOrNull.roofId();
         if (highRoofOrNull != null && roofRoofRelationOrNull != null) {
-            var v = roofRoofRelationOrNull.vertical();
-            if (v == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
-                    || v == RoofSpatialRelation.Vertical.SURFACE_TOUCH
-                    || v == RoofSpatialRelation.Vertical.COINCIDENT_SURFACE) {
-                notes.add("surface_relation=" + v);
-                return new Result(Kind.DIFFERENT_EAVE_INTERSECTION, lowId, highHostId,
-                        highRoofOrNull.roofId(), RoofWallContact.Evidence.empty(), false,
-                        Completeness.COMPLETE, notes);
-            }
-            if (v == RoofSpatialRelation.Vertical.VERTICAL_SEPARATION) {
-                notes.add("roofs_vertically_separated h=" + roofRoofRelationOrNull.horizontal());
-                return new Result(Kind.VERTICAL_SEPARATION, lowId, highHostId,
-                        highRoofOrNull.roofId(), RoofWallContact.Evidence.empty(), false,
-                        Completeness.COMPLETE, notes);
+            rrV = roofRoofRelationOrNull.vertical();
+            if (rrV == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
+                    || rrV == RoofSpatialRelation.Vertical.SURFACE_TOUCH
+                    || rrV == RoofSpatialRelation.Vertical.COINCIDENT_SURFACE) {
+                // Require real eave / attach ΔY — not any surface meet (D3).
+                int dAttach = Math.abs(lowRoof.attachmentY() - highRoofOrNull.attachmentY());
+                int dMin = Math.abs(roofRoofRelationOrNull.attachmentDeltaY());
+                if (dAttach >= 1 || dMin >= 1) {
+                    roofRoofKind = Kind.DIFFERENT_EAVE_INTERSECTION;
+                    notes.add("roof_roof=" + rrV + " eaveΔ=" + dAttach);
+                } else {
+                    notes.add("surface_meet_same_eave=" + rrV);
+                }
+            } else if (rrV == RoofSpatialRelation.Vertical.VERTICAL_SEPARATION) {
+                roofRoofKind = Kind.VERTICAL_SEPARATION;
+                notes.add("roof_roof=VERTICAL_SEPARATION");
             }
         }
 
+        // Independent roof↔wall fact.
         RoofWallContact.Evidence contact = RoofWallContact.extract(
-                lowRoof, highHost, highHostSlot);
+                lowRoof, highHost, highHostSlot, wallPresence);
+
+        Kind wallKind = null;
+        Completeness comp = Completeness.COMPLETE;
         if (contact.completeness() == RoofWallContact.Completeness.BUDGET_EXCEEDED) {
-            return new Result(Kind.INVALID_OR_UNKNOWN, lowId, highHostId, "",
-                    contact, false, Completeness.BUDGET_EXCEEDED, List.of("wall_budget_exceeded"));
-        }
-        if (contact.completeness() == RoofWallContact.Completeness.MISSING_WALL_DATA) {
+            wallKind = Kind.INVALID_OR_UNKNOWN;
+            comp = Completeness.BUDGET_EXCEEDED;
+            notes.add("wall_budget_exceeded");
+        } else if (contact.completeness() == RoofWallContact.Completeness.MISSING_WALL_DATA
+                && contact.contactClass() != RoofWallContact.ContactClass.ACTUAL_WALL
+                && contact.contactClass() != RoofWallContact.ContactClass.CANDIDATE_SHELL
+                && contact.contactClass() != RoofWallContact.ContactClass.PROJECTION_ONLY
+                && contact.contactClass() != RoofWallContact.ContactClass.NONE) {
+            wallKind = Kind.INVALID_OR_UNKNOWN;
+            comp = Completeness.MISSING_WALL_DATA;
             notes.add("no_authoritative_wall_domain");
-            return new Result(Kind.INVALID_OR_UNKNOWN, lowId, highHostId, "",
-                    contact, true, Completeness.MISSING_WALL_DATA, notes);
-        }
-        if (contact.hasOpeningConflict()) {
+        } else if (contact.hasOpeningConflict()) {
+            wallKind = Kind.OPENING_CONFLICT;
             notes.add("opening_conflict_cells=" + contact.protectedOpenings().size());
-            return new Result(Kind.OPENING_CONFLICT, lowId, highHostId, "",
-                    contact, false, Completeness.COMPLETE, notes);
-        }
-        if (contact.hasActualContact()) {
-            Kind kind = isTowerHost(highHost) ? Kind.ROOF_TO_TOWER_WALL : Kind.LOWER_ROOF_TO_HIGH_WALL;
-            notes.add("contact_cells=" + contact.contactCells3d().size());
-            return new Result(kind, lowId, highHostId, "",
-                    contact, false, Completeness.COMPLETE, notes);
-        }
-        if (contact.projectionTouchOnly()) {
+        } else if (contact.hasActualContact()) {
+            wallKind = isTowerHost(highHost) ? Kind.ROOF_TO_TOWER_WALL : Kind.LOWER_ROOF_TO_HIGH_WALL;
+            notes.add("wall_contact_cells=" + contact.contactCells3d().size()
+                    + " fragments=" + contact.fragments().size());
+        } else if (contact.contactClass() == RoofWallContact.ContactClass.CANDIDATE_SHELL) {
+            notes.add("candidate_shell_only");
+            // Not a wallKind — leave null so roof-roof VERTICAL_SEPARATION can surface.
+        } else if (contact.roofInvadesInterior()) {
+            notes.add("roof_invades host");
+            // Invasion noted but does not erase independent roof-roof vertical fact.
+        } else if (contact.projectionTouchOnly()) {
             notes.add("projection_touch_without_wall");
-            return new Result(Kind.INDEPENDENT, lowId, highHostId, "",
-                    contact, true, Completeness.COMPLETE, notes);
+        } else if (contact.contactClass() == RoofWallContact.ContactClass.CANTILEVER_TOUCH) {
+            notes.add("cantilever_touch");
         }
-        if (contact.roofInvadesInterior()) {
-            notes.add("roof_invades_interior");
-            return new Result(Kind.INVALID_OR_UNKNOWN, lowId, highHostId, "",
-                    contact, false, Completeness.COMPLETE, notes);
+
+        // Merge: wall abutment wins over mere roof-roof vertical separation (both can coexist).
+        Kind finalKind;
+        if (wallKind == Kind.LOWER_ROOF_TO_HIGH_WALL || wallKind == Kind.ROOF_TO_TOWER_WALL) {
+            finalKind = wallKind;
+        } else if (wallKind == Kind.OPENING_CONFLICT) {
+            finalKind = Kind.OPENING_CONFLICT;
+        } else if (roofRoofKind == Kind.DIFFERENT_EAVE_INTERSECTION) {
+            finalKind = Kind.DIFFERENT_EAVE_INTERSECTION;
+        } else if (roofRoofKind == Kind.VERTICAL_SEPARATION) {
+            finalKind = Kind.VERTICAL_SEPARATION;
+        } else if (wallKind == Kind.INVALID_OR_UNKNOWN) {
+            finalKind = Kind.INVALID_OR_UNKNOWN;
+        } else if (contact.projectionTouchOnly() || contact.roofInvadesInterior()) {
+            finalKind = Kind.INDEPENDENT;
+        } else {
+            finalKind = Kind.INDEPENDENT;
+            notes.add("no_wall_contact");
         }
-        notes.add("no_wall_contact");
-        return new Result(Kind.INDEPENDENT, lowId, highHostId, "",
-                contact, false, Completeness.COMPLETE, notes);
+
+        return new Result(finalKind, lowId, highHostId, highRoofId, contact, rrV,
+                contact.projectionTouchOnly(), comp, notes);
     }
 
     private static boolean isTowerHost(Component host) {
@@ -187,7 +223,6 @@ public final class RoofHighLowRelation {
         return null;
     }
 
-    /** Compile-scoped audit store (read-only). */
     private static final ThreadLocal<List<Result>> AUDIT = ThreadLocal.withInitial(ArrayList::new);
 
     public static void clearAudit() {

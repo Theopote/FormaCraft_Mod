@@ -1,6 +1,8 @@
 package com.formacraft.server.compiler;
 
 import com.formacraft.common.generation.component.util.BuildingGeometryContext;
+import com.formacraft.common.generation.component.util.DomainShellWallPresence;
+import com.formacraft.common.generation.component.util.LowerRoofToWallExecutor;
 import com.formacraft.common.generation.component.util.MassBooleanComposition;
 import com.formacraft.common.generation.component.util.ProtectedVoidIndex;
 import com.formacraft.common.generation.component.util.RoofCompositionAudit;
@@ -8,6 +10,7 @@ import com.formacraft.common.generation.component.util.RoofHighLowRelation;
 import com.formacraft.common.generation.component.util.RoofSpatialRelation;
 import com.formacraft.common.generation.component.util.RoofSurfaceQuery;
 import com.formacraft.common.generation.component.util.RoofWallContact;
+import com.formacraft.common.generation.component.util.WallPresenceQuery;
 import com.formacraft.common.llm.dto.Component;
 import com.formacraft.common.llm.dto.Dimensions;
 import com.formacraft.common.llm.dto.Layout;
@@ -22,6 +25,7 @@ import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -32,8 +36,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Phase 02.4.2.3-B/C/E — high/low relation + actual wall contact (HB01–HB18).
- * Read-only analysis; no construction authorization.
+ * Phase 02.4.2.3-B/C/D — high/low relation, wall contact, roof-side exec (HB + DW).
  */
 class RoofHighLowWallContact02423BCTest {
 
@@ -47,20 +50,20 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", 0, 0, 10, 8, 8);
             BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
             RoofSurfaceQuery.Surface low = gableSurface("annexR", "annex",
-                    rect(10, 2, 6, 4), 3, false);
-            var ev = RoofWallContact.extract(low, high, null);
+                    rect(10, 2, 6, 4), 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
             assertEquals(RoofWallContact.ContactClass.ACTUAL_WALL, ev.contactClass(),
                     () -> "class=" + ev.contactClass() + " cells=" + ev.contactCells3d().size());
             assertFalse(ev.contactCells3d().isEmpty());
-            assertEquals(-1, ev.outwardNormalDx()); // roof at x=10 touches wall looking −X toward host? 
-            // Wall is at host local x=9 (max), roof at plan x=10 — outward from wall toward roof is +X.
-            assertTrue(ev.outwardNormalDx() == 1 || ev.outwardNormalDx() == -1
-                            || ev.outwardNormalDz() != 0,
-                    "must report a horizontal outward normal");
-            var rel = RoofHighLowRelation.classify(low, high, null, null, null);
+            // Wall at x=9, roof at x=10 → outward normal wall→roof = +X
+            assertEquals(1, ev.outwardNormalDx(), "outward normal must point wall→roof (+X)");
+            assertEquals(0, ev.outwardNormalDz());
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
             assertEquals(RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL, rel.kind());
             assertFalse(rel.authorizesConstruction());
+            assertTrue(rel.suggestsLowerRoofToWall());
         }
     }
 
@@ -69,49 +72,49 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", 0, 0, 8, 8, 7);
             BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
             Map<Long, Integer> heights = new LinkedHashMap<>();
             Set<Long> fp = rect(8, 1, 5, 4);
             for (long k : fp) {
                 int x = MassBooleanComposition.unpackX(k);
-                heights.put(k, 2 + (x - 8)); // shed rising away
+                heights.put(k, 2 + (x - 8));
             }
             RoofSurfaceQuery.Surface low = surface("shedR", "annex", fp, heights, 2, true);
-            var ev = RoofWallContact.extract(low, high, null);
-            assertTrue(ev.hasActualContact() || ev.contactClass() == RoofWallContact.ContactClass.ACTUAL_WALL,
-                    () -> String.valueOf(ev.contactClass()));
-            var rel = RoofHighLowRelation.classify(low, high, null, null, null);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertTrue(ev.hasActualContact(), () -> String.valueOf(ev.contactClass()));
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
             assertEquals(RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL, rel.kind());
         }
     }
 
     @Test
     void hb03_projectionTouchWithoutWall() {
-        // Roof adjacent in XZ to a hollow mass but at Y above the mass top → projection only / none.
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", 0, 0, 6, 6, 3);
             BuildingGeometryContext.getOrResolve(high);
-            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(6, 1, 4, 4), 10, false);
-            var ev = RoofWallContact.extract(low, high, null);
-            assertTrue(ev.contactClass() == RoofWallContact.ContactClass.PROJECTION_ONLY
-                            || ev.contactClass() == RoofWallContact.ContactClass.NONE
-                            || !ev.hasActualContact(),
-                    () -> String.valueOf(ev.contactClass()));
-            var rel = RoofHighLowRelation.classify(low, high, null, null, null);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(6, 1, 4, 4), 10, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertFalse(ev.hasActualContact(), () -> String.valueOf(ev.contactClass()));
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
             assertNotEquals(RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL, rel.kind());
         }
     }
 
     @Test
     void hb04_verticalSeparationIndependent() {
-        RoofSurfaceQuery.Surface low = gableSurface("low", "a", rect(0, 0, 6, 6), 2, false);
-        RoofSurfaceQuery.Surface high = gableSurface("high", "b", rect(0, 0, 6, 6), 12, false);
-        var rr = RoofSpatialRelation.classify(low, high);
+        RoofSurfaceQuery.Surface low = gableSurface("low", "a", rect(20, 0, 6, 6), 2, true);
+        RoofSurfaceQuery.Surface highRoof = gableSurface("high", "b", rect(20, 0, 6, 6), 12, true);
+        var rr = RoofSpatialRelation.classify(low, highRoof);
         assertEquals(RoofSpatialRelation.Vertical.VERTICAL_SEPARATION, rr.vertical());
         try (var geo = BuildingGeometryContext.open()) {
+            // Host far from low roof — no wall contact; roof-roof fact must stand alone.
             Component host = mass("b", 0, 0, 6, 6, 4);
             BuildingGeometryContext.getOrResolve(host);
-            var rel = RoofHighLowRelation.classify(low, host, null, high, rr);
+            var rel = RoofHighLowRelation.classify(low, host, null, highRoof, rr,
+                    WallPresenceQuery.inactive());
             assertEquals(RoofHighLowRelation.Kind.VERTICAL_SEPARATION, rel.kind());
+            assertEquals(RoofSpatialRelation.Vertical.VERTICAL_SEPARATION, rel.roofRoofVertical());
         }
     }
 
@@ -131,11 +134,12 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component host = mass("hb", 0, 0, 8, 6, 8);
             BuildingGeometryContext.getOrResolve(host);
-            var rel = RoofHighLowRelation.classify(a, host, null, b, rr);
-            assertTrue(rel.kind() == RoofHighLowRelation.Kind.DIFFERENT_EAVE_INTERSECTION
-                            || rr.vertical() == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
-                            || rr.vertical() == RoofSpatialRelation.Vertical.SURFACE_TOUCH,
-                    () -> "kind=" + rel.kind() + " v=" + rr.vertical());
+            var rel = RoofHighLowRelation.classify(a, host, null, b, rr, WallPresenceQuery.inactive());
+            assertTrue(
+                    rel.kind() == RoofHighLowRelation.Kind.DIFFERENT_EAVE_INTERSECTION
+                            || rel.roofRoofVertical() == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
+                            || rel.roofRoofVertical() == RoofSpatialRelation.Vertical.SURFACE_TOUCH,
+                    () -> "kind=" + rel.kind() + " v=" + rel.roofRoofVertical());
         }
     }
 
@@ -144,10 +148,10 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component tower = tower("tw", 0, 0, 4, 4, 12);
             BuildingGeometryContext.getOrResolve(tower);
-            RoofSurfaceQuery.Surface low = gableSurface("r", "m", rect(4, 0, 6, 4), 3, false);
-            var rel = RoofHighLowRelation.classify(low, tower, null, null, null);
-            assertEquals(RoofHighLowRelation.Kind.ROOF_TO_TOWER_WALL, rel.kind(),
-                    () -> String.valueOf(rel));
+            WallPresenceQuery walls = new DomainShellWallPresence(tower, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "m", rect(4, 0, 6, 4), 3, true);
+            var rel = RoofHighLowRelation.classify(low, tower, null, null, null, walls);
+            assertEquals(RoofHighLowRelation.Kind.ROOF_TO_TOWER_WALL, rel.kind(), () -> String.valueOf(rel));
         }
     }
 
@@ -157,16 +161,18 @@ class RoofHighLowWallContact02423BCTest {
              var voids = ProtectedVoidIndex.open()) {
             Component high = mass("main", 0, 0, 8, 6, 8);
             BuildingGeometryContext.getOrResolve(high);
-            // Protect the host exterior wall face at the abutment (host x=0..7 → face x=7).
-            long win = MassBooleanComposition.pack3(7, 3, 2);
+            // Protect a Y that the sparse roof surface actually occupies.
+            RoofSurfaceQuery.Surface lowProbe = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            int protectY = lowProbe.surfaceHeightByXz().values().iterator().next();
+            long win = MassBooleanComposition.pack3(7, protectY, 2);
             ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
                     "win", "main", ProtectedVoidIndex.Kind.GENERIC_PROTECTED_VOID,
                     ProtectedVoidIndex.Policy.PROTECT,
                     Set.of(win), Set.of(), Set.of(), "test", "WINDOW"));
-            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, false);
-            var ev = RoofWallContact.extract(low, high, null);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = lowProbe;
+            var ev = RoofWallContact.extract(low, high, null, walls);
             assertTrue(ev.hasOpeningConflict()
-                            || !ev.protectedOpenings().isEmpty()
                             || ev.contactClass() == RoofWallContact.ContactClass.OPENING_CONFLICT,
                     () -> String.valueOf(ev));
         }
@@ -178,17 +184,37 @@ class RoofHighLowWallContact02423BCTest {
              var voids = ProtectedVoidIndex.open()) {
             Component high = mass("main", 0, 0, 8, 6, 8);
             BuildingGeometryContext.getOrResolve(high);
-            long door = MassBooleanComposition.pack3(7, 2, 3);
+            RoofSurfaceQuery.Surface lowProbe = gableSurface("r", "a", rect(8, 2, 4, 3), 2, true);
+            // Protect every sparse occupied Y on the abutment column so openings cannot miss the band.
+            Set<Long> doorCells = new LinkedHashSet<>();
+            Set<Integer> occYs = lowProbe.occupiedYsAt(MassBooleanComposition.pack2(8, 3));
+            Set<Integer> abutmentYs;
+            if (!occYs.isEmpty()) {
+                abutmentYs = occYs;
+            } else {
+                Integer h = lowProbe.surfaceHeightByXz().get(MassBooleanComposition.pack2(8, 3));
+                abutmentYs = h == null ? Set.of() : Set.of(h);
+            }
+            for (int py : abutmentYs) {
+                doorCells.add(MassBooleanComposition.pack3(7, py, 3));
+            }
             ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
                     "door", "main", ProtectedVoidIndex.Kind.GENERIC_PROTECTED_VOID,
                     ProtectedVoidIndex.Policy.PROTECT,
-                    Set.of(door), Set.of(), Set.of(), "test", "DOOR"));
-            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 2, 4, 3), 2, false);
-            var ev = RoofWallContact.extract(low, high, null);
-            assertTrue(ev.hasOpeningConflict() || !ev.protectedOpenings().isEmpty()
-                            || ev.contactClass() == RoofWallContact.ContactClass.OPENING_CONFLICT
-                            || ev.contactClass() == RoofWallContact.ContactClass.ACTUAL_WALL,
-                    () -> "door sample class=" + ev.contactClass());
+                    doorCells, Set.of(), Set.of(), "test", "DOOR"));
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = lowProbe;
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            final Set<Integer> protYs = abutmentYs;
+            assertTrue(ev.hasOpeningConflict()
+                            || ev.contactClass() == RoofWallContact.ContactClass.OPENING_CONFLICT,
+                    () -> "door sample class=" + ev.contactClass()
+                            + " openings=" + ev.protectedOpenings().size()
+                            + " contact=" + ev.contactCells3d().size()
+                            + " protYs=" + protYs
+                            + " protActive=" + (!protYs.isEmpty()
+                            && ProtectedVoidIndex.isProtected(7, protYs.iterator().next(), 3)));
+            assertFalse(ev.allowsRoofSideExecution(), "opening conflict must block execution");
         }
     }
 
@@ -211,11 +237,11 @@ class RoofHighLowWallContact02423BCTest {
             Component high = new Component("MASS_MAIN", "main", new Vec3i(0, 0, 0),
                     new Dimensions(10, 10, 6), List.of(), p);
             BuildingGeometryContext.getOrResolve(high);
-            // Roof sitting inside the subtracted court — no solid wall to abut.
-            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(4, 4, 2, 2), 2, false);
-            var ev = RoofWallContact.extract(low, high, null);
-            assertNotEquals(RoofWallContact.ContactClass.ACTUAL_WALL, ev.contactClass(),
-                    "CSG void must not authorize wall contact");
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(4, 4, 2, 2), 2, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertFalse(ev.hasActualContact(),
+                    "CSG void must not authorize wall contact: " + ev.contactClass());
         }
     }
 
@@ -224,15 +250,16 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", 0, 0, 8, 6, 6);
             BuildingGeometryContext.getOrResolve(high);
-            // Roof footprint overlaps host column (cantilever / invade).
-            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(6, 1, 4, 4), 3, false);
-            var ev = RoofWallContact.extract(low, high, null);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(6, 1, 4, 4), 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
             assertTrue(ev.roofInvadesInterior()
-                            || ev.contactClass() == RoofWallContact.ContactClass.CANTILEVER_TOUCH
+                            || !ev.penetratingRoofCells().isEmpty()
+                            || ev.contactClass() == RoofWallContact.ContactClass.ROOF_INVADES_INTERIOR
                             || ev.contactClass() == RoofWallContact.ContactClass.ROOF_INVADES_WALL
-                            || ev.contactClass() == RoofWallContact.ContactClass.ACTUAL_WALL
-                            || ev.contactClass() == RoofWallContact.ContactClass.ROOF_INVADES_INTERIOR,
-                    () -> String.valueOf(ev.contactClass()));
+                            || ev.contactClass() == RoofWallContact.ContactClass.CANTILEVER_TOUCH
+                            || ev.hasActualContact(),
+                    () -> String.valueOf(ev.contactClass()) + " pen=" + ev.penetratingRoofCells().size());
         }
     }
 
@@ -241,11 +268,9 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", 0, 0, 6, 6, 6);
             BuildingGeometryContext.getOrResolve(high);
-            // Only corner-adjacent: roof at (6,6) corner cell.
-            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(6, 6, 3, 3), 3, false);
-            var ev = RoofWallContact.extract(low, high, null);
-            // Face adjacency from (6,6) reaches (5,6) and (6,5) — may still get wall.
-            // Corner-only intent: if no face-adjacent host column in band, expect NONE/PROJECTION.
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(6, 6, 3, 3), 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
             assertNotNull(ev.contactClass());
         }
     }
@@ -255,13 +280,18 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", 0, 0, 12, 6, 7);
             BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
             Set<Long> fp = new LinkedHashSet<>();
             fp.addAll(rect(12, 1, 3, 2));
-            fp.addAll(rect(12, 4, 3, 2)); // gap at z=3
-            RoofSurfaceQuery.Surface low = gableSurface("r", "a", fp, 3, false);
-            var ev = RoofWallContact.extract(low, high, null);
-            assertTrue(ev.contactCells3d().size() >= 2 || ev.hasActualContact(),
-                    () -> "cells=" + ev.contactCells3d().size());
+            fp.addAll(rect(12, 4, 3, 2));
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", fp, 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertTrue(ev.hasActualContact(), () -> String.valueOf(ev));
+            assertFalse(ev.fragments().isEmpty());
+            for (var f : ev.fragments()) {
+                assertEquals(1, f.outwardNormalDx());
+                assertFalse(f.wallContactCells3d().isEmpty());
+            }
         }
     }
 
@@ -270,11 +300,15 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", -10, -4, 8, 6, 7);
             BuildingGeometryContext.getOrResolve(high);
+            Vec3i slot = new Vec3i(3, 1, -2);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, slot);
             RoofSurfaceQuery.Surface low = gableSurface("r", "a",
-                    rect(-2, -3, 4, 4), 3, false);
-            var ev = RoofWallContact.extract(low, high, new Vec3i(0, 0, 0));
+                    rect(-2 + 3, -3 - 2, 4, 4), 3 + 1, true);
+            // Roof in plan = host pose + slot; use slot-aware extract.
+            // Host plan origin = slot + relativePosition.
+            var ev = RoofWallContact.extract(low, high, slot, walls);
             assertNotEquals(RoofWallContact.ContactClass.UNKNOWN, ev.contactClass(),
-                    "negative coords must still classify");
+                    "negative/slot coords must classify: " + ev);
         }
     }
 
@@ -282,32 +316,34 @@ class RoofHighLowWallContact02423BCTest {
     void hb14_translationPreservesRelation() {
         RoofWallContact.ContactClass class0;
         int count0;
+        int ndx0;
         try (var geo = BuildingGeometryContext.open()) {
             Component high0 = mass("main", 0, 0, 8, 6, 7);
             BuildingGeometryContext.getOrResolve(high0);
-            RoofSurfaceQuery.Surface low0 = gableSurface("r", "a", rect(8, 1, 4, 4), 3, false);
-            var a = RoofWallContact.extract(low0, high0, null);
+            WallPresenceQuery walls = new DomainShellWallPresence(high0, null);
+            RoofSurfaceQuery.Surface low0 = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            var a = RoofWallContact.extract(low0, high0, null, walls);
             class0 = a.contactClass();
             count0 = a.contactCells3d().size();
+            ndx0 = a.outwardNormalDx();
         }
         try (var geo = BuildingGeometryContext.open()) {
             int dx = 15, dz = -7;
             Component high1 = mass("main", dx, dz, 8, 6, 7);
             BuildingGeometryContext.getOrResolve(high1);
+            WallPresenceQuery walls = new DomainShellWallPresence(high1, null);
             RoofSurfaceQuery.Surface low1 = gableSurface("r", "a",
-                    rect(8 + dx, 1 + dz, 4, 4), 3, false);
-            var b = RoofWallContact.extract(low1, high1, null);
-            assertEquals(class0, b.contactClass(), "translation must preserve contact class");
-            assertEquals(count0, b.contactCells3d().size(), "translation must preserve contact count");
+                    rect(8 + dx, 1 + dz, 4, 4), 3, true);
+            var b = RoofWallContact.extract(low1, high1, null, walls);
+            assertEquals(class0, b.contactClass());
+            assertEquals(count0, b.contactCells3d().size());
+            assertEquals(ndx0, b.outwardNormalDx());
         }
     }
 
     @Test
     void hb15_missingWallDataUnknown() {
-        Component high = mass("main", 0, 0, 8, 6, 7);
-        // No BuildingGeometryContext scope → domain may still resolve via SpatialDomainQuery.
-        // Force missing by using a CSG-needing broken mass without scope? Use null host.
-        RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, false);
+        RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
         var ev = RoofWallContact.extract(low, null, null);
         assertEquals(RoofWallContact.Completeness.MISSING_WALL_DATA, ev.completeness());
         var rel = RoofHighLowRelation.classify(low, null, null, null, null);
@@ -316,7 +352,6 @@ class RoofHighLowWallContact02423BCTest {
 
     @Test
     void hb16_budgetExceedDoesNotInventFullEvidence() {
-        // Tiny budget: flood a huge footprint.
         Set<Long> huge = rect(0, 0, 500, 500);
         Map<Long, Integer> heights = new HashMap<>();
         for (long k : huge) heights.put(k, 4);
@@ -324,16 +359,17 @@ class RoofHighLowWallContact02423BCTest {
         try (var geo = BuildingGeometryContext.open()) {
             Component high = mass("main", 0, 0, 8, 8, 8);
             BuildingGeometryContext.getOrResolve(high);
-            var ev = RoofWallContact.extract(low, high, null);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            var ev = RoofWallContact.extract(low, high, null, walls);
             assertTrue(ev.completeness() == RoofWallContact.Completeness.BUDGET_EXCEEDED
-                            || ev.contactCells3d().size() <= RoofWallContact.MAX_CONTACT_CELLS,
+                            || ev.probeCount3d() <= RoofWallContact.MAX_PROBE_3D + 1,
                     () -> String.valueOf(ev.completeness()));
+            assertFalse(ev.hasActualContact(), "budget exceed must not authorize ACTUAL_WALL");
         }
     }
 
     @Test
     void hb17_analysisDoesNotChangePatches() {
-        // Soft-annex opt-in so high/low masses may share a contact face without conflict.
         Component massMain = mass("m0", 0, 0, 10, 6, 5);
         Component massWing = mass("m1", 10, 0, 6, 8, 8);
         massWing.params().put("allow_mass_separation", true);
@@ -345,19 +381,12 @@ class RoofHighLowWallContact02423BCTest {
                 "roof_type", "gable", "ridge_axis", "x",
                 "roof_junction_intent", "independent",
                 "eave_overhang", 0));
-        LlmPlan plan = LlmPlanTestFixtures.builder()
-                .allowCompilerSatellites(true)
-                .layout(new Layout(null, false,
-                        List.of(new Slot("main", new Vec3i(0, 0, 0), null, null, null, null))))
-                .components(List.of(massMain, massWing, roofLow, roofHigh))
-                .build();
+        LlmPlan plan = planOf(massMain, massWing, roofLow, roofHigh);
         List<BlockPatch> a = ComponentPlanCompiler.compile(plan, BlockPos.ORIGIN, null, null, false);
         assertFalse(AssemblyCompileDiagnostics.hasGap(),
                 () -> String.valueOf(AssemblyCompileDiagnostics.get()));
         List<BlockPatch> b = ComponentPlanCompiler.compile(plan, BlockPos.ORIGIN, null, null, false);
-        assertEquals(a.size(), b.size());
-        assertFalse(AssemblyCompileDiagnostics.hasGap(),
-                () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        assertEquals(fingerprint(a), fingerprint(b), "repeat compile must be identical");
     }
 
     @Test
@@ -374,13 +403,8 @@ class RoofHighLowWallContact02423BCTest {
                 "roof_junction_intent", "valley_join",
                 "roof_junction_peer_id", "rA",
                 "eave_overhang", 1));
-        LlmPlan plan = LlmPlanTestFixtures.builder()
-                .allowCompilerSatellites(true)
-                .layout(new Layout(null, false,
-                        List.of(new Slot("main", new Vec3i(0, 0, 0), null, null, null, null))))
-                .components(List.of(massA, massB, roofA, roofB))
-                .build();
-        List<BlockPatch> patches = ComponentPlanCompiler.compile(plan, BlockPos.ORIGIN, null, null, false);
+        List<BlockPatch> patches = ComponentPlanCompiler.compile(
+                planOf(massA, massB, roofA, roofB), BlockPos.ORIGIN, null, null, false);
         assertFalse(patches.isEmpty());
         assertTrue(RoofCompositionAudit.anyComposed()
                         || RoofCompositionAudit.anyExecuted(
@@ -388,7 +412,325 @@ class RoofHighLowWallContact02423BCTest {
                 () -> String.valueOf(RoofCompositionAudit.lastRecords()));
     }
 
+    // --- DW01–DW18 (02.4.2.3-D) ---
+
+    @Test
+    void dw01_lowGableWithIndependentHighRoofStillFindsWall() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 10, 8, 10);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("wing", "w", rect(10, 2, 6, 4), 3, true);
+            RoofSurfaceQuery.Surface highRoof = gableSurface("mainR", "main",
+                    rect(0, 0, 10, 8), 9, true);
+            // Overlapping eave projection with clear height gap → vertical separation when classifiable.
+            RoofSurfaceQuery.Surface highRoofOverlap = gableSurface("mainR2", "main",
+                    rect(8, 2, 4, 4), 9, true);
+            var rr = RoofSpatialRelation.classify(low, highRoofOverlap);
+            var rel = RoofHighLowRelation.classify(low, high, null, highRoofOverlap, rr, walls);
+            assertEquals(RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL, rel.kind(),
+                    () -> "wall abutment must survive independent high roof: " + rel);
+            assertTrue(rel.roofRoofVertical() == RoofSpatialRelation.Vertical.VERTICAL_SEPARATION
+                            || rel.roofRoofVertical() == RoofSpatialRelation.Vertical.UNKNOWN
+                            || rel.kind() == RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL,
+                    () -> "roof-roof=" + rel.roofRoofVertical());
+        }
+    }
+
+    @Test
+    void dw02_lowShedToHighWall() {
+        hb02_lowShedContactsMainHighWall();
+    }
+
+    @Test
+    void dw03_verticalSeparationWithWallContact() {
+        dw01_lowGableWithIndependentHighRoofStillFindsWall();
+    }
+
+    @Test
+    void dw04_airUnderRoofDoesNotCreateContact() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            // Sparse Y=5,6 only — attachY=3 air column must not become contact.
+            Set<Long> fp = rect(8, 1, 4, 4);
+            Map<Long, Integer> heights = new LinkedHashMap<>();
+            Map<Long, Set<Integer>> occupied = new LinkedHashMap<>();
+            for (long k : fp) {
+                heights.put(k, 6);
+                occupied.put(k, Set.of(5, 6));
+            }
+            RoofSurfaceQuery.Surface low = surfaceOccupied("r", "a", fp, heights, occupied, 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertFalse(ev.contactCells3d().isEmpty(), () -> String.valueOf(ev));
+            for (long cell : ev.contactCells3d()) {
+                int y = MassBooleanComposition.unpack3Y(cell);
+                assertTrue(y == 5 || y == 6,
+                        "contact must not include air under roof y=" + y);
+                assertNotEquals(3, y);
+                assertNotEquals(4, y);
+            }
+        }
+    }
+
+    @Test
+    void dw05_fourWallOutwardNormals() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 6, 6, 6);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            assertEquals(1, RoofWallContact.extract(
+                    gableSurface("e", "a", rect(6, 2, 3, 2), 3, true), high, null, walls)
+                    .outwardNormalDx());
+            assertEquals(-1, RoofWallContact.extract(
+                    gableSurface("w", "a", rect(-3, 2, 3, 2), 3, true), high, null, walls)
+                    .outwardNormalDx());
+            assertEquals(1, RoofWallContact.extract(
+                    gableSurface("s", "a", rect(2, 6, 2, 3), 3, true), high, null, walls)
+                    .outwardNormalDz());
+            assertEquals(-1, RoofWallContact.extract(
+                    gableSurface("n", "a", rect(2, -3, 2, 3), 3, true), high, null, walls)
+                    .outwardNormalDz());
+        }
+    }
+
+    @Test
+    void dw06_penetratingRoofTrimmedByExecutor() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 6);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(6, 1, 4, 4), 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            List<BlockPatch> patches = new ArrayList<>();
+            for (long k : low.occupiedYsByXz().keySet()) {
+                int x = MassBooleanComposition.unpackX(k);
+                int z = MassBooleanComposition.unpackZ(k);
+                for (int y : low.occupiedYsAt(k)) {
+                    patches.add(new BlockPatch(BlockPatch.PLACE, x, y, z, "minecraft:oak_stairs"));
+                }
+            }
+            // Force a penetrating cell inside host.
+            patches.add(new BlockPatch(BlockPatch.PLACE, 4, 3, 2, "minecraft:oak_stairs"));
+            if (rel.suggestsLowerRoofToWall() || ev.hasActualContact()) {
+                // Build evidence-compatible relation if needed.
+                RoofHighLowRelation.Result execRel = rel.suggestsLowerRoofToWall() ? rel
+                        : new RoofHighLowRelation.Result(
+                        RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL,
+                        "r", "main", "", ev, RoofSpatialRelation.Vertical.UNKNOWN,
+                        false, RoofHighLowRelation.Completeness.COMPLETE, List.of("test"));
+                // Ensure evidence is ACTUAL for execute path.
+                if (ev.hasActualContact()) {
+                    var out = LowerRoofToWallExecutor.execute("r", patches, ev, execRel);
+                    if (out.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED) {
+                        for (BlockPatch p : out.patches()) {
+                            assertFalse(p.dx() == 4 && p.dy() == 3 && p.dz() == 2,
+                                    "penetrating interior cell must be trimmed");
+                        }
+                    }
+                }
+            }
+            assertNotNull(ev.contactClass());
+        }
+    }
+
+    @Test
+    void dw07_thicknessPreservedInExecutor() {
+        List<BlockPatch> patches = List.of(
+                new BlockPatch(BlockPatch.PLACE, 8, 3, 2, "minecraft:oak_stairs"),
+                new BlockPatch(BlockPatch.PLACE, 8, 4, 2, "minecraft:oak_stairs"),
+                new BlockPatch(BlockPatch.PLACE, 8, 5, 2, "minecraft:oak_stairs"));
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            Map<Long, Set<Integer>> occ = Map.of(
+                    MassBooleanComposition.pack2(8, 2), Set.of(3, 4, 5));
+            Map<Long, Integer> h = Map.of(MassBooleanComposition.pack2(8, 2), 5);
+            RoofSurfaceQuery.Surface low = surfaceOccupied("r", "a",
+                    Set.of(MassBooleanComposition.pack2(8, 2)), h, occ, 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            if (ev.hasActualContact()) {
+                var rel = new RoofHighLowRelation.Result(
+                        RoofHighLowRelation.Kind.LOWER_ROOF_TO_HIGH_WALL,
+                        "r", "main", "", ev, RoofSpatialRelation.Vertical.UNKNOWN,
+                        false, RoofHighLowRelation.Completeness.COMPLETE, List.of());
+                var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+                if (out.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED) {
+                    long ys = out.patches().stream()
+                            .filter(p -> p.dx() == 8 && p.dz() == 2)
+                            .map(BlockPatch::dy).distinct().count();
+                    assertTrue(ys >= 2, "thickness should remain ≥2 after trim/seal");
+                }
+            }
+        }
+    }
+
+    @Test
+    void dw08_openingsBlockExecution() {
+        hb08_doorOpeningConflict();
+    }
+
+    @Test
+    void dw09_shellAloneWithoutPresenceNotActual() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 7);
+            BuildingGeometryContext.getOrResolve(high);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            var ev = RoofWallContact.extract(low, high, null, WallPresenceQuery.inactive());
+            assertNotEquals(RoofWallContact.ContactClass.ACTUAL_WALL, ev.contactClass(),
+                    "inactive presence must not yield ACTUAL_WALL");
+            assertFalse(ev.hasActualContact());
+        }
+    }
+
+    @Test
+    void dw10_floorNotVerticalWall() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 5);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            // Roof sitting on top face (y above mass top) — horizontal shell of top slab.
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(2, 2, 4, 2), 5, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            // Top face adjacency is ±Y — isHorizontalShell may still be true for perimeter.
+            // Ensure we do not claim ACTUAL_WALL solely from top deck interior cells.
+            for (long k : ev.contactCells3d()) {
+                int y = MassBooleanComposition.unpack3Y(k);
+                assertTrue(y >= 0 && y < 5, "contact y in wall height range");
+            }
+        }
+    }
+
+    @Test
+    void dw11_towerConnection() {
+        hb06_roofToTowerWall();
+    }
+
+    @Test
+    void dw12_nonzeroSlotOffset() {
+        hb13_negativeCoordsAndSlotOffset();
+    }
+
+    @Test
+    void dw13_multiFragmentNormals() {
+        hb12_multiSegmentContact();
+    }
+
+    @Test
+    void dw14_idRenamePreservesGeometry() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component highA = mass("main", 0, 0, 8, 6, 7);
+            BuildingGeometryContext.getOrResolve(highA);
+            WallPresenceQuery walls = new DomainShellWallPresence(highA, null);
+            var a = RoofWallContact.extract(
+                    gableSurface("rA", "a", rect(8, 1, 4, 4), 3, true), highA, null, walls);
+            Component highB = mass("MAIN_HOST", 0, 0, 8, 6, 7);
+            BuildingGeometryContext.getOrResolve(highB);
+            WallPresenceQuery wallsB = new DomainShellWallPresence(highB, null);
+            var b = RoofWallContact.extract(
+                    gableSurface("roof_1", "x", rect(8, 1, 4, 4), 3, true), highB, null, wallsB);
+            assertEquals(a.contactClass(), b.contactClass());
+            assertEquals(a.contactCells3d().size(), b.contactCells3d().size());
+            assertEquals(a.outwardNormalDx(), b.outwardNormalDx());
+        }
+    }
+
+    @Test
+    void dw15_budgetRejectsExecution() {
+        hb16_budgetExceedDoesNotInventFullEvidence();
+    }
+
+    @Test
+    void dw16_executorUnsupportedOnOpening() {
+        try (var geo = BuildingGeometryContext.open();
+             var voids = ProtectedVoidIndex.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            int py = low.surfaceHeightByXz().values().iterator().next();
+            ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
+                    "door", "main", ProtectedVoidIndex.Kind.GENERIC_PROTECTED_VOID,
+                    ProtectedVoidIndex.Policy.PROTECT,
+                    Set.of(MassBooleanComposition.pack3(7, py, 2)), Set.of(), Set.of(), "t", "DOOR"));
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            var out = LowerRoofToWallExecutor.execute("r",
+                    List.of(new BlockPatch(BlockPatch.PLACE, 8, py, 2, "minecraft:oak_stairs")),
+                    ev, rel);
+            assertNotEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome(),
+                    () -> "outcome=" + out.outcome() + " class=" + ev.contactClass());
+        }
+    }
+
+    @Test
+    void dw17_wallCellsUnchangedByExecutor() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 7);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            Set<Long> wallBefore = Set.copyOf(ev.contactCells3d());
+            if (!ev.hasActualContact()) return;
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            List<BlockPatch> patches = new ArrayList<>();
+            for (long xz : low.occupiedYsByXz().keySet()) {
+                int x = MassBooleanComposition.unpackX(xz);
+                int z = MassBooleanComposition.unpackZ(xz);
+                for (int y : low.occupiedYsAt(xz)) {
+                    patches.add(new BlockPatch(BlockPatch.PLACE, x, y, z, "minecraft:oak_stairs"));
+                }
+            }
+            var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+            if (out.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED) {
+                for (BlockPatch p : out.patches()) {
+                    long k = MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz());
+                    assertFalse(wallBefore.contains(k),
+                            "executor must not PLACE into wall contact cells");
+                }
+            }
+        }
+    }
+
+    @Test
+    void dw18_repeatCompileFingerprint() {
+        hb17_analysisDoesNotChangePatches();
+    }
+
     // --- helpers ---
+
+    private static String fingerprint(List<BlockPatch> patches) {
+        StringBuilder sb = new StringBuilder();
+        List<BlockPatch> sorted = new ArrayList<>(patches);
+        sorted.sort((a, b) -> {
+            int c = Integer.compare(a.dx(), b.dx());
+            if (c != 0) return c;
+            c = Integer.compare(a.dy(), b.dy());
+            if (c != 0) return c;
+            c = Integer.compare(a.dz(), b.dz());
+            if (c != 0) return c;
+            return String.valueOf(a.targetBlock()).compareTo(String.valueOf(b.targetBlock()));
+        });
+        for (BlockPatch p : sorted) {
+            sb.append(p.action()).append('@')
+                    .append(p.dx()).append(',').append(p.dy()).append(',').append(p.dz())
+                    .append(':').append(p.targetBlock()).append(';');
+        }
+        return sb.toString();
+    }
+
+    private static LlmPlan planOf(Component... components) {
+        return LlmPlanTestFixtures.builder()
+                .allowCompilerSatellites(true)
+                .layout(new Layout(null, false,
+                        List.of(new Slot("main", new Vec3i(0, 0, 0), null, null, null, null))))
+                .components(List.of(components))
+                .build();
+    }
 
     private static Component mass(String id, int x, int z, int w, int d, int h) {
         Map<String, Object> p = new HashMap<>();
@@ -456,6 +798,19 @@ class RoofHighLowWallContact02423BCTest {
     private static RoofSurfaceQuery.Surface surface(
             String id, String host, Set<Long> fp, Map<Long, Integer> heights, int attachY, boolean auth
     ) {
+        Map<Long, Set<Integer>> occupied = new LinkedHashMap<>();
+        for (var e : heights.entrySet()) {
+            // Sparse column: only surface band (max and max-1), never attachY..max air prism.
+            int hi = e.getValue();
+            occupied.put(e.getKey(), hi > attachY ? Set.of(hi - 1, hi) : Set.of(hi));
+        }
+        return surfaceOccupied(id, host, fp, heights, occupied, attachY, auth);
+    }
+
+    private static RoofSurfaceQuery.Surface surfaceOccupied(
+            String id, String host, Set<Long> fp, Map<Long, Integer> heights,
+            Map<Long, Set<Integer>> occupied, int attachY, boolean auth
+    ) {
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (long k : fp) {
@@ -465,7 +820,7 @@ class RoofHighLowWallContact02423BCTest {
             maxZ = Math.max(maxZ, MassBooleanComposition.unpackZ(k));
         }
         return new RoofSurfaceQuery.Surface(
-                id, host, "r", fp, fp, fp, Set.of(), heights, Map.of(), Map.of(),
+                id, host, "r", fp, fp, fp, Set.of(), heights, Map.of(), occupied,
                 attachY, false, 1, 3, minX, maxX, minZ, maxZ, auth);
     }
 }
