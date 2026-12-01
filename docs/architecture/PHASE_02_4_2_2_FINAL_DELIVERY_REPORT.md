@@ -68,6 +68,8 @@ Negatives covered in FG / FinalGate: peer cell outside seam grant; 3-roof shared
 | `RoofCompositionFinalGate02422Test` (FG + Samples A/B/C + negatives) | PASS |
 | `RoofCompositionCorrectness02422C1Test` (RC + production L/T/CROSS) | PASS |
 | `RoofJunctionExecution02422CTest` (RV, incl. order independence) | PASS |
+| `ComplexBuildRetest.loggedJavaCompilerFailures` | PASS |
+| `Live2221RegressionTest` / `Live2252RegressionTest` | PASS |
 | `scripts/check_architecture.py` | PASS |
 | `scripts/check_design_authority_invariants.py` | PASS |
 
