@@ -1338,7 +1338,8 @@ final class ComponentEmitPass {
         String roofId = ComponentPlanTypes.paramIdentity(cand.component());
         var surf = cand.surface() != null ? cand.surface()
                 : com.formacraft.common.generation.component.util.RoofSurfaceRegistry.get(roofId);
-        WallPresenceQuery presence = OccupancyWallPresence.from(patchOccupancy);
+        com.formacraft.common.generation.component.util.WallPresenceQuery presence =
+                OccupancyWallPresence.from(patchOccupancy);
         List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> hits =
                 new ArrayList<>();
         if (components != null && surf != null) {
