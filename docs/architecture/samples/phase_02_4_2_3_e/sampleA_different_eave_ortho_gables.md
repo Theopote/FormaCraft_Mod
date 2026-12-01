@@ -1,10 +1,14 @@
 # Sample A — Different eave orthogonal gables
 
-- geometry: high main gable (ridge∥Z, attachY=6) + low wing gable (ridge∥X, attachY=3)
-- footprints: high `rect(0,0,10,8)` · low `rect(8,0,8,10)` (L-overlap band)
-- relation requirement: `SURFACE_INTERSECTION` with ≥2 discrete/crossing/segment samples
-- execution: `DifferentEaveLocalJoin` → local band cull only (not global equal-eave envelope)
-- expected: `COMPOSED` via `RoofCompositionPlanner.compose` with verified `VALLEY_JOIN` edge
-- retained: all PLACE cells outside `localBand` unchanged
-- evidence source: unit `RoofDifferentHeight02423EExecTest.sampleA_differentEaveOrthoGables_localCompose`
-- note: helper surfaces used for local-join unit evidence; production compile tracked in `production_differentEaveL_compileEmitsComposedOrUnsupportedHonest`
+| Field | Value |
+|-------|-------|
+| geometry | high main gable (ridge∥X / attachY=6) + low wing (ridge∥Z / attachY=3) |
+| footprints | high `rect(0,0,10,8)` · low `rect(8,0,8,10)` (L-overlap band) |
+| vertical fact | `SURFACE_INTERSECTION` required (≥2 crossings/discrete/segments) |
+| execution | `DifferentEaveLocalJoin` local-band cull only (equal-eave global envelope **not** reused) |
+| planner outcome | **COMPOSED** (`RoofCompositionPlanner.compose` + verified `VALLEY_JOIN`) |
+| retained | all PLACE outside `localBand` unchanged (asserted) |
+| unit evidence | `RoofDifferentHeight02423EExecTest.sampleA_differentEaveOrthoGables_localCompose` **PASS** |
+| production compile | `production_differentEaveL_compileEmitsComposedOrUnsupportedHonest` — honest gate (COMPOSED **or** no fake success / gap OK) |
+
+**Not claimed:** exported world coords / BlockState dump from a non-helper production surface without planner injection.

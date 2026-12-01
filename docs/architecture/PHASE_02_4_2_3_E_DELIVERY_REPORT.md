@@ -75,6 +75,7 @@ Composition path reuses existing grant / occupancy contracts; `sameSlotRoofJoin`
 | ER08 | Cull only inside local band | **PASS** |
 | ER09 | Kind not lumped | **PASS** |
 | ER10 | attachmentY ≠ eave/ridge | **PASS** |
+| ER11 | Same-host different eave without mass filter | **PASS** |
 | Sample A | Different-eave local COMPOSE | **PASS** (planner) |
 | Sample B | Different pitch | **PASS** (honest) |
 | Sample C | Vertical separation not COMPOSE | **PASS** |
@@ -86,12 +87,39 @@ Composition path reuses existing grant / occupancy contracts; `sameSlotRoofJoin`
 - `docs/architecture/samples/phase_02_4_2_3_e/sampleB_different_pitch.md`
 - `docs/architecture/samples/phase_02_4_2_3_e/sampleC_vertical_separation.md`
 
+## Verification commands (this pass)
+
+```
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofDifferentHeight02423ERelationTest
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofDifferentHeight02423EExecTest
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofCompositionFinalGate02422Test
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofLowerToWall02423D1GateTest
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofHighLowWallContact02423BCTest
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofSurfaceIntersection02422Test
+./gradlew.bat constraintParityTest
+python scripts/check_design_authority_invariants.py
+python scripts/check_generation_entrypoints.py
+python scripts/check_architecture.py
+```
+
+**Results:** focused Java roof suites PASS · `constraintParityTest` PASS · design-authority / entrypoints / architecture PASS.  
+Full `gradle build` / Python pytest / eval quality gate: **not re-run in this pass** (prior HEAD had them green; local delta is Java roof GEOMETRY).
+
+## Design authority audit (E3–E5 delta)
+
+| Finding | File | Rule/branch | Owner | Classification | User impact | Remedy | Test |
+|---------|------|-------------|-------|----------------|-------------|--------|------|
+| Exact accept gate | `ComponentEmitPass.acceptedGeometryExact` | PLACE set equality | Java | HARD_CONSTRAINT | Incomplete soft-omit no longer EXECUTED | Keep | DG09 + E path |
+| Safety≠peer | `commitWallAbutmentDeferred` | allSafetyHits vs authorizedPeerHits | Java | HARD_CONSTRAINT | Invade on non-peer still blocked | Keep | D1 + peer filter |
+| Strict kinds | `RoofHighLowRelation` | TOUCH/COINCIDENT ≠ trim | Java | GEOMETRY | No false slope-trim grant | Keep | ER06/ER09 |
+| Audit split | `RoofHighLowAudit` | roof↔roof vs wall | Java | GEOMETRY | Same-host roofs visible | Keep | ER01+ |
+| Local join | `DifferentEaveLocalJoin` + planner branch | local band only | Java | GEOMETRY | Different-eave COMPOSE without global envelope | Keep equalEave path | Sample A/B/C |
+| Peer param keys | `junctionPeerIds` | peer_id / by_peer | User/AI literal | FORMAT_REPAIR / intent scope | Scopes writes only | OK | — |
+
+**Verdict: PASS** (no DESIGN_OVERRIDE; unsupported → UNSUPPORTED/gap, not template).
+
 ## Stop condition
 
-Do **not** claim full E/F/G joint acceptance until production compile sample exports final coords/BlockState/writer/seam diffs for a positive COMPOSED case without helper-only surfaces.
+Do **not** claim full E/F/G joint acceptance until at least one production compile (non-helper surfaces) exports final coords / BlockState / writer / seam diffs for a positive COMPOSED case.
 
-## Design authority notes
-
-- No new style/building keyword routers
-- Keyword peer params are explicit user/AI literals (FORMAT / intent scope)
-- Defaults none for architectural form; geometry gates only
+Ready to request **E analysis + gated local-join** review; F/G courtyard / multi-roof still out of scope.

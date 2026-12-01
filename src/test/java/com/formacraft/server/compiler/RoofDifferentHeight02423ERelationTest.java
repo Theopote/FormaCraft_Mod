@@ -231,6 +231,39 @@ class RoofDifferentHeight02423ERelationTest {
         assertNotEquals(ridge, s.attachmentY(), "ridge must not collapse to attachmentY");
     }
 
+    @Test
+    void er11_sameHostDifferentEaveRoofs_analyzedWithoutMassTopFilter() {
+        // Same host: low attach + high ridge roof — wall mass filter must not hide roof↔roof.
+        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "sameHost", rect(0, 0, 8, 6), 2, 2);
+        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "sameHost", rect(2, 1, 8, 6), 5, 3);
+        var rr = RoofSpatialRelation.classify(low, high);
+        assertNotEquals(RoofSpatialRelation.Vertical.UNKNOWN, rr.vertical(),
+                () -> "same-host different eave must classify: " + rr);
+        var rel = RoofHighLowRelation.classify(low, null, null, high, rr);
+        assertEquals(rr.vertical(), rel.roofRoofVertical(),
+                () -> "null-host classify must still carry roof↔roof vertical: " + rel);
+        switch (rr.vertical()) {
+            case SURFACE_INTERSECTION -> {
+                assertEquals(RoofHighLowRelation.Kind.DIFFERENT_EAVE_INTERSECTION, rel.kind());
+                assertTrue(rel.suggestsDifferentEaveSlopeTrim());
+            }
+            case SURFACE_TOUCH -> {
+                assertEquals(RoofHighLowRelation.Kind.SURFACE_TOUCH, rel.kind());
+                assertFalse(rel.suggestsDifferentEaveSlopeTrim());
+            }
+            case COINCIDENT_SURFACE -> {
+                assertEquals(RoofHighLowRelation.Kind.COINCIDENT_SURFACE, rel.kind());
+                assertFalse(rel.suggestsDifferentEaveSlopeTrim());
+            }
+            case VERTICAL_SEPARATION -> {
+                assertEquals(RoofHighLowRelation.Kind.VERTICAL_SEPARATION, rel.kind());
+                assertFalse(rel.suggestsDifferentEaveSlopeTrim());
+            }
+            default -> assertFalse(rel.suggestsDifferentEaveSlopeTrim(),
+                    () -> "non-intersection must not authorize slope trim: " + rel);
+        }
+    }
+
     private static int countPlaces(List<BlockPatch> patches) {
         int n = 0;
         for (BlockPatch p : patches == null ? List.<BlockPatch>of() : patches) {
