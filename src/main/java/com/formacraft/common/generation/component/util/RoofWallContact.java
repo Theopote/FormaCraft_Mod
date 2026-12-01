@@ -355,6 +355,7 @@ public final class RoofWallContact {
         List<Fragment> fragments = new ArrayList<>();
         LinkedHashSet<Long> contact = new LinkedHashSet<>();
         LinkedHashSet<Long> exterior = new LinkedHashSet<>();
+        LinkedHashSet<Long> openingAcc = new LinkedHashSet<>(openings == null ? Set.of() : openings);
         for (FragAccum a : byNormal.values()) {
             if (a.wall.isEmpty()) continue;
             if (fragments.size() >= MAX_FRAGMENTS) {
@@ -367,9 +368,30 @@ public final class RoofWallContact {
             exterior.addAll(a.roofAdj);
         }
 
+        // Final authoritative scan: any contact / abutting wall cell under ProtectedVoidIndex
+        // is an opening conflict even if presence previously treated it as solid shell.
+        for (long c : contact) {
+            int x = MassBooleanComposition.unpack3X(c);
+            int y = MassBooleanComposition.unpack3Y(c);
+            int z = MassBooleanComposition.unpack3Z(c);
+            if (ProtectedVoidIndex.isProtected(x, y, z)) {
+                openingAcc.add(c);
+            }
+        }
+        for (long c : exterior) {
+            int x = MassBooleanComposition.unpack3X(c);
+            int y = MassBooleanComposition.unpack3Y(c);
+            int z = MassBooleanComposition.unpack3Z(c);
+            // Neighboring wall cell toward host is already in contact; also catch roof cells
+            // that themselves sit on a protected void (cantilever into opening).
+            if (ProtectedVoidIndex.isProtected(x, y, z)) {
+                openingAcc.add(c);
+            }
+        }
+
         ContactClass cls;
         Completeness outComp = comp;
-        if (!openings.isEmpty()) {
+        if (!openingAcc.isEmpty()) {
             cls = ContactClass.OPENING_CONFLICT;
         } else if (invadeInterior) {
             cls = ContactClass.ROOF_INVADES_INTERIOR;
@@ -418,7 +440,7 @@ public final class RoofWallContact {
             maxY = Math.max(maxY, f.maxY());
         }
         return new Evidence(roof.roofId(), roof.hostId(), idOf(highHost),
-                ndx, ndz, contact, exterior, interior, openings, penetrating, fragments,
+                ndx, ndz, contact, exterior, interior, openingAcc, penetrating, fragments,
                 minY, maxY, cls, outComp, probes);
     }
 

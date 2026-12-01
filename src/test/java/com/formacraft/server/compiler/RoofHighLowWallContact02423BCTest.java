@@ -161,14 +161,16 @@ class RoofHighLowWallContact02423BCTest {
              var voids = ProtectedVoidIndex.open()) {
             Component high = mass("main", 0, 0, 8, 6, 8);
             BuildingGeometryContext.getOrResolve(high);
-            // Protect a Y that the sparse roof surface actually occupies.
+            // Protect sparse occupied Ys on the abutment column (not an arbitrary map value).
             RoofSurfaceQuery.Surface lowProbe = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
-            int protectY = lowProbe.surfaceHeightByXz().values().iterator().next();
-            long win = MassBooleanComposition.pack3(7, protectY, 2);
+            Set<Long> winCells = new LinkedHashSet<>();
+            for (int py : lowProbe.occupiedYsAt(MassBooleanComposition.pack2(8, 2))) {
+                winCells.add(MassBooleanComposition.pack3(7, py, 2));
+            }
             ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
                     "win", "main", ProtectedVoidIndex.Kind.GENERIC_PROTECTED_VOID,
                     ProtectedVoidIndex.Policy.PROTECT,
-                    Set.of(win), Set.of(), Set.of(), "test", "WINDOW"));
+                    winCells, Set.of(), Set.of(), "test", "WINDOW"));
             WallPresenceQuery walls = new DomainShellWallPresence(high, null);
             RoofSurfaceQuery.Surface low = lowProbe;
             var ev = RoofWallContact.extract(low, high, null, walls);
@@ -650,11 +652,17 @@ class RoofHighLowWallContact02423BCTest {
             Component high = mass("main", 0, 0, 8, 6, 8);
             BuildingGeometryContext.getOrResolve(high);
             RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
-            int py = low.surfaceHeightByXz().values().iterator().next();
+            Set<Long> doorCells = new LinkedHashSet<>();
+            int sampleY = low.attachmentY();
+            for (int py : low.occupiedYsAt(MassBooleanComposition.pack2(8, 2))) {
+                doorCells.add(MassBooleanComposition.pack3(7, py, 2));
+                sampleY = py;
+            }
+            final int py = sampleY;
             ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
                     "door", "main", ProtectedVoidIndex.Kind.GENERIC_PROTECTED_VOID,
                     ProtectedVoidIndex.Policy.PROTECT,
-                    Set.of(MassBooleanComposition.pack3(7, py, 2)), Set.of(), Set.of(), "t", "DOOR"));
+                    doorCells, Set.of(), Set.of(), "t", "DOOR"));
             WallPresenceQuery walls = new DomainShellWallPresence(high, null);
             var ev = RoofWallContact.extract(low, high, null, walls);
             var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
