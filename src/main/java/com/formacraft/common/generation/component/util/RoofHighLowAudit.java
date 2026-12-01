@@ -110,7 +110,6 @@ public final class RoofHighLowAudit {
     ) {
         List<RoofHighLowRelation.Result> out = new ArrayList<>();
         if (roof == null || allRoofs == null) return out;
-        Map<String, Component> massById = indexMasses(masses);
         for (RoofSurfaceQuery.Surface other : allRoofs) {
             if (other == null || other == roof) continue;
             if (!other.authoritative()) continue;
@@ -126,16 +125,8 @@ public final class RoofHighLowAudit {
             }
             RoofSpatialRelation.Query rr = RoofSpatialRelation.classify(roof, other);
             if (!spatiallyRelevantRoofPair(roof, other, rr)) continue;
-            Component host = massById.get(normalize(other.hostId()));
-            if (host == null) {
-                // Still record roof↔roof fact with empty host when mass missing.
-                out.add(RoofHighLowRelation.classify(
-                        roof, null, null, other, rr, presence));
-            } else {
-                Vec3i slotAnchor = RoofCoordinateContract.slotAnchor(host, slots);
-                out.add(RoofHighLowRelation.classify(
-                        roof, host, slotAnchor, other, rr, presence));
-            }
+            // Roof↔roof only — do not pay wall-extract cost or share wall filters.
+            out.add(RoofHighLowRelation.classifyRoofToRoofOnly(roof, other, rr));
         }
         return out;
     }
@@ -165,6 +156,9 @@ public final class RoofHighLowAudit {
             int highTop = topYPlan(high, slots);
             if (highTop <= roof.attachmentY()) continue;
 
+            // Cheap host AABB vs roof footprint before budget.
+            if (!hostNearRoof(roof, high, slots)) continue;
+
             String hostKey = highId.toLowerCase(Locale.ROOT);
             if (wallHostsDone.contains(hostKey)) continue;
             wallHostsDone.add(hostKey);
@@ -175,22 +169,9 @@ public final class RoofHighLowAudit {
                 return out;
             }
 
-            // One wall classify per host. Attach highest roof for context only —
-            // wall contact does not depend on repeating per high-roof pair.
-            RoofSurfaceQuery.Surface highRoof = null;
-            List<RoofSurfaceQuery.Surface> onHost = roofsOnHost(allRoofs, highId);
-            if (!onHost.isEmpty()) {
-                highRoof = onHost.getFirst();
-                for (RoofSurfaceQuery.Surface s : onHost) {
-                    if (s != null && s.attachmentY() > highRoof.attachmentY()) highRoof = s;
-                }
-            }
-            RoofSpatialRelation.Query rr = null;
-            if (highRoof != null && cheapFootprintPrefilter(roof, highRoof)) {
-                rr = RoofSpatialRelation.classify(roof, highRoof);
-            }
+            // Wall fact only — no roof↔roof classify here (already covered by analyzeRoofToRoof).
             out.add(RoofHighLowRelation.classify(
-                    roof, high, slotAnchor, highRoof, rr, presence));
+                    roof, high, slotAnchor, null, null, presence));
         }
         return out;
     }
@@ -232,6 +213,21 @@ public final class RoofHighLowAudit {
         return footprintsMayOverlap(a, b);
     }
 
+    static boolean hostNearRoof(
+            RoofSurfaceQuery.Surface roof, Component host, Map<String, Slot> slots
+    ) {
+        if (roof == null || host == null || host.dimensions() == null) return false;
+        Vec3i origin = RoofCoordinateContract.planOrigin(idOf(host), host, slots);
+        int w = Math.max(1, host.dimensions().width());
+        int d = Math.max(1, host.dimensions().depth());
+        int minX = origin.x();
+        int maxX = origin.x() + w - 1;
+        int minZ = origin.z();
+        int maxZ = origin.z() + d - 1;
+        return roof.maxX() + 1 >= minX && maxX + 1 >= roof.minX()
+                && roof.maxZ() + 1 >= minZ && maxZ + 1 >= roof.minZ();
+    }
+
     private static boolean footprintsMayOverlap(
             RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b
     ) {
@@ -251,16 +247,6 @@ public final class RoofHighLowAudit {
                 false,
                 RoofHighLowRelation.Completeness.BUDGET_EXCEEDED,
                 List.of("pair_budget_exceeded"));
-    }
-
-    private static Map<String, Component> indexMasses(List<Component> masses) {
-        java.util.LinkedHashMap<String, Component> out = new java.util.LinkedHashMap<>();
-        if (masses == null) return out;
-        for (Component c : masses) {
-            String id = normalize(idOf(c));
-            if (!id.isBlank()) out.put(id, c);
-        }
-        return out;
     }
 
     private static List<Component> collectMassHosts(List<Component> components) {

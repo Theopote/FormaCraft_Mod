@@ -1,6 +1,8 @@
 # Sample C — Projection overlap, vertical separation
 
-- geometry: overlapping XZ footprints, high attachY=20 vs low attachY=2
-- relation: `VERTICAL_SEPARATION`
-- execution: must **not** COMPOSE; `DifferentEaveLocalJoin.Outcome.VERTICAL_SEPARATION`
-- evidence: `RoofDifferentHeight02423EExecTest.sampleC_verticalSeparation_notComposed`
+| Field | Value |
+|-------|-------|
+| relation | `VERTICAL_SEPARATION` |
+| planner | **not COMPOSED** |
+| evidence | `sampleC_verticalSeparation_notComposed` + ER04 / ER08b |
+| guarantee | both roofs remain independent; no forced join / no false trim |

@@ -72,35 +72,31 @@ class RoofDifferentHeight02423ERelationTest {
     }
 
     @Test
-    void er02_samePitchDifferentRidgeHeight_stillClassifiesIntersectionOrSeparation() {
-        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "a", rect(3, 2, 7, 5), 2, 2);
-        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "b", rect(0, 0, 10, 10), 5, 2);
+    void er02_samePitchDifferentRidgeHeight_surfaceIntersection() {
+        // Same rise, different attach/ridge band, orthogonal ridges → real intersection.
+        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "a", rect(4, 1, 8, 6), 3, 3);
+        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "b", rect(0, 0, 10, 10), 6, 3);
         var rr = RoofSpatialRelation.classify(low, high);
-        assertNotEquals(RoofSpatialRelation.Vertical.UNKNOWN, rr.vertical(), () -> String.valueOf(rr));
-        assertTrue(
-                rr.vertical() == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
-                        || rr.vertical() == RoofSpatialRelation.Vertical.VERTICAL_SEPARATION
-                        || rr.vertical() == RoofSpatialRelation.Vertical.SURFACE_TOUCH,
-                () -> "expected concrete vertical fact: " + rr);
+        assertEquals(RoofSpatialRelation.Vertical.SURFACE_INTERSECTION, rr.vertical(),
+                () -> "same-pitch different ridge band must intersect: " + rr);
+        assertTrue(rr.intersection().intersects(), () -> String.valueOf(rr.intersection()));
     }
 
     @Test
     void er03_differentPitch_localIntersectionCurve() {
-        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "wing", rect(4, 1, 8, 6), 3, 2);
-        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "main", rect(0, 0, 12, 10), 6, 5);
+        // Height bands must overlap so slopes can cross (not pure vertical separation).
+        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "wing", rect(4, 1, 8, 6), 3, 5);
+        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "main", rect(0, 0, 12, 10), 5, 4);
         var plan = DifferentEaveLocalJoin.analyze(low, high);
-        if (plan.executable()) {
-            assertTrue(plan.evidence().intersects());
-            assertFalse(plan.curves().isEmpty() || plan.localBand().isEmpty(),
-                    () -> "executable plan needs curves/band: " + plan);
-            assertTrue(plan.relation().heightDeltaMin() != 0
-                            || plan.relation().heightDeltaMax() != 0
-                            || !plan.evidence().crossingEdges().isEmpty(),
-                    () -> "different pitch must show height delta or crossings: " + plan);
-        } else {
-            // Honest: if geometry does not cross, must not fake EXECUTABLE.
-            assertNotEquals(DifferentEaveLocalJoin.Outcome.EXECUTABLE, plan.outcome());
-        }
+        assertTrue(plan.executable(), () -> "different-pitch ortho pair must be executable: " + plan);
+        assertTrue(plan.evidence().intersects());
+        assertFalse(plan.localBand().isEmpty());
+        assertFalse(plan.seamCells3d().isEmpty() || plan.grantCells3d().isEmpty(),
+                () -> "need 3D seam/grant cells: " + plan);
+        assertTrue(plan.relation().heightDeltaMin() != plan.relation().heightDeltaMax()
+                        || !plan.evidence().crossingEdges().isEmpty()
+                        || !plan.evidence().discreteIntersectCells().isEmpty(),
+                () -> "different pitch must show height span or crossings: " + plan);
     }
 
     @Test
@@ -157,110 +153,169 @@ class RoofDifferentHeight02423ERelationTest {
 
     @Test
     void er07_thicknessPreservedOutsideLocalBand() {
-        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "wing", rect(4, 2, 8, 6), 3, 3);
-        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "main", rect(0, 0, 10, 10), 6, 4);
+        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "wing", rect(4, 2, 8, 6), 3, 5);
+        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "main", rect(0, 0, 10, 10), 5, 4);
         var plan = DifferentEaveLocalJoin.analyze(low, high);
-        if (!plan.executable()) return;
+        assertTrue(plan.executable(), () -> "ER07 requires executable plan: " + plan);
 
         List<BlockPatch> patchesLow = voxelsFromSurface(low, "minecraft:oak_stairs[facing=east,half=bottom]");
         List<BlockPatch> patchesHigh = voxelsFromSurface(high, "minecraft:stone_stairs[facing=south,half=bottom]");
-        int beforeOutside = countPlacesOutside(patchesLow, plan.localBand())
-                + countPlacesOutside(patchesHigh, plan.localBand());
+        Map<Long, String> beforeOutside = placeStateOutside(patchesLow, plan.localBand());
+        beforeOutside.putAll(placeStateOutside(patchesHigh, plan.localBand()));
         var trimmed = DifferentEaveLocalJoin.applyRetainedTrim(
                 plan, patchesLow, patchesHigh, "lowR", "highR", low, high, Map.of());
-        int afterOutside = countPlacesOutside(trimmed.patches(), plan.localBand());
+        Map<Long, String> afterOutside = placeStateOutside(trimmed.patches(), plan.localBand());
         assertEquals(beforeOutside, afterOutside,
-                "non-seam / outside local band must be fully retained");
+                "outside local band: coords+BlockState must be exact (incl. thickness)");
     }
 
     @Test
-    void er08_interiorOverlapCulledOnlyInsideLocalBand() {
-        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "wing", rect(4, 2, 8, 6), 3, 3);
-        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "main", rect(0, 0, 10, 10), 6, 4);
+    void er08_interiorOverlapCulledOnlyAuthorized3d() {
+        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "wing", rect(4, 2, 8, 6), 3, 5);
+        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "main", rect(0, 0, 10, 10), 5, 4);
         var plan = DifferentEaveLocalJoin.analyze(low, high);
-        if (!plan.executable()) return;
+        assertTrue(plan.executable(), () -> "ER08 requires executable plan: " + plan);
+        Set<Long> authorized = new LinkedHashSet<>(plan.trimCells3dA());
+        authorized.addAll(plan.trimCells3dB());
+        assertFalse(authorized.isEmpty(), "executable plan must authorize some 3D trim cells");
 
+        // Seed exact authorized trim cells into inputs so removal is observable.
         List<BlockPatch> patchesLow = voxelsFromSurface(low, "minecraft:oak_planks");
         List<BlockPatch> patchesHigh = voxelsFromSurface(high, "minecraft:stone");
-        int before = countPlaces(patchesLow) + countPlaces(patchesHigh);
-        var trimmed = DifferentEaveLocalJoin.applyRetainedTrim(
-                plan, patchesLow, patchesHigh, "lowR", "highR", low, high, Map.of());
-        int after = countPlaces(trimmed.patches());
-        assertTrue(after <= before, "trim must not invent blocks");
-        // Cull confined: every removed PLACE must sit in localBand.
+        for (long k : plan.trimCells3dA()) {
+            patchesLow.add(new BlockPatch(BlockPatch.PLACE,
+                    MassBooleanComposition.unpack3X(k),
+                    MassBooleanComposition.unpack3Y(k),
+                    MassBooleanComposition.unpack3Z(k),
+                    "minecraft:oak_planks"));
+        }
+        for (long k : plan.trimCells3dB()) {
+            patchesHigh.add(new BlockPatch(BlockPatch.PLACE,
+                    MassBooleanComposition.unpack3X(k),
+                    MassBooleanComposition.unpack3Y(k),
+                    MassBooleanComposition.unpack3Z(k),
+                    "minecraft:stone"));
+        }
         Set<Long> beforeKeys = placeKeys(patchesLow);
         beforeKeys.addAll(placeKeys(patchesHigh));
+        var trimmed = DifferentEaveLocalJoin.applyRetainedTrim(
+                plan, patchesLow, patchesHigh, "lowR", "highR", low, high, Map.of());
+        Set<Long> afterLow = placeKeys(trimmed.patchesByWriter().getOrDefault("lowR", List.of()));
+        Set<Long> afterHigh = placeKeys(trimmed.patchesByWriter().getOrDefault("highR", List.of()));
         Set<Long> afterKeys = placeKeys(trimmed.patches());
         for (long k : beforeKeys) {
             if (afterKeys.contains(k)) continue;
-            int x = MassBooleanComposition.unpack3X(k);
-            int z = MassBooleanComposition.unpack3Z(k);
-            long xz = MassBooleanComposition.pack2(x, z);
-            assertTrue(plan.localBand().contains(xz),
-                    "removed cell must be inside local intersection band");
+            assertTrue(authorized.contains(k),
+                    "removed cell must be an authorized 3D trim cell, not XZ-band projection");
         }
+        // Only the loser writer loses the cell; winner may keep the same XZ/Y.
+        for (long k : plan.trimCells3dA()) {
+            assertFalse(afterLow.contains(k),
+                    "trimA cell must be removed from writer lowR");
+        }
+        for (long k : plan.trimCells3dB()) {
+            assertFalse(afterHigh.contains(k),
+                    "trimB cell must be removed from writer highR");
+        }
+        assertTrue(!plan.trimCells3dA().isEmpty() || !plan.trimCells3dB().isEmpty(),
+                "must authorize trim on at least one writer");
+        assertTrue(beforeKeys.size() >= afterKeys.size(), "trim must not invent blocks");
+        assertTrue(afterLow.size() < placeKeys(patchesLow).size()
+                        || afterHigh.size() < placeKeys(patchesHigh).size(),
+                "at least one writer must lose cells");
+    }
+
+    @Test
+    void er08b_verticallySeparatedInBand_notTrimmed() {
+        // Shared XZ column: low thickness at Y=2..3, high at Y=10..11 — must keep both.
+        long xz = MassBooleanComposition.pack2(5, 5);
+        Map<Long, Integer> hLow = Map.of(xz, 3);
+        Map<Long, Integer> hHigh = Map.of(xz, 11);
+        Map<Long, Set<Integer>> occLow = Map.of(xz, Set.of(2, 3));
+        Map<Long, Set<Integer>> occHigh = Map.of(xz, Set.of(10, 11));
+        Set<Long> fp = Set.of(xz);
+        var low = new RoofSurfaceQuery.Surface(
+                "low", "a", "r", fp, fp, fp, Set.of(), hLow, Map.of(), occLow,
+                2, false, 2, 1, 5, 5, 5, 5, true);
+        var high = new RoofSurfaceQuery.Surface(
+                "high", "b", "r", fp, fp, fp, Set.of(), hHigh, Map.of(), occHigh,
+                10, true, 2, 1, 5, 5, 5, 5, true);
+        var trim = DifferentEaveLocalJoin.buildTrimSets(low, high, fp, fp);
+        assertTrue(trim.trimA().isEmpty() && trim.trimB().isEmpty(),
+                () -> "vertically separated column must not trim: " + trim);
     }
 
     @Test
     void er09_kindDoesNotLumpTouchAsIntersection() {
+        // Edge-adjacent parallel gables → not DIFFERENT_EAVE slope trim.
         RoofSurfaceQuery.Surface a = gableAlongX("a", "h1", rect(0, 0, 6, 6), 4, 2);
-        RoofSurfaceQuery.Surface b = gableAlongX("b", "h2", rect(5, 0, 6, 6), 5, 2);
+        RoofSurfaceQuery.Surface b = gableAlongX("b", "h2", rect(6, 0, 6, 6), 5, 2);
         var rr = RoofSpatialRelation.classify(a, b);
-        var rel = RoofHighLowRelation.classify(a, null, null, b, rr);
-        if (rr.vertical() == RoofSpatialRelation.Vertical.SURFACE_TOUCH) {
-            assertEquals(RoofHighLowRelation.Kind.SURFACE_TOUCH, rel.kind());
+        var rel = RoofHighLowRelation.classifyRoofToRoofOnly(a, b, rr);
+        assertNotEquals(RoofHighLowRelation.Kind.DIFFERENT_EAVE_INTERSECTION, rel.kind(),
+                () -> "edge-adjacent must not be DIFFERENT_EAVE: " + rel + " / " + rr);
+        assertFalse(rel.suggestsDifferentEaveSlopeTrim());
+    }
+
+    @Test
+    void er09b_sameActualEaveIntersection_notDifferentEaveKind() {
+        RoofSurfaceQuery.Surface a = gableAlongX("a", "h1", rect(0, 0, 8, 6), 4, 3);
+        RoofSurfaceQuery.Surface b = gableAlongZ("b", "h2", rect(2, 0, 6, 8), 4, 3);
+        assertEquals(RoofHighLowRelation.actualEaveHeight(a), RoofHighLowRelation.actualEaveHeight(b));
+        var rr = RoofSpatialRelation.classify(a, b);
+        if (rr.vertical() == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION) {
+            var rel = RoofHighLowRelation.classifyRoofToRoofOnly(a, b, rr);
+            assertNotEquals(RoofHighLowRelation.Kind.DIFFERENT_EAVE_INTERSECTION, rel.kind(),
+                    () -> "same actual eave must not be DIFFERENT_EAVE: " + rel);
             assertFalse(rel.suggestsDifferentEaveSlopeTrim());
-        }
-        if (rr.vertical() == RoofSpatialRelation.Vertical.COINCIDENT_SURFACE) {
-            assertEquals(RoofHighLowRelation.Kind.COINCIDENT_SURFACE, rel.kind());
-            assertFalse(rel.suggestsDifferentEaveSlopeTrim());
-        }
-        if (rel.kind() == RoofHighLowRelation.Kind.DIFFERENT_EAVE_INTERSECTION) {
-            assertEquals(RoofSpatialRelation.Vertical.SURFACE_INTERSECTION, rel.roofRoofVertical());
         }
     }
 
     @Test
     void er10_attachmentYNotEqualActualEave() {
-        // Heights start above attachment → actual eave ≠ attachmentY.
-        RoofSurfaceQuery.Surface s = gableAlongX("r", "h", rect(0, 0, 5, 5), 3, 3);
+        // All surface heights sit above attachmentY → actual eave ≠ attachmentY.
+        Set<Long> fp = rect(0, 0, 5, 5);
+        Map<Long, Integer> heights = new LinkedHashMap<>();
+        for (long k : fp) heights.put(k, 8);
+        Map<Long, Set<Integer>> occ = new LinkedHashMap<>();
+        for (long k : fp) occ.put(k, Set.of(7, 8));
+        var s = new RoofSurfaceQuery.Surface(
+                "r", "h", "r", fp, fp, fp, Set.of(), heights, Map.of(), occ,
+                3, false, 2, 5, 0, 4, 0, 4, true);
         int eave = RoofHighLowRelation.actualEaveHeight(s);
         int ridge = RoofHighLowRelation.actualRidgeHeight(s);
-        assertTrue(eave >= s.attachmentY());
-        assertTrue(ridge >= eave);
-        assertNotEquals(ridge, s.attachmentY(), "ridge must not collapse to attachmentY");
+        assertEquals(8, eave);
+        assertEquals(8, ridge);
+        assertNotEquals(s.attachmentY(), eave, "actual eave must differ from attachmentY");
     }
 
     @Test
-    void er11_sameHostDifferentEaveRoofs_analyzedWithoutMassTopFilter() {
-        // Same host: low attach + high ridge roof — wall mass filter must not hide roof↔roof.
-        RoofSurfaceQuery.Surface low = gableAlongX("lowR", "sameHost", rect(0, 0, 8, 6), 2, 2);
-        RoofSurfaceQuery.Surface high = gableAlongZ("highR", "sameHost", rect(2, 1, 8, 6), 5, 3);
-        var rr = RoofSpatialRelation.classify(low, high);
-        assertNotEquals(RoofSpatialRelation.Vertical.UNKNOWN, rr.vertical(),
-                () -> "same-host different eave must classify: " + rr);
-        var rel = RoofHighLowRelation.classify(low, null, null, high, rr);
-        assertEquals(rr.vertical(), rel.roofRoofVertical(),
-                () -> "null-host classify must still carry roof↔roof vertical: " + rel);
-        switch (rr.vertical()) {
-            case SURFACE_INTERSECTION -> {
-                assertEquals(RoofHighLowRelation.Kind.DIFFERENT_EAVE_INTERSECTION, rel.kind());
-                assertTrue(rel.suggestsDifferentEaveSlopeTrim());
+    void er11_sameHostDifferentEaveRoofs_viaAuditScan() {
+        try (var scope = com.formacraft.common.generation.component.util.RoofSurfaceRegistry.open()) {
+            RoofSurfaceQuery.Surface low = gableAlongX("lowR", "sameHost", rect(0, 0, 8, 6), 2, 2);
+            RoofSurfaceQuery.Surface high = gableAlongZ("highR", "sameHost", rect(2, 1, 8, 6), 5, 3);
+            com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(low);
+            com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(high);
+            Component mass = mass("sameHost", 0, 0, 12, 10, 4); // low mass top — must not hide roofs
+            com.formacraft.common.generation.component.util.RoofHighLowAudit.analyzeReadOnly(
+                    List.of(mass), Map.of(), WallPresenceQuery.inactive());
+            boolean found = false;
+            for (var r : RoofHighLowRelation.lastResults()) {
+                if (r == null) continue;
+                boolean ids = ("lowR".equalsIgnoreCase(r.lowRoofId())
+                        && "highR".equalsIgnoreCase(r.highRoofId()))
+                        || ("highR".equalsIgnoreCase(r.lowRoofId())
+                        && "lowR".equalsIgnoreCase(r.highRoofId()));
+                if (ids) {
+                    found = true;
+                    assertNotEquals(RoofSpatialRelation.Vertical.UNKNOWN, r.roofRoofVertical(),
+                            () -> "audit must carry roof↔roof vertical: " + r);
+                }
             }
-            case SURFACE_TOUCH -> {
-                assertEquals(RoofHighLowRelation.Kind.SURFACE_TOUCH, rel.kind());
-                assertFalse(rel.suggestsDifferentEaveSlopeTrim());
-            }
-            case COINCIDENT_SURFACE -> {
-                assertEquals(RoofHighLowRelation.Kind.COINCIDENT_SURFACE, rel.kind());
-                assertFalse(rel.suggestsDifferentEaveSlopeTrim());
-            }
-            case VERTICAL_SEPARATION -> {
-                assertEquals(RoofHighLowRelation.Kind.VERTICAL_SEPARATION, rel.kind());
-                assertFalse(rel.suggestsDifferentEaveSlopeTrim());
-            }
-            default -> assertFalse(rel.suggestsDifferentEaveSlopeTrim(),
-                    () -> "non-intersection must not authorize slope trim: " + rel);
+            assertTrue(found, () -> "audit must emit same-host roof↔roof pair: "
+                    + RoofHighLowRelation.lastResults());
+        } finally {
+            RoofHighLowRelation.clearAudit();
         }
     }
 
@@ -272,14 +327,17 @@ class RoofDifferentHeight02423ERelationTest {
         return n;
     }
 
-    private static int countPlacesOutside(List<BlockPatch> patches, Set<Long> band) {
-        int n = 0;
+    private static Map<Long, String> placeStateOutside(List<BlockPatch> patches, Set<Long> band) {
+        Map<Long, String> out = new LinkedHashMap<>();
         for (BlockPatch p : patches == null ? List.<BlockPatch>of() : patches) {
             if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
+            if (!MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) continue;
             long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
-            if (!band.contains(xz)) n++;
+            if (band.contains(xz)) continue;
+            out.put(MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()),
+                    p.targetBlock() == null ? "" : p.targetBlock());
         }
-        return n;
+        return out;
     }
 
     private static Set<Long> placeKeys(List<BlockPatch> patches) {

@@ -4,8 +4,10 @@ import com.formacraft.common.llm.dto.Component;
 import com.formacraft.common.llm.dto.Vec3i;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * High/low roof spatial relationship classification (Phase 02.4.2.3-B/D3).
@@ -99,6 +101,18 @@ public final class RoofHighLowRelation {
                 WallPresenceQuery.inactive());
     }
 
+    /**
+     * Roof↔roof fact only — does not extract wall contact (E/F/G Task5).
+     */
+    public static Result classifyRoofToRoofOnly(
+            RoofSurfaceQuery.Surface lowRoof,
+            RoofSurfaceQuery.Surface highRoof,
+            RoofSpatialRelation.Query roofRoofRelationOrNull
+    ) {
+        return classify(lowRoof, null, null, highRoof, roofRoofRelationOrNull,
+                WallPresenceQuery.inactive());
+    }
+
     public static Result classify(
             RoofSurfaceQuery.Surface lowRoof,
             Component highHost,
@@ -145,14 +159,16 @@ public final class RoofHighLowRelation {
                     + " eaveY=" + lowEave + "/" + highEave
                     + " ridgeY=" + lowRidge + "/" + highRidge);
             if (rrV == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION) {
-                // Only true crossing may become DIFFERENT_EAVE_INTERSECTION.
-                if (dAttach >= 1 || dEave >= 1 || Math.abs(roofRoofRelationOrNull.heightDeltaMin()) > 0
-                        || Math.abs(roofRoofRelationOrNull.heightDeltaMax()) > 0) {
+                // DIFFERENT_EAVE only when actual eave elevations differ — never attachY alone,
+                // and never same-eave surface intersection.
+                if (dEave >= 1) {
                     roofRoofKind = Kind.DIFFERENT_EAVE_INTERSECTION;
-                    notes.add("roof_roof=SURFACE_INTERSECTION attachΔ=" + dAttach + " eaveΔ=" + dEave);
+                    notes.add("roof_roof=SURFACE_INTERSECTION eaveΔ=" + dEave
+                            + " attachΔ=" + dAttach);
                 } else {
-                    notes.add("surface_intersection_same_band");
-                    roofRoofKind = Kind.DIFFERENT_EAVE_INTERSECTION;
+                    notes.add("surface_intersection_same_eave attachΔ=" + dAttach
+                            + " (not DIFFERENT_EAVE)");
+                    // Leave roofRoofKind null — equal-eave composition may still handle.
                 }
             } else if (rrV == RoofSpatialRelation.Vertical.SURFACE_TOUCH) {
                 roofRoofKind = Kind.SURFACE_TOUCH;
@@ -234,13 +250,21 @@ public final class RoofHighLowRelation {
                 contact.projectionTouchOnly(), comp, notes);
     }
 
-    /** Actual eave ≈ min surface height; falls back to attachmentY when heights missing. */
+    /**
+     * Actual eave ≈ min height on eave-footprint perimeter (preferred), else eave footprint,
+     * else surface min. Falls back to attachmentY when heights missing. Not attachmentY itself.
+     */
     public static int actualEaveHeight(RoofSurfaceQuery.Surface s) {
         if (s == null) return 0;
         if (!s.hasHeights()) return s.attachmentY();
-        int min = Integer.MAX_VALUE;
-        for (int h : s.surfaceHeightByXz().values()) {
-            if (h < min) min = h;
+        Set<Long> eave = s.eaveFootprint();
+        if (eave == null || eave.isEmpty()) eave = s.footprintMask();
+        int min = minHeightOn(s, perimeterOf(eave));
+        if (min == Integer.MAX_VALUE) min = minHeightOn(s, eave);
+        if (min == Integer.MAX_VALUE) {
+            for (int h : s.surfaceHeightByXz().values()) {
+                if (h < min) min = h;
+            }
         }
         return min == Integer.MAX_VALUE ? s.attachmentY() : min;
     }
@@ -255,6 +279,42 @@ public final class RoofHighLowRelation {
         }
         return max == Integer.MIN_VALUE
                 ? s.attachmentY() + Math.max(0, s.designRise()) : max;
+    }
+
+    /** True when actual eave elevations match within {@code tol} (default 0 = exact). */
+    public static boolean equalActualEave(
+            RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b, int tol
+    ) {
+        if (a == null || b == null) return false;
+        return Math.abs(actualEaveHeight(a) - actualEaveHeight(b)) <= Math.max(0, tol);
+    }
+
+    private static int minHeightOn(RoofSurfaceQuery.Surface s, Set<Long> cells) {
+        int min = Integer.MAX_VALUE;
+        if (s == null || cells == null) return min;
+        for (long k : cells) {
+            Integer h = s.heightAt(k);
+            if (h != null && h < min) min = h;
+        }
+        return min;
+    }
+
+    private static Set<Long> perimeterOf(Set<Long> cells) {
+        if (cells == null || cells.isEmpty()) return Set.of();
+        LinkedHashSet<Long> out = new LinkedHashSet<>();
+        for (long k : cells) {
+            int x = MassBooleanComposition.unpackX(k);
+            int z = MassBooleanComposition.unpackZ(k);
+            boolean edge = false;
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                if (!cells.contains(MassBooleanComposition.pack2(x + d[0], z + d[1]))) {
+                    edge = true;
+                    break;
+                }
+            }
+            if (edge) out.add(k);
+        }
+        return out.isEmpty() ? Set.copyOf(cells) : out;
     }
 
     private static boolean isEaveContactOnly(RoofSpatialRelation.Query rr) {

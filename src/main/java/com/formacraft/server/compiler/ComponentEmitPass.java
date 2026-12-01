@@ -1183,23 +1183,34 @@ final class ComponentEmitPass {
             // A2: inspect accepted writers from shared simulation BEFORE formal commit.
             Map<String, List<BlockPatch>> acceptedByWriter = new LinkedHashMap<>();
             int acceptedCount = 0;
+            boolean geometryExact = true;
             for (MemberBatch mb : memberBatches) {
                 String writerId = ComponentPlanTypes.paramIdentity(mb.cand().component());
                 List<BlockPatch> accepted = filterAcceptedPatches(
                         mb.patches(), mb.cand().component(), patchOccupancy);
                 acceptedByWriter.put(writerId, accepted);
                 acceptedCount += accepted.size();
+                // E/F/G Task4: soft-omit / drop without authorization refuses COMPOSED.
+                if (!acceptedGeometryExact(mb.patches(), accepted)) {
+                    geometryExact = false;
+                }
             }
             var postTopo = com.formacraft.common.generation.component.util.RoofCompositionPlanner
                     .detectTopologyFromWriterPatches(acceptedByWriter, composed.edges());
             if (!com.formacraft.common.generation.component.util.RoofCompositionPlanner
-                    .isSupportedExecutedTopology(postTopo)) {
+                    .isSupportedExecutedTopology(postTopo)
+                    || !geometryExact) {
                 patchOccupancy.abandonBatch();
                 com.formacraft.common.generation.component.util.JunctionGrantIndex.restore(grantSnap);
+                String why = !geometryExact
+                        ? "accepted_geometry_mismatch"
+                        : "accepted_topology_unsupported";
                 AssemblyCompileDiagnostics.addSoftWarning(
-                        "E_ROOF_COMPOSITION_TOPOLOGY",
-                        "accepted simulation topology " + postTopo
-                                + " outside L/T/CROSS — refusing COMPOSED before commit",
+                        "E_ROOF_COMPOSITION_" + (geometryExact ? "TOPOLOGY" : "GEOMETRY"),
+                        geometryExact
+                                ? ("accepted simulation topology " + postTopo
+                                + " outside L/T/CROSS — refusing COMPOSED before commit")
+                                : "accepted composed patches mismatch proposed (soft-omit/gap) — refusing COMPOSED",
                         "ROOF",
                         group.groupId());
                 com.formacraft.common.generation.component.util.RoofCompositionAudit.record(
@@ -1212,13 +1223,13 @@ final class ComponentEmitPass {
                                 postTopo,
                                 group.roofIds(),
                                 0,
-                                "accepted_topology_unsupported"));
+                                why));
                 if (!commitDeferredMembersRawBatch(members, committed, patchOccupancy, result, group.groupId())) {
                     return false;
                 }
                 continue;
             }
-            // Unified formal commit from shared simulation — topology already proven.
+            // Unified formal commit from shared simulation — topology + exact geometry proven.
             patchOccupancy.commitBatch();
             for (MemberBatch mb : memberBatches) {
                 String writerId = ComponentPlanTypes.paramIdentity(mb.cand().component());
@@ -1360,6 +1371,31 @@ final class ComponentEmitPass {
                         || r.wallContact().hasOpeningConflict()
                         || r.wallContact().completeness() == com.formacraft.common.generation
                         .component.util.RoofWallContact.Completeness.BUDGET_EXCEEDED);
+        // Non-authorized host invade/opening must block success — peer cannot hide it.
+        Set<String> authHosts = new LinkedHashSet<>();
+        for (var r : authorizedPeerHits) {
+            if (r == null) continue;
+            if (r.highHostId() != null && !r.highHostId().isBlank()) {
+                authHosts.add(r.highHostId().toLowerCase(Locale.ROOT));
+            }
+            if (r.highRoofId() != null && !r.highRoofId().isBlank()) {
+                authHosts.add(r.highRoofId().toLowerCase(Locale.ROOT));
+            }
+        }
+        boolean foreignUnsafe = false;
+        if (!junctionPeerIds(cand.component()).isEmpty()) {
+            for (var r : allSafetyHits) {
+                if (r == null) continue;
+                String host = r.highHostId() == null ? "" : r.highHostId().toLowerCase(Locale.ROOT);
+                if (host.isBlank() || authHosts.contains(host)) continue;
+                if (r.wallContact().hasOpeningConflict()
+                        || r.wallContact().roofInvadesInterior()
+                        || !r.wallContact().penetratingRoofCells().isEmpty()) {
+                    foreignUnsafe = true;
+                    break;
+                }
+            }
+        }
         long execHosts = authorizedPeerHits.stream()
                 .filter(com.formacraft.common.generation.component.util.RoofHighLowRelation.Result::suggestsLowerRoofToWall)
                 .map(r -> r.highHostId() == null ? "" : r.highHostId().toLowerCase(Locale.ROOT))
@@ -1367,7 +1403,7 @@ final class ComponentEmitPass {
                 .distinct()
                 .count();
 
-        if (incompleteOrUnsupported || execHosts > 1) {
+        if (incompleteOrUnsupported || foreignUnsafe || execHosts > 1) {
             FormacraftMod.LOGGER.info(
                     "LowerRoofToWall sole-path block roof={} incomplete={} hosts={}",
                     roofId, incompleteOrUnsupported, execHosts);
@@ -1607,17 +1643,23 @@ final class ComponentEmitPass {
                 com.formacraft.common.generation.component.util.RoofJunctionIntent.PARAM_BY_PEER);
         if (byPeer == null) byPeer = roof.params().get("roofJunctionByPeer");
         if (byPeer instanceof Map<?, ?> map) {
-            for (Object k : map.keySet()) {
-                if (k != null && !String.valueOf(k).isBlank()) {
-                    peers.add(String.valueOf(k).trim().toLowerCase(Locale.ROOT));
+            for (var e : map.entrySet()) {
+                if (e.getKey() == null || String.valueOf(e.getKey()).isBlank()) continue;
+                // Only peers whose by_peer intent is an active join/abutment.
+                var intent = com.formacraft.common.generation.component.util.RoofJunctionIntent
+                        .parseToken(e.getValue());
+                if (intent == com.formacraft.common.generation.component.util.RoofJunctionIntent.INDEPENDENT
+                        || intent == com.formacraft.common.generation.component.util.RoofJunctionIntent.UNSPECIFIED) {
+                    continue;
                 }
+                peers.add(String.valueOf(e.getKey()).trim().toLowerCase(Locale.ROOT));
             }
         }
         return peers;
     }
 
     /**
-     * E3 Task1: no 50% threshold. Accepted PLACE set must match proposed PLACE exactly
+     * No 50% threshold. Accepted PLACE set must match proposed PLACE exactly
      * (coords + full BlockState). Soft-omit without authorization fails the gate.
      */
     private static boolean acceptedGeometryExact(

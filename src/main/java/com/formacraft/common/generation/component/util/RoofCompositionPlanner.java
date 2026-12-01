@@ -319,11 +319,14 @@ public final class RoofCompositionPlanner {
                     "could not classify executable L/T/CROSS from core footprints: " + resolvedTopo);
         }
 
-        boolean equalEave = true;
-        int attach0 = candidates.get(0).surface().attachmentY();
+        // E/F/G Task1: algorithm choice uses actual eaveY — not attachmentY alone.
+        // Exact equal actual eaves → equal-eave envelope. Δeave≥1 → different-eave local.
+        // Δeave==1 was previously absorbed into equal-eave via attach tol; require exact match.
+        boolean equalActualEave = true;
+        int eave0 = RoofHighLowRelation.actualEaveHeight(candidates.get(0).surface());
         for (DeferredCandidate c : candidates) {
-            if (Math.abs(c.surface().attachmentY() - attach0) > 1) {
-                equalEave = false;
+            if (!RoofHighLowRelation.equalActualEave(candidates.get(0).surface(), c.surface(), 0)) {
+                equalActualEave = false;
                 break;
             }
         }
@@ -331,12 +334,10 @@ public final class RoofCompositionPlanner {
         boolean topoOk = resolvedTopo == RoofCompositionTrim.Topology.L
                 || resolvedTopo == RoofCompositionTrim.Topology.CROSS
                 || resolvedTopo == RoofCompositionTrim.Topology.T;
-        boolean allowEqualEaveEnvelope = equalEave && ridgesOrtho && topoOk;
-        // E3–E5: different-eave uses independent local intersection path — never drop
-        // equalEave and reuse global envelope trim on the whole overlap.
-        // Topology may read CONTAINMENT on deep overlap; still allow when ridges ortho,
-        // pair-only, and DifferentEaveLocalJoin proves SURFACE_INTERSECTION.
-        boolean tryDifferentEaveLocal = !equalEave && ridgesOrtho
+        boolean allowEqualEaveEnvelope = equalActualEave && ridgesOrtho && topoOk;
+        // Different-eave uses independent local intersection path — never drop equal-eave
+        // and reuse global envelope trim on the whole overlap.
+        boolean tryDifferentEaveLocal = !equalActualEave && ridgesOrtho
                 && candidates.size() == 2
                 && (topoOk
                 || resolvedTopo == RoofCompositionTrim.Topology.CONTAINMENT
@@ -344,7 +345,8 @@ public final class RoofCompositionPlanner {
         if (!allowEqualEaveEnvelope && !tryDifferentEaveLocal) {
             String why = !ridgesOrtho ? "parallel/non-orthogonal ridges"
                     : (!topoOk ? "topology not envelope-eligible"
-                    : "incompatible eave elevations without local-join eligibility");
+                    : "incompatible actual eave elevations without local-join eligibility eave0="
+                    + eave0);
             return ComposeResult.unsupported("composition gates failed: " + why);
         }
 
@@ -506,34 +508,42 @@ public final class RoofCompositionPlanner {
                         "COMPOSED refused: edge " + edge.roofIdA() + "/" + edge.roofIdB()
                                 + " produced no seam voxels after retention");
             }
+            // E/F/G Task3: grants are only cells that actually need junction mutation —
+            // not every retained PLACE in the XZ domain band.
             LinkedHashSet<Long> grant3d = new LinkedHashSet<>();
-            for (BlockPatch p : trimResult.patches()) {
-                if (p == null) continue;
-                if (!MassBooleanComposition.inPackRange2(p.dx(), p.dz())) continue;
-                long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
-                if (!domain.contains(xz)) continue;
-                if (MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) {
-                    grant3d.add(MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()));
+            if (differentEavePlan != null) {
+                grant3d.addAll(differentEavePlan.grantCells3d());
+                for (BlockPatch v : voxels) {
+                    if (v != null && MassBooleanComposition.inPackRange3(v.dx(), v.dy(), v.dz())) {
+                        grant3d.add(MassBooleanComposition.pack3(v.dx(), v.dy(), v.dz()));
+                    }
+                }
+            } else {
+                for (BlockPatch p : trimResult.patches()) {
+                    if (p == null) continue;
+                    if (!MassBooleanComposition.inPackRange2(p.dx(), p.dz())) continue;
+                    long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
+                    if (!domain.contains(xz)) continue;
+                    if (MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) {
+                        grant3d.add(MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()));
+                    }
                 }
             }
-            String winnerHint = idA;
-            Integer ha0 = ra == null || domain.isEmpty() ? null : ra.heightAt(domain.iterator().next());
-            Integer hb0 = rb == null || domain.isEmpty() ? null : rb.heightAt(domain.iterator().next());
-            if (ha0 != null && hb0 != null && hb0 > ha0) {
-                winnerHint = idB;
-            }
             for (BlockPatch v : voxels) {
+                if (v == null) continue;
                 BlockPos key = new BlockPos(v.dx(), v.dy(), v.dz());
+                // Per-cell writer from local heights — not a single probe at domain.iterator().next().
+                String cellOwner = seamWriterAt(idA, idB, ra, rb, v.dx(), v.dz());
                 merged.put(key, v);
-                cellWriter.put(key, winnerHint);
+                cellWriter.put(key, cellOwner);
                 for (var e : byWriter.entrySet()) {
-                    if (e.getKey().equals(winnerHint)) continue;
+                    if (e.getKey().equals(cellOwner)) continue;
                     e.getValue().removeIf(p -> p != null
                             && p.dx() == v.dx() && p.dy() == v.dy() && p.dz() == v.dz());
                 }
-                byWriter.computeIfAbsent(winnerHint, k -> new ArrayList<>()).removeIf(p -> p != null
+                byWriter.computeIfAbsent(cellOwner, k -> new ArrayList<>()).removeIf(p -> p != null
                         && p.dx() == v.dx() && p.dy() == v.dy() && p.dz() == v.dz());
-                byWriter.computeIfAbsent(winnerHint, k -> new ArrayList<>()).add(v);
+                byWriter.computeIfAbsent(cellOwner, k -> new ArrayList<>()).add(v);
                 if (MassBooleanComposition.inPackRange3(v.dx(), v.dy(), v.dz())) {
                     grant3d.add(MassBooleanComposition.pack3(v.dx(), v.dy(), v.dz()));
                 }
@@ -929,6 +939,37 @@ public final class RoofCompositionPlanner {
         int w = Math.max(1, d.width());
         int depth = Math.max(1, d.depth());
         return new Rect(p.x(), p.z(), p.x() + w, p.z() + depth);
+    }
+
+    /** Deterministic per-column seam writer from local heights (tie → lexicographic id). */
+    static String seamWriterAt(
+            String idA,
+            String idB,
+            RoofSurfaceQuery.Surface ra,
+            RoofSurfaceQuery.Surface rb,
+            int x,
+            int z
+    ) {
+        if (!MassBooleanComposition.inPackRange2(x, z)) {
+            return idA == null ? "" : idA;
+        }
+        long xz = MassBooleanComposition.pack2(x, z);
+        Integer ha = ra == null ? null : ra.heightAt(xz);
+        Integer hb = rb == null ? null : rb.heightAt(xz);
+        if (ha == null && hb == null) {
+            return compareIds(idA, idB) <= 0 ? idA : idB;
+        }
+        if (ha == null) return idB;
+        if (hb == null) return idA;
+        if (ha > hb) return idA;
+        if (hb > ha) return idB;
+        return compareIds(idA, idB) <= 0 ? idA : idB;
+    }
+
+    private static int compareIds(String a, String b) {
+        String aa = a == null ? "" : a;
+        String bb = b == null ? "" : b;
+        return aa.compareToIgnoreCase(bb);
     }
 
     static boolean ridgesOrthogonal(List<DeferredCandidate> candidates) {

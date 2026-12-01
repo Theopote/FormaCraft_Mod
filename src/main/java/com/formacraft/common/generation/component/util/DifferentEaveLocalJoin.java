@@ -11,14 +11,14 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Local different-eave slope intersection + retained-roof execution (Phase 02.4.2.3-E3–E5).
+ * Local different-eave slope intersection + retained-roof execution (Phase 02.4.2.3-E/F/G).
  * <p>
  * First batch: two rectangular orthogonal gables. Construction requires true
  * {@link RoofSpatialRelation.Vertical#SURFACE_INTERSECTION} with discrete/crossing evidence —
  * never SURFACE_TOUCH / COINCIDENT / attachmentY alone / AABB alone.
  * <p>
- * Trim is confined to a local intersection band (curve dilation ∩ overlap). Non-seam
- * regions, materials, pitch, ridge, and eave outside that band stay unchanged.
+ * Trim is 3D: only cells whose Y overlaps the other roof's thickness interval at a
+ * conflict column are removed. Vertically separated cells in the same XZ band are kept.
  * Classification: GEOMETRY. Does not authorize writes by Kind enum alone.
  */
 public final class DifferentEaveLocalJoin {
@@ -37,10 +37,11 @@ public final class DifferentEaveLocalJoin {
     }
 
     /**
-     * @param localBand       xz columns where local upper-envelope cull may apply
-     * @param seamXz          intersection / coplanar seam columns
-     * @param retainOutsideA  true when A keeps all cells outside localBand
-     * @param retainOutsideB  true when B keeps all cells outside localBand
+     * @param localBand     xz columns examined for possible 3D conflict
+     * @param seamXz        intersection / coplanar seam columns
+     * @param trimCells3dA  pack3 cells of A authorized for deletion
+     * @param trimCells3dB  pack3 cells of B authorized for deletion
+     * @param seamCells3d   pack3 cells that participate in the join (grant candidates)
      */
     public record Plan(
             Outcome outcome,
@@ -51,6 +52,9 @@ public final class DifferentEaveLocalJoin {
             Set<Long> overlapDomain,
             Set<Long> localBand,
             Set<Long> seamXz,
+            Set<Long> trimCells3dA,
+            Set<Long> trimCells3dB,
+            Set<Long> seamCells3d,
             boolean retainOutsideA,
             boolean retainOutsideB
     ) {
@@ -59,6 +63,9 @@ public final class DifferentEaveLocalJoin {
             overlapDomain = overlapDomain == null ? Set.of() : Set.copyOf(overlapDomain);
             localBand = localBand == null ? Set.of() : Set.copyOf(localBand);
             seamXz = seamXz == null ? Set.of() : Set.copyOf(seamXz);
+            trimCells3dA = trimCells3dA == null ? Set.of() : Set.copyOf(trimCells3dA);
+            trimCells3dB = trimCells3dB == null ? Set.of() : Set.copyOf(trimCells3dB);
+            seamCells3d = seamCells3d == null ? Set.of() : Set.copyOf(seamCells3d);
             evidence = evidence == null
                     ? new RoofSurfaceIntersection.Evidence(
                     Set.of(), Set.of(), Set.of(), Set.of(), List.of(), List.of(), 0, 0,
@@ -74,6 +81,14 @@ public final class DifferentEaveLocalJoin {
         public boolean executable() {
             return outcome == Outcome.EXECUTABLE && !localBand.isEmpty();
         }
+
+        /** All 3D cells that may receive junction grants (seam ∪ trimmed). */
+        public Set<Long> grantCells3d() {
+            LinkedHashSet<Long> out = new LinkedHashSet<>(seamCells3d);
+            out.addAll(trimCells3dA);
+            out.addAll(trimCells3dB);
+            return Set.copyOf(out);
+        }
     }
 
     public static Plan analyze(
@@ -86,7 +101,6 @@ public final class DifferentEaveLocalJoin {
         if (!a.authoritative() || !b.authoritative()) {
             return unsupported(Outcome.MISSING_EVIDENCE, "non_authoritative_surface", null, null, null);
         }
-        // Cheap prefilter — refuse without AABB/adjacency.
         if (!a.aabbTouches(b) && !footprintsOverlap(a, b)) {
             return unsupported(Outcome.UNSUPPORTED, "no_footprint_adjacency", null, null, null);
         }
@@ -129,19 +143,15 @@ public final class DifferentEaveLocalJoin {
 
         RoofSurfaceIntersection.Evidence evidence = rr.intersection();
         if (evidence == null || evidence.isEmpty() || !evidence.intersects()) {
-            // Re-analyze on concrete overlap — Query may carry empty intersection for edge cases.
             evidence = RoofSurfaceIntersection.analyze(a, b, overlap);
         }
         if (evidence == null || !evidence.intersects()) {
             return unsupported(Outcome.MISSING_EVIDENCE,
                     "no_crossing_or_discrete_intersect", rr, evidence, null);
         }
-        // One sample point is not enough to authorize the whole join region.
-        int sampleCount = evidence.crossingEdges().size()
-                + evidence.discreteIntersectCells().size();
-        if (sampleCount < 2 && evidence.segments().stream().mapToInt(Set::size).sum() < 2) {
+        if (!hasContinuousIntersectionEvidence(evidence)) {
             return unsupported(Outcome.MISSING_EVIDENCE,
-                    "insufficient_intersection_samples=" + sampleCount, rr, evidence, null);
+                    "no_continuous_intersection_curve", rr, evidence, null);
         }
 
         RoofIntersectionCurves.CurveSet curves =
@@ -168,25 +178,35 @@ public final class DifferentEaveLocalJoin {
                     rr, evidence, curves);
         }
 
+        TrimSets trim = buildTrimSets(a, b, localBand, seam);
+        if (trim.seamCells3d.isEmpty() && trim.trimA.isEmpty() && trim.trimB.isEmpty()) {
+            return unsupported(Outcome.MISSING_EVIDENCE,
+                    "no_3d_conflict_cells_in_band", rr, evidence, curves);
+        }
+
         return new Plan(
                 Outcome.EXECUTABLE,
-                "local_intersection_band=" + localBand.size()
-                        + " seam=" + seam.size()
-                        + " crossings=" + evidence.crossingEdges().size(),
+                "local_band=" + localBand.size()
+                        + " seam3d=" + trim.seamCells3d.size()
+                        + " trimA=" + trim.trimA.size()
+                        + " trimB=" + trim.trimB.size(),
                 rr,
                 evidence,
                 curves,
                 overlap,
                 localBand,
                 seam,
+                trim.trimA,
+                trim.trimB,
+                trim.seamCells3d,
                 true,
                 true);
     }
 
     /**
-     * Apply local retained trim: outside {@code plan.localBand} keep all PLACE cells;
-     * inside the band keep the locally higher writer's thickness column, cull the other.
-     * Does not raise roofs or change pitch.
+     * Apply 3D retained trim: delete only {@link Plan#trimCells3dA()} / {@link Plan#trimCells3dB()}.
+     * Outside those exact cells, both roofs keep PLACE voxels (including vertically separated
+     * cells that share an XZ column with the local band).
      */
     public static RoofCompositionTrim.TrimResult applyRetainedTrim(
             Plan plan,
@@ -206,50 +226,20 @@ public final class DifferentEaveLocalJoin {
         Map<BlockPos, BlockPatch> foldB = RoofSurfaceQuery.foldPatches(
                 patchesB == null ? List.of() : patchesB);
 
-        Map<Long, int[]> cull = new LinkedHashMap<>();
-        for (long xz : plan.localBand()) {
-            Integer ha = surfaceA == null ? null : surfaceA.heightAt(xz);
-            Integer hb = surfaceB == null ? null : surfaceB.heightAt(xz);
-            if (ha == null && hb == null) continue;
-            int winner; // 0=A 1=B
-            int bestY;
-            if (ha == null) {
-                winner = 1;
-                bestY = hb;
-            } else if (hb == null) {
-                winner = 0;
-                bestY = ha;
-            } else if (ha >= hb) {
-                winner = 0;
-                bestY = ha;
-            } else {
-                winner = 1;
-                bestY = hb;
-            }
-            RoofSurfaceQuery.Surface win = winner == 0 ? surfaceA : surfaceB;
-            Integer minY = win == null ? null : win.minYAt(xz);
-            int bandFloor = minY != null
-                    ? minY
-                    : bestY - Math.max(0, (win == null ? 1 : win.thickness()) - 1);
-            cull.put(xz, new int[]{winner, bestY, bandFloor});
-        }
-
         List<BlockPatch> out = new ArrayList<>();
         Map<String, List<BlockPatch>> byWriter = new LinkedHashMap<>();
         Map<BlockPos, String> cellWriter = new LinkedHashMap<>();
-        emitKept(foldA, writerA, 0, cull, plan.localBand(),
-                roofRolesByWriter, out, byWriter, cellWriter);
-        emitKept(foldB, writerB, 1, cull, plan.localBand(),
-                roofRolesByWriter, out, byWriter, cellWriter);
+        emitKept3d(foldA, writerA, plan.trimCells3dA(), roofRolesByWriter,
+                out, byWriter, cellWriter);
+        emitKept3d(foldB, writerB, plan.trimCells3dB(), roofRolesByWriter,
+                out, byWriter, cellWriter);
         return new RoofCompositionTrim.TrimResult(out, byWriter, cellWriter);
     }
 
-    private static void emitKept(
+    private static void emitKept3d(
             Map<BlockPos, BlockPatch> folded,
             String writer,
-            int writerIndex,
-            Map<Long, int[]> cull,
-            Set<Long> localBand,
+            Set<Long> trim3d,
             Map<String, Set<BlockPos>> roofRolesByWriter,
             List<BlockPatch> out,
             Map<String, List<BlockPatch>> byWriter,
@@ -259,28 +249,166 @@ public final class DifferentEaveLocalJoin {
         for (var e : folded.entrySet()) {
             BlockPos pos = e.getKey();
             BlockPatch patch = e.getValue();
-            if (!MassBooleanComposition.inPackRange2(pos.getX(), pos.getZ())) {
+            if (!MassBooleanComposition.inPackRange3(pos.getX(), pos.getY(), pos.getZ())) {
                 accept(out, byWriter, cellWriter, writer, pos, patch);
                 continue;
             }
-            long xz = MassBooleanComposition.pack2(pos.getX(), pos.getZ());
-            if (!localBand.contains(xz)) {
-                accept(out, byWriter, cellWriter, writer, pos, patch);
-                continue;
+            long key = MassBooleanComposition.pack3(pos.getX(), pos.getY(), pos.getZ());
+            if (trim3d.contains(key)) {
+                // Roof-role gate: never trim non-roof roles when roles are known.
+                if (roles != null && !roles.isEmpty() && !roles.contains(pos)) {
+                    accept(out, byWriter, cellWriter, writer, pos, patch);
+                    continue;
+                }
+                continue; // authorized 3D trim
             }
-            int[] plan = cull.get(xz);
-            if (plan == null || plan[0] == writerIndex) {
-                accept(out, byWriter, cellWriter, writer, pos, patch);
-                continue;
-            }
-            if (roles != null && !roles.isEmpty() && !roles.contains(pos)) {
-                accept(out, byWriter, cellWriter, writer, pos, patch);
-                continue;
-            }
-            // Cull loser cells at or below local winner surface (invade / duplicate).
-            if (pos.getY() <= plan[1]) continue;
             accept(out, byWriter, cellWriter, writer, pos, patch);
         }
+    }
+
+    public record TrimSets(Set<Long> trimA, Set<Long> trimB, Set<Long> seamCells3d) {
+        public TrimSets {
+            trimA = trimA == null ? Set.of() : Set.copyOf(trimA);
+            trimB = trimB == null ? Set.of() : Set.copyOf(trimB);
+            seamCells3d = seamCells3d == null ? Set.of() : Set.copyOf(seamCells3d);
+        }
+    }
+
+    /**
+     * Build exact 3D trim/seam cells. A column contributes only when thickness intervals
+     * touch or overlap — vertically separated stacks in the same XZ band are untouched.
+     */
+    public static TrimSets buildTrimSets(
+            RoofSurfaceQuery.Surface a,
+            RoofSurfaceQuery.Surface b,
+            Set<Long> localBand,
+            Set<Long> seamXz
+    ) {
+        LinkedHashSet<Long> trimA = new LinkedHashSet<>();
+        LinkedHashSet<Long> trimB = new LinkedHashSet<>();
+        LinkedHashSet<Long> seam3d = new LinkedHashSet<>();
+        for (long xz : localBand == null ? Set.<Long>of() : localBand) {
+            IntRange ra = occupiedRange(a, xz);
+            IntRange rb = occupiedRange(b, xz);
+            if (ra == null || rb == null) continue;
+            // Gap ≥ 1 between thickness intervals → vertically separated at this column.
+            if (ra.max() < rb.min() - 1 || rb.max() < ra.min() - 1) {
+                continue;
+            }
+            int overlapLo = Math.max(ra.min(), rb.min());
+            int overlapHi = Math.min(ra.max(), rb.max());
+            Integer ha = a.heightAt(xz);
+            Integer hb = b.heightAt(xz);
+            if (ha == null || hb == null) continue;
+            // Deterministic winner: higher surface; tie → lexicographically smaller roofId.
+            int winner;
+            if (ha > hb) winner = 0;
+            else if (hb > ha) winner = 1;
+            else winner = compareIds(a.roofId(), b.roofId()) <= 0 ? 0 : 1;
+
+            Set<Integer> occA = occupiedYs(a, xz, ra);
+            Set<Integer> occB = occupiedYs(b, xz, rb);
+            if (overlapLo <= overlapHi) {
+                for (int y = overlapLo; y <= overlapHi; y++) {
+                    // Only authorize cells that actually exist on a writer.
+                    boolean onA = occA.contains(y);
+                    boolean onB = occB.contains(y);
+                    if (!onA && !onB) continue;
+                    if (!MassBooleanComposition.inPackRange3(
+                            MassBooleanComposition.unpackX(xz), y,
+                            MassBooleanComposition.unpackZ(xz))) continue;
+                    long k = MassBooleanComposition.pack3(
+                            MassBooleanComposition.unpackX(xz), y,
+                            MassBooleanComposition.unpackZ(xz));
+                    seam3d.add(k);
+                    if (winner == 0 && onB) trimB.add(k);
+                    if (winner == 1 && onA) trimA.add(k);
+                }
+            }
+            // Poke-through: loser cells above winner top that still sit in loser occupied range.
+            if (winner == 0) {
+                for (int y : occB) {
+                    if (y > ra.max()) addPack(trimB, seam3d, xz, y);
+                }
+            } else {
+                for (int y : occA) {
+                    if (y > rb.max()) addPack(trimA, seam3d, xz, y);
+                }
+            }
+            if (seamXz != null && seamXz.contains(xz)) {
+                int ySeam = winner == 0 ? ha : hb;
+                addPack(seam3d, seam3d, xz, ySeam);
+            }
+        }
+        return new TrimSets(trimA, trimB, seam3d);
+    }
+
+    private static Set<Integer> occupiedYs(
+            RoofSurfaceQuery.Surface s, long xz, IntRange range
+    ) {
+        Set<Integer> ys = s == null ? Set.of() : s.occupiedYsAt(xz);
+        if (ys != null && !ys.isEmpty()) return ys;
+        if (range == null) return Set.of();
+        LinkedHashSet<Integer> out = new LinkedHashSet<>();
+        for (int y = range.min(); y <= range.max(); y++) out.add(y);
+        return out;
+    }
+
+    private static void addPack(Set<Long> target, Set<Long> seam, long xz, int y) {
+        int x = MassBooleanComposition.unpackX(xz);
+        int z = MassBooleanComposition.unpackZ(xz);
+        if (!MassBooleanComposition.inPackRange3(x, y, z)) return;
+        long k = MassBooleanComposition.pack3(x, y, z);
+        target.add(k);
+        seam.add(k);
+    }
+
+    private record IntRange(int min, int max) {}
+
+    static IntRange occupiedRange(RoofSurfaceQuery.Surface s, long xz) {
+        if (s == null) return null;
+        Set<Integer> ys = s.occupiedYsAt(xz);
+        if (ys != null && !ys.isEmpty()) {
+            int min = Integer.MAX_VALUE;
+            int max = Integer.MIN_VALUE;
+            for (int y : ys) {
+                if (y < min) min = y;
+                if (y > max) max = y;
+            }
+            return new IntRange(min, max);
+        }
+        Integer hi = s.heightAt(xz);
+        if (hi == null) return null;
+        Integer minY = s.minYAt(xz);
+        int floor = minY != null ? minY : hi - Math.max(0, s.thickness() - 1);
+        return new IntRange(Math.min(floor, hi), Math.max(floor, hi));
+    }
+
+    /**
+     * Require either ≥2 crossing edges, or a segment/discrete set spanning ≥2 adjacent XZ cells.
+     */
+    static boolean hasContinuousIntersectionEvidence(RoofSurfaceIntersection.Evidence evidence) {
+        if (evidence == null) return false;
+        if (evidence.crossingEdges().size() >= 2) return true;
+        LinkedHashSet<Long> cells = new LinkedHashSet<>(evidence.discreteIntersectCells());
+        cells.addAll(evidence.coplanarCells());
+        for (var c : evidence.crossingEdges()) {
+            cells.add(c.cellA());
+            cells.add(c.cellB());
+        }
+        for (Set<Long> seg : evidence.segments()) {
+            cells.addAll(seg);
+        }
+        if (cells.size() < 2) return false;
+        for (long k : cells) {
+            int x = MassBooleanComposition.unpackX(k);
+            int z = MassBooleanComposition.unpackZ(k);
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                long n = MassBooleanComposition.pack2(x + d[0], z + d[1]);
+                if (cells.contains(n)) return true;
+            }
+        }
+        return false;
     }
 
     private static RoofCompositionTrim.TrimResult keepAll(
@@ -310,6 +438,8 @@ public final class DifferentEaveLocalJoin {
             BlockPos pos,
             BlockPatch patch
     ) {
+        // Deterministic merge: first writer wins on duplicate keys outside trim.
+        if (cellWriter.containsKey(pos)) return;
         out.add(patch);
         byWriter.computeIfAbsent(writer, k -> new ArrayList<>()).add(patch);
         cellWriter.put(pos, writer);
@@ -323,7 +453,7 @@ public final class DifferentEaveLocalJoin {
             RoofIntersectionCurves.CurveSet curves
     ) {
         return new Plan(outcome, detail, rr, evidence, curves,
-                Set.of(), Set.of(), Set.of(), true, true);
+                Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), true, true);
     }
 
     private static Set<Long> dilate(Set<Long> seeds, int radius) {
@@ -363,5 +493,11 @@ public final class DifferentEaveLocalJoin {
     private static boolean footprintsOverlap(RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b) {
         return a.maxX() >= b.minX() && b.maxX() >= a.minX()
                 && a.maxZ() >= b.minZ() && b.maxZ() >= a.minZ();
+    }
+
+    private static int compareIds(String a, String b) {
+        String aa = a == null ? "" : a;
+        String bb = b == null ? "" : b;
+        return aa.compareToIgnoreCase(bb);
     }
 }

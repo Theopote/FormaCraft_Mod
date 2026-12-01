@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Phase 02.4.2.3-E3–E5 local intersection execution gates + samples A/B/C.
+ * Phase 02.4.2.3-E/F/G local intersection execution + production positive sample.
  */
 class RoofDifferentHeight02423EExecTest {
 
@@ -45,7 +45,6 @@ class RoofDifferentHeight02423EExecTest {
 
     @Test
     void sampleA_differentEaveOrthoGables_localCompose() {
-        // L topology: high main (ridge∥Z) + low wing (ridge∥X), shared band near x=8.
         RoofSurfaceQuery.Surface high = gableAlongX("rHigh", "mHigh", rect(0, 0, 10, 8), 6, 4);
         RoofSurfaceQuery.Surface low = gableAlongZ("rLow", "mLow", rect(8, 0, 8, 10), 3, 3);
         var plan = DifferentEaveLocalJoin.analyze(low, high);
@@ -62,7 +61,8 @@ class RoofDifferentHeight02423EExecTest {
 
         List<BlockPatch> pLow = voxelsFromSurface(low, "minecraft:oak_planks");
         List<BlockPatch> pHigh = voxelsFromSurface(high, "minecraft:spruce_planks");
-        int outsideBefore = countOutside(pLow, plan.localBand()) + countOutside(pHigh, plan.localBand());
+        Set<Long> beforeOutside = placeKeysOutside(pLow, plan.localBand());
+        beforeOutside.addAll(placeKeysOutside(pHigh, plan.localBand()));
 
         var composed = RoofCompositionPlanner.compose(List.of(
                 new RoofCompositionPlanner.DeferredCandidate(
@@ -76,42 +76,40 @@ class RoofDifferentHeight02423EExecTest {
         assertEquals(RoofCompositionPlanner.Outcome.COMPOSED, composed.outcome(),
                 () -> "sample A different-eave local join must COMPOSE: " + composed.detail());
         assertFalse(composed.composedPatches().isEmpty());
-        int outsideAfter = countOutside(composed.composedPatches(), plan.localBand());
-        assertEquals(outsideBefore, outsideAfter,
+        assertTrue(plan.trimCells3dA().size() + plan.trimCells3dB().size() > 0,
+                "must authorize 3D trim");
+        Set<Long> afterOutside = placeKeysOutside(composed.composedPatches(), plan.localBand());
+        assertEquals(beforeOutside, afterOutside,
                 "non-seam region must be retained after different-eave compose");
     }
 
     @Test
-    void sampleB_differentPitch_localCurveOrUnsupportedHonest() {
-        RoofSurfaceQuery.Surface low = gableAlongX("rLow", "mLow", rect(4, 1, 8, 6), 3, 2);
-        RoofSurfaceQuery.Surface high = gableAlongZ("rHigh", "mHigh", rect(0, 0, 12, 10), 6, 5);
+    void sampleB_differentPitch_requiresExecutableCompose() {
+        // L footprints (not containment) + overlapping height bands, different rises.
+        RoofSurfaceQuery.Surface high = gableAlongX("rHigh", "mHigh", rect(0, 0, 10, 8), 5, 3);
+        RoofSurfaceQuery.Surface low = gableAlongZ("rLow", "mLow", rect(8, 0, 8, 10), 3, 5);
         var plan = DifferentEaveLocalJoin.analyze(low, high);
-        if (plan.executable()) {
-            assertTrue(plan.evidence().intersects());
-            assertFalse(plan.localBand().isEmpty());
-            Component cLow = roof("rLow", "mLow", "main", 4, 3, 1, 8, 6, Map.of(
-                    "roof_type", "gable", "ridge_axis", "z",
-                    "roof_junction_intent", "valley_join",
-                    "roof_junction_peer_id", "rHigh"));
-            Component cHigh = roof("rHigh", "mHigh", "main", 0, 6, 0, 12, 10, Map.of(
-                    "roof_type", "gable", "ridge_axis", "x",
-                    "roof_junction_intent", "valley_join",
-                    "roof_junction_peer_id", "rLow"));
-            var composed = RoofCompositionPlanner.compose(List.of(
-                    new RoofCompositionPlanner.DeferredCandidate(
-                            cLow, voxelsFromSurface(low, "minecraft:oak_planks"),
-                            Set.of(), BlockPos.ORIGIN, Set.of(), low),
-                    new RoofCompositionPlanner.DeferredCandidate(
-                            cHigh, voxelsFromSurface(high, "minecraft:spruce_planks"),
-                            Set.of(), BlockPos.ORIGIN, Set.of(), high)),
-                    List.of(new RoofCompositionPlanner.VerifiedEdge(
-                            "rLow", "rHigh",
-                            com.formacraft.common.generation.component.util.RoofJunctionIntent.VALLEY_JOIN)));
-            assertEquals(RoofCompositionPlanner.Outcome.COMPOSED, composed.outcome(),
-                    () -> String.valueOf(composed.detail()));
-        } else {
-            assertNotEquals(DifferentEaveLocalJoin.Outcome.EXECUTABLE, plan.outcome());
-        }
+        assertTrue(plan.executable(), () -> "sample B must be executable: " + plan);
+        Component cLow = roof("rLow", "mLow", "main", 8, 3, 0, 8, 10, Map.of(
+                "roof_type", "gable", "ridge_axis", "x",
+                "roof_junction_intent", "valley_join",
+                "roof_junction_peer_id", "rHigh"));
+        Component cHigh = roof("rHigh", "mHigh", "main", 0, 5, 0, 10, 8, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "valley_join",
+                "roof_junction_peer_id", "rLow"));
+        var composed = RoofCompositionPlanner.compose(List.of(
+                new RoofCompositionPlanner.DeferredCandidate(
+                        cLow, voxelsFromSurface(low, "minecraft:oak_planks"),
+                        Set.of(), BlockPos.ORIGIN, Set.of(), low),
+                new RoofCompositionPlanner.DeferredCandidate(
+                        cHigh, voxelsFromSurface(high, "minecraft:spruce_planks"),
+                        Set.of(), BlockPos.ORIGIN, Set.of(), high)),
+                List.of(new RoofCompositionPlanner.VerifiedEdge(
+                        "rLow", "rHigh",
+                        com.formacraft.common.generation.component.util.RoofJunctionIntent.VALLEY_JOIN)));
+        assertEquals(RoofCompositionPlanner.Outcome.COMPOSED, composed.outcome(),
+                () -> String.valueOf(composed.detail()));
     }
 
     @Test
@@ -145,44 +143,61 @@ class RoofDifferentHeight02423EExecTest {
     }
 
     @Test
-    void production_differentEaveL_compileEmitsComposedOrUnsupportedHonest() {
-        Component massA = mass("mA", "main", 0, 0, 10, 8, 8);
-        Component massB = mass("mB", "main", 8, 0, 8, 10, 5);
-        Component roofA = roof("rA", "mA", "main", 0, 7, 0, 10, 8, Map.of(
+    void production_differentEaveL_mustCompose() {
+        // L house with overlapping height bands so emitted slopes can SURFACE_INTERSECTION.
+        // Main attachY=5 rise≈4 → ~5..9; wing attachY=4 rise≈5 → ~4..9.
+        Component massA = mass("mA", "main", 0, 0, 8, 6, 6);
+        Component massB = mass("mB", "main", 8, 0, 6, 8, 5);
+        Component roofA = roof("rA", "mA", "main", 0, 5, 0, 8, 6, Map.of(
                 "roof_type", "gable", "ridge_axis", "z",
                 "roof_junction_intent", "valley_join",
                 "roof_junction_peer_id", "rB",
-                "eave_overhang", 1));
-        Component roofB = roof("rB", "mB", "main", 8, 4, 0, 8, 10, Map.of(
+                "eave_overhang", 1), 4);
+        Component roofB = roof("rB", "mB", "main", 8, 4, 0, 6, 8, Map.of(
                 "roof_type", "gable", "ridge_axis", "x",
                 "roof_junction_intent", "valley_join",
                 "roof_junction_peer_id", "rA",
-                "eave_overhang", 1));
-        // Full compile may emit capability_gap when surfaces lack local intersection —
-        // that is honest UNSUPPORTED, not a fake COMPOSED success.
+                "eave_overhang", 1), 5);
+        AssemblyCompileDiagnostics.clear();
+        RoofCompositionAudit.clear();
         List<BlockPatch> patches = ComponentPlanCompiler.compile(
                 plan(massA, massB, roofA, roofB), BlockPos.ORIGIN, null, null, false);
-        boolean composed = RoofCompositionAudit.lastRecords().stream()
-                .anyMatch(r -> r != null && r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED);
-        if (composed) {
-            assertFalse(AssemblyCompileDiagnostics.hasGap(),
-                    () -> "COMPOSED must not coexist with gap: " + AssemblyCompileDiagnostics.get());
-            assertFalse(patches.isEmpty());
-        } else {
-            assertFalse(RoofCompositionAudit.lastRecords().stream()
-                            .anyMatch(r -> r != null && r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED),
-                    "must not claim COMPOSED without audit evidence");
+
+        assertFalse(AssemblyCompileDiagnostics.hasGap(),
+                () -> "production different-eave must not gap: " + AssemblyCompileDiagnostics.get());
+        assertFalse(patches.isEmpty(), "production patches must be non-empty");
+        assertTrue(
+                RoofCompositionAudit.lastRecords().stream().anyMatch(r ->
+                        r != null && r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED),
+                () -> "production must COMPOSE: " + RoofCompositionAudit.lastRecords());
+
+        int roofPlaces = 0;
+        for (BlockPatch p : patches) {
+            if (p != null && BlockPatch.PLACE.equals(p.action()) && isRoofish(p.targetBlock())) {
+                roofPlaces++;
+            }
         }
+        assertTrue(roofPlaces > 20, "final roof must be substantial, was " + roofPlaces);
     }
 
-    private static int countOutside(List<BlockPatch> patches, Set<Long> band) {
-        int n = 0;
+    private static boolean isRoofish(String block) {
+        if (block == null) return false;
+        String b = block.toLowerCase();
+        return b.contains("stair") || b.contains("slab") || b.contains("plank")
+                || b.contains("wood") || b.contains("copper") || b.contains("brick");
+    }
+
+    private static Set<Long> placeKeysOutside(List<BlockPatch> patches, Set<Long> band) {
+        Set<Long> out = new LinkedHashSet<>();
         for (BlockPatch p : patches == null ? List.<BlockPatch>of() : patches) {
             if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
+            if (!MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) continue;
             long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
-            if (!band.contains(xz)) n++;
+            if (!band.contains(xz)) {
+                out.add(MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()));
+            }
         }
-        return n;
+        return out;
     }
 
     private static List<BlockPatch> voxelsFromSurface(RoofSurfaceQuery.Surface s, String block) {
@@ -257,14 +272,6 @@ class RoofDifferentHeight02423EExecTest {
                 attachY, ridgeAlongDepth, 2, r, minX, maxX, minZ, maxZ, true);
     }
 
-    private static List<BlockPatch> compile(LlmPlan p) {
-        List<BlockPatch> patches = ComponentPlanCompiler.compile(p, BlockPos.ORIGIN, null, null, false);
-        assertFalse(AssemblyCompileDiagnostics.hasGap(),
-                () -> "unexpected gap: " + AssemblyCompileDiagnostics.get());
-        assertFalse(patches.isEmpty());
-        return patches;
-    }
-
     private static LlmPlan plan(Component... components) {
         return LlmPlanTestFixtures.builder()
                 .allowCompilerSatellites(true)
@@ -288,12 +295,19 @@ class RoofDifferentHeight02423EExecTest {
     private static Component roof(
             String id, String host, String slot, int x, int y, int z, int w, int d, Map<String, Object> extra
     ) {
+        return roof(id, host, slot, x, y, z, w, d, extra, Math.max(2, Math.min(w, d) / 2));
+    }
+
+    private static Component roof(
+            String id, String host, String slot, int x, int y, int z, int w, int d,
+            Map<String, Object> extra, int rise
+    ) {
         Map<String, Object> p = new HashMap<>();
         p.put("component_id", id);
         p.put("host_id", host);
         p.put("anchor_mode", "min_corner");
         if (extra != null) p.putAll(extra);
         return new Component("ROOF", slot, new Vec3i(x, y, z),
-                new Dimensions(w, d, Math.max(2, Math.min(w, d) / 2)), List.of(), p);
+                new Dimensions(w, d, Math.max(2, rise)), List.of(), p);
     }
 }
