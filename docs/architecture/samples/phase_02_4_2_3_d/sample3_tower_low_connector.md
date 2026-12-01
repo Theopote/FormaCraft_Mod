@@ -9,4 +9,4 @@
 - executor: `EXECUTED` trimmed=0 sealed=0 detail=`already_flush`
 - roof patches before→after executor: 48→48
 - full compile patch count: 323
-- contact sample (≤12): [5,4,2, 5,5,3, 5,4,3, 5,5,4, 5,4,4, 5,5,1, 5,4,1, 5,5,2]
+- contact sample (≤12): [5,4,1, 5,4,2, 5,4,3, 5,4,4, 5,5,1, 5,5,2, 5,5,3, 5,5,4]

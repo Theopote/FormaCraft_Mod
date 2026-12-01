@@ -188,10 +188,11 @@ class RoofLowerToWall02423DSampleTest {
                 int beforeN,
                 List<BlockPatch> compiled
         ) {
+            List<Long> sorted = new ArrayList<>(contact.contactCells3d());
+            sorted.sort(Long::compareUnsigned);
             List<String> sample = new ArrayList<>();
-            int i = 0;
-            for (long c : contact.contactCells3d()) {
-                if (i++ >= 12) break;
+            for (int i = 0; i < Math.min(12, sorted.size()); i++) {
+                long c = sorted.get(i);
                 sample.add(MassBooleanComposition.unpack3X(c) + ","
                         + MassBooleanComposition.unpack3Y(c) + ","
                         + MassBooleanComposition.unpack3Z(c));

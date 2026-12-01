@@ -3,7 +3,7 @@
 **Status:** PASS — ready to apply for Phase 02.4.2.3-E (Different-height Roof Junction)  
 **Date:** 2026-12-02  
 **Baseline (B/C):** `99fc013b439665ec04aeacf1ca42004fa4186bd5`  
-**Delivery HEAD:** `07f787cf386947d385bfd613c17a9729c54981e6`
+**Delivery HEAD:** `78e200a88b7fa7b8c2c1e4837c26f157558a6d46`
 
 ## Scope
 
