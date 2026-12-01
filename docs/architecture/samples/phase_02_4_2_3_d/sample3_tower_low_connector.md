@@ -6,7 +6,8 @@
 - contact_cells: 8
 - protected_openings: 0
 - penetrating_roof_cells: 0
-- executor: `EXECUTED` trimmed=0 sealed=0 detail=`already_flush`
-- roof patches before→after executor: 48→48
+- helper_executor: `EXECUTED` trimmed=0 sealed=0 detail=`already_flush`
+- production_outcomes: `none`
+- roof patches before→after helper executor: 48→48
 - full compile patch count: 323
 - contact sample (≤12): [5,4,1, 5,4,2, 5,4,3, 5,4,4, 5,5,1, 5,5,2, 5,5,3, 5,5,4]

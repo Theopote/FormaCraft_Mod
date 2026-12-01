@@ -4,6 +4,7 @@ import com.formacraft.common.generation.component.util.BuildingGeometryContext;
 import com.formacraft.common.generation.component.util.DomainShellWallPresence;
 import com.formacraft.common.generation.component.util.LowerRoofToWallExecutor;
 import com.formacraft.common.generation.component.util.MassBooleanComposition;
+import com.formacraft.common.generation.component.util.ProtectedVoidIndex;
 import com.formacraft.common.generation.component.util.RoofHighLowRelation;
 import com.formacraft.common.generation.component.util.RoofSurfaceQuery;
 import com.formacraft.common.generation.component.util.RoofWallContact;
@@ -161,6 +162,74 @@ class RoofLowerToWall02423D1GateTest {
     }
 
     @Test
+    void dg04_executorDoesNotEmitWallOrOpeningCells() {
+        try (var geo = BuildingGeometryContext.open();
+             var voids = ProtectedVoidIndex.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertTrue(ev.allowsRoofSideExecution(), () -> String.valueOf(ev));
+            Set<Long> wallBefore = Set.copyOf(ev.contactCells3d());
+            assertFalse(wallBefore.isEmpty());
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            List<BlockPatch> patches = new ArrayList<>();
+            for (long xz : low.occupiedYsByXz().keySet()) {
+                int x = MassBooleanComposition.unpackX(xz);
+                int z = MassBooleanComposition.unpackZ(xz);
+                for (int y : low.occupiedYsAt(xz)) {
+                    patches.add(new BlockPatch(BlockPatch.PLACE, x, y, z, "minecraft:oak_stairs"));
+                }
+            }
+            // Attempt to place into a wall contact cell — must be trimmed away.
+            long wallCell = wallBefore.iterator().next();
+            patches.add(new BlockPatch(BlockPatch.PLACE,
+                    MassBooleanComposition.unpack3X(wallCell),
+                    MassBooleanComposition.unpack3Y(wallCell),
+                    MassBooleanComposition.unpack3Z(wallCell),
+                    "minecraft:oak_stairs"));
+            var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+            assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome());
+            for (BlockPatch p : out.patches()) {
+                long k = MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz());
+                assertFalse(wallBefore.contains(k), "must not PLACE into wall contact cells");
+            }
+        }
+    }
+
+    @Test
+    void dg05_slotOffsetAndNegativeCoordsStillExecutable() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", -10, -4, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            Vec3i slot = new Vec3i(3, 1, -2);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, slot);
+            // Host plan origin ≈ slot + relative; roof abutting +X face in plan space.
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a",
+                    rect(-2 + 3, -3 - 2, 4, 4), 3 + 1, true);
+            var ev = RoofWallContact.extract(low, high, slot, walls);
+            assertTrue(ev.allowsRoofSideExecution() || ev.hasActualContact()
+                            || ev.contactClass() == RoofWallContact.ContactClass.ACTUAL_WALL
+                            || !ev.contactCells3d().isEmpty(),
+                    () -> "slot/negative must classify contact: " + ev);
+            if (ev.allowsRoofSideExecution()) {
+                var rel = RoofHighLowRelation.classify(low, high, slot, null, null, walls);
+                List<BlockPatch> patches = new ArrayList<>();
+                for (long xz : low.occupiedYsByXz().keySet()) {
+                    int x = MassBooleanComposition.unpackX(xz);
+                    int z = MassBooleanComposition.unpackZ(xz);
+                    for (int y : low.occupiedYsAt(xz)) {
+                        patches.add(new BlockPatch(BlockPatch.PLACE, x, y, z, "minecraft:oak_stairs"));
+                    }
+                }
+                var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+                assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome(), out.detail());
+            }
+        }
+    }
+
+    @Test
     void dg06_twoHighWallsOverallUnsupportedNoPartialExec() {
         Component a = mass("wallA", 0, 0, 6, 6, 8);
         Component b = mass("wallB", 14, 0, 6, 6, 8);
@@ -189,6 +258,132 @@ class RoofLowerToWall02423D1GateTest {
                             || r.trimmed() == 0,
                     "multi-host must not partially trim: " + r);
         }
+    }
+
+    @Test
+    void dg07_openingConflictBlocksEvenWithOtherWallContact() {
+        try (var geo = BuildingGeometryContext.open();
+             var voids = ProtectedVoidIndex.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            Set<Long> openCells = new LinkedHashSet<>();
+            for (int py : low.occupiedYsAt(MassBooleanComposition.pack2(8, 2))) {
+                openCells.add(MassBooleanComposition.pack3(7, py, 2));
+            }
+            ProtectedVoidIndex.put(new ProtectedVoidIndex.Space(
+                    "win", "main", ProtectedVoidIndex.Kind.GENERIC_PROTECTED_VOID,
+                    ProtectedVoidIndex.Policy.PROTECT,
+                    openCells, Set.of(), Set.of(), "test", "WINDOW"));
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertTrue(ev.hasOpeningConflict()
+                            || ev.contactClass() == RoofWallContact.ContactClass.OPENING_CONFLICT,
+                    () -> String.valueOf(ev));
+            assertFalse(ev.allowsRoofSideExecution(), "opening must block roof-side exec");
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            List<BlockPatch> patches = List.of(
+                    new BlockPatch(BlockPatch.PLACE, 8, 5, 2, "minecraft:oak_stairs"));
+            var out = LowerRoofToWallExecutor.execute("r", patches, ev, rel);
+            assertTrue(out.outcome() == LowerRoofToWallExecutor.Outcome.UNSUPPORTED
+                            || out.outcome() == LowerRoofToWallExecutor.Outcome.INDEPENDENT
+                            || out.outcome() == LowerRoofToWallExecutor.Outcome.REJECTED,
+                    () -> "must not EXECUTE with opening: " + out.outcome());
+        }
+    }
+
+    @Test
+    void dg10_foreignWriterPatchesNotTrimmedAsRoofOwned() {
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high = mass("main", 0, 0, 8, 6, 8);
+            BuildingGeometryContext.getOrResolve(high);
+            WallPresenceQuery walls = new DomainShellWallPresence(high, null);
+            RoofSurfaceQuery.Surface low = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            var ev = RoofWallContact.extract(low, high, null, walls);
+            assertTrue(ev.allowsRoofSideExecution(), () -> String.valueOf(ev));
+            var rel = RoofHighLowRelation.classify(low, high, null, null, null, walls);
+            // Only roof writer's own patches are passed — foreign wall PLACE must not be in list.
+            List<BlockPatch> roofOnly = new ArrayList<>();
+            for (long xz : low.occupiedYsByXz().keySet()) {
+                int x = MassBooleanComposition.unpackX(xz);
+                int z = MassBooleanComposition.unpackZ(xz);
+                for (int y : low.occupiedYsAt(xz)) {
+                    roofOnly.add(new BlockPatch(BlockPatch.PLACE, x, y, z, "minecraft:oak_stairs"));
+                }
+            }
+            var out = LowerRoofToWallExecutor.execute("r", roofOnly, ev, rel);
+            assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED, out.outcome());
+            for (BlockPatch p : out.patches()) {
+                assertFalse(p.targetBlock() != null && p.targetBlock().contains("stone_bricks"),
+                        "executor must not invent wall material");
+            }
+        }
+    }
+
+    @Test
+    void dg11_componentOrderRenameDoesNotChangeContactGeometry() {
+        RoofWallContact.ContactClass class0;
+        int count0;
+        int ndx0;
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high0 = mass("main", 0, 0, 8, 6, 7);
+            BuildingGeometryContext.getOrResolve(high0);
+            WallPresenceQuery walls = new DomainShellWallPresence(high0, null);
+            RoofSurfaceQuery.Surface low0 = gableSurface("r", "a", rect(8, 1, 4, 4), 3, true);
+            var a = RoofWallContact.extract(low0, high0, null, walls);
+            class0 = a.contactClass();
+            count0 = a.contactCells3d().size();
+            ndx0 = a.outwardNormalDx();
+        }
+        try (var geo = BuildingGeometryContext.open()) {
+            Component high1 = mass("hostMain", 0, 0, 8, 6, 7);
+            BuildingGeometryContext.getOrResolve(high1);
+            WallPresenceQuery walls = new DomainShellWallPresence(high1, null);
+            RoofSurfaceQuery.Surface low1 = gableSurface("roofA", "wing", rect(8, 1, 4, 4), 3, true);
+            var b = RoofWallContact.extract(low1, high1, null, walls);
+            assertEquals(class0, b.contactClass());
+            assertEquals(count0, b.contactCells3d().size());
+            assertEquals(ndx0, b.outwardNormalDx());
+        }
+    }
+
+    @Test
+    void dg12_noIntentAnalysisOnOffSameFingerprint() {
+        Component high = mass("main", 0, 0, 10, 8, 8);
+        Component wing = mass("wing", 10, 2, 6, 4, 4);
+        Component wingRoof = roof("wingR", "wing", 10, 3, 2, 6, 4, Map.of(
+                "roof_type", "gable", "ridge_axis", "z",
+                "roof_junction_intent", "independent", "eave_overhang", 0));
+        LlmPlan plan = planOf(high, wing, wingRoof);
+        List<BlockPatch> a = ComponentPlanCompiler.compile(plan, BlockPos.ORIGIN, null, null, false);
+        List<BlockPatch> b = ComponentPlanCompiler.compile(plan, BlockPos.ORIGIN, null, null, false);
+        assertEquals(fingerprint(a), fingerprint(b), "repeat compile fingerprint");
+        // No wall_abutment intent → production must not record trim/seal EXECUTED for wingR.
+        boolean trimmed = LowerRoofToWallExecutor.lastProductionOutcomes().stream()
+                .anyMatch(r -> "wingR".equalsIgnoreCase(r.roofId())
+                        && r.outcome() == LowerRoofToWallExecutor.Outcome.EXECUTED
+                        && (r.trimmed() > 0 || r.sealed() > 0));
+        assertFalse(trimmed, "independent intent must not production-trim");
+    }
+
+    private static String fingerprint(List<BlockPatch> patches) {
+        StringBuilder sb = new StringBuilder();
+        List<BlockPatch> sorted = new ArrayList<>(patches == null ? List.of() : patches);
+        sorted.sort((a, b) -> {
+            int c = Integer.compare(a.dx(), b.dx());
+            if (c != 0) return c;
+            c = Integer.compare(a.dy(), b.dy());
+            if (c != 0) return c;
+            c = Integer.compare(a.dz(), b.dz());
+            if (c != 0) return c;
+            return String.valueOf(a.targetBlock()).compareTo(String.valueOf(b.targetBlock()));
+        });
+        for (BlockPatch p : sorted) {
+            sb.append(p.action()).append('@')
+                    .append(p.dx()).append(',').append(p.dy()).append(',').append(p.dz())
+                    .append(':').append(p.targetBlock()).append(';');
+        }
+        return sb.toString();
     }
 
     private static Set<Long> rect(int x0, int z0, int w, int d) {

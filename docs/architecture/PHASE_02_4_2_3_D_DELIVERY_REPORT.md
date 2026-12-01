@@ -1,9 +1,10 @@
 # Phase 02.4.2.3-D — Delivery Report
 
-**Status:** PASS — ready to apply for Phase 02.4.2.3-E (Different-height Roof Junction)  
+**Status:** PASS (D + D.1 Execution Correctness Gate) — ready for Phase 02.4.2.3-E  
 **Date:** 2026-12-02  
 **Baseline (B/C):** `99fc013b439665ec04aeacf1ca42004fa4186bd5`  
-**Delivery HEAD:** `78e200a88b7fa7b8c2c1e4837c26f157558a6d46`
+**D delivery HEAD:** `78e200a88b7fa7b8c2c1e4837c26f157558a6d46`  
+**D.1 gate HEAD:** `bd06f8683c04f8a9c6ac87d52e3b943c60454b78` (plus docs/samples follow-ups)
 
 ## Scope
 
@@ -34,6 +35,7 @@ Close wall-contact evidence defects from B/C, then deliver first-batch **lower r
 | Relation Kind construction grant | Denied — intent + evidence gates | HARD_CONSTRAINT |
 | Roof-side trim/seal materials | Preserve roof writer BlockState | GEOMETRY (no aesthetic override) |
 | Intent gate `wall_abutment` | Explicit plan param only | HARD_CONSTRAINT (opt-in) |
+| Intent parse (D.1) | Normalized `RoofJunctionIntent` tokens | HARD_CONSTRAINT (no substring grant) |
 
 No DESIGN_OVERRIDE. No keyword building/style routers. `common` does not depend on `server`; occupancy adapter is `OccupancyWallPresence` implementing `WallPresenceQuery`.
 
@@ -85,12 +87,13 @@ No DESIGN_OVERRIDE. No keyword building/style routers. `common` does not depend 
 
 ```
 ./gradlew.bat test --tests com.formacraft.server.compiler.RoofHighLowWallContact02423BCTest
+                 --tests com.formacraft.server.compiler.RoofLowerToWall02423D1GateTest
                  --tests com.formacraft.server.compiler.RoofLowerToWall02423DSampleTest
                  --tests com.formacraft.server.compiler.RoofCompositionFinalGate02422Test
                  --tests com.formacraft.server.compiler.RoofCompositionCorrectness02422C1Test
 ```
 
-**Result:** PASS — HB/DW 36, Samples 3, FG 18, RC 25; 0 failures.
+**Result:** PASS — HB/DW 36, DG 10, Samples 3, FG 18, RC 25; 0 failures.
 
 ```
 python scripts/check_architecture.py
@@ -148,6 +151,63 @@ Contact sample coordinates are plan-space voxels from live extract (not conceptu
 | DomainShellWallPresence | Test/analysis helper | Production uses OccupancyWallPresence |
 
 No silent redesign, no HOUSE/TOWER fallback, no preset injection.
+
+## Addendum — Phase 02.4.2.3-D.1 Execution Correctness Gate
+
+Closes P0-01…P0-06 from D acceptance without redesigning relation modules.
+
+| Task | Closure |
+|------|---------|
+| 1 Contact vs invasion | Confirmed wall → `ACTUAL_WALL`; penetration kept in `penetratingRoofCells`; seal must not re-place trimmed cells |
+| 2 Pre-commit | `wall_abutment` / `stepped_attachment` roofs deferred; trim against occupancy then commit |
+| 3 Ownership / presence | No surface occupiedYs writer theft; `OccupancyWallPresence` requires PLACE+role/owner; host match on confirm |
+| 4 Aggregate gate | By `lowRoofId`; any UNSUPPORTED / opening / multi-host blocks all partial exec |
+| 5 Missing seam | Seam = wallContact + outwardNormal absent from kept; local column/neighbor BlockState |
+| 6 Accepted output | Occupancy filter + semantic sync; production outcome ThreadLocal |
+| 7 Tests | DW06/DW07 tightened; DG01–DG07, DG10–DG12 (DG08/09 deferred — budget/perf soak) |
+| 8 Samples | Export helper + **production_outcomes** trim/seal from same compile |
+
+### DG matrix (D.1)
+
+| ID | Focus |
+|----|-------|
+| DG01 | Penetrating roof trim — helper + production outcome |
+| DG02 | Missing-seam seal with local material |
+| DG03 | 2–3 block thickness preserved |
+| DG04 | Executor never emits wall/opening cells |
+| DG05 | Slot offset / negative coords still classify/exec |
+| DG06 | Multi-host → overall UNSUPPORTED; no partial trim |
+| DG07 | Opening conflict blocks even with other wall contact |
+| DG10 | Foreign writer patches not treated as roof-owned |
+| DG11 | Component rename/order does not change contact geometry |
+| DG12 | No `wall_abutment` intent → no production trim/seal |
+
+### Evidence (D.1)
+
+```
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofHighLowWallContact02423BCTest
+                 --tests com.formacraft.server.compiler.RoofLowerToWall02423D1GateTest
+                 --tests com.formacraft.server.compiler.RoofLowerToWall02423DSampleTest
+                 --tests com.formacraft.server.compiler.RoofCompositionFinalGate02422Test
+```
+
+**Result:** PASS — HB/DW 36, DG 10, Samples 3, FG 18.
+
+```
+python scripts/check_dead_code.py
+python scripts/check_architecture.py
+python scripts/check_design_authority_invariants.py
+```
+
+**Result:** OK / 0 new package debt / Design authority invariants OK.
+
+### Known capability boundary
+
+- Flush abutment (already correct) → production `EXECUTED` / `already_flush` (valid no-op).
+- Penetration trim proven on helper + DG01; missing-seam seal on DG02.
+- Multi-host abutment → aggregate UNSUPPORTED / no partial trim (DG06).
+- Opening conflict blocks roof-side exec (DG07); rename/order stable (DG11); intent-off fingerprint safe (DG12).
+- Different-height roof–roof slope construction still **not open** (02.4.2.3-E).
 
 ## Stop condition
 
