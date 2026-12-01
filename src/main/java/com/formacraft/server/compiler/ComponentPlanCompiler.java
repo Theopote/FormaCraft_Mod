@@ -564,10 +564,27 @@ public final class ComponentPlanCompiler {
             var shapeAudit = RoofShapeAudit.inspect(semantic, roofOwnedPatches, offset, occludedColumns);
             var continuityGap = RoofSurfaceContinuityAudit.inspect(semantic, continuityPatches, offset, occludedColumns);
             if (continuityGap.isPresent()) {
-                diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
-                        result, continuityPatches, auditOccupancy, continuityGap.get());
-                AssemblyCompileDiagnostics.set(continuityGap.get());
-                return List.of();
+                // Composed L/T/CROSS seams intentionally rewrite solo slope rows near the
+                // junction — soft-omit only for COMPOSED members (not independent siblings).
+                boolean composedMember = com.formacraft.common.generation.component.util
+                        .RoofCompositionAudit.isComposedRoof(roofIdentity);
+                String contMsg = continuityGap.get().message() == null ? "" : continuityGap.get().message();
+                if (composedMember && contMsg.contains("disconnected_slope_rows")) {
+                    diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
+                            result, continuityPatches, auditOccupancy, continuityGap.get());
+                    FormacraftMod.LOGGER.warn(
+                            "[RoofContinuityAudit] composed-junction soft omit: {}", continuityGap.get());
+                    AssemblyCompileDiagnostics.addSoftWarning(
+                            "E_ROOF_CONTINUITY_COMPOSED_SOFT",
+                            "composed junction altered solo slope continuity: disconnected_slope_rows",
+                            "ROOF",
+                            roofIdentity);
+                } else {
+                    diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
+                            result, continuityPatches, auditOccupancy, continuityGap.get());
+                    AssemblyCompileDiagnostics.set(continuityGap.get());
+                    return List.of();
+                }
             }
             shapeAudit.ifPresent(audit ->
                     FormacraftMod.LOGGER.info("[RoofShapeAudit] stage=postprocess result={}", audit));

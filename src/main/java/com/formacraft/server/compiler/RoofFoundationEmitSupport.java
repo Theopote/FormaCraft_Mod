@@ -585,22 +585,11 @@ final class RoofFoundationEmitSupport {
         if (injectMask) {
             int regionW = Math.max(1, maxX - minX + 1);
             int regionD = Math.max(1, maxZ - minZ + 1);
-            List<Long> mask = new ArrayList<>(region.cells().size());
-            for (long k : region.cells()) {
-                int x = MassBooleanComposition.unpackX(k) - minX;
-                int z = MassBooleanComposition.unpackZ(k) - minZ;
-                if (MassBooleanComposition.inPackRange2(x, z)) {
-                    mask.add(MassBooleanComposition.pack2(x, z));
-                }
-            }
-            params.put("roof_region_mask", mask);
-            // When authored pose fails to cover the region, seat/shrink to region AABB.
-            // Do NOT expand a smaller authored rectangular roof to fill the host — that
-            // collapses distinct CROSS arms into one host AABB (Phase 02.4.2.2-C.1).
+            // When authored pose fails to cover AND sits outside the region, seat to region AABB.
+            // Never expand a smaller authored rectangle to fill the host — that collapses
+            // distinct CROSS/L/T arms into one host AABB (Level-2 capability freeze).
             boolean covers = RoofCoordinateContract.roofPoseCoversRegionAabb(
                     local.x(), local.z(), width, depth, minX, maxX, minZ, maxZ);
-            boolean sizeMatches = width == regionW && depth == regionD
-                    && local.x() == minX && local.z() == minZ;
             boolean authoredFitsInside = local.x() >= minX && local.z() >= minZ
                     && local.x() + width - 1 <= maxX && local.z() + depth - 1 <= maxZ;
             if (!covers && !authoredFitsInside) {
@@ -610,16 +599,37 @@ final class RoofFoundationEmitSupport {
                 originZ = seatedPlan.z();
                 roofLocalOx = minX;
                 roofLocalOz = minZ;
-                dims = new Dimensions(regionW, regionD,
-                        dims == null ? resolved.rise() : Math.max(1, dims.height()));
-            } else if (!sizeMatches && !authoredFitsInside) {
+                width = regionW;
+                depth = regionD;
                 dims = new Dimensions(regionW, regionD,
                         dims == null ? resolved.rise() : Math.max(1, dims.height()));
             } else {
-                // Keep authored origin/dims; mask still constrains irregular cells.
                 dims = new Dimensions(width, depth,
                         dims == null ? resolved.rise() : Math.max(1, dims.height()));
             }
+            // Roof-local mask clipped to finalized authored/seated AABB — never a larger
+            // host rectangle that breaks isRectangularGable / topology gates.
+            int finalW = Math.max(1, dims.width());
+            int finalD = Math.max(1, dims.depth());
+            List<Long> roofLocalMask = new ArrayList<>();
+            for (long k : region.cells()) {
+                int hx = MassBooleanComposition.unpackX(k);
+                int hz = MassBooleanComposition.unpackZ(k);
+                int rx = hx - roofLocalOx;
+                int rz = hz - roofLocalOz;
+                if (rx < 0 || rz < 0 || rx >= finalW || rz >= finalD) continue;
+                if (MassBooleanComposition.inPackRange2(rx, rz)) {
+                    roofLocalMask.add(MassBooleanComposition.pack2(rx, rz));
+                }
+            }
+            if (roofLocalMask.isEmpty()) {
+                for (int x = 0; x < finalW; x++) {
+                    for (int z = 0; z < finalD; z++) {
+                        roofLocalMask.add(MassBooleanComposition.pack2(x, z));
+                    }
+                }
+            }
+            params.put("roof_region_mask", roofLocalMask);
         } else if (dims == null) {
             dims = new Dimensions(1, 1, Math.max(1, resolved.rise()));
         }

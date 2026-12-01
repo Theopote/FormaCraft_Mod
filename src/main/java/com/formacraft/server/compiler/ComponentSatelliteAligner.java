@@ -623,6 +623,13 @@ final class ComponentSatelliteAligner {
 
         int baseW = templateDims != null ? templateDims.width() : 1;
         int baseD = templateDims != null ? templateDims.depth() : 1;
+        // Level-2 composition: keep authored arm footprints. Template is mass-sized and
+        // would collapse CROSS/L/T peers into one host AABB (DESIGN_OVERRIDE if forced).
+        boolean compositionArm = isCompositionRoofArm(llmRoof, mass, params);
+        if (compositionArm && llmDims != null) {
+            baseW = Math.max(1, llmDims.width());
+            baseD = Math.max(1, llmDims.depth());
+        }
         if (llmDims != null && mass.dimensions() != null) {
             int massW = Math.max(1, mass.dimensions().width());
             int massD = Math.max(1, mass.dimensions().depth());
@@ -677,6 +684,17 @@ final class ComponentSatelliteAligner {
         }
 
         Vec3i roofOrigin = template.relativePosition();
+        if (compositionArm && llmRoof.relativePosition() != null) {
+            // Preserve authored XZ arms; Y still follows host seat adjustments below.
+            Vec3i authored = llmRoof.relativePosition();
+            roofOrigin = new Vec3i(authored.x(),
+                    roofOrigin == null ? authored.y() : roofOrigin.y(),
+                    authored.z());
+            // Prefer authored Y when it already sits on the host crown band.
+            if (authored.y() >= (roofOrigin.y() - 1)) {
+                roofOrigin = authored;
+            }
+        }
         // A one-layer pavilion body is a deck, not an enclosed four-high house.
         // Its explicitly hosted columns define the roof bearing plane.
         if (mass.dimensions().height() == 1 && mass.params() != null
@@ -710,6 +728,36 @@ final class ComponentSatelliteAligner {
                 mergeFeatureLists(template.features(), llmRoof.features()),
                 params
         ));
+    }
+
+    /**
+     * True when the roof is an authored composition arm (peer junction / distinct footprint),
+     * not a lone mass-sized template seat. Classification: GEOMETRY — preserves USER/AI arms.
+     */
+    private static boolean isCompositionRoofArm(
+            Component llmRoof, Component mass, Map<String, Object> params
+    ) {
+        if (llmRoof == null || llmRoof.dimensions() == null) return false;
+        if (params != null) {
+            Object intent = params.get("roof_junction_intent");
+            if (intent == null) intent = params.get("roofJunctionIntent");
+            if (intent != null) {
+                String s = String.valueOf(intent).trim().toLowerCase(Locale.ROOT).replace('-', '_');
+                if (s.contains("valley") || s.contains("cross") || s.contains("merged")) return true;
+            }
+            if (params.get("roof_junction_peer_id") != null
+                    || params.get("roofJunctionPeerId") != null
+                    || params.get("roof_junction_by_peer") != null) {
+                return true;
+            }
+        }
+        if (mass == null || mass.dimensions() == null) return false;
+        int mw = Math.max(1, mass.dimensions().width());
+        int md = Math.max(1, mass.dimensions().depth());
+        int rw = Math.max(1, llmRoof.dimensions().width());
+        int rd = Math.max(1, llmRoof.dimensions().depth());
+        // Distinct from host AABB → treat as an authored arm even without peer params.
+        return rw != mw || rd != md;
     }
 
     static Component alignFacadeToMass(
