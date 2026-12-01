@@ -328,15 +328,23 @@ public final class RoofCompositionPlanner {
             }
         }
         boolean ridgesOrtho = ridgesOrthogonal(candidates);
-        boolean allowEnvelope = equalEave && ridgesOrtho
-                && (resolvedTopo == RoofCompositionTrim.Topology.L
+        boolean topoOk = resolvedTopo == RoofCompositionTrim.Topology.L
                 || resolvedTopo == RoofCompositionTrim.Topology.CROSS
-                || resolvedTopo == RoofCompositionTrim.Topology.T);
-        // Final Gate: merge-only without envelope is not COMPOSED.
-        if (!allowEnvelope) {
-            String why = !equalEave ? "incompatible eave elevations"
-                    : (!ridgesOrtho ? "parallel/non-orthogonal ridges"
-                    : "topology not envelope-eligible");
+                || resolvedTopo == RoofCompositionTrim.Topology.T;
+        boolean allowEqualEaveEnvelope = equalEave && ridgesOrtho && topoOk;
+        // E3–E5: different-eave uses independent local intersection path — never drop
+        // equalEave and reuse global envelope trim on the whole overlap.
+        // Topology may read CONTAINMENT on deep overlap; still allow when ridges ortho,
+        // pair-only, and DifferentEaveLocalJoin proves SURFACE_INTERSECTION.
+        boolean tryDifferentEaveLocal = !equalEave && ridgesOrtho
+                && candidates.size() == 2
+                && (topoOk
+                || resolvedTopo == RoofCompositionTrim.Topology.CONTAINMENT
+                || resolvedTopo == RoofCompositionTrim.Topology.UNKNOWN);
+        if (!allowEqualEaveEnvelope && !tryDifferentEaveLocal) {
+            String why = !ridgesOrtho ? "parallel/non-orthogonal ridges"
+                    : (!topoOk ? "topology not envelope-eligible"
+                    : "incompatible eave elevations without local-join eligibility");
             return ComposeResult.unsupported("composition gates failed: " + why);
         }
 
@@ -347,6 +355,7 @@ public final class RoofCompositionPlanner {
         List<DeferredCandidate> edgeA = new ArrayList<>();
         List<DeferredCandidate> edgeB = new ArrayList<>();
         List<Set<Long>> edgeDomains = new ArrayList<>();
+        DifferentEaveLocalJoin.Plan differentEavePlan = null;
 
         for (VerifiedEdge ve : edges) {
             DeferredCandidate ca = byId.get(ve.roofIdA());
@@ -366,6 +375,24 @@ public final class RoofCompositionPlanner {
             }
             var a = ca.surface();
             var b = cb.surface();
+
+            if (tryDifferentEaveLocal) {
+                DifferentEaveLocalJoin.Plan plan = DifferentEaveLocalJoin.analyze(a, b);
+                if (!plan.executable()) {
+                    return ComposeResult.unsupported(
+                            "different-eave local join refused: " + plan.outcome()
+                                    + " (" + plan.detail() + ")");
+                }
+                differentEavePlan = plan;
+                Set<Long> domain = plan.localBand();
+                edgeBands.add(new RoofCompositionTrim.EdgeBand(ve.roofIdA(), ve.roofIdB(), domain));
+                edgeDomains.add(domain);
+                allCurves.add(plan.curves());
+                edgeA.add(ca);
+                edgeB.add(cb);
+                continue;
+            }
+
             Set<Long> domain = intersectKeys(
                     a.eaveFootprint().isEmpty() ? a.footprintMask() : a.eaveFootprint(),
                     b.eaveFootprint().isEmpty() ? b.footprintMask() : b.eaveFootprint());
@@ -398,8 +425,21 @@ public final class RoofCompositionPlanner {
         List<List<BlockPatch>> lists = candidates.stream()
                 .map(c -> List.copyOf(c.shiftedPatches())).toList();
         List<String> writerIds = candidates.stream().map(c -> idOf(c.component())).toList();
-        var trimResult = RoofCompositionTrim.trimGroupRoleAware(
-                lists, writerIds, rolesById, surfaces, edgeBands, resolvedTopo, true);
+        RoofCompositionTrim.TrimResult trimResult;
+        if (differentEavePlan != null && candidates.size() == 2) {
+            trimResult = DifferentEaveLocalJoin.applyRetainedTrim(
+                    differentEavePlan,
+                    lists.get(0),
+                    lists.get(1),
+                    writerIds.get(0),
+                    writerIds.get(1),
+                    surfaces.get(0),
+                    surfaces.get(1),
+                    rolesById);
+        } else {
+            trimResult = RoofCompositionTrim.trimGroupRoleAware(
+                    lists, writerIds, rolesById, surfaces, edgeBands, resolvedTopo, true);
+        }
 
         Map<BlockPos, BlockPatch> merged = new LinkedHashMap<>();
         Map<BlockPos, String> cellWriter = new LinkedHashMap<>(trimResult.cellWriter());

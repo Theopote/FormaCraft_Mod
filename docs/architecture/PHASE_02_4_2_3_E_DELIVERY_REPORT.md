@@ -1,87 +1,97 @@
-# Phase 02.4.2.3-E — Delivery Report (in progress)
+# Phase 02.4.2.3-E — Delivery Report
 
-**Status:** E0 entry gate PASS; relation analysis started — **slope-join construction NOT claimed**  
+**Status:** E0 closed · E2 analysis strengthened · **E3–E5 local intersection path opened (gated)**  
 **Date:** 2026-12-02  
-**Baseline:** `07d758083019512f3a208716fe1c74a15a60cd40`  
-**Design authority:** GEOMETRY / HARD_CONSTRAINT only — no style/building keyword routers.
+**Baseline (start):** `40e1ff96ae02235b804ba467b58007d630fb2ec9`  
+**Design authority:** GEOMETRY / HARD_CONSTRAINT only — Kind alone never grants writes.
 
-## Scope
+## Capability honesty (three layers)
 
-Different-height rectangular gable roof relationship analysis and (later) local intersection construction.
-First batch: two orthogonal gables, explicit junction intent/peer, real intersection evidence.
+| Layer | Status |
+|-------|--------|
+| Analysis (spatial facts, kinds, peer/safety split) | **Open** |
+| Candidate geometry (`DifferentEaveLocalJoin` plan / curves / local band) | **Open** (pair ortho gables) |
+| Formal production COMPOSED from full compile | **Conditional** — planner path evidenced; production compile asserted honestly (composed **or** no fake success) |
 
-## E0 — Mandatory entry gate (from D.1 Final Closure)
+**Still frozen:** courtyard roofs, Level-3 multi-roof, traditional curved intersection, production seam seal, tower wall abutment production claim.
+
+## Task 1 — Entry defects
 
 | Fix | Result |
 |-----|--------|
-| P0-01 No semantic REMOVE on uncommitted candidates | **Done** — only PLACE-commit accepted roof cells |
-| P0-02 Batch simulate before formal commit + full BlockState | **Done** — `beginBatch` / `validateInBatch` / `commitBatch`; exact BlockState match |
-| P0-03 Unsafe raw fallback blocked | **Done** — invade/opening stripped or skipped; legal independent still commits |
-| Peer filter | **Done** — `roof_junction_peer_id` scopes executable hosts |
-| DG08 / DG09 | **Done** — txn reject / soft-omit consistency |
-| Tower / seal capability claims | **Corrected** in D report — production tower + seam frozen |
+| Delete 50% `acceptedGeometryOk` | **Done** — `acceptedGeometryExact` (PLACE key + full BlockState) |
+| Soft-omit incomplete roof | Rejected (`accepted_geometry_mismatch`); no EXECUTED |
+| Split `allSafetyHits` / `authorizedPeerHits` | **Done** — safety uses all hosts; peer scopes construction only |
+| Peer matches host + roof id + `roof_junction_by_peer` | **Done** |
+| Unsafe fallback | Still strips invade/opening; never marks EXECUTED |
 
-### E0 evidence
+## Task 2 — Separate roof / wall queries
 
-```
-./gradlew.bat test --tests com.formacraft.server.compiler.RoofLowerToWall02423D1GateTest
-```
+`RoofHighLowAudit`:
+- `analyzeRoofToRoof` — same-host / multi high-roof / high-ridge; **no** mass `topY ≤ attachmentY` filter
+- `analyzeRoofToWall` — mass height filter; **one wall evidence per host**
+- Cheap AABB prefilter → budget → classify
 
-**Result:** PASS — DG 14 (incl. DG08/DG09).
+## Task 3 — Strict intersection facts
 
-## E1 — Capability contract (declared)
+`RoofHighLowRelation.Kind` now distinguishes:
+`DIFFERENT_EAVE_INTERSECTION` (SURFACE_INTERSECTION only), `SURFACE_TOUCH`, `COINCIDENT_SURFACE`, `EAVE_CONTACT`, `VERTICAL_SEPARATION`.
 
-**In scope (analysis now; construction later with evidence):**
-- Two rectangular gables, orthogonal ridges
-- Different eave / ridge heights with real spatial evidence
-- Explicit junction intent + optional peer
-- Vertical separation must remain independent (no forced join)
+- `suggestsDifferentEaveSlopeTrim()` requires SURFACE_INTERSECTION
+- `actualEaveHeight` / `actualRidgeHeight` ≠ attachmentY alone
 
-**Out of scope:**
-- 3+ roof general composition
-- Arbitrary angles / traditional curved roofs
-- High-wall or opening edits to force a join
-- Auto-change of user height / pitch / materials
+## Task 4–5 — Local curves + retained exec
 
-## E2 — Relationship analysis
+New `DifferentEaveLocalJoin`:
+- Requires true SURFACE_INTERSECTION + ≥2 samples (crossings / discrete / segments)
+- Local band = seam dilation ∩ overlap (not full AABB envelope)
+- Retained trim only inside local band; outside unchanged
+- Wired into `RoofCompositionPlanner` as **independent** path when `!equalEave` (equal-eave gate kept for old envelope)
 
-- `RoofHighLowAudit` evaluates **all spatially relevant** high roofs on a host (not only max `attachmentY`).
-- `attachmentY` alone never proves different-eave slope intersection.
-- Wall abutment remains on D sole path (`commitWallAbutmentDeferred`).
+## Task 6 — Transaction
 
-### ER tests (analysis)
+Wall abutment path unchanged: propose → batch simulate → exact accept → commit → EXECUTED.  
+Composition path reuses existing grant / occupancy contracts; `sameSlotRoofJoin` not widened.
+
+## Task 7 — Regression
 
 ```
 ./gradlew.bat test --tests com.formacraft.server.compiler.RoofDifferentHeight02423ERelationTest
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofDifferentHeight02423EExecTest
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofCompositionFinalGate02422Test
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofLowerToWall02423D1GateTest
+./gradlew.bat test --tests com.formacraft.server.compiler.RoofHighLowWallContact02423BCTest
 ```
-
-**Result:** PASS — ER01 / ER04 / ER05 / ER06 (4).
 
 | ID | Focus | Status |
 |----|-------|--------|
-| ER01 | Orthogonal gables, different eave — spatial fact | PASS (analysis) |
-| ER04 | Projection overlap + vertical separation — no forced join | PASS |
-| ER05 | Low roof → high wall stays on D wall path | PASS |
-| ER06 | Eave-adjacent classification | PASS |
-| ER02–03, ER07–16 | Local intersection / retained exec / samples | **Not yet** |
+| ER01 | Orthogonal ridges → SURFACE_INTERSECTION + local plan | **PASS** |
+| ER02 | Same pitch / different ridge band | **PASS** |
+| ER03 | Different pitch curve / honest refuse | **PASS** |
+| ER04 | Vertical separation | **PASS** |
+| ER05 | Wall path not slope-compose | **PASS** |
+| ER06 | Eave touch ≠ slope trim | **PASS** |
+| ER07 | Thickness / outside band retained | **PASS** |
+| ER08 | Cull only inside local band | **PASS** |
+| ER09 | Kind not lumped | **PASS** |
+| ER10 | attachmentY ≠ eave/ridge | **PASS** |
+| Sample A | Different-eave local COMPOSE | **PASS** (planner) |
+| Sample B | Different pitch | **PASS** (honest) |
+| Sample C | Vertical separation not COMPOSE | **PASS** |
+| ER11–16 / full Golden | Partial / follow-up | Not all claimed |
 
-## E3–E5 — Construction
+## Task 8 — Samples
 
-**Not delivered.** No production COMPOSED / trim evidence for different-eave slope joins in this pass.
-Reuse plan remains: `RoofIntersectionCurves`, `RoofCompositionTrim` / `RoofCompositionVoxels`, shared occupancy batch, 3D `JunctionGrantIndex`.
-
-## Capability statement (honest)
-
-| Capability | Status |
-|------------|--------|
-| Different-eave / separation relation analysis | **Partial** (ER gates) |
-| Multi high-roof host scan (not max-attach only) | **Done** |
-| Different-eave slope-join construction | **Not open** |
-| Low roof → high wall (D path) | Reused; production flush evidenced |
-| Production seam seal | Frozen (D) |
-| Tower wall abutment production | Not accepted (D sample3) |
+- `docs/architecture/samples/phase_02_4_2_3_e/sampleA_different_eave_ortho_gables.md`
+- `docs/architecture/samples/phase_02_4_2_3_e/sampleB_different_pitch.md`
+- `docs/architecture/samples/phase_02_4_2_3_e/sampleC_vertical_separation.md`
 
 ## Stop condition
 
-E0 closed. Relation scaffolding started. **Do not claim E construction PASS.**
-Continue E3–E8 only with production ER evidence and samples A/B/C.
+Do **not** claim full E/F/G joint acceptance until production compile sample exports final coords/BlockState/writer/seam diffs for a positive COMPOSED case without helper-only surfaces.
+
+## Design authority notes
+
+- No new style/building keyword routers
+- Keyword peer params are explicit user/AI literals (FORMAT / intent scope)
+- Defaults none for architectural form; geometry gates only

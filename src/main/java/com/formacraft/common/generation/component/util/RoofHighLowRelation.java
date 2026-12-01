@@ -19,7 +19,17 @@ public final class RoofHighLowRelation {
 
     public enum Kind {
         LOWER_ROOF_TO_HIGH_WALL,
+        /**
+         * True slope intersection only ({@link RoofSpatialRelation.Vertical#SURFACE_INTERSECTION}).
+         * Never granted from SURFACE_TOUCH / COINCIDENT alone.
+         */
         DIFFERENT_EAVE_INTERSECTION,
+        /** Local surface contact without crossing — not a trim grant. */
+        SURFACE_TOUCH,
+        /** Local coplanar overlap — dedupe/independent, not slope trim. */
+        COINCIDENT_SURFACE,
+        /** Horizontal eave/edge contact without surface crossing. */
+        EAVE_CONTACT,
         ROOF_TO_TOWER_WALL,
         VERTICAL_SEPARATION,
         INDEPENDENT,
@@ -67,6 +77,15 @@ public final class RoofHighLowRelation {
             return (kind == Kind.LOWER_ROOF_TO_HIGH_WALL || kind == Kind.ROOF_TO_TOWER_WALL)
                     && wallContact.allowsRoofSideExecution();
         }
+
+        /**
+         * Slope-trim candidacy requires true SURFACE_INTERSECTION fact — not Kind alone,
+         * and never SURFACE_TOUCH / COINCIDENT / EAVE_CONTACT.
+         */
+        public boolean suggestsDifferentEaveSlopeTrim() {
+            return kind == Kind.DIFFERENT_EAVE_INTERSECTION
+                    && roofRoofVertical == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION;
+        }
     }
 
     public static Result classify(
@@ -108,27 +127,45 @@ public final class RoofHighLowRelation {
                     false, Completeness.BUDGET_EXCEEDED, List.of("pair_budget_exceeded"));
         }
 
-        // Independent roof↔roof fact (never early-returns before wall analysis) — D3 / P0-04.
+        // Independent roof↔roof fact (never early-returns before wall analysis) — E3 Task3.
+        // Strict: INTERSECTION / TOUCH / COINCIDENT / EAVE_CONTACT / SEPARATION stay distinct.
+        // attachmentY ≠ actual eave/ridge height — both recorded; attach Δ alone never proves eave Δ.
         RoofSpatialRelation.Vertical rrV = RoofSpatialRelation.Vertical.UNKNOWN;
         Kind roofRoofKind = null;
         String highRoofId = highRoofOrNull == null ? "" : highRoofOrNull.roofId();
         if (highRoofOrNull != null && roofRoofRelationOrNull != null) {
             rrV = roofRoofRelationOrNull.vertical();
-            if (rrV == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
-                    || rrV == RoofSpatialRelation.Vertical.SURFACE_TOUCH
-                    || rrV == RoofSpatialRelation.Vertical.COINCIDENT_SURFACE) {
-                // Require real eave / attach ΔY — not any surface meet (D3).
-                int dAttach = Math.abs(lowRoof.attachmentY() - highRoofOrNull.attachmentY());
-                int dMin = Math.abs(roofRoofRelationOrNull.attachmentDeltaY());
-                if (dAttach >= 1 || dMin >= 1) {
+            int dAttach = Math.abs(lowRoof.attachmentY() - highRoofOrNull.attachmentY());
+            int lowEave = actualEaveHeight(lowRoof);
+            int highEave = actualEaveHeight(highRoofOrNull);
+            int lowRidge = actualRidgeHeight(lowRoof);
+            int highRidge = actualRidgeHeight(highRoofOrNull);
+            int dEave = Math.abs(lowEave - highEave);
+            notes.add("attachY=" + lowRoof.attachmentY() + "/" + highRoofOrNull.attachmentY()
+                    + " eaveY=" + lowEave + "/" + highEave
+                    + " ridgeY=" + lowRidge + "/" + highRidge);
+            if (rrV == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION) {
+                // Only true crossing may become DIFFERENT_EAVE_INTERSECTION.
+                if (dAttach >= 1 || dEave >= 1 || Math.abs(roofRoofRelationOrNull.heightDeltaMin()) > 0
+                        || Math.abs(roofRoofRelationOrNull.heightDeltaMax()) > 0) {
                     roofRoofKind = Kind.DIFFERENT_EAVE_INTERSECTION;
-                    notes.add("roof_roof=" + rrV + " eaveΔ=" + dAttach);
+                    notes.add("roof_roof=SURFACE_INTERSECTION attachΔ=" + dAttach + " eaveΔ=" + dEave);
                 } else {
-                    notes.add("surface_meet_same_eave=" + rrV);
+                    notes.add("surface_intersection_same_band");
+                    roofRoofKind = Kind.DIFFERENT_EAVE_INTERSECTION;
                 }
+            } else if (rrV == RoofSpatialRelation.Vertical.SURFACE_TOUCH) {
+                roofRoofKind = Kind.SURFACE_TOUCH;
+                notes.add("roof_roof=SURFACE_TOUCH (no slope-trim grant)");
+            } else if (rrV == RoofSpatialRelation.Vertical.COINCIDENT_SURFACE) {
+                roofRoofKind = Kind.COINCIDENT_SURFACE;
+                notes.add("roof_roof=COINCIDENT_SURFACE (dedupe/independent)");
             } else if (rrV == RoofSpatialRelation.Vertical.VERTICAL_SEPARATION) {
                 roofRoofKind = Kind.VERTICAL_SEPARATION;
                 notes.add("roof_roof=VERTICAL_SEPARATION");
+            } else if (isEaveContactOnly(roofRoofRelationOrNull)) {
+                roofRoofKind = Kind.EAVE_CONTACT;
+                notes.add("roof_roof=EAVE_CONTACT");
             }
         }
 
@@ -172,16 +209,18 @@ public final class RoofHighLowRelation {
             notes.add("cantilever_touch");
         }
 
-        // Merge: wall abutment wins over mere roof-roof vertical separation (both can coexist).
+        // Merge: wall abutment wins over mere roof-roof facts (both can coexist).
         Kind finalKind;
         if (wallKind == Kind.LOWER_ROOF_TO_HIGH_WALL || wallKind == Kind.ROOF_TO_TOWER_WALL) {
             finalKind = wallKind;
         } else if (wallKind == Kind.OPENING_CONFLICT) {
             finalKind = Kind.OPENING_CONFLICT;
-        } else if (roofRoofKind == Kind.DIFFERENT_EAVE_INTERSECTION) {
-            finalKind = Kind.DIFFERENT_EAVE_INTERSECTION;
-        } else if (roofRoofKind == Kind.VERTICAL_SEPARATION) {
-            finalKind = Kind.VERTICAL_SEPARATION;
+        } else if (roofRoofKind == Kind.DIFFERENT_EAVE_INTERSECTION
+                || roofRoofKind == Kind.SURFACE_TOUCH
+                || roofRoofKind == Kind.COINCIDENT_SURFACE
+                || roofRoofKind == Kind.EAVE_CONTACT
+                || roofRoofKind == Kind.VERTICAL_SEPARATION) {
+            finalKind = roofRoofKind;
         } else if (wallKind == Kind.INVALID_OR_UNKNOWN) {
             finalKind = Kind.INVALID_OR_UNKNOWN;
         } else if (contact.projectionTouchOnly() || contact.roofInvadesInterior()) {
@@ -193,6 +232,43 @@ public final class RoofHighLowRelation {
 
         return new Result(finalKind, lowId, highHostId, highRoofId, contact, rrV,
                 contact.projectionTouchOnly(), comp, notes);
+    }
+
+    /** Actual eave ≈ min surface height; falls back to attachmentY when heights missing. */
+    public static int actualEaveHeight(RoofSurfaceQuery.Surface s) {
+        if (s == null) return 0;
+        if (!s.hasHeights()) return s.attachmentY();
+        int min = Integer.MAX_VALUE;
+        for (int h : s.surfaceHeightByXz().values()) {
+            if (h < min) min = h;
+        }
+        return min == Integer.MAX_VALUE ? s.attachmentY() : min;
+    }
+
+    /** Actual ridge ≈ max surface height; falls back to attachmentY + designRise. */
+    public static int actualRidgeHeight(RoofSurfaceQuery.Surface s) {
+        if (s == null) return 0;
+        if (!s.hasHeights()) return s.attachmentY() + Math.max(0, s.designRise());
+        int max = Integer.MIN_VALUE;
+        for (int h : s.surfaceHeightByXz().values()) {
+            if (h > max) max = h;
+        }
+        return max == Integer.MIN_VALUE
+                ? s.attachmentY() + Math.max(0, s.designRise()) : max;
+    }
+
+    private static boolean isEaveContactOnly(RoofSpatialRelation.Query rr) {
+        if (rr == null) return false;
+        if (rr.vertical() == RoofSpatialRelation.Vertical.SURFACE_INTERSECTION
+                || rr.vertical() == RoofSpatialRelation.Vertical.SURFACE_TOUCH
+                || rr.vertical() == RoofSpatialRelation.Vertical.COINCIDENT_SURFACE
+                || rr.vertical() == RoofSpatialRelation.Vertical.VERTICAL_SEPARATION) {
+            return false;
+        }
+        var h = rr.horizontal();
+        return h == RoofSpatialRelation.Horizontal.EDGE_TOUCH
+                || h == RoofSpatialRelation.Horizontal.CORNER_TOUCH
+                || rr.eaveOnlyOverlap();
     }
 
     private static boolean isTowerHost(Component host) {

@@ -748,3 +748,8 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.2.3-E0 batch accept | validate→commit→filter after formal commit | **Fixed:** beginBatch/validateInBatch/accept/geometry→commitBatch; exact BlockState. HARD_CONSTRAINT. Tests: DG09 |
 | Phase 02.4.2.3-E0 unsafe fallback | Invade/opening still committed raw deferred roof | **Fixed:** strip forbidden cells or skip; independent legal still OK. HARD_CONSTRAINT. |
 | Phase 02.4.2.3-E2 multi high roof | Only max attachmentY high roof analyzed | **Fixed:** all spatially relevant high roofs; attachY alone ≠ intersection. GEOMETRY. Tests: ER01/04 |
+| Phase 02.4.2.3-E3 geometry gate | `acceptedGeometryOk` 50% + trim bypass | **Fixed:** exact PLACE+BlockState match; soft-omit fails gate. HARD_CONSTRAINT. |
+| Phase 02.4.2.3-E3 peer vs safety | Peer filter shrunk invade/opening evidence | **Fixed:** `allSafetyHits` vs `authorizedPeerHits`; peer scopes writes only. HARD_CONSTRAINT. |
+| Phase 02.4.2.3-E3 kind lumping | TOUCH/COINCIDENT → DIFFERENT_EAVE_INTERSECTION | **Fixed:** strict kinds; trim only SURFACE_INTERSECTION. GEOMETRY. Tests: ER06/ER09 |
+| Phase 02.4.2.3-E3 audit split | Roof↔roof shared mass topY filter | **Fixed:** separate roof-to-roof / roof-to-wall; AABB then budget. GEOMETRY. |
+| Phase 02.4.2.3-E3–E5 local join | Drop equalEave → reuse global envelope | **Added:** `DifferentEaveLocalJoin` local band only; equalEave path kept. GEOMETRY. Samples A/B/C |

@@ -1342,13 +1342,15 @@ final class ComponentEmitPass {
         com.formacraft.common.generation.component.util.WallPresenceQuery presence =
                 OccupancyWallPresence.from(patchOccupancy);
 
-        List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> hits =
+        // E3 Task1: safety hits (all hosts) ≠ authorized peer hits (construction targets).
+        List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> allSafetyHits =
                 surf == null ? List.of()
                         : com.formacraft.common.generation.component.util.RoofHighLowAudit
                         .analyzeRoofAgainstMasses(surf, components, slotMap, presence);
-        hits = filterHitsByJunctionPeer(cand.component(), hits);
+        List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> authorizedPeerHits =
+                filterHitsByJunctionPeer(cand.component(), allSafetyHits);
 
-        boolean incompleteOrUnsupported = hits.stream().anyMatch(r ->
+        boolean incompleteOrUnsupported = allSafetyHits.stream().anyMatch(r ->
                 r.kind() == com.formacraft.common.generation.component.util
                         .RoofHighLowRelation.Kind.UNSUPPORTED
                         || r.kind() == com.formacraft.common.generation.component.util
@@ -1358,7 +1360,7 @@ final class ComponentEmitPass {
                         || r.wallContact().hasOpeningConflict()
                         || r.wallContact().completeness() == com.formacraft.common.generation
                         .component.util.RoofWallContact.Completeness.BUDGET_EXCEEDED);
-        long execHosts = hits.stream()
+        long execHosts = authorizedPeerHits.stream()
                 .filter(com.formacraft.common.generation.component.util.RoofHighLowRelation.Result::suggestsLowerRoofToWall)
                 .map(r -> r.highHostId() == null ? "" : r.highHostId().toLowerCase(Locale.ROOT))
                 .filter(h -> !h.isBlank())
@@ -1375,22 +1377,23 @@ final class ComponentEmitPass {
                                     incompleteOrUnsupported
                                             ? "aggregate_incomplete_or_unsupported"
                                             : "multi_host=" + execHosts));
-            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, hits);
+            // Safety uses allSafetyHits — peer cannot hide invade/opening on other hosts.
+            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, allSafetyHits);
         }
 
         if (execHosts != 1) {
             com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.recordProduction(
                     com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.Result
                             .independent(roofId, "no_executable_wall_host"));
-            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, hits);
+            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, allSafetyHits);
         }
 
-        var rel = hits.stream()
+        var rel = authorizedPeerHits.stream()
                 .filter(com.formacraft.common.generation.component.util.RoofHighLowRelation.Result::suggestsLowerRoofToWall)
                 .findFirst()
                 .orElse(null);
         if (rel == null) {
-            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, hits);
+            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, allSafetyHits);
         }
 
         List<BlockPatch> proposedRaw = new ArrayList<>(cand.shiftedPatches());
@@ -1404,10 +1407,10 @@ final class ComponentEmitPass {
                 .LowerRoofToWallExecutor.Outcome.EXECUTED) {
             com.formacraft.common.generation.component.util.LowerRoofToWallExecutor
                     .recordProduction(proposed);
-            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, hits);
+            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, allSafetyHits);
         }
 
-        // E0 P0-02: batch simulate → accept → geometry gate → formal commit → then EXECUTED.
+        // Batch simulate → accept → exact geometry gate → formal commit → then EXECUTED.
         boolean batchWasActive = patchOccupancy.isBatchActive();
         if (!batchWasActive) {
             patchOccupancy.beginBatch();
@@ -1422,17 +1425,18 @@ final class ComponentEmitPass {
             com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.recordProduction(
                     com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.Result
                             .rejected(roofId, "occupancy_reject"));
-            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, hits);
+            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, allSafetyHits);
         }
 
         List<BlockPatch> accepted = filterAcceptedPatches(
                 proposed.patches(), cand.component(), patchOccupancy);
-        if (!acceptedGeometryOk(proposedRaw, accepted, proposed)) {
+        if (!acceptedGeometryExact(proposed.patches(), accepted)) {
             if (!batchWasActive) patchOccupancy.abandonBatch();
             com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.recordProduction(
                     com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.Result
-                            .rejected(roofId, "accepted_geometry_gap"));
-            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, hits);
+                            .rejected(roofId, "accepted_geometry_mismatch"));
+            // Do not submit incomplete soft-omit roof as success; safety-strip if unsafe.
+            return commitWallAbutmentFallback(cand, patchOccupancy, result, surf, allSafetyHits);
         }
 
         if (!batchWasActive) {
@@ -1564,43 +1568,83 @@ final class ComponentEmitPass {
         return out;
     }
 
+    /**
+     * Construction-target filter only. Matches highHostId, highRoofId, peer_id, and by_peer keys.
+     * Must never be used alone for invade/opening safety (use allSafetyHits).
+     */
     private static List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result>
     filterHitsByJunctionPeer(
             Component roof,
             List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> hits
     ) {
         if (roof == null || hits == null || hits.isEmpty()) return hits == null ? List.of() : hits;
-        String peer = ComponentPlanTypes.getParamString(roof.params(),
-                com.formacraft.common.generation.component.util.RoofJunctionIntent.PARAM_PEER,
-                "roof_junction_peer_id", "roofJunctionPeerId");
-        if (peer == null || peer.isBlank()) return hits;
-        String peerKey = peer.trim().toLowerCase(Locale.ROOT);
+        Set<String> peers = junctionPeerIds(roof);
+        if (peers.isEmpty()) return hits;
         List<com.formacraft.common.generation.component.util.RoofHighLowRelation.Result> out =
                 new ArrayList<>();
         for (var r : hits) {
             if (r == null) continue;
-            String host = r.highHostId() == null ? "" : r.highHostId().toLowerCase(Locale.ROOT);
-            if (host.equals(peerKey)) out.add(r);
+            String host = r.highHostId() == null ? "" : r.highHostId().trim().toLowerCase(Locale.ROOT);
+            String highRoof = r.highRoofId() == null ? "" : r.highRoofId().trim().toLowerCase(Locale.ROOT);
+            if ((!host.isBlank() && peers.contains(host))
+                    || (!highRoof.isBlank() && peers.contains(highRoof))) {
+                out.add(r);
+            }
         }
         return out;
     }
 
-    private static boolean acceptedGeometryOk(
-            List<BlockPatch> proposedRaw,
-            List<BlockPatch> accepted,
-            com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.Result proposed
-    ) {
-        if (accepted == null || accepted.isEmpty()) {
-            // Trim-to-empty is only OK when proposal also emptied the roof.
-            return proposed != null && countPlaces(proposed.patches()) == 0;
+    private static Set<String> junctionPeerIds(Component roof) {
+        Set<String> peers = new LinkedHashSet<>();
+        if (roof == null || roof.params() == null) return peers;
+        String peer = ComponentPlanTypes.getParamString(roof.params(),
+                com.formacraft.common.generation.component.util.RoofJunctionIntent.PARAM_PEER,
+                "roof_junction_peer_id", "roofJunctionPeerId");
+        if (peer != null && !peer.isBlank()) {
+            peers.add(peer.trim().toLowerCase(Locale.ROOT));
         }
-        // Soft-omit must not drop below half of proposed PLACE when trim was small.
-        int prop = countPlaces(proposed == null ? List.of() : proposed.patches());
-        int acc = countPlaces(accepted);
-        if (prop > 0 && acc * 2 < prop && (proposed == null || proposed.trimmed() == 0)) {
-            return false;
+        Object byPeer = roof.params().get(
+                com.formacraft.common.generation.component.util.RoofJunctionIntent.PARAM_BY_PEER);
+        if (byPeer == null) byPeer = roof.params().get("roofJunctionByPeer");
+        if (byPeer instanceof Map<?, ?> map) {
+            for (Object k : map.keySet()) {
+                if (k != null && !String.valueOf(k).isBlank()) {
+                    peers.add(String.valueOf(k).trim().toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        return peers;
+    }
+
+    /**
+     * E3 Task1: no 50% threshold. Accepted PLACE set must match proposed PLACE exactly
+     * (coords + full BlockState). Soft-omit without authorization fails the gate.
+     */
+    private static boolean acceptedGeometryExact(
+            List<BlockPatch> proposed,
+            List<BlockPatch> accepted
+    ) {
+        Map<Long, String> prop = placeStateByKey(proposed);
+        Map<Long, String> acc = placeStateByKey(accepted);
+        if (prop.size() != acc.size()) return false;
+        for (var e : prop.entrySet()) {
+            String a = acc.get(e.getKey());
+            if (a == null || !a.equals(e.getValue())) return false;
         }
         return true;
+    }
+
+    private static Map<Long, String> placeStateByKey(List<BlockPatch> patches) {
+        Map<Long, String> out = new LinkedHashMap<>();
+        for (BlockPatch p : patches == null ? List.<BlockPatch>of() : patches) {
+            if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
+            if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                    .inPackRange3(p.dx(), p.dy(), p.dz())) continue;
+            long key = com.formacraft.common.generation.component.util.MassBooleanComposition
+                    .pack3(p.dx(), p.dy(), p.dz());
+            out.put(key, p.targetBlock() == null ? "" : p.targetBlock());
+        }
+        return out;
     }
 
     private static void syncRoofSurfaceFromAccepted(
