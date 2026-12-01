@@ -22,11 +22,28 @@ public final class ComponentFootprintMask {
         return new ComponentFootprintMask(ResolvedFootprint.resolve(semantic, params, width, depth));
     }
 
-    /** Roof foundation injects local pack2 occupancy via roof_region_mask / roof_opening_mask. */
+    /**
+     * Roof foundation injects local pack2 occupancy via roof_region_mask / roof_opening_mask.
+     * Status {@code VALID_EMPTY} means a computed empty support (courtyard/void) — not ABSENT.
+     * ABSENT (no key / no status) falls through to ordinary footprint resolve.
+     */
     @SuppressWarnings("unchecked")
     private static ResolvedFootprint tryExplicitRoofMask(Map<String, Object> params, int width, int depth) {
         if (params == null) return null;
+        Object status = params.get("roof_region_mask_status");
+        String st = status == null ? "" : String.valueOf(status).trim();
         Object raw = params.get("roof_region_mask");
+        java.util.LinkedHashSet<Long> holes = new java.util.LinkedHashSet<>();
+        Object holeRaw = params.get("roof_opening_mask");
+        if (holeRaw instanceof java.util.Collection<?> hc) {
+            for (Object o : hc) {
+                if (o instanceof Number n) holes.add(n.longValue());
+            }
+        }
+        if ("VALID_EMPTY".equalsIgnoreCase(st)) {
+            // Explicit empty — do not fall back to rectangular resolve.
+            return ResolvedFootprint.fromExplicitMask(width, depth, java.util.Set.of(), holes);
+        }
         if (!(raw instanceof java.util.Collection<?> col) || col.isEmpty()) return null;
         java.util.LinkedHashSet<Long> mask = new java.util.LinkedHashSet<>();
         for (Object o : col) {
@@ -37,13 +54,9 @@ public final class ComponentFootprintMask {
                 if (MassBooleanComposition.inPackRange2(x, z)) mask.add(MassBooleanComposition.pack2(x, z));
             }
         }
-        if (mask.isEmpty()) return null;
-        java.util.LinkedHashSet<Long> holes = new java.util.LinkedHashSet<>();
-        Object holeRaw = params.get("roof_opening_mask");
-        if (holeRaw instanceof java.util.Collection<?> hc) {
-            for (Object o : hc) {
-                if (o instanceof Number n) holes.add(n.longValue());
-            }
+        if (mask.isEmpty()) {
+            // Empty collection without VALID_EMPTY status → treat as ABSENT (legacy).
+            return null;
         }
         return ResolvedFootprint.fromExplicitMask(width, depth, mask, holes);
     }

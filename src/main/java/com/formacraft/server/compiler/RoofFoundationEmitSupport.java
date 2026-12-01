@@ -56,10 +56,6 @@ final class RoofFoundationEmitSupport {
         }
     }
 
-    static BindResult bindBeforeGenerate(SemanticComponent semantic, List<Component> allComponents) {
-        return bindBeforeGenerate(semantic, allComponents, null);
-    }
-
     static BindResult bindBeforeGenerate(
             SemanticComponent semantic, List<Component> allComponents, Map<String, Slot> slotMap
     ) {
@@ -206,14 +202,35 @@ final class RoofFoundationEmitSupport {
         Set<Long> omitHost = RoofHostBinding.omitRoofCells(roof, region, voids, planOrigin, domain);
 
         Component injected = injectParams(roof, region, resolved.get(), omitHost, hostMin);
+        // A3: VALID_EMPTY after clip → skip emit (never rectangular fallback / fake coverage).
+        String maskStatus = ComponentPlanTypes.getParamString(
+                injected.params(), "roof_region_mask_status");
+        if (maskStatus != null && "VALID_EMPTY".equalsIgnoreCase(maskStatus.trim())) {
+            AssemblyCompileDiagnostics.addSoftWarning(
+                    "E_ROOF_REGION_EMPTY",
+                    "roof " + ComponentPlanTypes.paramIdentity(roof)
+                            + " clipped region mask is empty — skip generate",
+                    roof.componentType(),
+                    ComponentPlanTypes.paramIdentity(roof));
+            return BindResult.skip();
+        }
         // Generator emits at relativePosition + local — clip/quality use that emit frame
         // (slot-local / plan-without-world), NOT AABB-local roof_opening_mask.
         Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
                 omitHost, hostMin.x(), hostMin.z());
         Set<Long> supportEmit = RoofCoordinateContract.translatePack2(
                 region.cells(), hostMin.x(), hostMin.z());
-        Set<Long> expectedEmit = new LinkedHashSet<>(supportEmit);
-        expectedEmit.removeAll(omitEmit);
+        // Expected coverage = clipped roof-local mask in emit frame (not full host region).
+        Set<Long> expectedEmit = expectedCoverageFromInjected(injected, omitEmit);
+        if (expectedEmit.isEmpty() && injected.params() != null
+                && injected.params().containsKey("roof_region_mask")) {
+            // Nonempty status path with empty cells after open omit — skip.
+            return BindResult.skip();
+        }
+        if (expectedEmit.isEmpty()) {
+            expectedEmit = new LinkedHashSet<>(supportEmit);
+            expectedEmit.removeAll(omitEmit);
+        }
         // Attachment plane Y in emit frame (RoofGenerator uses rp.y() as eave base).
         int supportYEmit = hostMin.y() + region.attachBaseY();
         SemanticComponent next = new SemanticComponent(
@@ -225,6 +242,31 @@ final class RoofFoundationEmitSupport {
                 semantic.genome()
         );
         return BindResult.bound(next, region, omitEmit, expectedEmit, supportEmit, supportYEmit);
+    }
+
+    /** Emit-frame expected XZ from injected roof_region_mask (roof-local → plan). */
+    private static Set<Long> expectedCoverageFromInjected(Component injected, Set<Long> omitEmit) {
+        if (injected == null || injected.params() == null) return Set.of();
+        Object raw = injected.params().get("roof_region_mask");
+        if (!(raw instanceof java.util.Collection<?> col) || col.isEmpty()) return Set.of();
+        Vec3i rp = injected.relativePosition();
+        int ox = rp == null ? 0 : rp.x();
+        int oz = rp == null ? 0 : rp.z();
+        LinkedHashSet<Long> out = new LinkedHashSet<>();
+        for (Object o : col) {
+            if (!(o instanceof Number n)) continue;
+            long local = n.longValue();
+            int lx = MassBooleanComposition.unpackX(local);
+            int lz = MassBooleanComposition.unpackZ(local);
+            int ex = ox + lx;
+            int ez = oz + lz;
+            if (!MassBooleanComposition.inPackRange2(ex, ez)) continue;
+            out.add(MassBooleanComposition.pack2(ex, ez));
+        }
+        if (omitEmit != null && !omitEmit.isEmpty()) {
+            out.removeAll(omitEmit);
+        }
+        return out;
     }
 
     /**
@@ -432,12 +474,6 @@ final class RoofFoundationEmitSupport {
         validateQuality(roof, shiftedPatches, null);
     }
 
-    static Optional<RoofExposedSurface.Region> bindRegion(
-            Component roof, List<RoofExposedSurface.Region> regions
-    ) {
-        return bindRegion(roof, regions, new Vec3i(0, 0, 0));
-    }
-
     /**
      * Bind requires identity + elevation + projection support.
      * Unique region alone is insufficient when pose/elevation miss.
@@ -622,13 +658,14 @@ final class RoofFoundationEmitSupport {
                     roofLocalMask.add(MassBooleanComposition.pack2(rx, rz));
                 }
             }
-            // A3: empty clip is legitimate (courtyard / ring / void under authored AABB) —
-            // never invent a solid rectangle. Omit mask key when empty so dims AABB applies;
-            // do not refill a fake full rectangle.
+            // A3: distinguish ABSENT / VALID_NONEMPTY / VALID_EMPTY.
+            // Never omit empty mask (that falls back to full rectangle) and never refill.
             if (roofLocalMask.isEmpty()) {
-                params.remove("roof_region_mask");
+                params.put("roof_region_mask", List.of());
+                params.put("roof_region_mask_status", "VALID_EMPTY");
             } else {
                 params.put("roof_region_mask", roofLocalMask);
+                params.put("roof_region_mask_status", "VALID_NONEMPTY");
             }
         } else if (dims == null) {
             dims = new Dimensions(1, 1, Math.max(1, resolved.rise()));

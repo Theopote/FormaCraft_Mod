@@ -242,14 +242,44 @@ class RoofCompositionFinalGate02422Test {
                 "COMPOSED flush must report accepted occupancy writers");
         assertEquals(2, composed.get().roofIds().size(),
                 "Level-2 L pair must record exactly two writers");
-        long roofPlace = patches.stream()
-                .filter(p -> isRoofOwnedPlace(p) && p.dy() >= 4)
-                .count();
-        assertTrue(roofPlace > 0, "result must contain roof-owned PLACE patches");
-        // Strict consistency (no loose OR): accepted count must be reflected in roof volume,
-        // allowing soft-omit shrinkage of at most 25% vs occupancy-accepted composed cells.
-        assertTrue(roofPlace * 4 >= composed.get().patchCount() * 3,
-                "roof PLACE=" + roofPlace + " inconsistent with accepted composed="
+        // A6: exact ownership — accepted writer cells must appear in result with same BlockState.
+        Map<String, Map<Long, String>> accepted = RoofCompositionAudit.lastAcceptedByWriter();
+        assertFalse(accepted.isEmpty(), "accepted writer ownership must be recorded");
+        Map<Long, String> resultPlace = new HashMap<>();
+        for (BlockPatch p : patches) {
+            if (p == null || p.action() != BlockPatch.PLACE) continue;
+            if (!MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) continue;
+            resultPlace.put(MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()),
+                    p.targetBlock() == null ? "" : p.targetBlock());
+        }
+        int matched = 0;
+        int expected = 0;
+        for (String writerId : composed.get().roofIds()) {
+            Map<Long, String> cells = accepted.get(writerId);
+            if (cells == null) {
+                // case-insensitive writer lookup
+                for (var e : accepted.entrySet()) {
+                    if (e.getKey() != null && e.getKey().equalsIgnoreCase(writerId)) {
+                        cells = e.getValue();
+                        break;
+                    }
+                }
+            }
+            assertNotNull(cells, "missing accepted ownership for writer " + writerId);
+            for (var e : cells.entrySet()) {
+                expected++;
+                String got = resultPlace.get(e.getKey());
+                assertNotNull(got, "accepted cell missing from result: " + e.getKey()
+                        + " writer=" + writerId);
+                assertEquals(e.getValue(), got,
+                        "BlockState mismatch at accepted ownership cell writer=" + writerId);
+                matched++;
+            }
+        }
+        assertEquals(expected, matched, "every accepted ownership cell must match result exactly");
+        assertTrue(expected > 0, "accepted PLACE ownership must be non-empty");
+        assertTrue(expected <= composed.get().patchCount(),
+                "PLACE ownership=" + expected + " exceeds composed patchCount="
                         + composed.get().patchCount());
         assertEquals(composed.get().executedTopology(), RoofCompositionTrim.Topology.L,
                 "FG09 executed topology must stay L");

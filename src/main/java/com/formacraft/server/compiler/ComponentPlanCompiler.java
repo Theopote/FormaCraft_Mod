@@ -110,8 +110,10 @@ public final class ComponentPlanCompiler {
             boolean applyTerrainAdaptation
     ) {
         List<BlockPatch> result = new ArrayList<>();
-        // A4: outermost compile entry — isolate composition audit before any early return.
+        // A4: outermost compile entry — isolate composition audit + published PairFacts.
         com.formacraft.common.generation.component.util.RoofCompositionAudit.clear();
+        com.formacraft.common.generation.component.util.RoofSurfaceRegistry.clearPairFacts();
+        com.formacraft.common.generation.component.util.RoofHighLowRelation.clearAudit();
 
         if (plan == null) {
             FormacraftMod.LOGGER.warn("ComponentPlanCompiler: plan is null");
@@ -1033,7 +1035,10 @@ public final class ComponentPlanCompiler {
         }
     }
 
-    /** Soft-omit shape only when the failing gable section intersects a composed seam (Task A5). */
+    /**
+     * Soft-omit shape only when the failing section's error span itself is seam-dominated (A5).
+     * A single seam cell at one end must not waive slope errors at the opposite end.
+     */
     private static boolean shapeNearComposedSeam(
             String roofId,
             Component roof,
@@ -1053,34 +1058,42 @@ public final class ComponentPlanCompiler {
         boolean alongDepth = com.formacraft.common.generation.component.impl.RoofGenerator
                 .resolveGableAlongDepth(roof.params(), w, d);
         if (section < 0) {
+            // Unknown section: require majority of footprint cells near seam.
+            int near = 0;
+            int total = Math.max(1, w * d);
             for (int x = 0; x < w; x++) {
                 for (int z = 0; z < d; z++) {
                     if (com.formacraft.common.generation.component.util.RoofCompositionAudit
-                            .isNearComposedSeam(roofId, ox + x, oz + z, 1)) {
-                        return true;
+                            .isNearComposedSeam(roofId, ox + x, oz + z, 0)) {
+                        near++;
                     }
                 }
             }
-            return false;
+            return near * 2 >= total;
         }
+        int near = 0;
+        int total = 0;
         if (alongDepth) {
             int z = oz + section;
             for (int x = ox; x < ox + w; x++) {
+                total++;
                 if (com.formacraft.common.generation.component.util.RoofCompositionAudit
-                        .isNearComposedSeam(roofId, x, z, 1)) {
-                    return true;
+                        .isNearComposedSeam(roofId, x, z, 0)) {
+                    near++;
                 }
             }
         } else {
             int x = ox + section;
             for (int z = oz; z < oz + d; z++) {
+                total++;
                 if (com.formacraft.common.generation.component.util.RoofCompositionAudit
-                        .isNearComposedSeam(roofId, x, z, 1)) {
-                    return true;
+                        .isNearComposedSeam(roofId, x, z, 0)) {
+                    near++;
                 }
             }
         }
-        return false;
+        // Require ≥50% of the section column/row to sit on the seam band (dilate=0).
+        return total > 0 && near * 2 >= total;
     }
 
     /**

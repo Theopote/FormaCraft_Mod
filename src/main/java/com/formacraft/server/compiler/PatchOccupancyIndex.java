@@ -423,6 +423,16 @@ public final class PatchOccupancyIndex {
     }
 
     /**
+     * Prefer active batch simulation over formal occupancy (02.4.2.3-A2).
+     * Used to inspect accepted writers before {@link #commitBatch()}.
+     */
+    public PlaceRecord effectivePlaceAt(BlockPos pos) {
+        if (pos == null) return null;
+        if (batchPlaces != null) return batchPlaces.get(pos);
+        return places.get(pos);
+    }
+
+    /**
      * Final occupancy as PatchSemanticIndex ownership for FinalSpatialValidator
      * (postprocess-aware — preferred over a pre-postprocess semantic snapshot).
      */

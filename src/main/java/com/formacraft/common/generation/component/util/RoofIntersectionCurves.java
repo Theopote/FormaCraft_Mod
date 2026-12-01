@@ -132,8 +132,8 @@ public final class RoofIntersectionCurves {
             long probe = cells.isEmpty() ? 0L : cells.iterator().next();
             long probeB = -1;
             if (!localCross.isEmpty()) {
-                probe = localCross.get(0).cellA();
-                probeB = localCross.get(0).cellB();
+                probe = localCross.getFirst().cellA();
+                probeB = localCross.getFirst().cellB();
             }
             // Per-segment join class (not whole-pair first probe).
             RoofSurfaceIntersection.JoinClass segJoin =
@@ -185,16 +185,9 @@ public final class RoofIntersectionCurves {
                 var pt = seg.points().get(seg.points().size() / 2);
                 probe = pt.cellA();
             }
+            // A1: never revive prior segment labels as COMPOSED success evidence.
             var jc = RoofSurfaceIntersection.classifyAfterRetention(a, b, probe);
-            Label label;
-            if (jc == RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN) {
-                // Retention classify inconclusive — keep prior segment label (do not invent).
-                // Compose still requires post-relabel CurveSet evidence (not priorCurves alone).
-                label = seg.label();
-                jc = fromLabel(label);
-            } else {
-                label = toLabel(jc);
-            }
+            Label label = toLabel(jc);
             out.add(new Segment(label, seg.points(), seg.discreteCells(), seg.slopeA(), seg.slopeB()));
             if (jc == RoofSurfaceIntersection.JoinClass.VALLEY
                     || jc == RoofSurfaceIntersection.JoinClass.RIDGE

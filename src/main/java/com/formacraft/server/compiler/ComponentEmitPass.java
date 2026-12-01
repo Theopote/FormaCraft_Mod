@@ -31,14 +31,6 @@ import java.util.*;
 final class ComponentEmitPass {
     private ComponentEmitPass() {}
 
-    /**
-     * Emit plan-space REMOVE for authorized CLEAR_AND_PROTECT cells (02.4.1 A3).
-     * Prefer calling after {@link PatchOccupancyIndex} exists so clears enter occupancy.
-     */
-    static void emitProtectedClearRemoves(LlmPlan plan, List<BlockPatch> result) {
-        emitProtectedClearRemoves(plan, result, null);
-    }
-
     static void emitProtectedClearRemoves(
             LlmPlan plan, List<BlockPatch> result, PatchOccupancyIndex occupancy
     ) {
@@ -89,29 +81,6 @@ final class ComponentEmitPass {
         return compileComponents(plan, world, globalAnchor, allowAssemblyFacade, components, assemblyFacadeSlots,
                 slotMap, result, buildingVolumes, circulation, generatedSurfaces, flatRoofs, protectedMaterials,
                 decorationRestrictions, openingExpectations, new HashSet<>(), null);
-    }
-
-    static PatchOccupancyIndex compileComponents(
-            LlmPlan plan,
-            ServerWorld world,
-            BlockPos globalAnchor,
-            boolean allowAssemblyFacade,
-            List<Component> components,
-            Set<String> assemblyFacadeSlots,
-            Map<String, Slot> slotMap,
-            List<BlockPatch> result,
-            List<PostProcessContext.BuildingVolume> buildingVolumes,
-            List<AssemblyCirculationConstraints.Flight> circulation,
-            Set<BlockPos> generatedSurfaces,
-            List<FlatRoofCoverageValidator.Roof> flatRoofs,
-            Set<BlockPos> protectedMaterials,
-            Set<BlockPos> decorationRestrictions,
-            Map<BlockPos, OpeningMaterialAudit.Expectation> openingExpectations,
-            Set<BlockPos> authorizedRoofOpenings
-    ) {
-        return compileComponents(plan, world, globalAnchor, allowAssemblyFacade, components, assemblyFacadeSlots,
-                slotMap, result, buildingVolumes, circulation, generatedSurfaces, flatRoofs, protectedMaterials,
-                decorationRestrictions, openingExpectations, authorizedRoofOpenings, null);
     }
 
     static PatchOccupancyIndex compileComponents(
@@ -924,6 +893,12 @@ final class ComponentEmitPass {
                 return patchOccupancy;
             }
         }
+        // Phase 02.4.2.3-D: read-only high/low + wall-contact audit (no patch mutation).
+        try {
+            com.formacraft.common.generation.component.util.RoofHighLowAudit.analyzeReadOnly(components);
+        } catch (RuntimeException auditEx) {
+            FormacraftMod.LOGGER.warn("RoofHighLowAudit failed (non-fatal): {}", auditEx.toString());
+        }
         // P1-01 / Phase 01.9: publish opening provenance for flat-roof exemptions.
         // Flat set remains for host-coverage clearance; by-owner map isolates multi-building roofs.
         if (authorizedRoofOpenings != null) {
@@ -1166,16 +1141,49 @@ final class ComponentEmitPass {
                 }
                 continue;
             }
-            // Unified formal commit from shared simulation.
-            patchOccupancy.commitBatch();
-            int acceptedCount = 0;
+            // A2: inspect accepted writers from shared simulation BEFORE formal commit.
             Map<String, List<BlockPatch>> acceptedByWriter = new LinkedHashMap<>();
+            int acceptedCount = 0;
             for (MemberBatch mb : memberBatches) {
                 String writerId = ComponentPlanTypes.paramIdentity(mb.cand().component());
                 List<BlockPatch> accepted = filterAcceptedPatches(
                         mb.patches(), mb.cand().component(), patchOccupancy);
                 acceptedByWriter.put(writerId, accepted);
                 acceptedCount += accepted.size();
+            }
+            var postTopo = com.formacraft.common.generation.component.util.RoofCompositionPlanner
+                    .detectTopologyFromWriterPatches(acceptedByWriter, composed.edges());
+            if (!com.formacraft.common.generation.component.util.RoofCompositionPlanner
+                    .isSupportedExecutedTopology(postTopo)) {
+                patchOccupancy.abandonBatch();
+                com.formacraft.common.generation.component.util.JunctionGrantIndex.restore(grantSnap);
+                AssemblyCompileDiagnostics.addSoftWarning(
+                        "E_ROOF_COMPOSITION_TOPOLOGY",
+                        "accepted simulation topology " + postTopo
+                                + " outside L/T/CROSS — refusing COMPOSED before commit",
+                        "ROOF",
+                        group.groupId());
+                com.formacraft.common.generation.component.util.RoofCompositionAudit.record(
+                        new com.formacraft.common.generation.component.util.RoofCompositionAudit.FlushRecord(
+                                group.groupId(),
+                                com.formacraft.common.generation.component.util.RoofCompositionPlanner.Outcome.FALLBACK_RAW,
+                                postTopo,
+                                composed.authoredTopology(),
+                                composed.resolvedTopology(),
+                                postTopo,
+                                group.roofIds(),
+                                0,
+                                "accepted_topology_unsupported"));
+                if (!commitDeferredMembersRawBatch(members, committed, patchOccupancy, result, group.groupId())) {
+                    return false;
+                }
+                continue;
+            }
+            // Unified formal commit from shared simulation — topology already proven.
+            patchOccupancy.commitBatch();
+            for (MemberBatch mb : memberBatches) {
+                String writerId = ComponentPlanTypes.paramIdentity(mb.cand().component());
+                List<BlockPatch> accepted = acceptedByWriter.getOrDefault(writerId, List.of());
                 if (com.formacraft.common.generation.component.util.PatchSemanticIndex.isActive()) {
                     String hostParam = ComponentPlanTypes.getParamString(
                             mb.cand().component().params(), "host_id");
@@ -1195,28 +1203,24 @@ final class ComponentEmitPass {
                     }
                     com.formacraft.common.generation.component.util.PatchSemanticIndex.clearStaged();
                 }
+                // A6: persist accepted writer ownership for FG exact consistency checks.
+                for (BlockPatch p : accepted) {
+                    if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
+                    if (!com.formacraft.common.generation.component.util.MassBooleanComposition
+                            .inPackRange3(p.dx(), p.dy(), p.dz())) {
+                        continue;
+                    }
+                    long key = com.formacraft.common.generation.component.util.MassBooleanComposition
+                            .pack3(p.dx(), p.dy(), p.dz());
+                    com.formacraft.common.generation.component.util.RoofCompositionAudit
+                            .recordAcceptedOwnership(writerId, key, p.targetBlock());
+                }
                 result.addAll(accepted);
             }
             // Per-roof registry refresh: owned ∪ shared seam for that member only.
             refreshComposedSurfacesPerRoof(members, acceptedByWriter, composed.edgeGrants());
             for (var m : members) {
                 committed.add(ComponentPlanTypes.paramIdentity(m.component()));
-            }
-            // A2: revalidate executed topology from accepted occupancy writers (no UNKNOWN→candidate).
-            var postTopo = com.formacraft.common.generation.component.util.RoofCompositionPlanner
-                    .detectTopologyFromWriterPatches(acceptedByWriter, composed.edges());
-            var executedTopo = postTopo != com.formacraft.common.generation.component.util
-                    .RoofCompositionTrim.Topology.UNKNOWN
-                    ? postTopo
-                    : composed.executedTopology();
-            if (executedTopo == com.formacraft.common.generation.component.util
-                    .RoofCompositionTrim.Topology.UNKNOWN) {
-                AssemblyCompileDiagnostics.addSoftWarning(
-                        "E_ROOF_COMPOSITION_TOPOLOGY",
-                        "accepted writers yield UNKNOWN executed topology — keeping compose label",
-                        "ROOF",
-                        group.groupId());
-                executedTopo = composed.executedTopology();
             }
             // A5: seam bands for spatially scoped quality soft-omit.
             if (composed.edgeGrants() != null) {
@@ -1232,16 +1236,16 @@ final class ComponentEmitPass {
                     new com.formacraft.common.generation.component.util.RoofCompositionAudit.FlushRecord(
                             group.groupId(),
                             com.formacraft.common.generation.component.util.RoofCompositionPlanner.Outcome.COMPOSED,
-                            executedTopo,
+                            postTopo,
                             composed.authoredTopology(),
                             composed.resolvedTopology(),
-                            executedTopo,
+                            postTopo,
                             group.roofIds(),
                             acceptedCount,
                             "composed"));
             FormacraftMod.LOGGER.info(
                     "RoofCompositionPlanner: COMPOSED group={} topology={} roofs={} patches={}",
-                    group.groupId(), executedTopo, group.roofIds(), acceptedCount);
+                    group.groupId(), postTopo, group.roofIds(), acceptedCount);
         }
         for (var e : deferred.entrySet()) {
             if (committed.contains(e.getKey())) continue;
@@ -1344,7 +1348,8 @@ final class ComponentEmitPass {
                 out.add(p);
                 continue;
             }
-            var rec = patchOccupancy.placeAt(new BlockPos(p.dx(), p.dy(), p.dz()));
+            // Prefer batch simulation when active so A2 can gate before commitBatch.
+            var rec = patchOccupancy.effectivePlaceAt(new BlockPos(p.dx(), p.dy(), p.dz()));
             if (rec == null || rec.owner() == null) continue; // soft-omitted / never placed
             String ownerId = ComponentPlanTypes.paramIdentity(rec.owner());
             if (writerId.equals(ownerId)) {
@@ -1653,15 +1658,6 @@ final class ComponentEmitPass {
             }
         }
         return false;
-    }
-
-    /**
-     * Optional openings / courtyards / decorative detail may miss declared surfaces without aborting.
-     * Player-required roofs, mass shells, crowns and domes hard-fail at this checkpoint.
-     * User-required door / window / entrance / gate openings also hard-fail here.
-     */
-    static boolean isSoftSurfaceIncomplete(String normalizedType) {
-        return isSoftSurfaceIncomplete(normalizedType, null);
     }
 
     static boolean isSoftSurfaceIncomplete(String normalizedType, Component c) {

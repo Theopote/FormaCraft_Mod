@@ -401,17 +401,6 @@ public final class RoofCompositionPlanner {
         var trimResult = RoofCompositionTrim.trimGroupRoleAware(
                 lists, writerIds, rolesById, surfaces, edgeBands, resolvedTopo, true);
 
-        // Post-trim join classification (Final Gate Task 3).
-        List<RoofIntersectionCurves.CurveSet> labeledCurves = new ArrayList<>();
-        for (int i = 0; i < edges.size(); i++) {
-            var relabeled = RoofIntersectionCurves.relabelAfterRetention(
-                    allCurves.get(i),
-                    edgeA.get(i).surface(),
-                    edgeB.get(i).surface(),
-                    edgeDomains.get(i));
-            labeledCurves.add(relabeled);
-        }
-
         Map<BlockPos, BlockPatch> merged = new LinkedHashMap<>();
         Map<BlockPos, String> cellWriter = new LinkedHashMap<>(trimResult.cellWriter());
         Map<String, List<BlockPatch>> byWriter = new LinkedHashMap<>();
@@ -422,54 +411,81 @@ public final class RoofCompositionPlanner {
             }
         }
 
+        // A1: rebuild retained surfaces from TrimResult — not DeferredCandidate pre-trim surfaces.
+        Map<String, RoofSurfaceQuery.Surface> retainedSurfaces = new LinkedHashMap<>();
+        Map<String, List<BlockPatch>> retainedPatches = new LinkedHashMap<>();
+        for (DeferredCandidate c : candidates) {
+            String id = idOf(c.component());
+            List<BlockPatch> kept = lookupWriterPatches(byWriter, id);
+            retainedPatches.put(id, kept);
+            retainedSurfaces.put(id, RoofSurfaceQuery.fromEmittedPatches(
+                    c.component(),
+                    kept,
+                    c.surface() == null ? Set.of() : c.surface().intendedFootprint(),
+                    c.surface() == null ? Set.of() : c.surface().openingProjection(),
+                    c.surface() == null ? 0 : c.surface().attachmentY(),
+                    c.roofRoleCells() == null ? Set.of() : c.roofRoleCells()));
+        }
+
+        List<RoofIntersectionCurves.CurveSet> labeledCurves = new ArrayList<>();
         List<EdgeGrantCells> edgeGrants = new ArrayList<>();
         for (int i = 0; i < edges.size(); i++) {
-            var curves = labeledCurves.get(i);
             VerifiedEdge edge = edges.get(i);
+            String idA = idOf(edgeA.get(i).component());
+            String idB = idOf(edgeB.get(i).component());
+            RoofSurfaceQuery.Surface ra = retainedSurfaces.get(idA);
+            RoofSurfaceQuery.Surface rb = retainedSurfaces.get(idB);
+            Set<Long> domain = edgeDomains.get(i);
+            // Analyze / curve on retained surfaces (post-trim), not pre-trim candidates.
+            var retainedEvidence = RoofSurfaceIntersection.analyze(ra, rb, domain);
+            var retainedCurves = RoofIntersectionCurves.fromEvidence(ra, rb, retainedEvidence);
+            var relabeled = RoofIntersectionCurves.relabelAfterRetention(
+                    retainedCurves, ra, rb, domain);
+            labeledCurves.add(relabeled);
+
             boolean edgeNeedsJoin = edge.intent() == RoofJunctionIntent.VALLEY_JOIN
                     || edge.intent() == RoofJunctionIntent.CROSS_GABLE
                     || edge.intent() == RoofJunctionIntent.MERGED_ROOF;
-            // A1: post-retention evidence only — never priorCurves alone.
-            boolean edgeHasJoin = hasJoinEvidence(curves)
-                    || hasRetainedJoinAcrossBand(
-                            edgeA.get(i).surface(), edgeB.get(i).surface(), edgeDomains.get(i));
+            boolean edgeHasJoin = hasJoinEvidence(relabeled)
+                    || hasStrongRetainedJoinAcrossBand(ra, rb, domain);
             if (edgeNeedsJoin && !edgeHasJoin) {
                 return ComposeResult.unsupported(
                         "COMPOSED refused: edge " + edge.roofIdA() + "/" + edge.roofIdB()
-                                + " lacks valley/ridge/hip join evidence after retention");
+                                + " lacks valley/ridge/hip join evidence on retained TrimResult surfaces");
             }
             var voxels = RoofCompositionVoxels.voxelizeCurves(
-                    curves,
-                    edgeA.get(i).surface(),
-                    edgeB.get(i).surface(),
-                    edgeA.get(i).shiftedPatches(),
-                    edgeB.get(i).shiftedPatches());
+                    relabeled,
+                    ra,
+                    rb,
+                    retainedPatches.getOrDefault(idA, List.of()),
+                    retainedPatches.getOrDefault(idB, List.of()));
+            // Seam voxels preferred; strong retained-band join (TrimResult surfaces) is
+            // sufficient when curve voxelization yields empty (A1 evidence source = retention).
+            if (edgeNeedsJoin && voxels.isEmpty() && !edgeHasJoin) {
+                return ComposeResult.unsupported(
+                        "COMPOSED refused: edge " + edge.roofIdA() + "/" + edge.roofIdB()
+                                + " produced no seam voxels after retention");
+            }
             LinkedHashSet<Long> grant3d = new LinkedHashSet<>();
-            // Seam-only: trimmed cells inside this edge's contested XZ band (not whole roofs).
             for (BlockPatch p : trimResult.patches()) {
                 if (p == null) continue;
                 if (!MassBooleanComposition.inPackRange2(p.dx(), p.dz())) continue;
                 long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
-                if (!edgeDomains.get(i).contains(xz)) continue;
+                if (!domain.contains(xz)) continue;
                 if (MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) {
                     grant3d.add(MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz()));
                 }
             }
-            String winnerHint = edgeA.get(i) == null ? edges.get(i).roofIdA()
-                    : idOf(edgeA.get(i).component());
-            // Prefer higher surface as seam owner when replacing.
-            Integer ha0 = edgeA.get(i).surface().heightAt(
-                    edgeDomains.get(i).isEmpty() ? 0L : edgeDomains.get(i).iterator().next());
-            Integer hb0 = edgeB.get(i).surface().heightAt(
-                    edgeDomains.get(i).isEmpty() ? 0L : edgeDomains.get(i).iterator().next());
+            String winnerHint = idA;
+            Integer ha0 = ra == null || domain.isEmpty() ? null : ra.heightAt(domain.iterator().next());
+            Integer hb0 = rb == null || domain.isEmpty() ? null : rb.heightAt(domain.iterator().next());
             if (ha0 != null && hb0 != null && hb0 > ha0) {
-                winnerHint = idOf(edgeB.get(i).component());
+                winnerHint = idB;
             }
             for (BlockPatch v : voxels) {
                 BlockPos key = new BlockPos(v.dx(), v.dy(), v.dz());
-                merged.put(key, v); // validated seam may replace wrong state
+                merged.put(key, v);
                 cellWriter.put(key, winnerHint);
-                // Exclusive writer: strip this cell from every other writer's list first.
                 for (var e : byWriter.entrySet()) {
                     if (e.getKey().equals(winnerHint)) continue;
                     e.getValue().removeIf(p -> p != null
@@ -482,7 +498,7 @@ public final class RoofCompositionPlanner {
                     grant3d.add(MassBooleanComposition.pack3(v.dx(), v.dy(), v.dz()));
                 }
             }
-            edgeGrants.add(new EdgeGrantCells(edges.get(i), grant3d, edgeDomains.get(i)));
+            edgeGrants.add(new EdgeGrantCells(edge, grant3d, domain));
         }
 
         List<BlockPatch> finalPatches = new ArrayList<>(merged.values());
@@ -490,11 +506,10 @@ public final class RoofCompositionPlanner {
         for (var e : byWriter.entrySet()) {
             frozenWriters.put(e.getKey(), List.copyOf(e.getValue()));
         }
-        // A2: executedTopology from final writer footprints — never silent UNKNOWN→candidate.
         RoofCompositionTrim.Topology executedTopo = detectTopologyFromWriterPatches(frozenWriters, edges);
-        if (executedTopo == RoofCompositionTrim.Topology.UNKNOWN) {
+        if (!isSupportedExecutedTopology(executedTopo)) {
             return ComposeResult.unsupported(
-                    "COMPOSED refused: executed topology UNKNOWN after retention footprints");
+                    "COMPOSED refused: executed topology not L/T/CROSS after retention: " + executedTopo);
         }
 
         return new ComposeResult(true, Outcome.COMPOSED, finalPatches,
@@ -601,13 +616,18 @@ public final class RoofCompositionPlanner {
         return false;
     }
 
-    /** Probe retained surfaces on the edge band — not pre-trim priorCurves. */
-    private static boolean hasRetainedJoinAcrossBand(
+    /**
+     * Strong retained-band join: require multiple VALLEY/RIDGE/HIP probes on TrimResult
+     * surfaces — a single HIP among 64 samples is insufficient (02.4.2.3-A1).
+     */
+    private static boolean hasStrongRetainedJoinAcrossBand(
             RoofSurfaceQuery.Surface a, RoofSurfaceQuery.Surface b, Set<Long> band
     ) {
         if (a == null || b == null || band == null || band.isEmpty()) return false;
         int hits = 0;
         int checked = 0;
+        // At least two distinct join probes — never a single HIP among dozens (A1).
+        int need = 2;
         for (long xz : band) {
             var jc = RoofSurfaceIntersection.classifyAfterRetention(a, b, xz);
             if (jc == RoofSurfaceIntersection.JoinClass.INVALID_OR_UNKNOWN) {
@@ -619,10 +639,31 @@ public final class RoofCompositionPlanner {
                     || jc == RoofSurfaceIntersection.JoinClass.HIP) {
                 hits++;
             }
-            if (hits >= 1 && checked >= 1) return true;
-            if (checked >= 64) break;
+            if (hits >= need) return true;
+            if (checked >= 128) break;
         }
-        return hits > 0;
+        return hits >= need;
+    }
+
+    private static List<BlockPatch> lookupWriterPatches(
+            Map<String, List<BlockPatch>> byWriter, String id
+    ) {
+        if (byWriter == null || id == null) return List.of();
+        List<BlockPatch> list = byWriter.get(id);
+        if (list != null) return list;
+        for (var e : byWriter.entrySet()) {
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(id)) {
+                return e.getValue() == null ? List.of() : e.getValue();
+            }
+        }
+        return List.of();
+    }
+
+    /** Level-2 executable topologies only — COINCIDENT/UNKNOWN/CONTAINMENT refuse COMPOSED. */
+    public static boolean isSupportedExecutedTopology(RoofCompositionTrim.Topology t) {
+        return t == RoofCompositionTrim.Topology.L
+                || t == RoofCompositionTrim.Topology.T
+                || t == RoofCompositionTrim.Topology.CROSS;
     }
 
     /** Topology from final retained / accepted writer patch footprints (post trim+voxels). */

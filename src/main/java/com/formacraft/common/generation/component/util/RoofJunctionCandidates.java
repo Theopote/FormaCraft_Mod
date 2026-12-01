@@ -214,9 +214,11 @@ public final class RoofJunctionCandidates {
                 return PossibleJoin.SHARED_EAVE_CANDIDATE;
             }
         }
+        // EDGE_TOUCH + VERTICAL_SEPARATION is only a projection hint — not proof of a wall.
+        // Real abutment is classified by RoofHighLowRelation / RoofWallContact (02.4.2.3-B/C).
         if (relation.horizontal() == RoofSpatialRelation.Horizontal.EDGE_TOUCH
                 && relation.vertical() == RoofSpatialRelation.Vertical.VERTICAL_SEPARATION) {
-            return PossibleJoin.WALL_ABUTMENT_CANDIDATE;
+            return PossibleJoin.UNKNOWN;
         }
         if (relation.junctionCandidates().isEmpty()) return PossibleJoin.NONE;
         return PossibleJoin.UNKNOWN;

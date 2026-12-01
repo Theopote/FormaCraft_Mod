@@ -52,15 +52,45 @@ public final class RoofCompositionAudit {
     /** Per composed roof: seam XZ bands for spatially scoped quality soft-omit (Task A5). */
     private static final ThreadLocal<Map<String, Set<Long>>> SEAM_XZ =
             ThreadLocal.withInitial(HashMap::new);
+    /**
+     * Accepted composed PLACE cells by writer id (pack3 → blockstate).
+     * Survives for FG09 ownership checks without material blacklists (A6).
+     */
+    private static final ThreadLocal<Map<String, Map<Long, String>>> ACCEPTED_BY_WRITER =
+            ThreadLocal.withInitial(HashMap::new);
 
     public static void clear() {
         LAST.get().clear();
         SEAM_XZ.get().clear();
+        ACCEPTED_BY_WRITER.get().clear();
     }
 
     public static void record(FlushRecord record) {
         if (record == null) return;
         LAST.get().add(record);
+    }
+
+    /** Record accepted occupancy PLACE cells for a composed writer (A6). */
+    public static void recordAcceptedOwnership(String writerId, long pack3, String blockState) {
+        if (writerId == null || writerId.isBlank()) return;
+        if (!MassBooleanComposition.inPackRange3(
+                MassBooleanComposition.unpack3X(pack3),
+                MassBooleanComposition.unpack3Y(pack3),
+                MassBooleanComposition.unpack3Z(pack3))) {
+            return;
+        }
+        ACCEPTED_BY_WRITER.get()
+                .computeIfAbsent(writerId, k -> new HashMap<>())
+                .put(pack3, blockState == null ? "" : blockState);
+    }
+
+    public static Map<String, Map<Long, String>> lastAcceptedByWriter() {
+        Map<String, Map<Long, String>> src = ACCEPTED_BY_WRITER.get();
+        Map<String, Map<Long, String>> out = new HashMap<>();
+        for (var e : src.entrySet()) {
+            out.put(e.getKey(), Map.copyOf(e.getValue()));
+        }
+        return Map.copyOf(out);
     }
 
     /** Register seam XZ for a composed roof member (pack2 keys). */
