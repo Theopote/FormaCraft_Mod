@@ -276,6 +276,14 @@ public class RoofGenerator implements ComponentGenerator {
      */
     public static int normalizeStairRoofRise(int height, int width, int depth, RoofTypeKind roofType,
                                       Map<String, Object> params, boolean alongDepth) {
+        // Material-driven slope preferences cannot override authored architectural
+        // height/pitch. Keep historical promotion only for unlocked defaults.
+        if (com.formacraft.common.generation.design.DesignParameterRegistry
+                .isDesignLocked(null, params, "roof_height")
+                || com.formacraft.common.generation.design.DesignParameterRegistry
+                .isDesignLocked(null, params, "roof_pitch_degrees")) {
+            return Math.max(1, height);
+        }
         int across = switch (roofType) {
             case HIP, XIESHAN, PYRAMID, CONE, DOME, HEMISPHERICAL_DOME, POINTED_DOME -> Math.min(width, depth);
             // Full-block roof profiles and flats keep their resolved rise.
@@ -580,6 +588,14 @@ public class RoofGenerator implements ComponentGenerator {
         boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
                 || (height - 1) < globalMaxRun * 0.9;
         String fullBlock = resolveFullRoofBlock(semantic, palette);
+        java.util.function.IntBinaryOperator heightAt = (fx, fz) -> {
+            int run = com.formacraft.common.generation.component.util
+                    .CourtyardRectangularRoofGeometry.annularRun(spec, fx, fz);
+            if (run <= 0) return 0;
+            int cap = Math.max(1, com.formacraft.common.generation.component.util
+                    .CourtyardRectangularRoofGeometry.localRunCap(spec, fx, fz));
+            return (int) Math.round(StyleRoofGeometry.profile(semantic, run / (double) cap) * (height - 1));
+        };
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
                 int fx = x - overhang + fpOffsetX;
@@ -601,11 +617,10 @@ public class RoofGenerator implements ComponentGenerator {
                     localCap = Math.max(1, com.formacraft.common.generation.component.util
                             .CourtyardRectangularRoofGeometry.localRunCap(spec, fx, fz));
                     role = com.formacraft.common.generation.component.util
-                            .CourtyardRectangularRoofGeometry.surfaceRole(spec, fx, fz);
+                            .CourtyardRectangularRoofGeometry.surfaceRole(spec, fx, fz, heightAt);
                 }
                 // Normalize by local wing capacity so unequal wings still reach ridge (D.2 Task2).
-                int rise = (int) Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
-                        semantic, edgeDistance / (double) localCap) * (height - 1));
+                int rise = heightAt.applyAsInt(fx, fz);
                 boolean ridgeOrHip = role
                         == com.formacraft.common.generation.component.util
                         .CourtyardRectangularRoofGeometry.SurfaceRole.RIDGE
@@ -621,7 +636,7 @@ public class RoofGenerator implements ComponentGenerator {
                     block = getBlockForPart(semantic, palette, part);
                     if (part == SemanticPart.ROOF) {
                         String facing = com.formacraft.common.generation.component.util
-                                .CourtyardRectangularRoofGeometry.uphillFacing(spec, fx, fz);
+                                .CourtyardRectangularRoofGeometry.uphillFacing(spec, fx, fz, heightAt);
                         if (!facing.isEmpty()) {
                             block = withStairsFacing(block, facing);
                         } else {

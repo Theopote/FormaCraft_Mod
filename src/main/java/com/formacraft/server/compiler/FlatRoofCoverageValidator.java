@@ -143,6 +143,10 @@ final class FlatRoofCoverageValidator {
             var part = parts.get(i);
             var assigned = bound.stream().filter(r -> part.partId().equals(r.part())).toList();
             if (assigned.isEmpty()) continue; // A child may explicitly request another roof type.
+            Set<BlockPos> partAuthority = new HashSet<>(authority);
+            for (var roof : assigned) {
+                addOwnerOpenings(partAuthority, openingsByOwner, roofOpeningKey(roof.source()));
+            }
             var roofCells = new HashSet<BlockPos>();
             for (var roof : assigned) roofCells.addAll(roof.coverage());
             // Match attachmentMismatch / FlatRoofAttachmentRepair: open-frame decks sit at maxY
@@ -165,7 +169,7 @@ final class FlatRoofCoverageValidator {
                                     px-other.origin().x(),pz-other.origin().z())) { coveredByBody = true; break; }
                 }
                 var pos = new BlockPos(px, roofPlaneY, pz).add(offset);
-                if (coveredByBody || authority.contains(pos)) continue;
+                if (coveredByBody || partAuthority.contains(pos)) continue;
                 BlockPatch present = finalPatches.get(pos);
                 if (roofCells.contains(pos) && GeneratedSurfaceCapture.occupied(present)) continue;
                 // Explicit opening provenance only — bare perimeter isOpeningLike is not authority.
@@ -245,7 +249,14 @@ final class FlatRoofCoverageValidator {
     private static Set<BlockPos> authorityForRoof(Roof roof, Set<BlockPos> sharedClearance,
                                                   Map<String, Set<BlockPos>> openingsByOwner) {
         // Unhosted roofs get circulation clearance only — never every building's openings.
-        return authorityForHost(roof == null ? null : roof.host(), null, sharedClearance, openingsByOwner);
+        Set<BlockPos> authority = authorityForHost(roof == null ? null : roof.host(), null,
+                sharedClearance, openingsByOwner);
+        if (roof != null) addOwnerOpenings(authority, openingsByOwner, roofOpeningKey(roof.source()));
+        return authority;
+    }
+
+    static String roofOpeningKey(String roofId) {
+        return "roof-opening:" + roofId;
     }
 
     /**

@@ -515,7 +515,7 @@ class RoofCompositionFinalGate02422Test {
                 "roof_junction_intent", "valley_join",
                 "roof_junction_peer_id", "rA",
                 "eave_overhang", 1));
-        return compile(plan(massA, massB, roofA, roofB));
+        return CompositeRoofEvidence.write("FR02_L", compile(plan(massA, massB, roofA, roofB)));
     }
 
     private static List<BlockPatch> compileT() {
@@ -531,7 +531,7 @@ class RoofCompositionFinalGate02422Test {
                 "roof_junction_intent", "valley_join",
                 "roof_junction_peer_id", "mainR",
                 "eave_overhang", 1));
-        return compile(plan(massMain, massWing, roofMain, roofWing));
+        return CompositeRoofEvidence.write("FR02_T", compile(plan(massMain, massWing, roofMain, roofWing)));
     }
 
     private static List<BlockPatch> compileCross() {
@@ -546,7 +546,7 @@ class RoofCompositionFinalGate02422Test {
                 "roof_junction_intent", "cross_gable",
                 "roof_junction_peer_id", "rA",
                 "eave_overhang", 1));
-        return compile(plan(mass, roofA, roofB));
+        return CompositeRoofEvidence.write("FR02_CROSS", compile(plan(mass, roofA, roofB)));
     }
 
     private static List<BlockPatch> compile(LlmPlan p) {

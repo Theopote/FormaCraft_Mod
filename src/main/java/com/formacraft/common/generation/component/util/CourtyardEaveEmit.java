@@ -167,49 +167,23 @@ public final class CourtyardEaveEmit {
     ) {
         if (domain == null || domain.bands() == null) return null;
         String rid = regionId == null ? "" : regionId;
-        CourtyardRoofDomain.CoverBand byRegion = null;
-        CourtyardRoofDomain.CoverBand byElev = null;
-        CourtyardRoofDomain.CoverBand byNearY = null;
-        CourtyardRoofDomain.CoverBand bySkyXz = null;
-        int nearDist = Integer.MAX_VALUE;
+        CourtyardRoofDomain.CoverBand selected = null;
         for (CourtyardRoofDomain.CoverBand b : domain.bands()) {
             if (b == null) continue;
-            if (!rid.isEmpty() && rid.equals(b.regionId())) {
-                byRegion = b;
-            }
+            if (!rid.isEmpty() && !rid.equals(b.regionId())) continue;
             if (preferredElevationY != Integer.MIN_VALUE
-                    && b.elevationY() == preferredElevationY) {
-                byElev = b;
-            }
+                    && b.elevationY() != preferredElevationY) continue;
             boolean ownsXz = b.coverableCells().contains(xz)
                     || b.openToSkyCells().contains(xz)
                     || b.courtyardCells().contains(xz);
             if (!ownsXz) continue;
-            int d = Math.abs(b.elevationY() - patchY);
-            if (d < nearDist) {
-                nearDist = d;
-                byNearY = b;
-            }
-            // OPEN_TO_SKY ownership is absolute — never drop the clip because Y drifted.
-            if (b.openToSkyCells().contains(xz)) {
-                bySkyXz = b;
-            }
+            // With no binding evidence, only a bounded local probe can match.
+            if (rid.isEmpty() && preferredElevationY == Integer.MIN_VALUE
+                    && Math.abs((long) b.elevationY() - patchY) > 2) continue;
+            if (selected != null) return null; // ambiguous, never last-band-wins
+            selected = b;
         }
-        // Prefer region + elevation agreement; do not let a last-matched same-Y band win.
-        if (byRegion != null) {
-            if (preferredElevationY != Integer.MIN_VALUE
-                    && byRegion.elevationY() != preferredElevationY
-                    && byElev != null) {
-                return byElev;
-            }
-            return byRegion;
-        }
-        if (byElev != null) return byElev;
-        if (byNearY != null && nearDist <= 2) return byNearY;
-        // OPEN_TO_SKY ownership may cross small Y drift; never use byAnyXz across elevations
-        // for non-sky cells (D.2 Task4 — no cross-band construction clip).
-        if (bySkyXz != null) return bySkyXz;
-        return null;
+        return selected;
     }
 
     /**

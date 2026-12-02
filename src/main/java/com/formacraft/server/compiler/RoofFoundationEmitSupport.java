@@ -299,7 +299,6 @@ final class RoofFoundationEmitSupport {
             RoofExposedSurface.Region region = bound.get();
             Set<Long> omitHost = RoofHostBinding.omitRoofCells(
                     roof, region, voids, planOrigin, domain);
-            if (omitHost.isEmpty()) return BindResult.skip();
             Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
                     omitHost, hostMin.x(), hostMin.z());
             Set<Long> supportEmit = RoofCoordinateContract.translatePack2(
@@ -308,12 +307,16 @@ final class RoofFoundationEmitSupport {
             return BindResult.bound(semantic, region, omitEmit, Set.of(), supportEmit, supportY);
         }
 
-        // Ambiguous region: union open-sky omits across all regions — never silent-skip.
-        LinkedHashSet<Long> omitHost = new LinkedHashSet<>();
-        for (RoofExposedSurface.Region r : tops.regions()) {
-            omitHost.addAll(RoofHostBinding.omitRoofCells(roof, r, voids, planOrigin, domain));
+        String explicit = ComponentPlanTypes.getParamString(
+                roof.params(), "roof_region_id", "region_id", "roofRegionId");
+        if (explicit != null && !explicit.isBlank()) {
+            return BindResult.gap(new CapabilityGap("E_ROOF_REGION_AMBIGUOUS",
+                    "could not bind explicit flat roof region=" + explicit,
+                    "components[].params.roof_region_id", List.of("Use a matching region, pose and elevation")));
         }
-        omitHost.addAll(voidOpenSkyOmit(roof, host, voids, planOrigin, tops.regions()));
+        // Unbound flat roofs receive explicit protection only, never a union of
+        // geometric holes belonging to unrelated regions/elevations.
+        Set<Long> omitHost = voidOpenSkyOmit(roof, host, voids, planOrigin, tops.regions());
         if (omitHost.isEmpty()) return BindResult.skip();
         Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
                 omitHost, hostMin.x(), hostMin.z());

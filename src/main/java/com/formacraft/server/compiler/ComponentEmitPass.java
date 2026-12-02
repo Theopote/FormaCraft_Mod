@@ -4,6 +4,7 @@ import com.formacraft.FormacraftMod;
 import com.formacraft.common.compiler.postprocess.PostProcessContext;
 import com.formacraft.common.compiler.semantic.SemanticComponent;
 import com.formacraft.common.generation.component.util.ComponentFootprintUtil;
+import com.formacraft.common.generation.component.util.ComponentParamParsers;
 import com.formacraft.common.generation.component.util.GeneratedSurfaceCapture;
 import com.formacraft.common.llm.dto.CapabilityGap;
 import com.formacraft.common.llm.dto.Component;
@@ -157,6 +158,7 @@ final class ComponentEmitPass {
             Set<Long> roofExpectedPack2 = null;
             Set<Long> roofHostSupportPack2 = null;
             int roofSupportY = Integer.MIN_VALUE;
+            com.formacraft.common.generation.component.util.RoofExposedSurface.Region roofRegion = null;
             SemanticComponent emitSemantic = baseSemantic;
             Component component = baseComponent;
             if (ComponentPlanTypes.isRoofType(normalizedType)) {
@@ -169,6 +171,7 @@ final class ComponentEmitPass {
                     return patchOccupancy;
                 }
                 if (bind.bound()) {
+                    roofRegion = bind.region();
                     emitSemantic = bind.semantic();
                     component = emitSemantic.source();
                     roofOmitPack2 = bind.omitPack2();
@@ -436,6 +439,7 @@ final class ComponentEmitPass {
                                 flatRoofs);
                         // C.1/D5: constrain using cached courtyard capability; authorize clipped sky.
                         applyCourtyardEaveGate(c, shiftedPatches, flightOffset,
+                                roofRegion, roofOmitPack2, roofSupportY,
                                 authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
                         // Post-trim quality: coverage / attach after actual eave edits (02.4.2.2-A Task G).
                         Set<Long> expectedPlan = roofExpectedPack2 == null ? null
@@ -748,6 +752,13 @@ final class ComponentEmitPass {
                                     || !com.formacraft.server.edit.BuildingPartIndex
                                     .isRoofProvenance(p.source(), normalizedType)) {
                                 shiftedPatches.set(i, p.withSource(roofSource));
+                            } else if (p.source().instance() == null || p.source().instance().isBlank()) {
+                                // Preserve generator/node evidence while recording the real
+                                // component writer known at this production commit point.
+                                var prior = p.source();
+                                shiftedPatches.set(i, p.withSource(new com.formacraft.common.build.GeometrySource(
+                                        prior.componentPath(), prior.slotId(), prior.node(),
+                                        ComponentPlanTypes.paramIdentity(c), prior.path(), prior.producer())));
                             }
                         }
                         // Phase 02.4.2.2-A/C: capture authoritative Plan-space surface + ROOF roles.
@@ -2482,91 +2493,63 @@ final class ComponentEmitPass {
     /**
      * D0/D5 Production courtyard gate: per-band OPEN_TO_SKY clip + capability hard denies
      * on the same roof patch list <em>before</em> PatchOccupancyIndex propose/commit.
-     * Registers clipped sky cores as authorized openings so {@link FlatRoofCoverageValidator}
-     * does not demand coverage of cells we intentionally left open.
+     * Uses generation's bound omit cells for roof-scoped coverage exemptions.
      * No separate eave transaction; no ungated {@code extendFromExistingRoof}.
-     * D6: no-op when host has no courtyard analysis cache (ordinary roofs unchanged).
+     * No host-global opening or capability fallback.
      */
-    private static void applyCourtyardEaveGate(
+    static void applyCourtyardEaveGate(
             Component roof,
             List<BlockPatch> shiftedPatches,
             BlockPos flightOffset,
+            com.formacraft.common.generation.component.util.RoofExposedSurface.Region region,
+            Set<Long> omitEmit,
+            int supportY,
             Set<BlockPos> authorizedRoofOpenings,
             Map<String, Set<BlockPos>> authorizedRoofOpeningsByOwner
     ) {
-        if (roof == null || shiftedPatches == null) return;
-        String host = com.formacraft.common.generation.component.util.RoofHostBinding.hostIdOf(roof);
-        if (host.isEmpty()) {
-            host = ComponentPlanTypes.getParamString(roof.params(), "host_id", "hostId");
-        }
-        var cached = com.formacraft.common.generation.component.util.CourtyardRoofAudit.getCache(host);
-        if (cached == null || cached.domain() == null) return;
-        String regionId = ComponentPlanTypes.getParamString(roof.params(),
-                "roof_region_id", "region_id", "regionId");
-        if (regionId == null) regionId = "";
-        int elev = Integer.MIN_VALUE;
-        Object ey = roof.params() == null ? null : roof.params().get("eave_y");
-        if (ey instanceof Number n) elev = n.intValue();
-        int before = shiftedPatches.size();
-        var constrained = com.formacraft.common.generation.component.util.CourtyardEaveEmit
-                .constrainExistingRoof(shiftedPatches, cached.eaveReport(), cached.domain(),
-                        regionId, elev);
-        shiftedPatches.clear();
-        shiftedPatches.addAll(constrained);
-
-        // D.2 Task5: opening authority = protection-domain sky core.
-        // Prefer regionId / explicit eave_y matches. Do NOT compare band.elevationY to
-        // attachY when frames differ (plan vs slot) — that falsely skipped every band.
-        // Always register at this roof's attach plane (FlatRoofCoverageValidator core Y).
-        int attachY = roof.relativePosition() == null ? 0 : roof.relativePosition().y();
-        if (flightOffset != null) attachY += flightOffset.getY();
-        LinkedHashSet<BlockPos> skyAuthority = new LinkedHashSet<>();
-        var domain = cached.domain();
-        if (domain.bands() != null) {
-            boolean anyRegionMatch = false;
-            if (!regionId.isEmpty()) {
-                for (var band : domain.bands()) {
-                    if (band != null && regionId.equals(band.regionId())) {
-                        anyRegionMatch = true;
-                        break;
-                    }
-                }
-            }
-            for (var band : domain.bands()) {
-                if (band == null) continue;
-                if (anyRegionMatch && !regionId.equals(band.regionId())) continue;
-                if (elev != Integer.MIN_VALUE && band.elevationY() != elev) continue;
-                LinkedHashSet<Long> skyHoles = new LinkedHashSet<>(band.openToSkyCells());
-                skyHoles.removeAll(band.coverableCells());
-                if (skyHoles.isEmpty() && cached.eaveReport() != null) {
-                    skyHoles.addAll(cached.eaveReport().protectedSkyCore());
-                }
-                for (long xz : skyHoles) {
-                    int x = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackX(xz);
-                    int z = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackZ(xz);
-                    skyAuthority.add(new BlockPos(x, attachY, z));
-                }
+        if (roof == null || shiftedPatches == null || region == null) return;
+        BlockPos offset = flightOffset == null ? BlockPos.ORIGIN : flightOffset;
+        var cached = com.formacraft.common.generation.component.util.CourtyardRoofAudit
+                .getCache(region.hostId());
+        // The generation binding supplies region and elevation. Never reconstruct
+        // them from patch Y, or fall back to other bands on the same host.
+        if (cached != null && cached.domain() != null && supportY != Integer.MIN_VALUE) {
+            var domain = cached.domain();
+            int elevation = supportY + offset.getY();
+            var bands = domain.bands().stream().filter(b -> b != null
+                    && b.regionId().equals(region.regionId()) && b.elevationY() == elevation).toList();
+            // Capability findings are scoped to the same binding and this roof's
+            // overhang. A different roof/band's auto-cap denial is not authority.
+            if (bands.size() == 1) {
+                var band = bands.getFirst();
+                var scoped = new com.formacraft.common.generation.component.util.CourtyardRoofDomain.Analysis(
+                        region.hostId(), domain.completeness(), band.coverableCells(), band.outerBoundary(),
+                        List.of(), bands, band.openToSkyCells(), band.courtyardCells(), band.recessCells(),
+                        domain.planOrigin(), "bound roof=" + ComponentPlanTypes.paramIdentity(roof));
+                var capability = com.formacraft.common.generation.component.util.CourtyardEaveCapability.evaluate(
+                        scoped, com.formacraft.common.generation.component.util.CourtyardRoofBoundary.extract(scoped),
+                        Set.of(), Math.max(0, ComponentParamParsers.intParam(roof.params(),
+                                ComponentParamParsers.keysFor("overhang"))));
+                var constrained = com.formacraft.common.generation.component.util.CourtyardEaveEmit
+                        .constrainExistingRoof(shiftedPatches, capability, scoped,
+                                region.regionId(), elevation);
+                shiftedPatches.clear();
+                shiftedPatches.addAll(constrained);
             }
         }
-        if (skyAuthority.isEmpty() && cached.eaveReport() != null) {
-            for (long xz : cached.eaveReport().protectedSkyCore()) {
-                int x = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackX(xz);
-                int z = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackZ(xz);
-                skyAuthority.add(new BlockPos(x, attachY, z));
-            }
+        // Same exact omit evidence as generation/clipOpenSky, in emit coordinates.
+        // No host-wide sky union, no authority inferred from removed patches.
+        int attachY = (roof.relativePosition() == null ? 0 : roof.relativePosition().y())
+                + offset.getY();
+        Set<BlockPos> skyAuthority = new LinkedHashSet<>();
+        for (long xz : omitEmit == null ? Set.<Long>of() : omitEmit) {
+            int x = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackX(xz);
+            int z = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackZ(xz);
+            skyAuthority.add(new BlockPos(x, attachY, z).add(offset.getX(), 0, offset.getZ()));
         }
-        if (!skyAuthority.isEmpty()) {
-            if (authorizedRoofOpenings != null) {
-                authorizedRoofOpenings.addAll(skyAuthority);
-            }
-            if (authorizedRoofOpeningsByOwner != null && host != null && !host.isBlank()) {
-                indexRoofOpeningOwner(authorizedRoofOpeningsByOwner, host, skyAuthority);
-            }
-        }
-        if (before != constrained.size()) {
-            FormacraftMod.LOGGER.debug(
-                    "Courtyard eave gate clipped {} → {} patches; authorizedSky={}",
-                    before, constrained.size(), skyAuthority.size());
+        if (authorizedRoofOpeningsByOwner != null) {
+            indexRoofOpeningOwner(authorizedRoofOpeningsByOwner,
+                    FlatRoofCoverageValidator.roofOpeningKey(ComponentPlanTypes.paramIdentity(roof)), skyAuthority);
         }
     }
 

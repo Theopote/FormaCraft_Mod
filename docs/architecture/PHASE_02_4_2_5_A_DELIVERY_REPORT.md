@@ -1,0 +1,119 @@
+# Phase 02.4.2.5-A - Composite Roof Final Integration Gate
+
+## Revision and scope
+
+Baseline HEAD: `f98d8f15a095426b79884901f8bde514afcff42f`. Validation applies to
+the uncommitted working tree delivered with this report, not to a remote CI run
+on that baseline. Local verification results are recorded below after completion.
+The pre-existing delivery-report edits and deleted diagnostic test were retained.
+
+The two review PDFs were treated as evidence and proposed scope, not as higher
+priority instructions. This change repairs existing geometry and authority paths;
+it does not add roof types, building keyword routing, presets, a roof generator,
+or a parallel transaction system. `extendFromExistingRoof` stays disabled in production.
+
+## Design authority acceptance
+
+User/LLM continue to own roof type, height/pitch, material, overhang and composition.
+Java implements the approved geometry and enforces protected-space and occupancy rules.
+
+| Finding / affected code | Rule | Owner | Classification | Remedy / evidence |
+|---|---|---|---|---|
+| CourtyardRectangularRoofGeometry / RoofGenerator | two-sided run and sampled height | Java geometry | GEOMETRY | floor((wing-1)/2); final-field ridge/facing; five-cell wing reaches authored rise |
+| RoofHostBinding | protection coordinates and priority | user/LLM space, Java constraint | HARD_CONSTRAINT | remove plan-space host-global cache import and allowed-belt bypass; signed-offset tests |
+| RoofFoundationEmitSupport / ComponentEmitPass | shared binding and omit evidence | Java constraint | HARD_CONSTRAINT | no region miss/global sky fallback; exact roof-specific opening keys |
+| CourtyardEaveEmit | region and elevation match | Java geometry | HARD_CONSTRAINT | exact filters, unique bounded unbound probe, no arbitrary-height sky match |
+| ComponentSatelliteAligner | inherited overhang aliases | user/LLM | FORMAT_REPAIR | remove inherited alias group when roof authors an alias; explicit overhang=1 wins |
+| RoofGenerator slope promotion | stair material vs locked rise | user/LLM | HARD_CONSTRAINT | preserve AI_PLANNED / USER_EXPLICIT height and pitch; unlocked compatibility promotion remains |
+| Roof provenance / exports | actual writer evidence | production compiler | GEOMETRY diagnostics | populate missing writer identity; full final voxel/state exports, no material-based attribution |
+
+No inserted design defaults, keyword lists, enums or presets. No RequestIntentInjector
+or building_contract geometry patch. No additional occupancy/junction privilege.
+Inventory changes are the new Phase 02.4.2.5-A entries at the start of
+`DESIGN_DECISION_INVENTORY.md`; no existing entries were deleted.
+
+Before/after plan fields: `roof_type=hip`, `roof_height=4`, `overhang=1`,
+`roof_block=spruce_stairs`, AI_PLANNED sources remain identical. Previously stair
+promotion could emit Y=4..11; locked designs now emit Y=4..7. For a five-cell
+courtyard wing, two-sided run 2 now reaches the full three-block relative rise.
+Unknown explicit flat-roof region -> `E_ROOF_REGION_AMBIGUOUS`, without a fallback
+to another region. Conflicting production roofs return no partial building and
+the next valid compile must reproduce its clean baseline.
+
+## Six production families
+
+All positive cases use the full ComponentPlanCompiler. Existing fixtures were
+reused for composed, different-eave, wall-abutment and stepped roofs.
+
+- FR01: rectangular GABLE and HIP, locked rise, full final states and real roof source.
+- FR02: equal-eave L / T / CROSS production fixtures, retained Level-2 scope.
+- FR03: existing different-eave orthogonal GABLE production composition.
+- FR04: existing lower GABLE / SHED against a taller wall.
+- FR05: regular rectangular courtyard GABLE / HIP, exact maximum Y, open sky preserved.
+- FR06: unchanged historical `oct19_crash_1.normalized.json` stepped fixture, loaded
+  with the existing transitional compatibility stamp, never rewritten on disk.
+
+`samples/phase_02_4_2_5_a/manifest.json` records actual counts. Each compressed JSON
+contains every final folded voxel (XYZ/full state/source), all identified roof
+voxels with their production writer, per-writer actual coverage, courtyard band
+evidence and production execution records. Non-roof cells lacking source metadata
+remain unattributed; no writer is invented for them. The renderer produces actual
+height maps and complete voxel sections for every sample; courtyard HIP and
+different-eave roofs also have voxel axonometric renders. These are data-driven
+roof renders, not Minecraft screenshots or full facade aesthetic acceptance.
+
+Reproduce with the Java tests, then `python scripts/export_composite_roof_evidence.py`
+(matplotlib/numpy needed only for rendering). Uncompressed production JSON stays
+under `build/reports/composite-roof-final/`.
+
+## Java build and full regression
+
+Pending final run.
+
+## Python regression
+
+`python -m pytest tests -q --basetemp=../build/pytest-roof-temp
+--junitxml=../build/test-results/python/pytest.xml`: **1316 passed, 1 skipped**.
+Initial sandbox-temp permission errors were resolved by using a workspace-local
+pytest temporary directory; no tests were removed to obtain this result.
+
+## Constraint parity
+
+Pending final run.
+
+## Quality and Golden regression
+
+Pending final run.
+
+## Architecture
+
+All 19 script commands selected from the current build workflow passed, including
+architecture, dead/unreachable code, active documents, generator freeze, generation
+entrypoints and design authority. A final changed-file check follows delivery docs.
+
+## Design authority and generation entrypoints
+
+Both gates passed. Positive, omission/negation, novel vocabulary, model preservation
+and explicit preset tests are part of the existing Python/Java suites. Added
+deterministic cases cover height locks, exact roof opening ownership, inherited
+overhang aliases, positive/negative XYZ translation, explicit sky protection,
+audit on/off parity and a real failed production compile followed by a clean compile.
+The old CD03 material/geometric fallback was removed; it now uses final roof writer
+identity and exact allowed inner-eave evidence.
+
+## Support limits and remaining integration work
+
+Regular rectangular courtyard slopes and the six existing production families are
+the acceptance scope. Arbitrary-angle / polygon intersections, curved traditional
+roofs and Level-3 multi-roof construction are not added or certified. Noncentral
+complex courtyard ridge networks are not promoted to a verified capability by this
+patch. Per-voxel occupancy/protection remains authoritative; capability probes do
+not grant writes. No Minecraft live-world preview/confirm/undo session or provider
+generation was run, and no remote CI success is claimed.
+
+The full-width slab/support filling conventions of existing pitched roofs remain;
+these exports expose all thickness voxels and do not claim a redesigned uniform
+one-voxel shell. Further thickness and complex asymmetric-ridge aesthetics belong
+to Phase 02.4.2.5-B. Phase B must also cover broader mixed courtyard-plus-low-wing,
+same-host multi-elevation roof, and setback-plus-explicit-sky combinations beyond
+the established six fixtures before claiming universal composite-roof completion.

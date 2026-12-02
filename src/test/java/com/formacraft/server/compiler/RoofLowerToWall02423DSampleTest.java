@@ -101,6 +101,7 @@ class RoofLowerToWall02423DSampleTest {
                     "eave_overhang", 0));
             List<BlockPatch> compiled = ComponentPlanCompiler.compile(
                     planOf(main, wing, mainRoof, wingRoof), BlockPos.ORIGIN, null, null, false);
+            CompositeRoofEvidence.write("FR04_wall_gable", compiled);
             return SampleEvidence.of("high_main_low_gable_wing", contact, rel, out, beforeN, compiled,
                     LowerRoofToWallExecutor.lastProductionOutcomes());
         }
@@ -130,6 +131,7 @@ class RoofLowerToWall02423DSampleTest {
                     "eave_overhang", 0));
             List<BlockPatch> compiled = ComponentPlanCompiler.compile(
                     planOf(main, porch, porchRoof), BlockPos.ORIGIN, null, null, false);
+            CompositeRoofEvidence.write("FR04_wall_shed", compiled);
             return SampleEvidence.of("high_main_low_shed_porch", contact, rel, out, beforeN, compiled,
                     LowerRoofToWallExecutor.lastProductionOutcomes());
         }

@@ -1,0 +1,90 @@
+[
+  {
+    "case": "FR01_rect_gable",
+    "finalVoxels": 1294,
+    "roofVoxels": 732,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR01_rect_hip",
+    "finalVoxels": 1160,
+    "roofVoxels": 624,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR02_CROSS",
+    "finalVoxels": 656,
+    "roofVoxels": 272,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR02_L",
+    "finalVoxels": 612,
+    "roofVoxels": 279,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR02_T",
+    "finalVoxels": 632,
+    "roofVoxels": 274,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR03_different_eave",
+    "finalVoxels": 728,
+    "roofVoxels": 337,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 8
+  },
+  {
+    "case": "FR04_wall_gable",
+    "finalVoxels": 1206,
+    "roofVoxels": 483,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 12
+  },
+  {
+    "case": "FR04_wall_shed",
+    "finalVoxels": 618,
+    "roofVoxels": 35,
+    "writerCount": 1,
+    "minY": 3,
+    "maxY": 6
+  },
+  {
+    "case": "FR05_courtyard_gable",
+    "finalVoxels": 1100,
+    "roofVoxels": 520,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR05_courtyard_hip",
+    "finalVoxels": 1100,
+    "roofVoxels": 520,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR06_stepped",
+    "finalVoxels": 17251,
+    "roofVoxels": 4318,
+    "writerCount": 5,
+    "minY": 14,
+    "maxY": 34
+  }
+]

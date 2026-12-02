@@ -65,9 +65,9 @@ class CourtyardRectangularRoofGeometryTest {
     void localRidgeOnNarrowWingBelowGlobalMaxRun() {
         // Off-center: west wing thickness 3 (peak run 1), east wing thicker; global maxRun=1.
         var spec = new CourtyardRectangularRoofGeometry.Spec(16, 12, 3, 3, 10, 8, 1);
-        assertEquals(2, CourtyardRectangularRoofGeometry.localRunCap(spec, 1, 5));
+        assertEquals(1, CourtyardRectangularRoofGeometry.localRunCap(spec, 1, 5));
         assertEquals(1, CourtyardRectangularRoofGeometry.annularRun(spec, 1, 5), "west-wing peak run");
-        // Local ridge via uphill==0 at peak even when localCap > run.
+        // The true two-sided capacity equals the west-wing peak run.
         assertEquals(CourtyardRectangularRoofGeometry.SurfaceRole.RIDGE,
                 CourtyardRectangularRoofGeometry.surfaceRole(spec, 1, 5));
     }

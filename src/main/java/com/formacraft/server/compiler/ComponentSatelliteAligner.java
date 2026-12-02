@@ -608,6 +608,11 @@ final class ComponentSatelliteAligner {
         if (template.params() != null) {
             params.putAll(template.params());
         }
+        // An authored roof alias replaces the entire inherited overhang alias
+        // group. Otherwise eave_overhang from MASS can outrank roof overhang=1.
+        if (hasRawOverhangKey(llmRoof.params())) {
+            for (String key : ComponentParamParsers.keysFor("overhang")) params.remove(key);
+        }
         if (llmRoof.params() != null) {
             params.putAll(llmRoof.params());
         }

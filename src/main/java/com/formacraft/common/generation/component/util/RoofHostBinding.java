@@ -167,18 +167,8 @@ public final class RoofHostBinding {
             }
         }
         LinkedHashSet<Long> hardSky = new LinkedHashSet<>(skyCoreOnly(trueHoles, region.cells()));
-        // Prefer courtyard analysis sky core when cached for this host (authoritative split).
-        CourtyardRoofAudit.CachedHost cached = CourtyardRoofAudit.getCache(region.hostId());
-        Set<Long> allowedBelt = Set.of();
-        if (cached != null && cached.eaveReport() != null) {
-            if (!cached.eaveReport().protectedSkyCore().isEmpty()) {
-                hardSky.addAll(cached.eaveReport().protectedSkyCore());
-            }
-            LinkedHashSet<Long> belt = new LinkedHashSet<>();
-            belt.addAll(cached.eaveReport().allowedEaveBelt());
-            belt.addAll(cached.eaveReport().allowedInnerProbes());
-            allowedBelt = belt;
-        }
+        // Region geometry is host-local. The host audit aggregates plan-space
+        // bands and cannot supply omit cells for this particular roof binding.
         omit.addAll(hardSky);
         if (voids == null || voids.isEmpty()) return omit;
 
@@ -196,8 +186,7 @@ public final class RoofHostBinding {
                 long xz = RoofCoordinateContract.planKeyToHostLocalPack2(planKey, origin);
                 if (xz == Long.MIN_VALUE) continue;
                 if (!(region.cells().contains(xz) || region.innerHoles().contains(xz))) continue;
-                // Keep capability-allowed eave belt out of omit (CD03); hard sky always omits.
-                if (!hardSky.contains(xz) && allowedBelt.contains(xz)) continue;
+                // Explicit protection outranks any geometric eave allowance.
                 omit.add(xz);
             }
         }

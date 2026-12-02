@@ -1,5 +1,31 @@
 # Design decision inventory
 
+Phase 02.4.2.5-A: rectangular courtyard wings normalize their two-sided run by
+`floor((wing-1)/2)`; roof surface roles and stair directions use the sampled final
+height field (GEOMETRY). Authored roof type, rise, materials and provenance remain
+unchanged. No building/style keyword, enum, preset or technical design default was added.
+
+Roof generation, protection clipping and coverage exemptions now consume the same
+`RoofFoundationEmitSupport.BindResult` region and omit mask (HARD_CONSTRAINT).
+`RoofHostBinding` no longer imports plan-space host-global audit sets into host-local
+geometry; explicit OPEN_TO_SKY protection cannot be cancelled by eave allowances.
+Unknown explicit flat-roof regions return `E_ROOF_REGION_AMBIGUOUS`; an unbound
+roof no longer receives inferred openings from every host region. Band probes
+require matching region/elevation evidence or a unique local match within two blocks.
+
+Courtyard opening exemptions use a roof-specific key and exact attachment coordinates;
+ordinary host-scoped door/window authority remains separate (HARD_CONSTRAINT).
+Capability checks use the bound band and the individual roof's overhang, never another
+band's host-global denial. Explicit roof overhang aliases replace the inherited MASS
+alias group before merge (FORMAT_REPAIR preserving USER_EXPLICIT / AI_PLANNED).
+Production roof source records fill missing component writer IDs for evidence only;
+these IDs confer no additional occupancy or junction permissions.
+
+Stair-surface slope promotion now preserves design-locked roof height and pitch
+(HARD_CONSTRAINT; removed DESIGN_OVERRIDE for USER_EXPLICIT / AI_PLANNED).
+The existing promotion remains available for unlocked technical/compatibility values;
+it no longer raises a planned four-block roof to suit stair material.
+
 Compiler reentry without original request text no longer reruns keyword class merging on the plan echo (removed DESIGN_OVERRIDE). Explicit roof reconciliation and server seal verification remain active.
 
 The precise phrase 藏式白塔 provides a weak tower hint (NONBINDING_HINT). It cannot qualify a request for scaffolding or override a confident model declaration. Bare 塔 remains open-ended.

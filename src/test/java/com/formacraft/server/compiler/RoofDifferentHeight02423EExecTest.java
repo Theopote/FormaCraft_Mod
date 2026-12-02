@@ -167,6 +167,7 @@ class RoofDifferentHeight02423EExecTest {
         assertFalse(AssemblyCompileDiagnostics.hasGap(),
                 () -> "production different-eave must not gap: " + AssemblyCompileDiagnostics.get());
         assertFalse(patches.isEmpty(), "production patches must be non-empty");
+        CompositeRoofEvidence.write("FR03_different_eave", patches);
         assertTrue(
                 RoofCompositionAudit.lastRecords().stream().anyMatch(r ->
                         r != null && r.outcome() == RoofCompositionPlanner.Outcome.COMPOSED),

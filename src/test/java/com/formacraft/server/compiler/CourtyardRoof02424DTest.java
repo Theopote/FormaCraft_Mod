@@ -126,23 +126,11 @@ class CourtyardRoof02424DTest {
         innerAuthority.addAll(cached.eaveReport().allowedEaveBelt());
         int innerHits = 0;
         Set<Long> roofXz = new LinkedHashSet<>();
-        for (BlockPatch p : patches) {
-            if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
-            if (p.dy() < 4 || !isRoofBlock(p.targetBlock())) continue;
+        for (BlockPatch p : CompositeRoofFinalIntegrationTest.finalRoof(patches, "cd03r")) {
             long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
             roofXz.add(xz);
             assertFalse(sky.contains(xz), "inner eave must not seal sky core");
             if (innerAuthority.contains(xz)) innerHits++;
-        }
-        // Also count roof cells that sit on the geometric eave belt (yard ∖ sky).
-        if (innerHits == 0) {
-            for (long xz : roofXz) {
-                if (sky.contains(xz)) continue;
-                if (cached.domain().enclosedCourtyardCells().contains(xz)
-                        && !cached.domain().unionCoverable().contains(xz)) {
-                    innerHits++;
-                }
-            }
         }
         assertTrue(innerHits > 0,
                 () -> "production roof must occupy inner eave belt; probes="
@@ -172,7 +160,9 @@ class CourtyardRoof02424DTest {
                     MassBooleanComposition.unpackX(xz), 5,
                     MassBooleanComposition.unpackZ(xz), "minecraft:oak_slab"));
         }
-        var clipped = CourtyardEaveEmit.constrainExistingRoof(invading, report, domain);
+        // This synthetic probe is five blocks above a y=0 band; supply its
+        // binding rather than depending on an unbounded bySkyXz fallback.
+        var clipped = CourtyardEaveEmit.constrainExistingRoof(invading, report, domain, "", 0);
         for (BlockPatch p : clipped) {
             long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
             assertFalse(sky.contains(xz), "constrain must drop every OPEN_TO_SKY core cell");

@@ -163,23 +163,29 @@ public final class CourtyardRectangularRoofGeometry {
             int wz = inNorth ? north : (inSouth ? south : Math.min(north, south));
             wing = Math.min(wx, wz);
         }
-        return Math.max(0, wing - 1);
+        // Both the outer and inner eave are run=0. The ridge lies halfway
+        // across the wing, rather than one full wing away from either eave.
+        return Math.max(0, (wing - 1) / 2);
     }
 
     public static SurfaceRole surfaceRole(Spec spec, int x, int z) {
+        return surfaceRole(spec, x, z, (nx, nz) -> annularRun(spec, nx, nz));
+    }
+
+    /** Classify the actual sampled height field, including profile and voxel rounding. */
+    public static SurfaceRole surfaceRole(Spec spec, int x, int z,
+            java.util.function.IntBinaryOperator heightAt) {
         int run = annularRun(spec, x, z);
         if (run < 0) return SurfaceRole.EAVE;
         if (run == 0) return SurfaceRole.EAVE;
+        int height = heightAt.applyAsInt(x, z);
         int uphill = 0;
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (int[] d : dirs) {
-            int nr = annularRun(spec, x + d[0], z + d[1]);
-            if (nr > run) uphill++;
+            if (heightAt.applyAsInt(x + d[0], z + d[1]) > height) uphill++;
         }
         if (uphill >= 2) return SurfaceRole.HIP_CORNER;
-        int cap = Math.max(1, localRunCap(spec, x, z));
-        if (run >= cap && uphill == 0) return SurfaceRole.RIDGE;
-        if (uphill == 0 && run >= Math.max(1, spec.maxRun())) return SurfaceRole.RIDGE;
+        if (uphill == 0) return SurfaceRole.RIDGE;
         return SurfaceRole.SLOPE;
     }
 
@@ -188,16 +194,20 @@ public final class CourtyardRectangularRoofGeometry {
      * Empty when eave, local ridge, or hip junction (caller must use solid block).
      */
     public static String uphillFacing(Spec spec, int x, int z) {
+        return uphillFacing(spec, x, z, (nx, nz) -> annularRun(spec, nx, nz));
+    }
+
+    public static String uphillFacing(Spec spec, int x, int z,
+            java.util.function.IntBinaryOperator heightAt) {
         if (spec == null) return "";
-        SurfaceRole role = surfaceRole(spec, x, z);
+        SurfaceRole role = surfaceRole(spec, x, z, heightAt);
         if (role != SurfaceRole.SLOPE) return "";
-        int run = annularRun(spec, x, z);
+        int height = heightAt.applyAsInt(x, z);
         String found = "";
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         String[] names = {"east", "west", "south", "north"};
         for (int i = 0; i < 4; i++) {
-            int nr = annularRun(spec, x + dirs[i][0], z + dirs[i][1]);
-            if (nr > run) {
+            if (heightAt.applyAsInt(x + dirs[i][0], z + dirs[i][1]) > height) {
                 if (!found.isEmpty()) return "";
                 found = names[i];
             }
