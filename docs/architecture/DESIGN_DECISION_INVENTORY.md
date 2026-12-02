@@ -769,3 +769,8 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.2.4-C void policy | COVERED_ATRIUM stayed in openToSky | **Fixed:** explicit skyPolicy priority; COVERED removes OPEN_TO_SKY. GEOMETRY. CE05/CY08 |
 | Phase 02.4.2.4-C boundary topology | Cell DFS + neighbor “concave” | **Fixed:** directed unit edges, ordered rings, turn-based CONVEX/CONCAVE. GEOMETRY. CE06–CE08 |
 | Phase 02.4.2.4-C eave capability/emit | Empty foreign; 1-cell; incomplete→ALLOW | **Fixed:** foreign hosts, overhang, DENY_OUT_OF_PACK, incomplete evidence; `CourtyardEaveEmit`+simulate. HARD_CONSTRAINT. CE09–CE17 |
+| Phase 02.4.2.4-C.1 per-region CoverBand | Cross-Y yard/recess merged then `removeAll` | **Fixed:** band-local yard/recess/sky/covered; global XZ stats only. GEOMETRY. CG04 |
+| Phase 02.4.2.4-C.1 void policy order | OPEN→COVERED vs COVERED→OPEN order-dependent | **Fixed:** OPEN never cancelled by COVERED; conflict cells → `DENY_POLICY_CONFLICT`; Y-range filter. HARD_CONSTRAINT. CG05 |
+| Phase 02.4.2.4-C.1 auto-cap | Candidate adjacent to cover ⇒ wouldCap | **Fixed:** `O_remaining = O \ E`; overhang≥0; continuous probes. HARD_CONSTRAINT. CG01–CG03 |
+| Phase 02.4.2.4-C.1 corner vs space | Corner overwrote INNER/PROTECTED type | **Fixed:** `CornerKind` independent; eave rules use `adjacentSpace`. GEOMETRY. CG06/CG07 |
+| Phase 02.4.2.4-C.1 production eave | oak_slab/hostId/band0 second authority | **Fixed:** constrain/extend real roof PLACE; O(n) host cache; audit≠construction. GEOMETRY. CG12/CG13 |

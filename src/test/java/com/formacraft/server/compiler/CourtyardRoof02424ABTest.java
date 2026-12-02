@@ -157,7 +157,7 @@ class CourtyardRoof02424ABTest {
         Set<Long> plan3 = new LinkedHashSet<>();
         for (long xz : rect(3, 3, 4, 4)) {
             plan3.add(MassBooleanComposition.pack3(
-                    MassBooleanComposition.unpackX(xz), 4, MassBooleanComposition.unpackZ(xz)));
+                    MassBooleanComposition.unpackX(xz), 0, MassBooleanComposition.unpackZ(xz)));
         }
         var space = new ProtectedVoidIndex.Space(
                 "atrium1", "h", ProtectedVoidIndex.Kind.ATRIUM,

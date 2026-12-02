@@ -1,11 +1,14 @@
 package com.formacraft.common.generation.component.util;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Read-only courtyard domain / boundary audit (Phase 02.4.2.4-A/B Task D).
+ * Courtyard domain / boundary audit + per-compile analysis cache (Phase 02.4.2.4-C.1).
  * Does not authorize writes or expand JunctionGrantIndex.
+ * Audit enablement must not change construction results.
  */
 public final class CourtyardRoofAudit {
     private CourtyardRoofAudit() {}
@@ -58,11 +61,27 @@ public final class CourtyardRoofAudit {
         }
     }
 
+    /** Cached per-host analysis for one compile (O(n) reuse). */
+    public record CachedHost(
+            CourtyardRoofDomain.Analysis domain,
+            CourtyardRoofBoundary.Analysis boundary,
+            CourtyardEaveCapability.Report eaveReport
+    ) {}
+
     private static final ThreadLocal<List<Record>> LAST = ThreadLocal.withInitial(ArrayList::new);
     private static final ThreadLocal<Boolean> ENABLED = ThreadLocal.withInitial(() -> Boolean.TRUE);
+    private static final ThreadLocal<Map<String, CachedHost>> CACHE =
+            ThreadLocal.withInitial(LinkedHashMap::new);
+    private static final ThreadLocal<List<BlockPatchRef>> EXECUTED =
+            ThreadLocal.withInitial(ArrayList::new);
+
+    /** Lightweight accepted eave evidence (production EXECUTED only). */
+    public record BlockPatchRef(String writerId, int x, int y, int z, String blockState) {}
 
     public static void clear() {
         LAST.get().clear();
+        CACHE.get().clear();
+        EXECUTED.get().clear();
     }
 
     public static void setEnabled(boolean enabled) {
@@ -71,6 +90,28 @@ public final class CourtyardRoofAudit {
 
     public static boolean isEnabled() {
         return Boolean.TRUE.equals(ENABLED.get());
+    }
+
+    public static void putCache(String hostId, CachedHost cached) {
+        if (hostId == null || hostId.isBlank() || cached == null) return;
+        CACHE.get().put(hostId, cached);
+    }
+
+    public static CachedHost getCache(String hostId) {
+        if (hostId == null) return null;
+        return CACHE.get().get(hostId);
+    }
+
+    public static Map<String, CachedHost> allCache() {
+        return Map.copyOf(CACHE.get());
+    }
+
+    public static void recordExecuted(String writerId, int x, int y, int z, String blockState) {
+        EXECUTED.get().add(new BlockPatchRef(writerId, x, y, z, blockState));
+    }
+
+    public static List<BlockPatchRef> lastExecuted() {
+        return List.copyOf(EXECUTED.get());
     }
 
     public static void record(Record record) {
@@ -90,6 +131,9 @@ public final class CourtyardRoofAudit {
             CourtyardRoofBoundary.Analysis boundary,
             CourtyardEaveCapability.Report eaveReport
     ) {
+        if (domain != null) {
+            putCache(domain.hostId(), new CachedHost(domain, boundary, eaveReport));
+        }
         if (!isEnabled() || domain == null) return;
         int inner = 0;
         int outer = 0;
@@ -100,22 +144,23 @@ public final class CourtyardRoofAudit {
             segs = boundary.segments().size();
             for (var e : boundary.edges()) {
                 if (e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE) inner++;
-                else if (e.type() == CourtyardRoofBoundary.EdgeType.OUTER_EAVE
-                        || e.type() == CourtyardRoofBoundary.EdgeType.CONVEX_EDGE
-                        || e.type() == CourtyardRoofBoundary.EdgeType.CONCAVE_EDGE) {
-                    outer++;
+                else if (e.type() == CourtyardRoofBoundary.EdgeType.OUTER_EAVE) outer++;
+            }
+            if (boundary.directedEdges() != null) {
+                for (var e : boundary.directedEdges()) {
+                    if (e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE) {
+                        // prefer directed counts when edges() lagged
+                    }
                 }
             }
         }
         boolean denied = eaveReport != null && eaveReport.anyDenied();
         int findings = eaveReport == null ? 0 : eaveReport.findings().size();
-        int elev = domain.bands().isEmpty() ? 0 : domain.bands().get(0).elevationY();
-        // Evidence-only eave candidate build (C5) — does not commit patches here.
+        // Probe counts only — not oak_slab production substitutes.
         int eavePatches = 0;
         if (eaveReport != null) {
-            var cand = CourtyardEaveEmit.emit(
-                    domain.hostId(), eaveReport, elev, "minecraft:oak_slab", 1);
-            eavePatches = cand.patches().size();
+            eavePatches = eaveReport.allowedOuterProbes().size()
+                    + eaveReport.allowedInnerProbes().size();
         }
         int rings = boundary == null ? 0 : boundary.rings().size();
         record(new Record(
@@ -136,7 +181,7 @@ public final class CourtyardRoofAudit {
                 rings,
                 domain.detail() + "|" + (boundary == null ? "" : boundary.detail())
                         + (eaveReport == null ? "" : "|" + eaveReport.detail())
-                        + ";eaveCand=" + eavePatches
+                        + ";eaveProbes=" + eavePatches
                         + ";rings=" + rings));
     }
 

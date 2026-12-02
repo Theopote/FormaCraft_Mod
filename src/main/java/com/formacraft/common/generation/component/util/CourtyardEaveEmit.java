@@ -10,10 +10,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * First-batch inner/outer eave execution (Phase 02.4.2.4-C Task C5/C6).
+ * Courtyard eave candidate emit / roof constrain (Phase 02.4.2.4-C.1).
  * <p>
- * Emits overhang PLACE candidates only into capability-allowed probe cells.
- * Does not expand JunctionGrantIndex. Writer must be the owning roof component.
+ * Prefer constraining or extending patches already produced by the roof generator
+ * (real writer, material, BlockState, elevation). Standalone {@link #emit} remains
+ * for geometry probes / audit counts — not a second design authority.
  * Classification: GEOMETRY / HARD_CONSTRAINT.
  */
 public final class CourtyardEaveEmit {
@@ -33,9 +34,21 @@ public final class CourtyardEaveEmit {
         }
     }
 
+    public record ExecutionResult(
+            List<BlockPatch> accepted,
+            boolean rolledBack,
+            String detail
+    ) {
+        public ExecutionResult {
+            accepted = accepted == null ? List.of() : List.copyOf(accepted);
+            detail = detail == null ? "" : detail;
+        }
+    }
+
     /**
      * Build eave overhang patches at {@code eaveY} using {@code blockState}.
-     * Only cells in capability allowed outer/inner probe sets are emitted.
+     * Evidence / probe helper — production path should prefer
+     * {@link #constrainExistingRoof} / {@link #extendFromExistingRoof}.
      */
     public static Candidate emit(
             String writerId,
@@ -44,13 +57,13 @@ public final class CourtyardEaveEmit {
             String blockState,
             int thickness
     ) {
-        if (capability == null || capability.anyDenied()
+        if (capability == null) {
+            return new Candidate(writerId, List.of(), Set.of(), "null_capability");
+        }
+        if (capability.anyDenied()
                 && capability.allowedOuterProbes().isEmpty()
                 && capability.allowedInnerProbes().isEmpty()) {
             return new Candidate(writerId, List.of(), Set.of(), "denied_or_empty");
-        }
-        if (!MassBooleanComposition.inPackRange3(0, eaveY, 0) && eaveY != 0) {
-            // Y alone may still be in range — check per cell below.
         }
         String block = blockState == null || blockState.isBlank()
                 ? "minecraft:oak_slab" : blockState;
@@ -73,9 +86,104 @@ public final class CourtyardEaveEmit {
     }
 
     /**
-     * Simulate occupancy accept: every candidate PLACE must be absent or same writer.
-     * Returns accepted patches or empty on conflict (caller rolls back).
+     * Clip roof generator patches that invade remaining OPEN_TO_SKY core or sit outside
+     * the legal overhang belt when capability denied inner/outer probes there.
+     * Does not invent a second flat eave layer.
      */
+    public static List<BlockPatch> constrainExistingRoof(
+            List<BlockPatch> roofPatches,
+            CourtyardEaveCapability.Report capability,
+            CourtyardRoofDomain.Analysis domain
+    ) {
+        if (roofPatches == null || roofPatches.isEmpty()) return List.of();
+        if (domain == null) return List.copyOf(roofPatches);
+        Set<Long> protectedCore = remainingOpenCore(domain, capability);
+        Set<Long> legalBelt = new LinkedHashSet<>();
+        if (capability != null) {
+            legalBelt.addAll(capability.allowedOuterProbes());
+            legalBelt.addAll(capability.allowedInnerProbes());
+        }
+        Set<Long> cover = domain.unionCoverable();
+        ArrayList<BlockPatch> out = new ArrayList<>(roofPatches.size());
+        for (BlockPatch p : roofPatches) {
+            if (p == null || !BlockPatch.PLACE.equals(p.action())) {
+                if (p != null) out.add(p);
+                continue;
+            }
+            if (!MassBooleanComposition.inPackRange2(p.dx(), p.dz())) {
+                out.add(p);
+                continue;
+            }
+            long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
+            if (protectedCore.contains(xz)) {
+                continue; // never place into remaining OPEN_TO_SKY core
+            }
+            // Overhang cells (outside cover) must be in the legal belt when capability ran.
+            if (capability != null && !cover.contains(xz) && !legalBelt.isEmpty()
+                    && !legalBelt.contains(xz)) {
+                // Keep only if not a courtyard invasion; drop illegal overhang.
+                if (domain.enclosedCourtyardCells().contains(xz)
+                        || domain.openToSkyCells().contains(xz)) {
+                    continue;
+                }
+            }
+            out.add(p);
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Extend existing roof patches into capability-allowed probe cells, copying the nearest
+     * roof BlockState and Y from the solid edge — reuses roof design authority.
+     */
+    public static Candidate extendFromExistingRoof(
+            String roofWriterId,
+            List<BlockPatch> existingRoof,
+            CourtyardEaveCapability.Report capability
+    ) {
+        if (capability == null || existingRoof == null || existingRoof.isEmpty()) {
+            return new Candidate(roofWriterId, List.of(), Set.of(), "missing_roof_or_capability");
+        }
+        if (capability.anyDenied()
+                && capability.allowedOuterProbes().isEmpty()
+                && capability.allowedInnerProbes().isEmpty()) {
+            return new Candidate(roofWriterId, List.of(), Set.of(), "denied");
+        }
+        // Index existing PLACE by XZ → representative patch (max Y = eave line).
+        Map<Long, BlockPatch> byXz = new LinkedHashMap<>();
+        for (BlockPatch p : existingRoof) {
+            if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
+            if (!MassBooleanComposition.inPackRange2(p.dx(), p.dz())) continue;
+            long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
+            BlockPatch prev = byXz.get(xz);
+            if (prev == null || p.dy() > prev.dy()) {
+                byXz.put(xz, p);
+            }
+        }
+        if (byXz.isEmpty()) {
+            return new Candidate(roofWriterId, List.of(), Set.of(), "empty_roof_places");
+        }
+        LinkedHashSet<Long> probes = new LinkedHashSet<>();
+        probes.addAll(capability.allowedOuterProbes());
+        probes.addAll(capability.allowedInnerProbes());
+        List<BlockPatch> extra = new ArrayList<>();
+        for (long xz : probes) {
+            if (byXz.containsKey(xz)) continue; // already emitted by roof generator
+            BlockPatch donor = nearestRoof(byXz, xz);
+            if (donor == null) continue;
+            int x = MassBooleanComposition.unpackX(xz);
+            int z = MassBooleanComposition.unpackZ(xz);
+            if (!MassBooleanComposition.inPackRange3(x, donor.dy(), z)) continue;
+            extra.add(new BlockPatch(BlockPatch.PLACE, x, donor.dy(), z, donor.targetBlock()));
+        }
+        return new Candidate(roofWriterId, extra, probes,
+                "extended=" + extra.size() + ";probes=" + probes.size());
+    }
+
+    /**
+     * @deprecated Unit-test helper only. Production must use PatchOccupancyIndex batch simulation.
+     */
+    @Deprecated
     public static List<BlockPatch> simulateAccept(
             List<BlockPatch> candidates,
             Map<Long, String> occupiedByWriter,
@@ -89,16 +197,52 @@ public final class CourtyardEaveEmit {
         for (BlockPatch p : candidates) {
             if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
             if (!MassBooleanComposition.inPackRange3(p.dx(), p.dy(), p.dz())) {
-                return List.of(); // refuse out-of-pack
+                return List.of();
             }
             long key = MassBooleanComposition.pack3(p.dx(), p.dy(), p.dz());
             String owner = occ.get(key);
             if (owner != null && !owner.equalsIgnoreCase(writer)) {
-                return List.of(); // foreign collision → full refuse
+                return List.of();
             }
             occ.put(key, writer);
             accepted.add(p);
         }
         return List.copyOf(accepted);
+    }
+
+    static Set<Long> remainingOpenCore(
+            CourtyardRoofDomain.Analysis domain,
+            CourtyardEaveCapability.Report capability
+    ) {
+        LinkedHashSet<Long> sky = new LinkedHashSet<>();
+        if (domain == null) return sky;
+        if (domain.bands() != null) {
+            for (CourtyardRoofDomain.CoverBand b : domain.bands()) {
+                if (b != null) sky.addAll(b.openToSkyCells());
+            }
+        }
+        if (sky.isEmpty()) sky.addAll(domain.openToSkyCells());
+        if (capability != null) {
+            sky.removeAll(capability.allowedInnerProbes());
+            sky.removeAll(capability.allowedOuterProbes());
+        }
+        return sky;
+    }
+
+    private static BlockPatch nearestRoof(Map<Long, BlockPatch> byXz, long target) {
+        int tx = MassBooleanComposition.unpackX(target);
+        int tz = MassBooleanComposition.unpackZ(target);
+        BlockPatch best = null;
+        int bestDist = Integer.MAX_VALUE;
+        for (var e : byXz.entrySet()) {
+            int x = MassBooleanComposition.unpackX(e.getKey());
+            int z = MassBooleanComposition.unpackZ(e.getKey());
+            int d = Math.abs(x - tx) + Math.abs(z - tz);
+            if (d < bestDist) {
+                bestDist = d;
+                best = e.getValue();
+            }
+        }
+        return best;
     }
 }

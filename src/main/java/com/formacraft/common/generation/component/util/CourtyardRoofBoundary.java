@@ -24,10 +24,20 @@ public final class CourtyardRoofBoundary {
     public enum EdgeType {
         OUTER_EAVE,
         INNER_EAVE,
-        CONCAVE_EDGE,
-        CONVEX_EDGE,
+        /** @deprecated use {@link CornerKind}; retained for CE compat reads only */
+        @Deprecated CONCAVE_EDGE,
+        /** @deprecated use {@link CornerKind}; retained for CE compat reads only */
+        @Deprecated CONVEX_EDGE,
         SHARED_ROOF_EDGE,
         PROTECTED_OPENING_EDGE
+    }
+
+    /** Independent of {@link EdgeType} space classification (C.1 Task 4). */
+    public enum CornerKind {
+        NONE,
+        STRAIGHT,
+        CONVEX,
+        CONCAVE
     }
 
     public enum AdjacentSpace {
@@ -43,6 +53,7 @@ public final class CourtyardRoofBoundary {
     /**
      * Directed unit edge along the solid/empty interface.
      * Walk direction keeps solid on the left; {@code normal*} points into empty space.
+     * {@code type} is space semantics; {@code corner} is turn geometry — never merged.
      */
     public record DirectedEdge(
             String regionId,
@@ -58,6 +69,7 @@ public final class CourtyardRoofBoundary {
             long adjacentCell,
             AdjacentSpace adjacentSpace,
             EdgeType type,
+            CornerKind corner,
             int ringId,
             int segmentId,
             boolean complete
@@ -67,6 +79,20 @@ public final class CourtyardRoofBoundary {
             hostId = hostId == null ? "" : hostId;
             type = type == null ? EdgeType.OUTER_EAVE : type;
             adjacentSpace = adjacentSpace == null ? AdjacentSpace.UNKNOWN : adjacentSpace;
+            corner = corner == null ? CornerKind.NONE : corner;
+        }
+
+        /** Compat without corner kind. */
+        public DirectedEdge(
+                String regionId, String hostId, int elevationY,
+                int startX, int startZ, int endX, int endZ,
+                int normalDx, int normalDz, long solidCell, long adjacentCell,
+                AdjacentSpace adjacentSpace, EdgeType type,
+                int ringId, int segmentId, boolean complete
+        ) {
+            this(regionId, hostId, elevationY, startX, startZ, endX, endZ,
+                    normalDx, normalDz, solidCell, adjacentCell, adjacentSpace, type,
+                    CornerKind.NONE, ringId, segmentId, complete);
         }
     }
 
@@ -156,19 +182,27 @@ public final class CourtyardRoofBoundary {
             List<EdgeCell> cells = new ArrayList<>();
             List<List<Long>> segs = new ArrayList<>();
             int ringBase = 0;
+            int segBase = 0;
             for (CourtyardRoofDomain.CoverBand band : domain.bands()) {
                 if (band == null || band.coverableCells().isEmpty()) continue;
+                // C.1: per-band void evidence — empty means empty for this elevation.
+                Set<Long> yard = band.courtyardCells();
+                Set<Long> recess = band.recessCells();
+                Set<Long> sky = band.openToSkyCells();
+                Set<Long> covered = band.coveredCells().isEmpty()
+                        ? coveredCellsForBand(domain, band) : band.coveredCells();
                 Analysis part = extractDirected(
                         domain.hostId(),
                         band.regionId(),
                         band.elevationY(),
                         band.coverableCells(),
-                        domain.enclosedCourtyardCells(),
-                        domain.exteriorRecessCells(),
-                        domain.openToSkyCells(),
-                        coveredCells(domain),
+                        yard,
+                        recess,
+                        sky,
+                        covered,
                         Set.of(),
-                        ringBase);
+                        ringBase,
+                        segBase);
                 if (part.completeness() == CourtyardRoofDomain.Completeness.BUDGET_EXCEEDED) {
                     return part;
                 }
@@ -177,6 +211,7 @@ public final class CourtyardRoofBoundary {
                 cells.addAll(part.edges());
                 segs.addAll(part.segments());
                 ringBase += part.rings().size();
+                segBase += part.segments().size();
             }
             return summarize(domain.hostId(), cells, segs, all, allRings);
         }
@@ -198,7 +233,7 @@ public final class CourtyardRoofBoundary {
             Set<Long> sharedRoofEdge
     ) {
         return extractDirected(hostId, "", 0, coverable, courtyard, exteriorRecess,
-                openToSky, Set.of(), sharedRoofEdge, 0);
+                openToSky, Set.of(), sharedRoofEdge, 0, 0);
     }
 
     static Analysis extractDirected(
@@ -212,6 +247,23 @@ public final class CourtyardRoofBoundary {
             Set<Long> coveredVoid,
             Set<Long> sharedRoofEdge,
             int ringIdBase
+    ) {
+        return extractDirected(hostId, regionId, elevationY, coverable, courtyard,
+                exteriorRecess, openToSky, coveredVoid, sharedRoofEdge, ringIdBase, 0);
+    }
+
+    static Analysis extractDirected(
+            String hostId,
+            String regionId,
+            int elevationY,
+            Set<Long> coverable,
+            Set<Long> courtyard,
+            Set<Long> exteriorRecess,
+            Set<Long> openToSky,
+            Set<Long> coveredVoid,
+            Set<Long> sharedRoofEdge,
+            int ringIdBase,
+            int segmentIdBase
     ) {
         Set<Long> cover = coverable == null ? Set.of() : coverable;
         if (cover.isEmpty()) {
@@ -282,8 +334,17 @@ public final class CourtyardRoofBoundary {
         }
 
         // Trace rings by following next edge with solid-on-left.
+        // Stable seed order by geometric start vertex (not HashSet iteration).
         List<List<DirectedEdge>> rings = new ArrayList<>();
-        HashSet<VKey> unused = new HashSet<>(byKey.keySet());
+        LinkedHashSet<VKey> unused = new LinkedHashSet<>();
+        byKey.keySet().stream()
+                .sorted((a, b) -> {
+                    if (a.sx != b.sx) return Integer.compare(a.sx, b.sx);
+                    if (a.sz != b.sz) return Integer.compare(a.sz, b.sz);
+                    if (a.ex != b.ex) return Integer.compare(a.ex, b.ex);
+                    return Integer.compare(a.ez, b.ez);
+                })
+                .forEach(unused::add);
         int ringId = ringIdBase;
         while (!unused.isEmpty()) {
             VKey seedKey = unused.iterator().next();
@@ -314,10 +375,11 @@ public final class CourtyardRoofBoundary {
         }
 
         // Segment ids: consecutive equal-type collinear runs within each ring.
+        // Space type is preserved; corner kind is recorded separately (C.1 Task 4).
         List<DirectedEdge> labeled = new ArrayList<>();
         List<List<Long>> cellSegments = new ArrayList<>();
         List<EdgeCell> edgeCells = new ArrayList<>();
-        int segCounter = 0;
+        int segCounter = segmentIdBase;
         for (List<DirectedEdge> ring : rings) {
             int i = 0;
             while (i < ring.size()) {
@@ -331,17 +393,14 @@ public final class CourtyardRoofBoundary {
                 for (int k = i; k < j; k++) {
                     DirectedEdge e = ring.get(k);
                     DirectedEdge withSeg = withIds(e, e.ringId(), segId);
-                    // Corner classification from turn at vertex between prev and this.
                     DirectedEdge prev = ring.get((k - 1 + ring.size()) % ring.size());
-                    EdgeType cornerType = cornerType(prev, withSeg);
-                    DirectedEdge finalE = cornerType == withSeg.type()
-                            ? withSeg
-                            : new DirectedEdge(
+                    CornerKind corner = cornerKind(prev, withSeg);
+                    DirectedEdge finalE = new DirectedEdge(
                             withSeg.regionId(), withSeg.hostId(), withSeg.elevationY(),
                             withSeg.startX(), withSeg.startZ(), withSeg.endX(), withSeg.endZ(),
                             withSeg.normalDx(), withSeg.normalDz(),
                             withSeg.solidCell(), withSeg.adjacentCell(),
-                            withSeg.adjacentSpace(), cornerType,
+                            withSeg.adjacentSpace(), withSeg.type(), corner,
                             withSeg.ringId(), withSeg.segmentId(), withSeg.complete());
                     labeled.add(finalE);
                     segCells.add(finalE.solidCell());
@@ -355,7 +414,23 @@ public final class CourtyardRoofBoundary {
             }
         }
 
-        return summarize(hostId, edgeCells, cellSegments, labeled, rings);
+        // Rebuild rings from labeled edges so ring/segment/directedEdges stay consistent.
+        Map<VKey, DirectedEdge> labeledByKey = new HashMap<>();
+        for (DirectedEdge e : labeled) {
+            labeledByKey.put(new VKey(e.startX(), e.startZ(), e.endX(), e.endZ()), e);
+        }
+        List<List<DirectedEdge>> labeledRings = new ArrayList<>();
+        for (List<DirectedEdge> ring : rings) {
+            ArrayList<DirectedEdge> lr = new ArrayList<>(ring.size());
+            for (DirectedEdge e : ring) {
+                DirectedEdge le = labeledByKey.get(
+                        new VKey(e.startX(), e.startZ(), e.endX(), e.endZ()));
+                lr.add(le != null ? le : e);
+            }
+            labeledRings.add(List.copyOf(lr));
+        }
+
+        return summarize(hostId, edgeCells, cellSegments, labeled, labeledRings);
     }
 
     private static Analysis summarize(
@@ -366,10 +441,7 @@ public final class CourtyardRoofBoundary {
             List<List<DirectedEdge>> rings
     ) {
         long inner = labeled.stream().filter(e -> e.type() == EdgeType.INNER_EAVE).count();
-        long outer = labeled.stream().filter(e ->
-                e.type() == EdgeType.OUTER_EAVE
-                        || e.type() == EdgeType.CONVEX_EDGE
-                        || e.type() == EdgeType.CONCAVE_EDGE).count();
+        long outer = labeled.stream().filter(e -> e.type() == EdgeType.OUTER_EAVE).count();
         return new Analysis(
                 hostId,
                 edgeCells,
@@ -395,6 +467,30 @@ public final class CourtyardRoofBoundary {
             }
         }
         return out;
+    }
+
+    private static Set<Long> coveredCellsForBand(
+            CourtyardRoofDomain.Analysis domain, CourtyardRoofDomain.CoverBand band
+    ) {
+        if (band != null && !band.coveredCells().isEmpty()) return band.coveredCells();
+        // Restrict global covered voids to cells adjacent/related to this band cover.
+        LinkedHashSet<Long> out = new LinkedHashSet<>();
+        Set<Long> cover = band == null ? Set.of() : band.coverableCells();
+        for (long k : coveredCells(domain)) {
+            int x = MassBooleanComposition.unpackX(k);
+            int z = MassBooleanComposition.unpackZ(k);
+            if (cover.contains(k) || adjacentCover(cover, x, z)) out.add(k);
+        }
+        return out;
+    }
+
+    private static boolean adjacentCover(Set<Long> cover, int x, int z) {
+        for (int[] d : DIRS) {
+            int nx = x + d[0], nz = z + d[1];
+            if (!MassBooleanComposition.inPackRange2(nx, nz)) continue;
+            if (cover.contains(MassBooleanComposition.pack2(nx, nz))) return true;
+        }
+        return false;
     }
 
     private static AdjacentSpace classifyAdjacent(
@@ -460,7 +556,7 @@ public final class CourtyardRoofBoundary {
                 e.regionId(), e.hostId(), e.elevationY(),
                 e.startX(), e.startZ(), e.endX(), e.endZ(),
                 e.normalDx(), e.normalDz(), e.solidCell(), e.adjacentCell(),
-                e.adjacentSpace(), e.type(), ringId, segId, e.complete());
+                e.adjacentSpace(), e.type(), e.corner(), ringId, segId, e.complete());
     }
 
     private static boolean collinearSameType(DirectedEdge a, DirectedEdge b) {
@@ -473,27 +569,23 @@ public final class CourtyardRoofBoundary {
     }
 
     /**
-     * Turn at vertex between prev→cur. Positive cross = left (convex outer / concave inner
-     * depending on ring); we label CONVEX/CONCAVE only at actual turns, never on straight runs.
+     * Turn geometry only — never mutates space {@link EdgeType}.
      */
-    static EdgeType cornerType(DirectedEdge prev, DirectedEdge cur) {
+    static CornerKind cornerKind(DirectedEdge prev, DirectedEdge cur) {
         int pdx = prev.endX() - prev.startX();
         int pdz = prev.endZ() - prev.startZ();
         int cdx = cur.endX() - cur.startX();
         int cdz = cur.endZ() - cur.startZ();
         int cross = pdx * cdz - pdz * cdx;
-        if (cross == 0) {
-            // Straight — keep space-derived type (OUTER/INNER), never CONCAVE.
-            return cur.type() == EdgeType.CONCAVE_EDGE || cur.type() == EdgeType.CONVEX_EDGE
-                    ? (cur.adjacentSpace() == AdjacentSpace.COURTYARD
-                    || cur.adjacentSpace() == AdjacentSpace.OPEN_TO_SKY
-                    ? EdgeType.INNER_EAVE : EdgeType.OUTER_EAVE)
-                    : cur.type();
-        }
-        // With solid-on-left walking: left turn (cross>0) is convex corner of the solid;
-        // right turn (cross<0) is concave notch of the solid.
-        if (cross > 0) return EdgeType.CONVEX_EDGE;
-        return EdgeType.CONCAVE_EDGE;
+        if (cross == 0) return CornerKind.STRAIGHT;
+        if (cross > 0) return CornerKind.CONVEX;
+        return CornerKind.CONCAVE;
+    }
+
+    /** @deprecated use {@link #cornerKind}; returns space type unchanged (never CONVEX/CONCAVE). */
+    @Deprecated
+    static EdgeType cornerType(DirectedEdge prev, DirectedEdge cur) {
+        return cur.type();
     }
 
     /** @deprecated neighbor heuristic — kept for CE06 negative regression of old behavior. */

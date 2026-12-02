@@ -107,9 +107,10 @@ class CourtyardRoof02424CTest {
     void ce05_coveredAtriumNotOpenToSky() {
         Set<Long> ring = rectRing(0, 0, 10, 10, 3, 3, 6, 6);
         Set<Long> plan3 = new LinkedHashSet<>();
+        // Mask bands use elevationY=0 — space Y must intersect the band.
         for (long xz : rect(3, 3, 4, 4)) {
             plan3.add(MassBooleanComposition.pack3(
-                    MassBooleanComposition.unpackX(xz), 4, MassBooleanComposition.unpackZ(xz)));
+                    MassBooleanComposition.unpackX(xz), 0, MassBooleanComposition.unpackZ(xz)));
         }
         var space = new ProtectedVoidIndex.Space(
                 "atrium", "h", ProtectedVoidIndex.Kind.ATRIUM,
@@ -182,14 +183,15 @@ class CourtyardRoof02424CTest {
     @Test
     void ce10_innerEaveDeniesForeignHost() {
         Set<Long> ring = rectRing(0, 0, 8, 8, 2, 2, 5, 5);
-        // Foreign cell inside yard.
-        Set<Long> foreign = Set.of(MassBooleanComposition.pack2(3, 3));
+        // Foreign on first overhang step into yard (ring hole starts at x=2).
+        Set<Long> foreign = Set.of(MassBooleanComposition.pack2(2, 3));
         var domain = CourtyardRoofDomain.analyzeMask("i", ring, ProtectedVoidIndex.Snapshot.empty());
-        // Clear openToSky so inner probe can attempt yard cell before foreign check —
-        // capability still denies foreign on inner path.
         var b = CourtyardRoofBoundary.extract(domain);
         var report = CourtyardEaveCapability.evaluate(domain, b, foreign, 1);
         assertTrue(report.anyDenied(), () -> "inner foreign path must deny: " + report);
+        assertTrue(report.findings().stream().anyMatch(f ->
+                        f.verdict() == CourtyardEaveCapability.Verdict.DENY_FOREIGN_HOST),
+                () -> "must cite DENY_FOREIGN_HOST: " + report);
     }
 
     @Test
@@ -199,6 +201,10 @@ class CourtyardRoof02424CTest {
         var b = CourtyardRoofBoundary.extract(domain);
         var report = CourtyardEaveCapability.evaluate(domain, b, Set.of(), 2);
         assertTrue(report.anyDenied(), () -> "overhang=2 on narrow yard must deny: " + report);
+        assertTrue(report.findings().stream().anyMatch(f ->
+                        f.verdict() == CourtyardEaveCapability.Verdict.DENY_AUTO_CAP),
+                () -> "must cite DENY_AUTO_CAP: " + report);
+        assertTrue(report.allowedInnerProbes().isEmpty(), "auto-cap must clear inner allows");
     }
 
     @Test
@@ -209,14 +215,16 @@ class CourtyardRoof02424CTest {
         var report = CourtyardEaveCapability.evaluate(domain, b, Set.of(), 1);
         Set<Long> sky = domain.openToSkyCells();
         assertFalse(sky.isEmpty());
-        for (long p : report.allowedInnerProbes()) {
-            assertFalse(sky.contains(p), "allowed inner probe must not sit in OPEN_TO_SKY");
-        }
+        // C.1: rim probes may enter original OPEN_TO_SKY; remaining core must survive.
+        LinkedHashSet<Long> remaining = new LinkedHashSet<>(sky);
+        remaining.removeAll(report.allowedInnerProbes());
+        assertFalse(remaining.isEmpty(), "remaining OPEN_TO_SKY core must stay open");
         var cand = CourtyardEaveEmit.emit("roof", report, 5, "minecraft:oak_slab", 1);
+        LinkedHashSet<Long> after = new LinkedHashSet<>(sky);
         for (BlockPatch p : cand.patches()) {
-            long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
-            assertFalse(sky.contains(xz), "emitted eave must not cover OPEN_TO_SKY");
+            after.remove(MassBooleanComposition.pack2(p.dx(), p.dz()));
         }
+        assertFalse(after.isEmpty(), "emit must preserve OPEN_TO_SKY core");
     }
 
     @Test
@@ -226,9 +234,16 @@ class CourtyardRoof02424CTest {
                 CourtyardRoofDomain.analyzeMask("c", ring, ProtectedVoidIndex.Snapshot.empty()));
         assertFalse(b.directedEdges().isEmpty());
         assertTrue(b.directedEdges().stream().anyMatch(e ->
-                e.type() == CourtyardRoofBoundary.EdgeType.CONVEX_EDGE
+                e.corner() == CourtyardRoofBoundary.CornerKind.CONVEX
                         || e.type() == CourtyardRoofBoundary.EdgeType.OUTER_EAVE
                         || e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE));
+        // Inner corners keep INNER_EAVE space type (not overwritten by CONCAVE_EDGE).
+        assertTrue(b.directedEdges().stream()
+                .filter(e -> e.corner() == CourtyardRoofBoundary.CornerKind.CONCAVE
+                        || e.corner() == CourtyardRoofBoundary.CornerKind.CONVEX)
+                .filter(e -> e.adjacentSpace() == CourtyardRoofBoundary.AdjacentSpace.COURTYARD
+                        || e.adjacentSpace() == CourtyardRoofBoundary.AdjacentSpace.OPEN_TO_SKY)
+                .allMatch(e -> e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE));
     }
 
     @Test

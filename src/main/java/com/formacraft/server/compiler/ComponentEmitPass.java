@@ -434,6 +434,8 @@ final class ComponentEmitPass {
                     if (ComponentPlanTypes.isRoofType(normalizedType)) {
                         trimCollidingRoofOverhang(c, components, slotMap, flightOffset, patchOccupancy, shiftedPatches,
                                 flatRoofs);
+                        // C.1: constrain / extend using cached courtyard eave capability (real roof writer).
+                        applyCourtyardEaveGate(c, shiftedPatches);
                         // Post-trim quality: coverage / attach after actual eave edits (02.4.2.2-A Task G).
                         Set<Long> expectedPlan = roofExpectedPack2 == null ? null
                                 : com.formacraft.common.generation.component.util.RoofCoordinateContract
@@ -2474,6 +2476,36 @@ final class ComponentEmitPass {
                 .map(c -> ComponentPlanCompiler.inSlotFrame(c, roof.slotId(), slotMap))
                 .map(c -> new RoofOccluder(ComponentFootprintUtil.bounds(c),
                         com.formacraft.common.generation.component.util.ResolvedBuildingGeometry.resolve(c).footprint())).toList();
+    }
+
+    /**
+     * C.1 Production eave gate: reuse roof generator patches; constrain OPEN_TO_SKY core;
+     * extend only into capability-allowed probes with the roof's own BlockState/writer.
+     */
+    private static void applyCourtyardEaveGate(Component roof, List<BlockPatch> shiftedPatches) {
+        if (roof == null || shiftedPatches == null) return;
+        String host = com.formacraft.common.generation.component.util.RoofHostBinding.hostIdOf(roof);
+        if (host.isEmpty()) {
+            host = ComponentPlanTypes.getParamString(roof.params(), "host_id", "hostId");
+        }
+        var cached = com.formacraft.common.generation.component.util.CourtyardRoofAudit.getCache(host);
+        if (cached == null || cached.domain() == null || cached.eaveReport() == null) return;
+        String writerId = ComponentPlanTypes.paramIdentity(roof);
+        var constrained = com.formacraft.common.generation.component.util.CourtyardEaveEmit
+                .constrainExistingRoof(shiftedPatches, cached.eaveReport(), cached.domain());
+        shiftedPatches.clear();
+        shiftedPatches.addAll(constrained);
+        var extended = com.formacraft.common.generation.component.util.CourtyardEaveEmit
+                .extendFromExistingRoof(writerId, shiftedPatches, cached.eaveReport());
+        if (!extended.patches().isEmpty()) {
+            shiftedPatches.addAll(extended.patches());
+            for (BlockPatch p : extended.patches()) {
+                if (p != null && BlockPatch.PLACE.equals(p.action())) {
+                    com.formacraft.common.generation.component.util.CourtyardRoofAudit.recordExecuted(
+                            writerId, p.dx(), p.dy(), p.dz(), p.targetBlock());
+                }
+            }
+        }
     }
 
     private static void trimCollidingRoofOverhang(Component roof, List<Component> components, Map<String, Slot> slotMap, BlockPos offset,
