@@ -2503,6 +2503,7 @@ final class ComponentEmitPass {
         if (cached == null || cached.domain() == null) return;
         String regionId = ComponentPlanTypes.getParamString(roof.params(),
                 "roof_region_id", "region_id", "regionId");
+        if (regionId == null) regionId = "";
         int elev = Integer.MIN_VALUE;
         Object ey = roof.params() == null ? null : roof.params().get("eave_y");
         if (ey instanceof Number n) elev = n.intValue();
