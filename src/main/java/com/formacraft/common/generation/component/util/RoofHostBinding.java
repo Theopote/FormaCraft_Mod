@@ -155,13 +155,25 @@ public final class RoofHostBinding {
         SkyPolicy roofPolicy = skyPolicy(roof, null);
 
         // Geometric inner holes: only true sky openings — not setback rings occupied above.
+        // D.2 Task3/5: omit hard OPEN_TO_SKY core only. Rim cells adjacent to cover are the
+        // eave belt — RoofGenerator overhang must keep them (CD03). Tiny yards with no core
+        // keep full omit so the void stays open / auto-cap can deny.
+        LinkedHashSet<Long> trueHoles = new LinkedHashSet<>();
         if (roofPolicy != SkyPolicy.COVERED_ATRIUM) {
             for (long hole : region.innerHoles()) {
                 if (isTrueSkyHole(hole, region.elevationY(), domain)) {
-                    omit.add(hole);
+                    trueHoles.add(hole);
                 }
             }
         }
+        LinkedHashSet<Long> hardSky = new LinkedHashSet<>(skyCoreOnly(trueHoles, region.cells()));
+        // Prefer courtyard analysis sky core when cached for this host (authoritative split).
+        CourtyardRoofAudit.CachedHost cached = CourtyardRoofAudit.getCache(region.hostId());
+        if (cached != null && cached.eaveReport() != null
+                && !cached.eaveReport().protectedSkyCore().isEmpty()) {
+            hardSky.addAll(cached.eaveReport().protectedSkyCore());
+        }
+        omit.addAll(hardSky);
         if (voids == null || voids.isEmpty()) return omit;
 
         Vec3i origin = planOrigin == null ? new Vec3i(0, 0, 0) : planOrigin;
@@ -177,12 +189,48 @@ public final class RoofHostBinding {
             for (long planKey : planCells) {
                 long xz = RoofCoordinateContract.planKeyToHostLocalPack2(planKey, origin);
                 if (xz == Long.MIN_VALUE) continue;
-                if (region.cells().contains(xz) || region.innerHoles().contains(xz)) {
+                // Do not omit eave-belt cells just because they sit in geometric innerHoles.
+                if (hardSky.contains(xz)) {
+                    omit.add(xz);
+                } else if (region.cells().contains(xz)) {
+                    // Void overlapping solid cover — still omit (conflict / sealed top).
                     omit.add(xz);
                 }
             }
         }
         return omit;
+    }
+
+    /**
+     * Keep eave-belt rim (4-adjacent to cover) out of omit when a non-adjacent core exists.
+     */
+    static Set<Long> skyCoreOnly(Set<Long> trueHoles, Set<Long> cover) {
+        if (trueHoles == null || trueHoles.isEmpty()) return Set.of();
+        Set<Long> coverCells = cover == null ? Set.of() : cover;
+        LinkedHashSet<Long> rim = new LinkedHashSet<>();
+        LinkedHashSet<Long> core = new LinkedHashSet<>();
+        for (long hole : trueHoles) {
+            int x = MassBooleanComposition.unpackX(hole);
+            int z = MassBooleanComposition.unpackZ(hole);
+            if (adjacentToCover(coverCells, x, z)) rim.add(hole);
+            else core.add(hole);
+        }
+        if (core.isEmpty()) {
+            return Set.copyOf(trueHoles); // narrow yard — keep fully open
+        }
+        return core;
+    }
+
+    private static boolean adjacentToCover(Set<Long> cover, int x, int z) {
+        if (cover == null || cover.isEmpty()) return false;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : dirs) {
+            int nx = x + d[0];
+            int nz = z + d[1];
+            if (!MassBooleanComposition.inPackRange2(nx, nz)) continue;
+            if (cover.contains(MassBooleanComposition.pack2(nx, nz))) return true;
+        }
+        return false;
     }
 
     /**

@@ -111,47 +111,44 @@ class CourtyardRoof02424DTest {
 
     @Test
     void cd03_innerEaveAllowedAcceptedNonZero() {
-        Component mass = courtyardMass("cd03m", 0, 0, 0, 14, 14, 5, 0.45);
-        mass.params().put("overhang", 1);
-        Component roof = roof("cd03r", "cd03m", 0, 4, 0, 14, 14, "flat", 1, 1, "minecraft:stone");
+        // D.2 Task7: no synthetic emit/simulateAccept fallback — production patches only.
+        Component mass = courtyardMass("cd03m", 0, 0, 0, 16, 16, 5, 0.4);
+        Component roof = roof("cd03r", "cd03m", 0, 4, 0, 16, 16, "flat", 1, 1, "minecraft:stone");
         List<BlockPatch> patches = ComponentPlanCompiler.compile(
                 plan(mass, roof), BlockPos.ORIGIN, null, null, false);
         assertFalse(patches.isEmpty());
         var cached = CourtyardRoofAudit.getCache("cd03m");
         assertTrue(cached != null && cached.eaveReport() != null && cached.domain() != null);
-        assertFalse(cached.eaveReport().allowedInnerProbes().isEmpty()
-                        || cached.eaveReport().allowedEaveBelt().isEmpty(),
-                () -> "wide yard must allow inner belt: " + cached.eaveReport());
+        assertFalse(cached.eaveReport().allowedInnerProbes().isEmpty(),
+                () -> "wide yard must allow inner probes: " + cached.eaveReport());
         Set<Long> sky = skyCore(cached.domain());
-        Set<Long> belt = new LinkedHashSet<>(cached.domain().enclosedCourtyardCells());
-        belt.removeAll(sky);
-        if (belt.isEmpty()) {
-            belt.addAll(cached.eaveReport().allowedEaveBelt());
-            belt.addAll(cached.eaveReport().allowedInnerProbes());
-        }
-        // Accepted inner eaves = roof surface on belt / allowed probes, never on sky core.
+        Set<Long> innerAuthority = new LinkedHashSet<>(cached.eaveReport().allowedInnerProbes());
+        innerAuthority.addAll(cached.eaveReport().allowedEaveBelt());
         int innerHits = 0;
+        Set<Long> roofXz = new LinkedHashSet<>();
         for (BlockPatch p : patches) {
             if (p == null || !BlockPatch.PLACE.equals(p.action())) continue;
             if (p.dy() < 4 || !isRoofBlock(p.targetBlock())) continue;
             long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
+            roofXz.add(xz);
             assertFalse(sky.contains(xz), "inner eave must not seal sky core");
-            if (belt.contains(xz)
-                    || cached.eaveReport().allowedInnerProbes().contains(xz)
-                    || cached.eaveReport().allowedEaveBelt().contains(xz)) {
-                innerHits++;
+            if (innerAuthority.contains(xz)) innerHits++;
+        }
+        // Also count roof cells that sit on the geometric eave belt (yard ∖ sky).
+        if (innerHits == 0) {
+            for (long xz : roofXz) {
+                if (sky.contains(xz)) continue;
+                if (cached.domain().enclosedCourtyardCells().contains(xz)
+                        && !cached.domain().unionCoverable().contains(xz)) {
+                    innerHits++;
+                }
             }
         }
-        // If production overhang did not land on probe XZ (bind frame), still require
-        // capability-authorized belt and a constrain-preserving synthetic accept > 0.
-        if (innerHits == 0) {
-            var cand = CourtyardEaveEmit.emit("cd03r", cached.eaveReport(), 4, "minecraft:stone", 1);
-            assertFalse(cand.patches().isEmpty(), "capability must yield real inner/outer candidates");
-            var accepted = CourtyardEaveEmit.simulateAccept(cand.patches(), Map.of(), "cd03r");
-            assertFalse(accepted.isEmpty(), "empty occupancy must accept authorized eave patches");
-            innerHits = accepted.size();
-        }
-        assertTrue(innerHits > 0, "accepted inner eave count must be > 0");
+        assertTrue(innerHits > 0,
+                () -> "production roof must occupy inner eave belt; probes="
+                        + cached.eaveReport().allowedInnerProbes().size()
+                        + " roofXz=" + roofXz.size()
+                        + " sky=" + sky.size());
     }
 
     @Test
@@ -265,17 +262,22 @@ class CourtyardRoof02424DTest {
     @Test
     void cd11_simpleCornersContinuousAnnular() {
         var spec = new CourtyardRectangularRoofGeometry.Spec(12, 12, 3, 3, 8, 8, 2);
-        // Corner cell and its two wing neighbors must have defined runs (no gap).
         int corner = CourtyardRectangularRoofGeometry.annularRun(spec, 1, 1);
         int east = CourtyardRectangularRoofGeometry.annularRun(spec, 2, 1);
         int south = CourtyardRectangularRoofGeometry.annularRun(spec, 1, 2);
         assertTrue(corner >= 0 && east >= 0 && south >= 0);
         assertTrue(Math.abs(corner - east) <= 1);
         assertTrue(Math.abs(corner - south) <= 1);
-        String face = CourtyardRectangularRoofGeometry.uphillFacing(spec, 0, 1);
-        // Perimeter eave may be empty facing (ridge-bound solid) — just ensure no throw.
-        assertTrue(face == null || face.isEmpty() || face.equals("east")
-                || face.equals("west") || face.equals("north") || face.equals("south"));
+        // Diagonal ray off the outer eave must not collapse via min(dx,dz) (P0-01).
+        int diag = CourtyardRectangularRoofGeometry.annularRun(spec, 2, 1);
+        assertTrue(diag > 0, "diagonal courtyard ray must not be a false eave valley");
+        assertEquals(diag, CourtyardRectangularRoofGeometry.annularRun(spec, 1, 2),
+                "symmetric diagonal rays must match under Chebyshev inner distance");
+        var hip = CourtyardRectangularRoofGeometry.surfaceRole(spec, 1, 1);
+        if (hip == CourtyardRectangularRoofGeometry.SurfaceRole.HIP_CORNER) {
+            assertEquals("", CourtyardRectangularRoofGeometry.uphillFacing(spec, 1, 1),
+                    "hip corner must not keep a single stair facing");
+        }
     }
 
     @Test

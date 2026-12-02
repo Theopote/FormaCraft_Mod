@@ -2513,24 +2513,42 @@ final class ComponentEmitPass {
         shiftedPatches.clear();
         shiftedPatches.addAll(constrained);
 
-        // Authorize OPEN_TO_SKY cores (band sky ∖ cover) at the flat-roof attach plane.
+        // D.2 Task5: opening authority = protection-domain sky core.
+        // Prefer regionId / explicit eave_y matches. Do NOT compare band.elevationY to
+        // attachY when frames differ (plan vs slot) — that falsely skipped every band.
+        // Always register at this roof's attach plane (FlatRoofCoverageValidator core Y).
         int attachY = roof.relativePosition() == null ? 0 : roof.relativePosition().y();
         if (flightOffset != null) attachY += flightOffset.getY();
         LinkedHashSet<BlockPos> skyAuthority = new LinkedHashSet<>();
         var domain = cached.domain();
         if (domain.bands() != null) {
+            boolean anyRegionMatch = false;
+            if (!regionId.isEmpty()) {
+                for (var band : domain.bands()) {
+                    if (band != null && regionId.equals(band.regionId())) {
+                        anyRegionMatch = true;
+                        break;
+                    }
+                }
+            }
             for (var band : domain.bands()) {
                 if (band == null) continue;
-                for (long xz : band.openToSkyCells()) {
-                    if (band.coverableCells().contains(xz)) continue;
+                if (anyRegionMatch && !regionId.equals(band.regionId())) continue;
+                if (elev != Integer.MIN_VALUE && band.elevationY() != elev) continue;
+                LinkedHashSet<Long> skyHoles = new LinkedHashSet<>(band.openToSkyCells());
+                skyHoles.removeAll(band.coverableCells());
+                if (skyHoles.isEmpty() && cached.eaveReport() != null) {
+                    skyHoles.addAll(cached.eaveReport().protectedSkyCore());
+                }
+                for (long xz : skyHoles) {
                     int x = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackX(xz);
                     int z = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackZ(xz);
                     skyAuthority.add(new BlockPos(x, attachY, z));
                 }
             }
         }
-        if (skyAuthority.isEmpty()) {
-            for (long xz : domain.openToSkyCells()) {
+        if (skyAuthority.isEmpty() && cached.eaveReport() != null) {
+            for (long xz : cached.eaveReport().protectedSkyCore()) {
                 int x = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackX(xz);
                 int z = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackZ(xz);
                 skyAuthority.add(new BlockPos(x, attachY, z));
@@ -2542,10 +2560,6 @@ final class ComponentEmitPass {
             }
             if (authorizedRoofOpeningsByOwner != null && host != null && !host.isBlank()) {
                 indexRoofOpeningOwner(authorizedRoofOpeningsByOwner, host, skyAuthority);
-                String roofId = ComponentPlanTypes.paramIdentity(roof);
-                if (roofId != null && !roofId.isBlank()) {
-                    indexRoofOpeningOwner(authorizedRoofOpeningsByOwner, roofId, skyAuthority);
-                }
             }
         }
         if (before != constrained.size()) {

@@ -118,6 +118,15 @@ public final class CourtyardEaveEmit {
                 .anyMatch(f -> f.verdict() == CourtyardEaveCapability.Verdict.INCOMPLETE_EVIDENCE
                         || f.verdict() == CourtyardEaveCapability.Verdict.DENY_POLICY_CONFLICT);
 
+        // D.2 Task9: precompute per-band sky∖cover once (not per patch).
+        Map<CourtyardRoofDomain.CoverBand, Set<Long>> skyByBand = new java.util.IdentityHashMap<>();
+        for (CourtyardRoofDomain.CoverBand band : domain.bands()) {
+            if (band == null) continue;
+            LinkedHashSet<Long> skyHoles = new LinkedHashSet<>(band.openToSkyCells());
+            skyHoles.removeAll(band.coverableCells());
+            skyByBand.put(band, skyHoles);
+        }
+
         ArrayList<BlockPatch> out = new ArrayList<>(roofPatches.size());
         for (BlockPatch p : roofPatches) {
             if (p == null || !BlockPatch.PLACE.equals(p.action())) {
@@ -135,9 +144,7 @@ public final class CourtyardEaveEmit {
                 out.add(p);
                 continue;
             }
-            // Per-band holes only — subtract THIS band's cover, never global union.
-            LinkedHashSet<Long> skyHoles = new LinkedHashSet<>(band.openToSkyCells());
-            skyHoles.removeAll(band.coverableCells());
+            Set<Long> skyHoles = skyByBand.getOrDefault(band, Set.of());
             if (skyHoles.contains(xz)) {
                 continue; // never seal protected sky at this elevation
             }
@@ -164,7 +171,6 @@ public final class CourtyardEaveEmit {
         CourtyardRoofDomain.CoverBand byElev = null;
         CourtyardRoofDomain.CoverBand byNearY = null;
         CourtyardRoofDomain.CoverBand bySkyXz = null;
-        CourtyardRoofDomain.CoverBand byAnyXz = null;
         int nearDist = Integer.MAX_VALUE;
         for (CourtyardRoofDomain.CoverBand b : domain.bands()) {
             if (b == null) continue;
@@ -188,13 +194,21 @@ public final class CourtyardEaveEmit {
             if (b.openToSkyCells().contains(xz)) {
                 bySkyXz = b;
             }
-            byAnyXz = b;
         }
-        if (byRegion != null) return byRegion;
+        // Prefer region + elevation agreement; do not let a last-matched same-Y band win.
+        if (byRegion != null) {
+            if (preferredElevationY != Integer.MIN_VALUE
+                    && byRegion.elevationY() != preferredElevationY
+                    && byElev != null) {
+                return byElev;
+            }
+            return byRegion;
+        }
         if (byElev != null) return byElev;
         if (byNearY != null && nearDist <= 2) return byNearY;
+        // OPEN_TO_SKY ownership may cross small Y drift; never use byAnyXz across elevations
+        // for non-sky cells (D.2 Task4 — no cross-band construction clip).
         if (bySkyXz != null) return bySkyXz;
-        if (byAnyXz != null) return byAnyXz;
         return null;
     }
 

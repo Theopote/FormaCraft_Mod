@@ -576,9 +576,10 @@ public class RoofGenerator implements ComponentGenerator {
                 .detect(footprint);
         if (courtyard.isEmpty()) return false;
         var spec = courtyard.get();
-        int maxRun = Math.max(1, spec.maxRun());
+        int globalMaxRun = Math.max(1, spec.maxRun());
         boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
-                || (height - 1) < maxRun * 0.9;
+                || (height - 1) < globalMaxRun * 0.9;
+        String fullBlock = resolveFullRoofBlock(semantic, palette);
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
                 int fx = x - overhang + fpOffsetX;
@@ -587,6 +588,9 @@ public class RoofGenerator implements ComponentGenerator {
                     continue;
                 }
                 int edgeDistance;
+                int localCap = globalMaxRun;
+                var role = com.formacraft.common.generation.component.util
+                        .CourtyardRectangularRoofGeometry.SurfaceRole.EAVE;
                 if (fx < 0 || fz < 0 || fx >= spec.width() || fz >= spec.depth()
                         || !footprint.contains(fx, fz)) {
                     // Outer / inner overhang eave belt — rise 0 (D4).
@@ -594,19 +598,39 @@ public class RoofGenerator implements ComponentGenerator {
                 } else {
                     edgeDistance = Math.max(0, com.formacraft.common.generation.component.util
                             .CourtyardRectangularRoofGeometry.annularRun(spec, fx, fz));
+                    localCap = Math.max(1, com.formacraft.common.generation.component.util
+                            .CourtyardRectangularRoofGeometry.localRunCap(spec, fx, fz));
+                    role = com.formacraft.common.generation.component.util
+                            .CourtyardRectangularRoofGeometry.surfaceRole(spec, fx, fz);
                 }
+                // Normalize by local wing capacity so unequal wings still reach ridge (D.2 Task2).
                 int rise = (int) Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
-                        semantic, edgeDistance / (double) maxRun) * (height - 1));
-                SemanticPart part = (edgeDistance >= maxRun) ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
-                String block = getBlockForPart(semantic, palette, part);
-                if (part == SemanticPart.ROOF) {
-                    String facing = com.formacraft.common.generation.component.util
-                            .CourtyardRectangularRoofGeometry.uphillFacing(spec, fx, fz);
-                    if (!facing.isEmpty()) {
-                        block = withStairsFacing(block, facing);
+                        semantic, edgeDistance / (double) localCap) * (height - 1));
+                boolean ridgeOrHip = role
+                        == com.formacraft.common.generation.component.util
+                        .CourtyardRectangularRoofGeometry.SurfaceRole.RIDGE
+                        || role == com.formacraft.common.generation.component.util
+                        .CourtyardRectangularRoofGeometry.SurfaceRole.HIP_CORNER;
+                SemanticPart part = ridgeOrHip || edgeDistance >= localCap
+                        ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
+                String block;
+                if (ridgeOrHip) {
+                    // Hip / local ridge: solid BlockState — never leave default stair facing (P0-02).
+                    block = fullBlock;
+                } else {
+                    block = getBlockForPart(semantic, palette, part);
+                    if (part == SemanticPart.ROOF) {
+                        String facing = com.formacraft.common.generation.component.util
+                                .CourtyardRectangularRoofGeometry.uphillFacing(spec, fx, fz);
+                        if (!facing.isEmpty()) {
+                            block = withStairsFacing(block, facing);
+                        } else {
+                            block = fullBlock;
+                        }
                     }
                 }
-                emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, fillUnder && part == SemanticPart.ROOF);
+                emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block,
+                        fillUnder && part == SemanticPart.ROOF && !ridgeOrHip);
             }
         }
         return true;

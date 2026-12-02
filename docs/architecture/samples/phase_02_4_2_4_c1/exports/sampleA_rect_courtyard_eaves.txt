@@ -89,4 +89,4 @@ place=2,3,10:minecraft:stone
 place=2,3,11:minecraft:stone
 place=2,3,12:minecraft:stone
 place=2,3,13:minecraft:stone
-totalPlaces=651
+totalPlaces=672

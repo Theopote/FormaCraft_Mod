@@ -3,15 +3,27 @@ package com.formacraft.common.generation.component.util;
 import java.util.Optional;
 
 /**
- * Rectangular single-courtyard roof height field (Phase 02.4.2.4-D.1 Tasks D2–D4).
+ * Rectangular single-courtyard roof height field (Phase 02.4.2.4-D.1 / D.2).
  * <p>
- * Rise at each solid cell is driven by {@code min(distToOuter, distToInnerHole)} so
- * outer slopes, inner slopes, ridge, and simple corners come from one algorithm —
- * the same RoofGenerator path, not a second eave expander.
+ * Rise at each solid cell is {@code min(distToOuter, distToInnerHole)} with
+ * <strong>Chebyshev</strong> inner distance ({@code max(dx,dz)}) so diagonal
+ * courtyard corners do not form false valleys (D.2 Task1 / P0-01).
  * Classification: GEOMETRY. Does not rewrite roof_type / materials / authored rise.
  */
 public final class CourtyardRectangularRoofGeometry {
     private CourtyardRectangularRoofGeometry() {}
+
+    /** Surface role for material / stair facing (D.2 Task2). */
+    public enum SurfaceRole {
+        /** Ordinary slope — single uphill facing. */
+        SLOPE,
+        /** Local ridge / plateau — prefer solid / ridge surface. */
+        RIDGE,
+        /** Convex hip / multi-uphill junction — solid block, not default stair facing. */
+        HIP_CORNER,
+        /** Eave strip (run == 0). */
+        EAVE
+    }
 
     /**
      * Inclusive hole bounds in footprint-local coordinates (same frame as
@@ -68,8 +80,6 @@ public final class CourtyardRectangularRoofGeometry {
                 int[] outer = boundsOf(plan.explicitLocalMask());
                 if (outer == null) return Optional.empty();
                 if (outer[0] != 0 || outer[1] != 0 || outer[2] != w - 1 || outer[3] != d - 1) {
-                    // Allow mask that fills 0..w-1 × 0..d-1 via footprint width/depth.
-                    // If mask AABB is inset, reject — not a single rect courtyard in this phase.
                     if (!maskFillsAabbMinusHole(plan, 0, 0, w - 1, d - 1,
                             hole[0], hole[1], hole[2], hole[3])) {
                         return Optional.empty();
@@ -94,8 +104,12 @@ public final class CourtyardRectangularRoofGeometry {
     }
 
     /**
-     * Chebyshev-style wing run: {@code min(distToOuterEdge, distToInnerHole)}.
-     * Footprint-local coordinates. Returns {@code -1} inside the hole.
+     * Wing run: {@code min(dOuter, dInner)} with Chebyshev inner distance.
+     * Footprint-local. Returns {@code -1} inside the hole.
+     * <p>
+     * Inner distance uses {@code max(dx, dz)} against the hole eave frame so that
+     * cells on the extended courtyard corner rays are not falsely pulled to run=0
+     * (P0-01). Example: hole X=5..10,Z=5..10 at (4,2) → dx=0,dz=2 → dInner=2.
      */
     public static int annularRun(Spec spec, int x, int z) {
         if (spec == null) return 0;
@@ -103,52 +117,103 @@ public final class CourtyardRectangularRoofGeometry {
         if (x < 0 || z < 0 || x >= spec.width() || z >= spec.depth()) return 0;
         int dOuter = Math.min(Math.min(x, spec.width() - 1 - x),
                 Math.min(z, spec.depth() - 1 - z));
-        int dInner = Integer.MAX_VALUE;
+        int dx = 0;
         if (x < spec.holeMinX()) {
-            dInner = Math.min(dInner, spec.holeMinX() - 1 - x);
+            dx = spec.holeMinX() - 1 - x;
         } else if (x > spec.holeMaxX()) {
-            dInner = Math.min(dInner, x - spec.holeMaxX() - 1);
+            dx = x - spec.holeMaxX() - 1;
         }
+        int dz = 0;
         if (z < spec.holeMinZ()) {
-            dInner = Math.min(dInner, spec.holeMinZ() - 1 - z);
+            dz = spec.holeMinZ() - 1 - z;
         } else if (z > spec.holeMaxZ()) {
-            dInner = Math.min(dInner, z - spec.holeMaxZ() - 1);
+            dz = z - spec.holeMaxZ() - 1;
         }
-        if (dInner == Integer.MAX_VALUE) {
-            // Should not happen for a true ring cell; treat as outer-only.
-            return dOuter;
-        }
+        int dInner = Math.max(dx, dz);
         return Math.min(dOuter, dInner);
     }
 
     /**
+     * Local wing capacity at (x,z): max annular run reachable along this wing's
+     * thin axis. Used so off-center / unequal wings can still mark local ridges
+     * below the global {@link Spec#maxRun()} (D.2 Task2).
+     */
+    public static int localRunCap(Spec spec, int x, int z) {
+        if (spec == null || spec.containsHole(x, z)) return 0;
+        int west = spec.holeMinX();
+        int east = spec.width() - 1 - spec.holeMaxX();
+        int north = spec.holeMinZ();
+        int south = spec.depth() - 1 - spec.holeMaxZ();
+        boolean inWest = x < spec.holeMinX();
+        boolean inEast = x > spec.holeMaxX();
+        boolean inNorth = z < spec.holeMinZ();
+        boolean inSouth = z > spec.holeMaxZ();
+        int wing;
+        if (inWest && !inNorth && !inSouth) {
+            wing = west;
+        } else if (inEast && !inNorth && !inSouth) {
+            wing = east;
+        } else if (inNorth && !inWest && !inEast) {
+            wing = north;
+        } else if (inSouth && !inWest && !inEast) {
+            wing = south;
+        } else {
+            // Corner cell: thinner of the two meeting wings.
+            int wx = inWest ? west : (inEast ? east : Math.min(west, east));
+            int wz = inNorth ? north : (inSouth ? south : Math.min(north, south));
+            wing = Math.min(wx, wz);
+        }
+        return Math.max(0, wing - 1);
+    }
+
+    public static SurfaceRole surfaceRole(Spec spec, int x, int z) {
+        int run = annularRun(spec, x, z);
+        if (run < 0) return SurfaceRole.EAVE;
+        if (run == 0) return SurfaceRole.EAVE;
+        int uphill = 0;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : dirs) {
+            int nr = annularRun(spec, x + d[0], z + d[1]);
+            if (nr > run) uphill++;
+        }
+        if (uphill >= 2) return SurfaceRole.HIP_CORNER;
+        int cap = Math.max(1, localRunCap(spec, x, z));
+        if (run >= cap && uphill == 0) return SurfaceRole.RIDGE;
+        if (uphill == 0 && run >= Math.max(1, spec.maxRun())) return SurfaceRole.RIDGE;
+        return SurfaceRole.SLOPE;
+    }
+
+    /**
      * Cardinal facing toward increasing annular run (uphill / toward ridge).
-     * Empty string when on ridge or ambiguous hip junction.
+     * Empty when eave, local ridge, or hip junction (caller must use solid block).
      */
     public static String uphillFacing(Spec spec, int x, int z) {
         if (spec == null) return "";
+        SurfaceRole role = surfaceRole(spec, x, z);
+        if (role != SurfaceRole.SLOPE) return "";
         int run = annularRun(spec, x, z);
-        if (run < 0 || run >= spec.maxRun()) return "";
         String found = "";
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         String[] names = {"east", "west", "south", "north"};
         for (int i = 0; i < 4; i++) {
-            int nx = x + dirs[i][0];
-            int nz = z + dirs[i][1];
-            int nr = annularRun(spec, nx, nz);
+            int nr = annularRun(spec, x + dirs[i][0], z + dirs[i][1]);
             if (nr > run) {
-                if (!found.isEmpty()) return ""; // hip / valley junction → solid
+                if (!found.isEmpty()) return "";
                 found = names[i];
             }
         }
         return found;
     }
 
+    /** True when this cell is a local ridge (no higher 4-neighbor run). */
+    public static boolean isLocalRidge(Spec spec, int x, int z) {
+        return surfaceRole(spec, x, z) == SurfaceRole.RIDGE;
+    }
+
     private static Optional<Spec> buildSpec(
             int w, int d, int hx0, int hz0, int hx1, int hz1
     ) {
         if (hx1 < hx0 || hz1 < hz0) return Optional.empty();
-        // Hole must be strictly inside (leave at least 1-cell wing).
         if (hx0 < 1 || hz0 < 1 || hx1 >= w - 1 || hz1 >= d - 1) return Optional.empty();
         int holeW = hx1 - hx0 + 1;
         int holeD = hz1 - hz0 + 1;
@@ -160,7 +225,6 @@ public final class CourtyardRectangularRoofGeometry {
         int minWing = Math.min(Math.min(west, east), Math.min(north, south));
         if (minWing < 1) return Optional.empty();
         int maxRun = Math.max(0, (minWing - 1));
-        // Peak run is floor((wing-1)/1) along the thin axis; use observed max below.
         Spec draft = new Spec(w, d, hx0, hz0, hx1, hz1, Math.max(1, maxRun));
         int observed = 0;
         for (int x = 0; x < w; x++) {
@@ -232,7 +296,6 @@ public final class CourtyardRectangularRoofGeometry {
             }
         }
         if (empty == 0 || minX == Integer.MAX_VALUE) return null;
-        // Must not touch outer AABB (enclosed courtyard).
         if (minX <= ox0 || minZ <= oz0 || maxX >= ox1 || maxZ >= oz1) return null;
         long expect = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
         if (empty != expect) return null;
