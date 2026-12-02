@@ -434,8 +434,9 @@ final class ComponentEmitPass {
                     if (ComponentPlanTypes.isRoofType(normalizedType)) {
                         trimCollidingRoofOverhang(c, components, slotMap, flightOffset, patchOccupancy, shiftedPatches,
                                 flatRoofs);
-                        // C.1: constrain / extend using cached courtyard eave capability (real roof writer).
-                        applyCourtyardEaveGate(c, shiftedPatches);
+                        // C.1/D5: constrain using cached courtyard capability; authorize clipped sky.
+                        applyCourtyardEaveGate(c, shiftedPatches, flightOffset,
+                                authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
                         // Post-trim quality: coverage / attach after actual eave edits (02.4.2.2-A Task G).
                         Set<Long> expectedPlan = roofExpectedPack2 == null ? null
                                 : com.formacraft.common.generation.component.util.RoofCoordinateContract
@@ -2481,10 +2482,18 @@ final class ComponentEmitPass {
     /**
      * D0/D5 Production courtyard gate: per-band OPEN_TO_SKY clip + capability hard denies
      * on the same roof patch list <em>before</em> PatchOccupancyIndex propose/commit.
+     * Registers clipped sky cores as authorized openings so {@link FlatRoofCoverageValidator}
+     * does not demand coverage of cells we intentionally left open.
      * No separate eave transaction; no ungated {@code extendFromExistingRoof}.
      * D6: no-op when host has no courtyard analysis cache (ordinary roofs unchanged).
      */
-    private static void applyCourtyardEaveGate(Component roof, List<BlockPatch> shiftedPatches) {
+    private static void applyCourtyardEaveGate(
+            Component roof,
+            List<BlockPatch> shiftedPatches,
+            BlockPos flightOffset,
+            Set<BlockPos> authorizedRoofOpenings,
+            Map<String, Set<BlockPos>> authorizedRoofOpeningsByOwner
+    ) {
         if (roof == null || shiftedPatches == null) return;
         String host = com.formacraft.common.generation.component.util.RoofHostBinding.hostIdOf(roof);
         if (host.isEmpty()) {
@@ -2497,11 +2506,53 @@ final class ComponentEmitPass {
         int elev = Integer.MIN_VALUE;
         Object ey = roof.params() == null ? null : roof.params().get("eave_y");
         if (ey instanceof Number n) elev = n.intValue();
+        int before = shiftedPatches.size();
         var constrained = com.formacraft.common.generation.component.util.CourtyardEaveEmit
                 .constrainExistingRoof(shiftedPatches, cached.eaveReport(), cached.domain(),
                         regionId, elev);
         shiftedPatches.clear();
         shiftedPatches.addAll(constrained);
+
+        // Authorize OPEN_TO_SKY cores (band sky ∖ cover) at the flat-roof attach plane.
+        int attachY = roof.relativePosition() == null ? 0 : roof.relativePosition().y();
+        if (flightOffset != null) attachY += flightOffset.getY();
+        LinkedHashSet<BlockPos> skyAuthority = new LinkedHashSet<>();
+        var domain = cached.domain();
+        if (domain.bands() != null) {
+            for (var band : domain.bands()) {
+                if (band == null) continue;
+                for (long xz : band.openToSkyCells()) {
+                    if (band.coverableCells().contains(xz)) continue;
+                    int x = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackX(xz);
+                    int z = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackZ(xz);
+                    skyAuthority.add(new BlockPos(x, attachY, z));
+                }
+            }
+        }
+        if (skyAuthority.isEmpty()) {
+            for (long xz : domain.openToSkyCells()) {
+                int x = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackX(xz);
+                int z = com.formacraft.common.generation.component.util.MassBooleanComposition.unpackZ(xz);
+                skyAuthority.add(new BlockPos(x, attachY, z));
+            }
+        }
+        if (!skyAuthority.isEmpty()) {
+            if (authorizedRoofOpenings != null) {
+                authorizedRoofOpenings.addAll(skyAuthority);
+            }
+            if (authorizedRoofOpeningsByOwner != null && host != null && !host.isBlank()) {
+                indexRoofOpeningOwner(authorizedRoofOpeningsByOwner, host, skyAuthority);
+                String roofId = ComponentPlanTypes.paramIdentity(roof);
+                if (roofId != null && !roofId.isBlank()) {
+                    indexRoofOpeningOwner(authorizedRoofOpeningsByOwner, roofId, skyAuthority);
+                }
+            }
+        }
+        if (before != constrained.size()) {
+            FormacraftMod.LOGGER.debug(
+                    "Courtyard eave gate clipped {} → {} patches; authorizedSky={}",
+                    before, constrained.size(), skyAuthority.size());
+        }
     }
 
     private static void trimCollidingRoofOverhang(Component roof, List<Component> components, Map<String, Slot> slotMap, BlockPos offset,
