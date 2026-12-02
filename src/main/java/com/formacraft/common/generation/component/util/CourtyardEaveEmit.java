@@ -86,9 +86,9 @@ public final class CourtyardEaveEmit {
     }
 
     /**
-     * Clip roof generator patches that invade remaining OPEN_TO_SKY core or sit outside
-     * the legal overhang belt when capability denied inner/outer probes there.
-     * Does not invent a second flat eave layer.
+     * Clip roof generator patches that invade OPEN_TO_SKY / enclosed courtyard cores.
+     * Does not invent a second flat eave layer. Probe "legal belt" is not used to shrink
+     * protection — that caused skywell seals when combined with ungoverned extend.
      */
     public static List<BlockPatch> constrainExistingRoof(
             List<BlockPatch> roofPatches,
@@ -97,13 +97,24 @@ public final class CourtyardEaveEmit {
     ) {
         if (roofPatches == null || roofPatches.isEmpty()) return List.of();
         if (domain == null) return List.copyOf(roofPatches);
-        Set<Long> protectedCore = remainingOpenCore(domain, capability);
-        Set<Long> legalBelt = new LinkedHashSet<>();
-        if (capability != null) {
-            legalBelt.addAll(capability.allowedOuterProbes());
-            legalBelt.addAll(capability.allowedInnerProbes());
-        }
+        // Hole cores only — never clip solid cover cells even if a void policy also
+        // tagged their XZ as OPEN_TO_SKY (policy overlay can include cover adjacency).
+        LinkedHashSet<Long> protectedHoles = new LinkedHashSet<>();
         Set<Long> cover = domain.unionCoverable();
+        if (domain.bands() != null) {
+            for (CourtyardRoofDomain.CoverBand b : domain.bands()) {
+                if (b == null) continue;
+                protectedHoles.addAll(b.openToSkyCells());
+                protectedHoles.addAll(b.courtyardCells());
+            }
+        }
+        if (protectedHoles.isEmpty()) {
+            protectedHoles.addAll(domain.openToSkyCells());
+            protectedHoles.addAll(domain.enclosedCourtyardCells());
+        }
+        protectedHoles.removeAll(cover);
+        if (protectedHoles.isEmpty()) return List.copyOf(roofPatches);
+
         ArrayList<BlockPatch> out = new ArrayList<>(roofPatches.size());
         for (BlockPatch p : roofPatches) {
             if (p == null || !BlockPatch.PLACE.equals(p.action())) {
@@ -115,17 +126,8 @@ public final class CourtyardEaveEmit {
                 continue;
             }
             long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
-            if (protectedCore.contains(xz)) {
-                continue; // never place into remaining OPEN_TO_SKY core
-            }
-            // Overhang cells (outside cover) must be in the legal belt when capability ran.
-            if (capability != null && !cover.contains(xz) && !legalBelt.isEmpty()
-                    && !legalBelt.contains(xz)) {
-                // Keep only if not a courtyard invasion; drop illegal overhang.
-                if (domain.enclosedCourtyardCells().contains(xz)
-                        || domain.openToSkyCells().contains(xz)) {
-                    continue;
-                }
+            if (protectedHoles.contains(xz)) {
+                continue; // never seal OPEN_TO_SKY / courtyard holes
             }
             out.add(p);
         }

@@ -2479,8 +2479,10 @@ final class ComponentEmitPass {
     }
 
     /**
-     * C.1 Production eave gate: reuse roof generator patches; constrain OPEN_TO_SKY core;
-     * extend only into capability-allowed probes with the roof's own BlockState/writer.
+     * C.1 Production eave gate: clip roof generator patches that invade OPEN_TO_SKY /
+     * enclosed courtyard cores. Does <em>not</em> invent extra overhang PLACE here —
+     * ungoverned {@code extendFromExistingRoof} caused ROOF→MASS {@code E_PATCH_CONFLICT}
+     * and skywell seals. Extension must go through occupancy batch simulation later.
      */
     private static void applyCourtyardEaveGate(Component roof, List<BlockPatch> shiftedPatches) {
         if (roof == null || shiftedPatches == null) return;
@@ -2489,23 +2491,11 @@ final class ComponentEmitPass {
             host = ComponentPlanTypes.getParamString(roof.params(), "host_id", "hostId");
         }
         var cached = com.formacraft.common.generation.component.util.CourtyardRoofAudit.getCache(host);
-        if (cached == null || cached.domain() == null || cached.eaveReport() == null) return;
-        String writerId = ComponentPlanTypes.paramIdentity(roof);
+        if (cached == null || cached.domain() == null) return;
         var constrained = com.formacraft.common.generation.component.util.CourtyardEaveEmit
                 .constrainExistingRoof(shiftedPatches, cached.eaveReport(), cached.domain());
         shiftedPatches.clear();
         shiftedPatches.addAll(constrained);
-        var extended = com.formacraft.common.generation.component.util.CourtyardEaveEmit
-                .extendFromExistingRoof(writerId, shiftedPatches, cached.eaveReport());
-        if (!extended.patches().isEmpty()) {
-            shiftedPatches.addAll(extended.patches());
-            for (BlockPatch p : extended.patches()) {
-                if (p != null && BlockPatch.PLACE.equals(p.action())) {
-                    com.formacraft.common.generation.component.util.CourtyardRoofAudit.recordExecuted(
-                            writerId, p.dx(), p.dy(), p.dz(), p.targetBlock());
-                }
-            }
-        }
     }
 
     private static void trimCollidingRoofOverhang(Component roof, List<Component> components, Map<String, Slot> slotMap, BlockPos offset,

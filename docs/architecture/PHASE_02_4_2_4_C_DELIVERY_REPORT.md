@@ -15,8 +15,9 @@ Scope C.1: Production Eave Execution Gate — per-region authority, deterministi
 | Deterministic void policy (OPEN wins; Y-scoped; conflict → deny) | **Supported (C.1)** |
 | Directed boundary rings; `CornerKind` independent of space type | **Supported (C.1)** |
 | Eave capability: remaining-open auto-cap; overhang≥0; elev foreign | **Supported (C.1)** |
-| Roof-reuse constrain/extend (`CourtyardEaveEmit`) | **Supported (C.1)** |
-| Production path via `ComponentEmitPass.applyCourtyardEaveGate` | **Supported (first batch)** |
+| Roof-reuse constrain (`CourtyardEaveEmit.constrainExistingRoof`) | **Supported (C.1)** — holes only, never clip cover |
+| Production ungated `extendFromExistingRoof` | **Disabled** — caused ROOF→MASS `E_PATCH_CONFLICT` / skywell seals; extend must use occupancy batch sim |
+| Production path via `ComponentEmitPass.applyCourtyardEaveGate` | **Constrain-only (C.1 hotfix)** |
 | `PatchOccupancyIndex` batch commit of roof PLACE | **Reused (existing)** |
 | Standalone oak_slab production authority | **Removed from audit** |
 | JunctionGrantIndex / sameSlotRoofJoin expand | **Frozen / unchanged** |

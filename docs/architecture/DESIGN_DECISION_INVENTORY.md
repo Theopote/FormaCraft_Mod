@@ -774,3 +774,4 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.2.4-C.1 auto-cap | Candidate adjacent to cover ⇒ wouldCap | **Fixed:** `O_remaining = O \ E`; overhang≥0; continuous probes. HARD_CONSTRAINT. CG01–CG03 |
 | Phase 02.4.2.4-C.1 corner vs space | Corner overwrote INNER/PROTECTED type | **Fixed:** `CornerKind` independent; eave rules use `adjacentSpace`. GEOMETRY. CG06/CG07 |
 | Phase 02.4.2.4-C.1 production eave | oak_slab/hostId/band0 second authority | **Fixed:** constrain/extend real roof PLACE; O(n) host cache; audit≠construction. GEOMETRY. CG12/CG13 |
+| Phase 02.4.2.4-C.1 ungated extend | `extendFromExistingRoof` PLACE without occupancy → ROOF/MASS conflict + skywell seal | **Fixed:** production gate constrain-only; clip holes∖cover only. HARD_CONSTRAINT. ComplexBuildRetest / ConstraintParity |
