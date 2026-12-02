@@ -414,7 +414,7 @@ public final class CourtyardRoofDomain {
      * Remove courtyard hole cells that are coverable on a strictly higher band.
      * GEOMETRY: terrace setbacks ≠ sky openings; keeps true through-courtyards intact.
      */
-    static List<CoverBand> scrubSetbackHoles(List<CoverBand> bands) {
+    public static List<CoverBand> scrubSetbackHoles(List<CoverBand> bands) {
         if (bands == null || bands.isEmpty()) return bands == null ? List.of() : bands;
         ArrayList<CoverBand> out = new ArrayList<>(bands.size());
         for (CoverBand band : bands) {
