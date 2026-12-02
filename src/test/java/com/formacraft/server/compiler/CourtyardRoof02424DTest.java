@@ -198,6 +198,32 @@ class CourtyardRoof02424DTest {
     }
 
     @Test
+    void cd16_setbackOccupiedAboveIsNotOpenSky() {
+        // Two terrace covers: upper sits inside lower's geometric hole (ziggurat setback).
+        Set<Long> lower = rect(0, 0, 12, 12);
+        Set<Long> upper = rect(2, 2, 8, 8);
+        var lowBand = new CourtyardRoofDomain.CoverBand(
+                7, lower, Set.of(), 1, "lo",
+                rect(2, 2, 8, 8), Set.of(), Set.of(), Set.of(), Set.of());
+        var hiBand = new CourtyardRoofDomain.CoverBand(
+                14, upper, Set.of(), 1, "hi",
+                Set.of(), Set.of(), Set.of(), Set.of(), Set.of());
+        var scrubbed = CourtyardRoofDomain.scrubSetbackHoles(List.of(lowBand, hiBand));
+        assertEquals(2, scrubbed.size());
+        assertTrue(scrubbed.get(0).courtyardCells().isEmpty(),
+                "lower yard occupied by higher cover must scrub to empty setback");
+        assertTrue(scrubbed.get(1).courtyardCells().isEmpty());
+
+        // True through-courtyard: hole not covered above stays.
+        Set<Long> ring = rectRing(0, 0, 11, 11, 3, 3, 8, 8);
+        Set<Long> hole = rect(3, 3, 6, 6);
+        var ringBand = new CourtyardRoofDomain.CoverBand(
+                7, ring, Set.of(), 1, "ring", hole, Set.of(), Set.of(), Set.of(), Set.of());
+        var scrubRing = CourtyardRoofDomain.scrubSetbackHoles(List.of(ringBand));
+        assertEquals(hole, scrubRing.get(0).courtyardCells());
+    }
+
+    @Test
     void cd06_lowerPlatformDoesNotCancelUpperSky() {
         // Lower cover band must not erase upper OPEN_TO_SKY via union removeAll.
         Component mass = csgSteppedCourtyard("cd06m", 12, 12, 3, 10, 10, 3);

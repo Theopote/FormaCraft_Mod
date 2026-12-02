@@ -169,9 +169,15 @@ public final class RoofHostBinding {
         LinkedHashSet<Long> hardSky = new LinkedHashSet<>(skyCoreOnly(trueHoles, region.cells()));
         // Prefer courtyard analysis sky core when cached for this host (authoritative split).
         CourtyardRoofAudit.CachedHost cached = CourtyardRoofAudit.getCache(region.hostId());
-        if (cached != null && cached.eaveReport() != null
-                && !cached.eaveReport().protectedSkyCore().isEmpty()) {
-            hardSky.addAll(cached.eaveReport().protectedSkyCore());
+        Set<Long> allowedBelt = Set.of();
+        if (cached != null && cached.eaveReport() != null) {
+            if (!cached.eaveReport().protectedSkyCore().isEmpty()) {
+                hardSky.addAll(cached.eaveReport().protectedSkyCore());
+            }
+            LinkedHashSet<Long> belt = new LinkedHashSet<>();
+            belt.addAll(cached.eaveReport().allowedEaveBelt());
+            belt.addAll(cached.eaveReport().allowedInnerProbes());
+            allowedBelt = belt;
         }
         omit.addAll(hardSky);
         if (voids == null || voids.isEmpty()) return omit;
@@ -189,13 +195,10 @@ public final class RoofHostBinding {
             for (long planKey : planCells) {
                 long xz = RoofCoordinateContract.planKeyToHostLocalPack2(planKey, origin);
                 if (xz == Long.MIN_VALUE) continue;
-                // Do not omit eave-belt cells just because they sit in geometric innerHoles.
-                if (hardSky.contains(xz)) {
-                    omit.add(xz);
-                } else if (region.cells().contains(xz)) {
-                    // Void overlapping solid cover — still omit (conflict / sealed top).
-                    omit.add(xz);
-                }
+                if (!(region.cells().contains(xz) || region.innerHoles().contains(xz))) continue;
+                // Keep capability-allowed eave belt out of omit (CD03); hard sky always omits.
+                if (!hardSky.contains(xz) && allowedBelt.contains(xz)) continue;
+                omit.add(xz);
             }
         }
         return omit;

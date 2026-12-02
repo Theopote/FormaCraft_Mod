@@ -355,7 +355,11 @@ public final class CourtyardRoofDomain {
         LinkedHashSet<Long> unionSky = new LinkedHashSet<>();
         LinkedHashSet<Long> unionConflict = new LinkedHashSet<>();
 
-        for (CoverBand band : geometricBands) {
+        // Stepped / ziggurat setbacks look like inner holes on lower terraces but are
+        // occupied by higher cover — not OPEN_TO_SKY courtyards (aligns with isTrueSkyHole).
+        List<CoverBand> bandsForPolicy = scrubSetbackHoles(geometricBands);
+
+        for (CoverBand band : bandsForPolicy) {
             if (band == null || band.coverableCells().isEmpty()) continue;
             BandPolicy pol = applyBandPolicy(band, spaces);
             outBands.add(pol.band());
@@ -405,6 +409,44 @@ public final class CourtyardRoofDomain {
     }
 
     private record BandPolicy(CoverBand band, List<VoidRegion> voids) {}
+
+    /**
+     * Remove courtyard hole cells that are coverable on a strictly higher band.
+     * GEOMETRY: terrace setbacks ≠ sky openings; keeps true through-courtyards intact.
+     */
+    static List<CoverBand> scrubSetbackHoles(List<CoverBand> bands) {
+        if (bands == null || bands.isEmpty()) return bands == null ? List.of() : bands;
+        ArrayList<CoverBand> out = new ArrayList<>(bands.size());
+        for (CoverBand band : bands) {
+            if (band == null) continue;
+            Set<Long> yard = band.courtyardCells();
+            if (yard.isEmpty()) {
+                out.add(band);
+                continue;
+            }
+            LinkedHashSet<Long> scrubbed = new LinkedHashSet<>(yard);
+            for (CoverBand higher : bands) {
+                if (higher == null || higher.elevationY() <= band.elevationY()) continue;
+                scrubbed.removeAll(higher.coverableCells());
+            }
+            if (scrubbed.size() == yard.size()) {
+                out.add(band);
+            } else {
+                out.add(new CoverBand(
+                        band.elevationY(),
+                        band.coverableCells(),
+                        band.outerBoundary(),
+                        band.componentCount(),
+                        band.regionId(),
+                        scrubbed,
+                        band.recessCells(),
+                        band.openToSkyCells(),
+                        band.coveredCells(),
+                        band.policyConflictCells()));
+            }
+        }
+        return List.copyOf(out);
+    }
 
     private static BandPolicy applyBandPolicy(
             CoverBand geometric, Map<String, ProtectedVoidIndex.Space> spaces
