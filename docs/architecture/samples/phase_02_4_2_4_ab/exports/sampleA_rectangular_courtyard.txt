@@ -1,0 +1,15 @@
+sample=sampleA_rectangular_courtyard
+host=cyA
+completeness=COMPLETE
+coverCells=128
+courtyardCells=16
+recessCells=0
+openToSky=16
+innerEaveEdges=16
+outerishEdges=48
+segments=8
+eaveCapabilityDenied=false
+eaveFindings=64
+auditRecords=1
+patchPlaces=540
+detail=ok;cover=128;courtyard=16;recess=0;openToSky=16;bands=1;voids=1;policyConflict=0|edges=64;rings=2;segments=8;inner=16;outer=48|findings=64;allowOuter=48;allowInner=12;overhang=1;eaveProbes=60;rings=2

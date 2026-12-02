@@ -1,0 +1,15 @@
+sample=sampleC_two_courtyards
+host=cyC
+completeness=COMPLETE
+coverCells=136
+courtyardCells=24
+recessCells=0
+openToSky=24
+innerEaveEdges=28
+outerishEdges=52
+segments=12
+eaveCapabilityDenied=false
+eaveFindings=80
+auditRecords=1
+patchPlaces=568
+detail=ok;cover=136;courtyard=24;recess=0;openToSky=24;bands=1;voids=3;policyConflict=0|edges=80;rings=3;segments=12;inner=28;outer=52|findings=80;allowOuter=52;allowInner=20;overhang=1;eaveProbes=72;rings=3

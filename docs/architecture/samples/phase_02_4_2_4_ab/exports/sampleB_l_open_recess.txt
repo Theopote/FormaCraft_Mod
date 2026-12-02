@@ -1,0 +1,15 @@
+sample=sampleB_l_open_recess
+host=cyB
+completeness=COMPLETE
+coverCells=128
+courtyardCells=0
+recessCells=11
+openToSky=0
+innerEaveEdges=0
+outerishEdges=48
+segments=6
+eaveCapabilityDenied=false
+eaveFindings=48
+auditRecords=1
+patchPlaces=472
+detail=ok;cover=128;courtyard=0;recess=11;openToSky=0;bands=1;voids=1;policyConflict=0|edges=48;rings=1;segments=6;inner=0;outer=48|findings=48;allowOuter=47;allowInner=0;overhang=1;eaveProbes=47;rings=1

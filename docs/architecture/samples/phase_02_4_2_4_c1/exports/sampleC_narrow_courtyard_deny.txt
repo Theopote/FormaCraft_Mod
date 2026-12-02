@@ -1,0 +1,4 @@
+sample=sampleC_narrow_courtyard_deny
+verdict=DENY_AUTO_CAP
+allowedInner=0
+detail=findings=41;allowOuter=32;allowInner=0;overhang=1
