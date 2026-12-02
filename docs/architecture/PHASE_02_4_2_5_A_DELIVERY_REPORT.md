@@ -17,15 +17,15 @@ or a parallel transaction system. `extendFromExistingRoof` stays disabled in pro
 User/LLM continue to own roof type, height/pitch, material, overhang and composition.
 Java implements the approved geometry and enforces protected-space and occupancy rules.
 
-| Finding / affected code | Rule | Owner | Classification | Remedy / evidence |
-|---|---|---|---|---|
-| CourtyardRectangularRoofGeometry / RoofGenerator | two-sided run and sampled height | Java geometry | GEOMETRY | floor((wing-1)/2); final-field ridge/facing; five-cell wing reaches authored rise |
-| RoofHostBinding | protection coordinates and priority | user/LLM space, Java constraint | HARD_CONSTRAINT | remove plan-space host-global cache import and allowed-belt bypass; signed-offset tests |
-| RoofFoundationEmitSupport / ComponentEmitPass | shared binding and omit evidence | Java constraint | HARD_CONSTRAINT | no region miss/global sky fallback; exact roof-specific opening keys |
-| CourtyardEaveEmit | region and elevation match | Java geometry | HARD_CONSTRAINT | exact filters, unique bounded unbound probe, no arbitrary-height sky match |
-| ComponentSatelliteAligner | inherited overhang aliases | user/LLM | FORMAT_REPAIR | remove inherited alias group when roof authors an alias; explicit overhang=1 wins |
-| RoofGenerator slope promotion | stair material vs locked rise | user/LLM | HARD_CONSTRAINT | preserve AI_PLANNED / USER_EXPLICIT height and pitch; unlocked compatibility promotion remains |
-| Roof provenance / exports | actual writer evidence | production compiler | GEOMETRY diagnostics | populate missing writer identity; full final voxel/state exports, no material-based attribution |
+| Finding | File:line | Rule | Owner | Classification | User impact / remedy | Test |
+|---|---|---|---|---|---|---|
+| CourtyardRectangularRoofGeometry / RoofGenerator | CourtyardRectangularRoofGeometry.java:141 | two-sided run and sampled height | Java geometry | GEOMETRY | floor((wing-1)/2); final-field ridge/facing; five-cell wing reaches authored rise | fiveCellWingReachesAuthoredRiseAndIsSymmetric / ordinaryAndCourtyardRoofsReachAuthoredHeight |
+| RoofHostBinding | RoofHostBinding.java:146 | protection coordinates and priority | user/LLM space, Java constraint | HARD_CONSTRAINT | remove plan-space host-global cache import and allowed-belt bypass; signed-offset tests | hostLocalOmitIgnoresForeignCachedBandsAndTranslatesExplicitBelt / explicitSkyProtectionSurvivesOverhangAtNonzeroCoordinates |
+| RoofFoundationEmitSupport / ComponentEmitPass | ComponentEmitPass.java:2500 | shared binding and omit evidence | Java constraint | HARD_CONSTRAINT | no region miss/global sky fallback; exact roof-specific opening keys | openingAuthorityIsPerRoofAndNeverFallsBackToHostSky |
+| CourtyardEaveEmit | CourtyardEaveEmit.java:161 | region and elevation match | Java geometry | HARD_CONSTRAINT | exact filters, unique bounded unbound probe, no arbitrary-height sky match | regionAndElevationMustAgreeWithoutLastBandOrGlobalSkyFallback |
+| ComponentSatelliteAligner | ComponentSatelliteAligner.java:611 | inherited overhang aliases | user/LLM | FORMAT_REPAIR | remove inherited alias group when roof authors an alias; explicit overhang=1 wins | roofOverhangAliasWinsOverHostDefault |
+| RoofGenerator slope promotion | RoofGenerator.java:277 | stair material vs locked rise | user/LLM | HARD_CONSTRAINT | preserve AI_PLANNED / USER_EXPLICIT height and pitch; unlocked compatibility promotion remains | ordinaryAndCourtyardRoofsReachAuthoredHeight / RoofGeneratorStairSlopeTest |
+| Roof provenance / exports | ComponentEmitPass.java:756 | actual writer evidence | production compiler | GEOMETRY diagnostics | populate missing writer identity; full final voxel/state exports, no material-based attribution | CompositeRoofEvidence / six production families |
 
 No inserted design defaults, keyword lists, enums or presets. No RequestIntentInjector
 or building_contract geometry patch. No additional occupancy/junction privilege.
