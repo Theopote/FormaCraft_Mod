@@ -86,34 +86,37 @@ public final class CourtyardEaveEmit {
     }
 
     /**
-     * Clip roof generator patches that invade OPEN_TO_SKY / enclosed courtyard cores.
-     * Does not invent a second flat eave layer. Probe "legal belt" is not used to shrink
-     * protection — that caused skywell seals when combined with ungoverned extend.
+     * Clip roof patches that invade per-band OPEN_TO_SKY cores (D0.1).
+     * Uses the CoverBand matching the patch Y / region — never unionCover.removeAll
+     * across elevations (low platforms must not cancel upper sky protection).
+     * Honors capability hard denies (D0.2). Does not call ungated extend.
      */
     public static List<BlockPatch> constrainExistingRoof(
             List<BlockPatch> roofPatches,
             CourtyardEaveCapability.Report capability,
             CourtyardRoofDomain.Analysis domain
     ) {
+        return constrainExistingRoof(roofPatches, capability, domain, "", Integer.MIN_VALUE);
+    }
+
+    public static List<BlockPatch> constrainExistingRoof(
+            List<BlockPatch> roofPatches,
+            CourtyardEaveCapability.Report capability,
+            CourtyardRoofDomain.Analysis domain,
+            String regionId,
+            int preferredElevationY
+    ) {
         if (roofPatches == null || roofPatches.isEmpty()) return List.of();
-        if (domain == null) return List.copyOf(roofPatches);
-        // Hole cores only — never clip solid cover cells even if a void policy also
-        // tagged their XZ as OPEN_TO_SKY (policy overlay can include cover adjacency).
-        LinkedHashSet<Long> protectedHoles = new LinkedHashSet<>();
-        Set<Long> cover = domain.unionCoverable();
-        if (domain.bands() != null) {
-            for (CourtyardRoofDomain.CoverBand b : domain.bands()) {
-                if (b == null) continue;
-                protectedHoles.addAll(b.openToSkyCells());
-                protectedHoles.addAll(b.courtyardCells());
-            }
+        if (domain == null || domain.bands() == null || domain.bands().isEmpty()) {
+            return List.copyOf(roofPatches);
         }
-        if (protectedHoles.isEmpty()) {
-            protectedHoles.addAll(domain.openToSkyCells());
-            protectedHoles.addAll(domain.enclosedCourtyardCells());
-        }
-        protectedHoles.removeAll(cover);
-        if (protectedHoles.isEmpty()) return List.copyOf(roofPatches);
+
+        boolean hardDeny = capability != null && capability.hardConstructionDeny();
+        boolean denyAutoCap = capability != null && capability.findings().stream()
+                .anyMatch(f -> f.verdict() == CourtyardEaveCapability.Verdict.DENY_AUTO_CAP);
+        boolean incomplete = capability != null && capability.findings().stream()
+                .anyMatch(f -> f.verdict() == CourtyardEaveCapability.Verdict.INCOMPLETE_EVIDENCE
+                        || f.verdict() == CourtyardEaveCapability.Verdict.DENY_POLICY_CONFLICT);
 
         ArrayList<BlockPatch> out = new ArrayList<>(roofPatches.size());
         for (BlockPatch p : roofPatches) {
@@ -126,12 +129,73 @@ public final class CourtyardEaveEmit {
                 continue;
             }
             long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
-            if (protectedHoles.contains(xz)) {
-                continue; // never seal OPEN_TO_SKY / courtyard holes
+            CourtyardRoofDomain.CoverBand band = matchBand(
+                    domain, regionId, preferredElevationY, p.dy(), xz);
+            if (band == null) {
+                out.add(p);
+                continue;
+            }
+            // Per-band holes only — subtract THIS band's cover, never global union.
+            LinkedHashSet<Long> skyHoles = new LinkedHashSet<>(band.openToSkyCells());
+            skyHoles.removeAll(band.coverableCells());
+            if (skyHoles.contains(xz)) {
+                continue; // never seal protected sky at this elevation
+            }
+            if ((denyAutoCap || incomplete || hardDeny)
+                    && band.courtyardCells().contains(xz)
+                    && !band.coverableCells().contains(xz)) {
+                continue; // hard deny also strips belt invasions
             }
             out.add(p);
         }
         return List.copyOf(out);
+    }
+
+    static CourtyardRoofDomain.CoverBand matchBand(
+            CourtyardRoofDomain.Analysis domain,
+            String regionId,
+            int preferredElevationY,
+            int patchY,
+            long xz
+    ) {
+        if (domain == null || domain.bands() == null) return null;
+        String rid = regionId == null ? "" : regionId;
+        CourtyardRoofDomain.CoverBand byRegion = null;
+        CourtyardRoofDomain.CoverBand byElev = null;
+        CourtyardRoofDomain.CoverBand byNearY = null;
+        CourtyardRoofDomain.CoverBand bySkyXz = null;
+        CourtyardRoofDomain.CoverBand byAnyXz = null;
+        int nearDist = Integer.MAX_VALUE;
+        for (CourtyardRoofDomain.CoverBand b : domain.bands()) {
+            if (b == null) continue;
+            if (!rid.isEmpty() && rid.equals(b.regionId())) {
+                byRegion = b;
+            }
+            if (preferredElevationY != Integer.MIN_VALUE
+                    && b.elevationY() == preferredElevationY) {
+                byElev = b;
+            }
+            boolean ownsXz = b.coverableCells().contains(xz)
+                    || b.openToSkyCells().contains(xz)
+                    || b.courtyardCells().contains(xz);
+            if (!ownsXz) continue;
+            int d = Math.abs(b.elevationY() - patchY);
+            if (d < nearDist) {
+                nearDist = d;
+                byNearY = b;
+            }
+            // OPEN_TO_SKY ownership is absolute — never drop the clip because Y drifted.
+            if (b.openToSkyCells().contains(xz)) {
+                bySkyXz = b;
+            }
+            byAnyXz = b;
+        }
+        if (byRegion != null) return byRegion;
+        if (byElev != null) return byElev;
+        if (byNearY != null && nearDist <= 2) return byNearY;
+        if (bySkyXz != null) return bySkyXz;
+        if (byAnyXz != null) return byAnyXz;
+        return null;
     }
 
     /**
@@ -212,11 +276,16 @@ public final class CourtyardEaveEmit {
         return List.copyOf(accepted);
     }
 
+    /** Hard OPEN_TO_SKY core — never shrink by probe allows (D0.3). */
     static Set<Long> remainingOpenCore(
             CourtyardRoofDomain.Analysis domain,
             CourtyardEaveCapability.Report capability
     ) {
         LinkedHashSet<Long> sky = new LinkedHashSet<>();
+        if (capability != null && !capability.protectedSkyCore().isEmpty()) {
+            sky.addAll(capability.protectedSkyCore());
+            return sky;
+        }
         if (domain == null) return sky;
         if (domain.bands() != null) {
             for (CourtyardRoofDomain.CoverBand b : domain.bands()) {
@@ -224,10 +293,6 @@ public final class CourtyardEaveEmit {
             }
         }
         if (sky.isEmpty()) sky.addAll(domain.openToSkyCells());
-        if (capability != null) {
-            sky.removeAll(capability.allowedInnerProbes());
-            sky.removeAll(capability.allowedOuterProbes());
-        }
         return sky;
     }
 

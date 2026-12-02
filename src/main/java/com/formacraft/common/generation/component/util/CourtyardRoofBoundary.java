@@ -189,8 +189,8 @@ public final class CourtyardRoofBoundary {
                 Set<Long> yard = band.courtyardCells();
                 Set<Long> recess = band.recessCells();
                 Set<Long> sky = band.openToSkyCells();
-                Set<Long> covered = band.coveredCells().isEmpty()
-                        ? coveredCellsForBand(domain, band) : band.coveredCells();
+                // D0: empty coveredCells means empty for this band — no global backfill.
+                Set<Long> covered = band.coveredCells();
                 Analysis part = extractDirected(
                         domain.hostId(),
                         band.regionId(),

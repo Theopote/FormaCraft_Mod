@@ -12,4 +12,4 @@ eaveCapabilityDenied=false
 eaveFindings=54
 auditRecords=1
 patchPlaces=400
-detail=ok;cover=100;courtyard=0;recess=18;openToSky=0;bands=1;voids=3;policyConflict=0|edges=54;rings=1;segments=8;inner=0;outer=54|findings=54;allowOuter=52;allowInner=0;overhang=1;eaveProbes=52;rings=1
+detail=ok;cover=100;courtyard=0;recess=18;openToSky=0;bands=1;voids=3;policyConflict=0|edges=54;rings=1;segments=8;inner=0;outer=54|findings=54;allowOuter=52;allowInner=0;skyCore=0;belt=0;overhang=1;eaveProbes=52;rings=1

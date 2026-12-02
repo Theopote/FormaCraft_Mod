@@ -213,18 +213,18 @@ class CourtyardRoof02424CTest {
         var domain = CourtyardRoofDomain.analyzeMask("sky", ring, ProtectedVoidIndex.Snapshot.empty());
         var b = CourtyardRoofBoundary.extract(domain);
         var report = CourtyardEaveCapability.evaluate(domain, b, Set.of(), 1);
-        Set<Long> sky = domain.openToSkyCells();
+        Set<Long> sky = report.protectedSkyCore().isEmpty()
+                ? domain.openToSkyCells() : report.protectedSkyCore();
         assertFalse(sky.isEmpty());
-        // C.1: rim probes may enter original OPEN_TO_SKY; remaining core must survive.
-        LinkedHashSet<Long> remaining = new LinkedHashSet<>(sky);
-        remaining.removeAll(report.allowedInnerProbes());
-        assertFalse(remaining.isEmpty(), "remaining OPEN_TO_SKY core must stay open");
-        var cand = CourtyardEaveEmit.emit("roof", report, 5, "minecraft:oak_slab", 1);
-        LinkedHashSet<Long> after = new LinkedHashSet<>(sky);
-        for (BlockPatch p : cand.patches()) {
-            after.remove(MassBooleanComposition.pack2(p.dx(), p.dz()));
+        // D0: probes must not enter hard OPEN_TO_SKY core.
+        for (long p : report.allowedInnerProbes()) {
+            assertFalse(sky.contains(p), "inner probe must not sit in protected sky core");
         }
-        assertFalse(after.isEmpty(), "emit must preserve OPEN_TO_SKY core");
+        var cand = CourtyardEaveEmit.emit("roof", report, 5, "minecraft:oak_slab", 1);
+        for (BlockPatch p : cand.patches()) {
+            long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
+            assertFalse(sky.contains(xz), "emit must not cover protected sky core");
+        }
     }
 
     @Test

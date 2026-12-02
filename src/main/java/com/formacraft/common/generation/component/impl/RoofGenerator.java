@@ -533,6 +533,11 @@ public class RoofGenerator implements ComponentGenerator {
                     fpOffsetX, fpOffsetZ);
             return;
         }
+        // Rectangular courtyard: inner+outer slopes share the annular height field (D2/D3).
+        if (generateCourtyardAnnularRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette,
+                footprint, overhang, fpOffsetX, fpOffsetZ)) {
+            return;
+        }
         int across = alongDepth ? width : depth;
         int maxSpan = Math.max(1, (across - 1) / 2);
         boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
@@ -555,6 +560,56 @@ public class RoofGenerator implements ComponentGenerator {
                 emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, fillUnder && part == SemanticPart.ROOF);
             }
         }
+    }
+
+    /**
+     * Phase 02.4.2.4-D.1: rectangular courtyard pitched roof via one annular height field.
+     * Outer eaves, inner eaves, ridge and corners are outputs of the same rise function.
+     * Returns false when the footprint is not a supported rectangular courtyard.
+     */
+    private boolean generateCourtyardAnnularRoof(
+            List<BlockPatch> out, SemanticComponent semantic,
+            int baseX, int baseY, int baseZ, int width, int depth, int height, Palette palette,
+            ComponentFootprintMask footprint, int overhang, int fpOffsetX, int fpOffsetZ
+    ) {
+        var courtyard = com.formacraft.common.generation.component.util.CourtyardRectangularRoofGeometry
+                .detect(footprint);
+        if (courtyard.isEmpty()) return false;
+        var spec = courtyard.get();
+        int maxRun = Math.max(1, spec.maxRun());
+        boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
+                || (height - 1) < maxRun * 0.9;
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                int fx = x - overhang + fpOffsetX;
+                int fz = z - overhang + fpOffsetZ;
+                if (!allowsRoofCell(footprint, overhang, x - overhang, z - overhang, fpOffsetX, fpOffsetZ)) {
+                    continue;
+                }
+                int edgeDistance;
+                if (fx < 0 || fz < 0 || fx >= spec.width() || fz >= spec.depth()
+                        || !footprint.contains(fx, fz)) {
+                    // Outer / inner overhang eave belt — rise 0 (D4).
+                    edgeDistance = 0;
+                } else {
+                    edgeDistance = Math.max(0, com.formacraft.common.generation.component.util
+                            .CourtyardRectangularRoofGeometry.annularRun(spec, fx, fz));
+                }
+                int rise = (int) Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                        semantic, edgeDistance / (double) maxRun) * (height - 1));
+                SemanticPart part = (edgeDistance >= maxRun) ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
+                String block = getBlockForPart(semantic, palette, part);
+                if (part == SemanticPart.ROOF) {
+                    String facing = com.formacraft.common.generation.component.util
+                            .CourtyardRectangularRoofGeometry.uphillFacing(spec, fx, fz);
+                    if (!facing.isEmpty()) {
+                        block = withStairsFacing(block, facing);
+                    }
+                }
+                emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, fillUnder && part == SemanticPart.ROOF);
+            }
+        }
+        return true;
     }
 
     private static void generateCrossGableRoof(List<BlockPatch> out, SemanticComponent semantic,
@@ -813,6 +868,10 @@ public class RoofGenerator implements ComponentGenerator {
             generateLShapedHip(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang, null);
             return;
         }
+        if (generateCourtyardAnnularRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette,
+                footprint, overhang, 0, 0)) {
+            return;
+        }
         generateHipRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang, 0, 0);
     }
 
@@ -895,6 +954,10 @@ public class RoofGenerator implements ComponentGenerator {
         if (width < 2 || depth < 2 || height < 2) {
             generateFlatRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
                     fpOffsetX, fpOffsetZ);
+            return;
+        }
+        if (generateCourtyardAnnularRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette,
+                footprint, overhang, fpOffsetX, fpOffsetZ)) {
             return;
         }
         int maxSpan = Math.max(1, (Math.min(width, depth) - 1) / 2);

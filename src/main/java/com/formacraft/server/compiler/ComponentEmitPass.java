@@ -2479,10 +2479,10 @@ final class ComponentEmitPass {
     }
 
     /**
-     * C.1 Production eave gate: clip roof generator patches that invade OPEN_TO_SKY /
-     * enclosed courtyard cores. Does <em>not</em> invent extra overhang PLACE here —
-     * ungoverned {@code extendFromExistingRoof} caused ROOF→MASS {@code E_PATCH_CONFLICT}
-     * and skywell seals. Extension must go through occupancy batch simulation later.
+     * D0/D5 Production courtyard gate: per-band OPEN_TO_SKY clip + capability hard denies
+     * on the same roof patch list <em>before</em> PatchOccupancyIndex propose/commit.
+     * No separate eave transaction; no ungated {@code extendFromExistingRoof}.
+     * D6: no-op when host has no courtyard analysis cache (ordinary roofs unchanged).
      */
     private static void applyCourtyardEaveGate(Component roof, List<BlockPatch> shiftedPatches) {
         if (roof == null || shiftedPatches == null) return;
@@ -2492,8 +2492,14 @@ final class ComponentEmitPass {
         }
         var cached = com.formacraft.common.generation.component.util.CourtyardRoofAudit.getCache(host);
         if (cached == null || cached.domain() == null) return;
+        String regionId = ComponentPlanTypes.getParamString(roof.params(),
+                "roof_region_id", "region_id", "regionId");
+        int elev = Integer.MIN_VALUE;
+        Object ey = roof.params() == null ? null : roof.params().get("eave_y");
+        if (ey instanceof Number n) elev = n.intValue();
         var constrained = com.formacraft.common.generation.component.util.CourtyardEaveEmit
-                .constrainExistingRoof(shiftedPatches, cached.eaveReport(), cached.domain());
+                .constrainExistingRoof(shiftedPatches, cached.eaveReport(), cached.domain(),
+                        regionId, elev);
         shiftedPatches.clear();
         shiftedPatches.addAll(constrained);
     }

@@ -349,20 +349,32 @@ public final class ComponentPlanCompiler {
                                 .extract(domain);
                         java.util.ArrayList<com.formacraft.common.generation.component.util.CourtyardRoofDomain.Analysis>
                                 others = new java.util.ArrayList<>();
-                        for (var other : domainByHost.entrySet()) {
+                        java.util.ArrayList<Component> foreignMasses = new java.util.ArrayList<>();
+                        for (var other : hosts.entrySet()) {
                             if (other.getKey().equalsIgnoreCase(he.getKey())) continue;
-                            others.add(other.getValue());
+                            others.add(domainByHost.get(other.getKey()));
+                            foreignMasses.add(other.getValue());
                         }
                         var foreign = com.formacraft.common.generation.component.util.CourtyardEaveCapability
                                 .foreignFromDomains(others);
+                        // Prefer Roof overhang when a same-host roof exists (D0 / D4).
                         int overhang = 1;
-                        Object oh = mass.params() == null ? null : mass.params().get("eave_overhang");
-                        if (oh == null && mass.params() != null) {
-                            oh = mass.params().get("overhang");
+                        for (Component c : components) {
+                            if (c == null || !ComponentPlanTypes.isRoofType(c.componentType())) continue;
+                            String rh = com.formacraft.common.generation.component.util.RoofHostBinding.hostIdOf(c);
+                            if (!rh.equalsIgnoreCase(he.getKey())) continue;
+                            Object roh = c.params() == null ? null : c.params().get("overhang");
+                            if (roh == null) roh = c.params() == null ? null : c.params().get("eave_overhang");
+                            if (roh instanceof Number n) {
+                                overhang = Math.max(0, n.intValue());
+                                break;
+                            }
                         }
-                        if (oh instanceof Number n) overhang = Math.max(0, n.intValue());
+                        Object oh = mass.params() == null ? null : mass.params().get("eave_overhang");
+                        if (oh == null && mass.params() != null) oh = mass.params().get("overhang");
+                        if (oh instanceof Number n && overhang == 1) overhang = Math.max(0, n.intValue());
                         var eaveReport = com.formacraft.common.generation.component.util.CourtyardEaveCapability
-                                .evaluate(domain, boundary, foreign, overhang);
+                                .evaluate(domain, boundary, foreign, foreignMasses, slotMap, overhang);
                         com.formacraft.common.generation.component.util.CourtyardRoofAudit
                                 .recordAnalysis(domain, boundary, eaveReport);
                     }

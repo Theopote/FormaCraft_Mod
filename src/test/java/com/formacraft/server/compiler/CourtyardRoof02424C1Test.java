@@ -54,19 +54,20 @@ class CourtyardRoof02424C1Test {
 
     @Test
     void cg01_wideCourtyardLegalInnerEave() {
-        // Yard 8×8 inside 12×12 ring; overhang=1 leaves remaining open core.
+        // Yard 8×8 inside 12×12 ring; rim = eave belt, core = OPEN_TO_SKY.
         Set<Long> ring = rectRing(0, 0, 12, 12, 2, 2, 9, 9);
         var domain = CourtyardRoofDomain.analyzeMask("cg01", ring, ProtectedVoidIndex.Snapshot.empty());
         var boundary = CourtyardRoofBoundary.extract(domain);
         var report = CourtyardEaveCapability.evaluate(domain, boundary, Set.of(), 1);
+        assertFalse(report.allowedEaveBelt().isEmpty(), () -> "wide yard needs belt: " + report);
         assertFalse(report.allowedInnerProbes().isEmpty(),
                 () -> "wide yard must allow inner rim: " + report);
         assertTrue(report.findings().stream().noneMatch(f ->
                 f.verdict() == CourtyardEaveCapability.Verdict.DENY_AUTO_CAP));
-        LinkedHashSet<Long> remaining = new LinkedHashSet<>(domain.openToSkyCells());
-        remaining.removeAll(report.allowedInnerProbes());
-        assertFalse(remaining.isEmpty(), "OPEN_TO_SKY core must remain");
-        assertTrue(remaining.size() >= 6 * 6, "remaining core ≥ 6×6 for 8×8 yard / overhang=1");
+        assertFalse(report.protectedSkyCore().isEmpty(), "OPEN_TO_SKY core must remain");
+        for (long p : report.allowedInnerProbes()) {
+            assertFalse(report.protectedSkyCore().contains(p));
+        }
     }
 
     @Test

@@ -39,7 +39,7 @@ edge=OUTER_EAVE/STRAIGHT;space=EXTERIOR;elev=4;solid=11,9;n=1,0
 eaveDenied=false
 allowInner=0
 allowOuter=52
-eaveDetail=findings=54;allowOuter=52;allowInner=0;overhang=1
+eaveDetail=findings=54;allowOuter=52;allowInner=0;skyCore=0;belt=0;overhang=1
 executedEaves=0
 place=-1,3,0:minecraft:chiseled_stone_bricks
 place=-1,4,0:minecraft:stone_brick_stairs[facing=east,half=top,shape=straight]

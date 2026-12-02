@@ -1,5 +1,9 @@
 package com.formacraft.common.generation.component.util;
 
+import com.formacraft.common.llm.dto.Component;
+import com.formacraft.common.llm.dto.Slot;
+import com.formacraft.common.llm.dto.Vec3i;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -8,12 +12,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Inner/outer eave capability gate (Phase 02.4.2.4-C / C.1).
+ * Inner/outer eave capability gate (Phase 02.4.2.4-D.1 Task D0).
  * <p>
- * Outer eaves must not invade foreign host solids at the same elevation.
- * Inner eaves generate full overhang candidates then check remaining open domain
- * {@code O_remaining = O_original \ E_candidate}. Adjacency to cover alone is never
- * auto-cap. Incomplete analysis never returns ALLOW.
+ * Distinguishes geometric courtyard, protected OPEN_TO_SKY core, and allowed eave belt.
+ * Explicit OPEN_TO_SKY is never partially covered via remaining-open. Foreign collision
+ * uses real 3D host solids when foreign masses are supplied.
  * Classification: HARD_CONSTRAINT / GEOMETRY.
  */
 public final class CourtyardEaveCapability {
@@ -53,6 +56,8 @@ public final class CourtyardEaveCapability {
             List<Finding> findings,
             Set<Long> allowedOuterProbes,
             Set<Long> allowedInnerProbes,
+            Set<Long> protectedSkyCore,
+            Set<Long> allowedEaveBelt,
             boolean anyDenied,
             String detail
     ) {
@@ -60,12 +65,38 @@ public final class CourtyardEaveCapability {
             findings = findings == null ? List.of() : List.copyOf(findings);
             allowedOuterProbes = allowedOuterProbes == null ? Set.of() : Set.copyOf(allowedOuterProbes);
             allowedInnerProbes = allowedInnerProbes == null ? Set.of() : Set.copyOf(allowedInnerProbes);
+            protectedSkyCore = protectedSkyCore == null ? Set.of() : Set.copyOf(protectedSkyCore);
+            allowedEaveBelt = allowedEaveBelt == null ? Set.of() : Set.copyOf(allowedEaveBelt);
             detail = detail == null ? "" : detail;
         }
 
-        /** Compat without probe sets. */
+        /** Compat without sky/belt sets. */
+        public Report(
+                List<Finding> findings,
+                Set<Long> allowedOuterProbes,
+                Set<Long> allowedInnerProbes,
+                boolean anyDenied,
+                String detail
+        ) {
+            this(findings, allowedOuterProbes, allowedInnerProbes, Set.of(), Set.of(), anyDenied, detail);
+        }
+
         public Report(List<Finding> findings, boolean anyDenied, String detail) {
-            this(findings, Set.of(), Set.of(), anyDenied, detail);
+            this(findings, Set.of(), Set.of(), Set.of(), Set.of(), anyDenied, detail);
+        }
+
+        public boolean hardConstructionDeny() {
+            if (!anyDenied) return false;
+            for (Finding f : findings) {
+                Verdict v = f.verdict();
+                if (v == Verdict.DENY_POLICY_CONFLICT
+                        || v == Verdict.INCOMPLETE_EVIDENCE
+                        || v == Verdict.DENY_AUTO_CAP
+                        || v == Verdict.DENY_FOREIGN_HOST) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -77,25 +108,34 @@ public final class CourtyardEaveCapability {
         return evaluate(domain, boundary, foreignHostCover, 1);
     }
 
-    /**
-     * @param overhangCells design overhang distance in plan cells (≥0; 0 emits no extra probes)
-     */
     public static Report evaluate(
             CourtyardRoofDomain.Analysis domain,
             CourtyardRoofBoundary.Analysis boundary,
             Set<Long> foreignHostCover,
             int overhangCells
     ) {
-        return evaluate(domain, boundary, foreignByElevation(foreignHostCover), overhangCells);
+        return evaluate(domain, boundary, foreignByElevation(foreignHostCover),
+                List.of(), Map.of(), overhangCells);
+    }
+
+    public static Report evaluate(
+            CourtyardRoofDomain.Analysis domain,
+            CourtyardRoofBoundary.Analysis boundary,
+            Map<Integer, Set<Long>> foreignByElevation,
+            int overhangCells
+    ) {
+        return evaluate(domain, boundary, foreignByElevation, List.of(), Map.of(), overhangCells);
     }
 
     /**
-     * Elevation-aware foreign cover: same XZ at a different Y is not a collision.
+     * @param foreignHosts other host masses for true 3D solid collision (D0.4)
      */
     public static Report evaluate(
             CourtyardRoofDomain.Analysis domain,
             CourtyardRoofBoundary.Analysis boundary,
             Map<Integer, Set<Long>> foreignByElevation,
+            List<Component> foreignHosts,
+            Map<String, Slot> slotMap,
             int overhangCells
     ) {
         if (domain == null || boundary == null) {
@@ -109,7 +149,6 @@ public final class CourtyardEaveCapability {
                     true, "incomplete");
         }
 
-        // Policy conflicts at any band refuse eave construction.
         for (CourtyardRoofDomain.CoverBand band : domain.bands()) {
             if (band != null && band.hasPolicyConflict()) {
                 return new Report(List.of(new Finding(
@@ -122,79 +161,104 @@ public final class CourtyardEaveCapability {
         int overhang = Math.max(0, overhangCells);
         Map<Integer, Set<Long>> foreign = foreignByElevation == null
                 ? Map.of() : foreignByElevation;
+        List<Component> hosts = foreignHosts == null ? List.of() : foreignHosts;
+        Map<String, Slot> slots = slotMap == null ? Map.of() : slotMap;
+
+        LinkedHashSet<Long> skyCore = new LinkedHashSet<>();
+        LinkedHashSet<Long> eaveBelt = new LinkedHashSet<>();
+        for (CourtyardRoofDomain.CoverBand band : domain.bands()) {
+            if (band == null) continue;
+            skyCore.addAll(band.openToSkyCells());
+            for (long k : band.courtyardCells()) {
+                if (!band.openToSkyCells().contains(k)) eaveBelt.add(k);
+            }
+        }
+        if (skyCore.isEmpty()) skyCore.addAll(domain.openToSkyCells());
+        if (eaveBelt.isEmpty()) {
+            for (long k : domain.enclosedCourtyardCells()) {
+                if (!skyCore.contains(k)) eaveBelt.add(k);
+            }
+        }
+
         List<Finding> out = new ArrayList<>();
         LinkedHashSet<Long> allowOuter = new LinkedHashSet<>();
         LinkedHashSet<Long> allowInner = new LinkedHashSet<>();
-        LinkedHashSet<Long> allInnerCandidates = new LinkedHashSet<>();
 
         if (overhang == 0) {
-            return new Report(out, allowOuter, allowInner, false,
+            return new Report(out, allowOuter, allowInner, skyCore, eaveBelt, false,
                     "overhang=0;no_extra_eave");
         }
+
+        // Per-band candidate bags — never mix elevations for auto-cap (D0.5).
+        Map<Integer, LinkedHashSet<Long>> innerByElev = new HashMap<>();
 
         List<CourtyardRoofBoundary.DirectedEdge> directed = boundary.directedEdges();
         if (directed.isEmpty()) {
             Set<Long> cover = domain.unionCoverable();
-            Set<Long> sky = domain.openToSkyCells();
-            Set<Long> yard = domain.enclosedCourtyardCells();
             Set<Long> foreignFlat = flattenForeign(foreign);
+            int elev = domain.bands().isEmpty() ? 0 : domain.bands().get(0).elevationY();
+            LinkedHashSet<Long> bag = innerByElev.computeIfAbsent(elev, k -> new LinkedHashSet<>());
             for (var e : boundary.edges()) {
-                evaluateEdge(e.pack2(), e.normalDx(), e.normalDz(),
-                        mapType(e.type()), overhang,
-                        cover, sky, yard, foreignFlat, out,
-                        allowOuter, allowInner, allInnerCandidates);
+                evaluateEdge(e.pack2(), e.normalDx(), e.normalDz(), mapType(e.type()), overhang,
+                        cover, skyCore, eaveBelt, foreignFlat, hosts, slots, elev,
+                        out, allowOuter, allowInner, bag);
             }
         } else {
             for (var e : directed) {
                 CourtyardRoofDomain.CoverBand band = bandFor(domain, e);
                 Set<Long> cover = band != null ? band.coverableCells() : domain.unionCoverable();
-                Set<Long> sky = band != null ? band.openToSkyCells() : domain.openToSkyCells();
-                Set<Long> yard = band != null ? band.courtyardCells() : domain.enclosedCourtyardCells();
+                Set<Long> sky = band != null ? band.openToSkyCells() : skyCore;
+                LinkedHashSet<Long> belt = new LinkedHashSet<>();
+                if (band != null) {
+                    for (long k : band.courtyardCells()) {
+                        if (!sky.contains(k)) belt.add(k);
+                    }
+                } else {
+                    belt.addAll(eaveBelt);
+                }
                 Set<Long> foreignAtElev = foreignCoverAt(foreign, e.elevationY());
+                LinkedHashSet<Long> bag = innerByElev.computeIfAbsent(
+                        e.elevationY(), k -> new LinkedHashSet<>());
                 evaluateEdge(e.solidCell(), e.normalDx(), e.normalDz(),
                         mapSpace(e.adjacentSpace(), e.type()), overhang,
-                        cover, sky, yard, foreignAtElev, out,
-                        allowOuter, allowInner, allInnerCandidates);
+                        cover, sky, belt, foreignAtElev, hosts, slots, e.elevationY(),
+                        out, allowOuter, allowInner, bag);
             }
         }
 
-        // C.1 Task 3: remaining open = original \ candidates — never adjacency-to-cover.
-        if (!allInnerCandidates.isEmpty()) {
-            boolean wouldCap = false;
-            for (CourtyardRoofDomain.CoverBand band : domain.bands()) {
-                if (band == null) continue;
-                Set<Long> yard = band.courtyardCells();
-                Set<Long> sky = band.openToSkyCells();
-                if (yard.isEmpty() && sky.isEmpty()) continue;
-                for (Set<Long> yardComp : CourtyardRoofDomain.connectedComponents(yard)) {
-                    LinkedHashSet<Long> remaining = new LinkedHashSet<>(yardComp);
-                    remaining.removeAll(allInnerCandidates);
-                    if (remaining.isEmpty()) {
+        // Auto-cap per elevation bag against that band's yard/sky only.
+        boolean wouldCap = false;
+        for (var be : innerByElev.entrySet()) {
+            int elev = be.getKey();
+            Set<Long> candidates = be.getValue();
+            if (candidates.isEmpty()) continue;
+            CourtyardRoofDomain.CoverBand band = bandAtElevation(domain, elev);
+            Set<Long> yard = band != null ? band.courtyardCells() : domain.enclosedCourtyardCells();
+            Set<Long> sky = band != null ? band.openToSkyCells() : domain.openToSkyCells();
+            for (Set<Long> yardComp : CourtyardRoofDomain.connectedComponents(yard)) {
+                LinkedHashSet<Long> remaining = new LinkedHashSet<>(yardComp);
+                remaining.removeAll(candidates);
+                if (!yardComp.isEmpty() && remaining.isEmpty()) {
+                    wouldCap = true;
+                    break;
+                }
+            }
+            if (wouldCap) break;
+            // Hard sky core must remain fully uncovered by candidates.
+            if (!sky.isEmpty()) {
+                for (long k : sky) {
+                    if (candidates.contains(k)) {
                         wouldCap = true;
                         break;
                     }
                 }
-                if (wouldCap) break;
-                if (!sky.isEmpty()) {
-                    LinkedHashSet<Long> remainingSky = new LinkedHashSet<>(sky);
-                    remainingSky.removeAll(allInnerCandidates);
-                    if (remainingSky.isEmpty()) {
-                        wouldCap = true;
-                    }
-                }
             }
-            // Fallback when bands lack per-region yard (mask path).
-            if (!wouldCap && domain.bands().isEmpty()) {
-                Set<Long> yard = domain.enclosedCourtyardCells();
-                LinkedHashSet<Long> remaining = new LinkedHashSet<>(yard);
-                remaining.removeAll(allInnerCandidates);
-                if (!yard.isEmpty() && remaining.isEmpty()) wouldCap = true;
-            }
-            if (wouldCap) {
-                out.add(new Finding(Verdict.DENY_AUTO_CAP, -1L, 0, 0, overhang,
-                        "remaining_open_empty_after_overhang"));
-                allowInner.clear();
-            }
+            if (wouldCap) break;
+        }
+        if (wouldCap) {
+            out.add(new Finding(Verdict.DENY_AUTO_CAP, -1L, 0, 0, overhang,
+                    "remaining_open_or_sky_core_violated"));
+            allowInner.clear();
         }
 
         boolean denied = false;
@@ -205,10 +269,12 @@ public final class CourtyardEaveCapability {
                 break;
             }
         }
-        return new Report(out, allowOuter, allowInner, denied,
+        return new Report(out, allowOuter, allowInner, skyCore, eaveBelt, denied,
                 "findings=" + out.size()
                         + ";allowOuter=" + allowOuter.size()
                         + ";allowInner=" + allowInner.size()
+                        + ";skyCore=" + skyCore.size()
+                        + ";belt=" + eaveBelt.size()
                         + ";overhang=" + overhang);
     }
 
@@ -221,11 +287,10 @@ public final class CourtyardEaveCapability {
             case OUTER_EAVE -> EdgeTypeLike.OUTER;
             case PROTECTED_OPENING_EDGE -> EdgeTypeLike.PROTECTED;
             case SHARED_ROOF_EDGE -> EdgeTypeLike.OTHER;
-            case CONVEX_EDGE, CONCAVE_EDGE -> EdgeTypeLike.OUTER; // legacy only
+            case CONVEX_EDGE, CONCAVE_EDGE -> EdgeTypeLike.OUTER;
         };
     }
 
-    /** Prefer adjacentSpace so corners never rewrite INNER → OUTER. */
     private static EdgeTypeLike mapSpace(
             CourtyardRoofBoundary.AdjacentSpace space,
             CourtyardRoofBoundary.EdgeType type
@@ -249,13 +314,16 @@ public final class CourtyardEaveCapability {
             EdgeTypeLike type,
             int overhang,
             Set<Long> cover,
-            Set<Long> sky,
-            Set<Long> yard,
-            Set<Long> foreign,
+            Set<Long> skyCore,
+            Set<Long> eaveBelt,
+            Set<Long> foreignXz,
+            List<Component> foreignHosts,
+            Map<String, Slot> slots,
+            int elevationY,
             List<Finding> out,
             Set<Long> allowOuter,
             Set<Long> allowInner,
-            Set<Long> allInnerCandidates
+            Set<Long> bandInnerCandidates
     ) {
         if (type == EdgeTypeLike.PROTECTED || type == EdgeTypeLike.OTHER) {
             if (type == EdgeTypeLike.PROTECTED) {
@@ -274,33 +342,32 @@ public final class CourtyardEaveCapability {
                 return;
             }
             long probe = MassBooleanComposition.pack2(px, pz);
-
-            // Continuous probe: stop at solid/cover — never skip obstacles.
             if (cover.contains(probe)) {
                 break;
             }
 
+            if (foreignSolidAt(foreignHosts, slots, px, elevationY, pz)
+                    || foreignXz.contains(probe)) {
+                out.add(new Finding(Verdict.DENY_FOREIGN_HOST, solid, ndx, ndz, overhang,
+                        type == EdgeTypeLike.INNER ? "inner_foreign_3d" : "outer_foreign_3d"));
+                return;
+            }
+
             if (type == EdgeTypeLike.INNER) {
-                allInnerCandidates.add(probe);
-                if (foreign.contains(probe)) {
-                    out.add(new Finding(Verdict.DENY_FOREIGN_HOST, solid, ndx, ndz, overhang,
-                            "inner_foreign"));
+                bandInnerCandidates.add(probe);
+                // D0.3: hard OPEN_TO_SKY core — never allow partial cover.
+                if (skyCore.contains(probe)) {
+                    out.add(new Finding(Verdict.DENY_OPEN_TO_SKY, solid, ndx, ndz, overhang,
+                            "inner_into_protected_sky_core"));
                     return;
                 }
-                // Rim probes may enter yard/open cells; remaining-open gate decides auto-cap.
-                if (yard.contains(probe) || sky.contains(probe)
-                        || (!cover.contains(probe) && !foreign.contains(probe))) {
+                if (eaveBelt.contains(probe)) {
                     allowInner.add(probe);
                     out.add(new Finding(Verdict.ALLOW_INNER_PROBE, solid, ndx, ndz, overhang,
-                            "inner_probe"));
+                            "inner_eave_belt"));
                 }
             } else {
-                if (foreign.contains(probe)) {
-                    out.add(new Finding(Verdict.DENY_FOREIGN_HOST, solid, ndx, ndz, overhang,
-                            "outer_foreign"));
-                    return;
-                }
-                if (sky.contains(probe) || yard.contains(probe)) {
+                if (skyCore.contains(probe) || eaveBelt.contains(probe)) {
                     out.add(new Finding(Verdict.DENY_OPEN_TO_SKY, solid, ndx, ndz, overhang,
                             "outer_into_courtyard_or_sky"));
                     return;
@@ -310,6 +377,37 @@ public final class CourtyardEaveCapability {
                         "outer_probe"));
             }
         }
+    }
+
+    /** True when plan-space cell is solid/wall/floor of a foreign host at Y. */
+    static boolean foreignSolidAt(
+            List<Component> foreignHosts,
+            Map<String, Slot> slots,
+            int planX, int planY, int planZ
+    ) {
+        if (foreignHosts == null || foreignHosts.isEmpty()) return false;
+        for (Component mass : foreignHosts) {
+            if (mass == null) continue;
+            Vec3i slot = RoofCoordinateContract.slotAnchor(mass, slots);
+            SpatialDomainQuery.CellRole role = SpatialDomainQuery.classify(
+                    mass, slot, planX, planY, planZ, Set.of());
+            if (role == SpatialDomainQuery.CellRole.SOLID
+                    || role == SpatialDomainQuery.CellRole.WALL_SHELL
+                    || role == SpatialDomainQuery.CellRole.FLOOR) {
+                return true;
+            }
+            // Fallback: raw domain occupancy (includes solid fill).
+            MassBooleanComposition.CsgResult domain = SpatialDomainQuery.resolveDomain(mass);
+            if (domain == null) continue;
+            Vec3i o = SpatialDomainQuery.originPlan(mass, slot);
+            int lx = planX - o.x();
+            int ly = planY - o.y();
+            int lz = planZ - o.z();
+            if (MassBooleanComposition.inPackRange3(lx, ly, lz) && domain.contains(lx, ly, lz)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static CourtyardRoofDomain.CoverBand bandFor(
@@ -329,9 +427,18 @@ public final class CourtyardEaveCapability {
         return domain.bands().isEmpty() ? null : domain.bands().get(0);
     }
 
+    private static CourtyardRoofDomain.CoverBand bandAtElevation(
+            CourtyardRoofDomain.Analysis domain, int elev
+    ) {
+        if (domain == null || domain.bands() == null) return null;
+        for (CourtyardRoofDomain.CoverBand b : domain.bands()) {
+            if (b != null && b.elevationY() == elev) return b;
+        }
+        return null;
+    }
+
     private static Map<Integer, Set<Long>> foreignByElevation(Set<Long> flat) {
         if (flat == null || flat.isEmpty()) return Map.of();
-        // Sentinel MIN_VALUE = apply at every elevation (legacy flat XZ API).
         Map<Integer, Set<Long>> out = new HashMap<>();
         out.put(Integer.MIN_VALUE, Set.copyOf(flat));
         return out;
@@ -356,7 +463,6 @@ public final class CourtyardEaveCapability {
         return out;
     }
 
-    /** Build elevation-keyed foreign cover from other hosts' CoverBands (C.1 / CG08). */
     public static Map<Integer, Set<Long>> foreignFromDomains(
             List<CourtyardRoofDomain.Analysis> others
     ) {

@@ -51,7 +51,9 @@ class CourtyardRoof02424ABTest {
         assertEquals(CourtyardRoofDomain.Completeness.COMPLETE, a.completeness());
         assertFalse(a.enclosedCourtyardCells().isEmpty());
         assertTrue(a.exteriorRecessCells().isEmpty());
-        assertTrue(a.openToSkyCells().containsAll(a.enclosedCourtyardCells()));
+        // D0: open sky is the protected core ⊆ geometric courtyard (rim may be eave belt).
+        assertFalse(a.openToSkyCells().isEmpty());
+        assertTrue(a.enclosedCourtyardCells().containsAll(a.openToSkyCells()));
         var b = CourtyardRoofBoundary.extract(a);
         assertTrue(b.edges().stream().anyMatch(e ->
                 e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE));
@@ -177,11 +179,14 @@ class CourtyardRoof02424ABTest {
     void cy09_openToSkyPreserved() {
         Set<Long> ring = rectRing(0, 0, 10, 10, 3, 3, 6, 6);
         var a = CourtyardRoofDomain.analyzeMask("h", ring, ProtectedVoidIndex.Snapshot.empty());
-        assertEquals(a.enclosedCourtyardCells(), a.openToSkyCells());
+        // D0: geometric holes split rim (belt) + core OPEN_TO_SKY — core ⊆ courtyard.
+        assertFalse(a.openToSkyCells().isEmpty());
+        assertTrue(a.enclosedCourtyardCells().containsAll(a.openToSkyCells()));
         var b = CourtyardRoofBoundary.extract(a);
         var report = CourtyardEaveCapability.evaluate(a, b, Set.of());
         assertFalse(report.findings().stream().anyMatch(f ->
                 f.verdict() == CourtyardEaveCapability.Verdict.DENY_MUTATE_MASS));
+        assertFalse(report.protectedSkyCore().isEmpty());
     }
 
     @Test

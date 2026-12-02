@@ -467,13 +467,38 @@ public final class CourtyardRoofDomain {
         claimedByPolicy.addAll(claimedOpen);
         claimedByPolicy.addAll(claimedCovered);
 
+        // D0: geometric holes → rim (allowed eave belt adjacency) + core OPEN_TO_SKY.
+        // Explicit ProtectedVoid OPEN_TO_SKY remains hard core (already in openToSky).
+        // Do not auto-shrink explicit OPEN; only unclaimed geometric remainder is split.
         for (Set<Long> holeComp : connectedComponents(yard)) {
             LinkedHashSet<Long> remaining = new LinkedHashSet<>(holeComp);
             remaining.removeAll(claimedByPolicy);
             if (remaining.isEmpty()) continue;
-            regions.add(new VoidRegion(
-                    VoidKind.COURTYARD, remaining, true, false, "OPEN_TO_SKY", ""));
-            openToSky.addAll(remaining);
+            LinkedHashSet<Long> rim = new LinkedHashSet<>();
+            LinkedHashSet<Long> core = new LinkedHashSet<>();
+            for (long k : remaining) {
+                int x = MassBooleanComposition.unpackX(k);
+                int z = MassBooleanComposition.unpackZ(k);
+                if (adjacentTo(cover, x, z)) rim.add(k);
+                else core.add(k);
+            }
+            if (core.isEmpty() && !rim.isEmpty()) {
+                // Tiny hole = all rim: keep hard OPEN so narrow yards cannot auto-cap.
+                regions.add(new VoidRegion(
+                        VoidKind.COURTYARD, remaining, true, false, "OPEN_TO_SKY", ""));
+                openToSky.addAll(remaining);
+            } else {
+                if (!core.isEmpty()) {
+                    regions.add(new VoidRegion(
+                            VoidKind.COURTYARD, core, true, false, "OPEN_TO_SKY", ""));
+                    openToSky.addAll(core);
+                }
+                if (!rim.isEmpty()) {
+                    regions.add(new VoidRegion(
+                            VoidKind.COURTYARD, rim, true, false, "", "geom_eave_belt"));
+                    // Rim stays in courtyardForBoundary but not openToSky → eave belt.
+                }
+            }
         }
         LinkedHashSet<Long> recessOut = new LinkedHashSet<>();
         for (Set<Long> recComp : connectedComponents(recess)) {

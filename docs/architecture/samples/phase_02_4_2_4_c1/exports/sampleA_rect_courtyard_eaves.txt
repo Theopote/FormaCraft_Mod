@@ -3,7 +3,7 @@ host=c1A
 roofWriter=c1Ar
 completeness=COMPLETE
 bands=1
-band=c1A#y3#0,0-13,13n160#0;elev=3;cover=160;yard=36;recess=0;sky=36
+band=c1A#y3#0,0-13,13n160#0;elev=3;cover=160;yard=36;recess=0;sky=16
 edge=OUTER_EAVE/CONVEX;space=EXTERIOR;elev=3;solid=0,0;n=0,-1
 edge=OUTER_EAVE/STRAIGHT;space=EXTERIOR;elev=3;solid=1,0;n=0,-1
 edge=OUTER_EAVE/STRAIGHT;space=EXTERIOR;elev=3;solid=2,0;n=0,-1
@@ -39,7 +39,7 @@ edge=OUTER_EAVE/STRAIGHT;space=EXTERIOR;elev=3;solid=10,13;n=0,1
 eaveDenied=false
 allowInner=20
 allowOuter=56
-eaveDetail=findings=80;allowOuter=56;allowInner=20;overhang=1
+eaveDetail=findings=80;allowOuter=56;allowInner=20;skyCore=16;belt=20;overhang=1
 executedEaves=0
 place=5,4,0:minecraft:stone
 place=5,4,0:minecraft:stone
