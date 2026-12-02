@@ -764,3 +764,8 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.2.4-A/B Task0 audit | FlushRecord lacked strategy/trim stats | **Added:** `StrategyRecord` + production asserts DifferentEaveLocalJoin+trim>0+lastAcceptedByWriter. GEOMETRY |
 | Phase 02.4.2.4-A/B courtyard domain | AABB hole heuristics risk U→courtyard | **Added:** `CourtyardRoofDomain` via enclosedInteriorHoles + exterior flood recess; no AABB courtyard. GEOMETRY. CY01–16 |
 | Phase 02.4.2.4-A/B boundary/eave | Perimeter treated as one outer eave | **Added:** INNER/OUTER/CONCAVE/CONVEX/PROTECTED + outward normals; capability denies auto-cap/OPEN_TO_SKY invade. GEOMETRY — analysis only, no write grant |
+| Phase 02.4.2.4-C exposed domain | All-storey XZ union erased upper courtyards | **Fixed:** per-band `RoofExposedSurface` holes/recess; union cover kept for envelope only. GEOMETRY. CE01 |
+| Phase 02.4.2.4-C plan-space | Host-local cover vs plan voids | **Fixed:** `originPlan`+slotMap; host-filtered ProtectedVoid. GEOMETRY. CE03/CE04 |
+| Phase 02.4.2.4-C void policy | COVERED_ATRIUM stayed in openToSky | **Fixed:** explicit skyPolicy priority; COVERED removes OPEN_TO_SKY. GEOMETRY. CE05/CY08 |
+| Phase 02.4.2.4-C boundary topology | Cell DFS + neighbor “concave” | **Fixed:** directed unit edges, ordered rings, turn-based CONVEX/CONCAVE. GEOMETRY. CE06–CE08 |
+| Phase 02.4.2.4-C eave capability/emit | Empty foreign; 1-cell; incomplete→ALLOW | **Fixed:** foreign hosts, overhang, DENY_OUT_OF_PACK, incomplete evidence; `CourtyardEaveEmit`+simulate. HARD_CONSTRAINT. CE09–CE17 |

@@ -1,26 +1,32 @@
 package com.formacraft.common.generation.component.util;
 
 import com.formacraft.common.llm.dto.Component;
+import com.formacraft.common.llm.dto.Slot;
+import com.formacraft.common.llm.dto.Vec3i;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Courtyard / inner-void roof domain analysis (Phase 02.4.2.4-A/B Task A).
+ * Courtyard / inner-void roof domain analysis (Phase 02.4.2.4-C).
  * <p>
- * Extracts coverable roof domains, enclosed courtyards, exterior recesses (U/L), and
- * OPEN_TO_SKY protections from real building coverage — never from AABB alone.
- * Classification: GEOMETRY. Read-only analysis; does not authorize courtyard roof writes.
+ * Coverable domain comes from {@link RoofExposedSurface} exposed tops — never the XZ
+ * projection union of all mass storeys. Coordinates are plan-space via
+ * {@link SpatialDomainQuery#originPlan} / {@link RoofCoordinateContract}.
+ * Classification: GEOMETRY. Does not authorize courtyard roof writes.
  */
 public final class CourtyardRoofDomain {
     private CourtyardRoofDomain() {}
 
     public static final int MAX_COVER_CELLS = 80_000;
+    public static final int MAX_SCAN_CELLS = 250_000;
+    public static final int MAX_AABB_FLOOD = 80_000;
 
     public enum VoidKind {
         COURTYARD,
@@ -60,11 +66,20 @@ public final class CourtyardRoofDomain {
             int elevationY,
             Set<Long> coverableCells,
             Set<Long> outerBoundary,
-            int componentCount
+            int componentCount,
+            String regionId
     ) {
         public CoverBand {
             coverableCells = coverableCells == null ? Set.of() : Set.copyOf(coverableCells);
             outerBoundary = outerBoundary == null ? Set.of() : Set.copyOf(outerBoundary);
+            regionId = regionId == null ? "" : regionId;
+        }
+
+        /** Compat without region id. */
+        public CoverBand(
+                int elevationY, Set<Long> coverableCells, Set<Long> outerBoundary, int componentCount
+        ) {
+            this(elevationY, coverableCells, outerBoundary, componentCount, "");
         }
     }
 
@@ -78,6 +93,7 @@ public final class CourtyardRoofDomain {
             Set<Long> openToSkyCells,
             Set<Long> enclosedCourtyardCells,
             Set<Long> exteriorRecessCells,
+            Vec3i planOrigin,
             String detail
     ) {
         public Analysis {
@@ -92,7 +108,26 @@ public final class CourtyardRoofDomain {
                     ? Set.of() : Set.copyOf(enclosedCourtyardCells);
             exteriorRecessCells = exteriorRecessCells == null
                     ? Set.of() : Set.copyOf(exteriorRecessCells);
+            planOrigin = planOrigin == null ? new Vec3i(0, 0, 0) : planOrigin;
             detail = detail == null ? "" : detail;
+        }
+
+        /** Compat without planOrigin. */
+        public Analysis(
+                String hostId,
+                Completeness completeness,
+                Set<Long> unionCoverable,
+                Set<Long> exteriorBoundary,
+                List<VoidRegion> voids,
+                List<CoverBand> bands,
+                Set<Long> openToSkyCells,
+                Set<Long> enclosedCourtyardCells,
+                Set<Long> exteriorRecessCells,
+                String detail
+        ) {
+            this(hostId, completeness, unionCoverable, exteriorBoundary, voids, bands,
+                    openToSkyCells, enclosedCourtyardCells, exteriorRecessCells,
+                    new Vec3i(0, 0, 0), detail);
         }
 
         public boolean ok() {
@@ -100,70 +135,141 @@ public final class CourtyardRoofDomain {
         }
     }
 
-    /** Analyze from a resolved mass component (reuses BuildingGeometryContext / SpatialDomainQuery). */
     public static Analysis analyze(Component mass, ProtectedVoidIndex.Snapshot voids) {
+        return analyze(mass, voids, Map.of());
+    }
+
+    public static Analysis analyze(
+            Component mass,
+            ProtectedVoidIndex.Snapshot voids,
+            Map<String, Slot> slotMap
+    ) {
         if (mass == null) {
             return empty("", Completeness.MISSING_DOMAIN, "null_mass");
         }
         String hostId = idOf(mass);
+        Vec3i origin = SpatialDomainQuery.originPlan(mass,
+                RoofCoordinateContract.slotAnchor(mass, slotMap));
         MassBooleanComposition.CsgResult domain = SpatialDomainQuery.resolveDomain(mass);
         if (domain == null) {
-            return empty(hostId, Completeness.MISSING_DOMAIN, "missing_domain");
+            return empty(hostId, Completeness.MISSING_DOMAIN, "missing_domain", origin);
         }
         if (domain.isEmpty()) {
-            return empty(hostId, Completeness.EMPTY_MASK, "empty_domain");
+            return empty(hostId, Completeness.EMPTY_MASK, "empty_domain", origin);
         }
-        return analyzeDomain(hostId, domain, voids == null ? ProtectedVoidIndex.Snapshot.empty() : voids);
+        return analyzeDomain(hostId, mass, domain, voids, origin);
     }
 
     /**
-     * Analyze from an explicit coverable XZ mask (pack2). Empty mask must not expand to AABB.
+     * Analyze from an explicit coverable XZ mask (plan-space pack2).
+     * Empty mask must not expand to AABB.
      */
     public static Analysis analyzeMask(
             String hostId,
             Set<Long> coverablePack2,
             ProtectedVoidIndex.Snapshot voids
     ) {
+        return analyzeMask(hostId, coverablePack2, voids, new Vec3i(0, 0, 0), "");
+    }
+
+    public static Analysis analyzeMask(
+            String hostId,
+            Set<Long> coverablePack2,
+            ProtectedVoidIndex.Snapshot voids,
+            Vec3i planOrigin,
+            String regionId
+    ) {
         Set<Long> cover = coverablePack2 == null ? Set.of() : Set.copyOf(coverablePack2);
         if (cover.isEmpty()) {
-            return empty(hostId, Completeness.EMPTY_MASK, "empty_mask_no_aabb_fallback");
+            return empty(hostId, Completeness.EMPTY_MASK, "empty_mask_no_aabb_fallback", planOrigin);
         }
         if (cover.size() > MAX_COVER_CELLS) {
-            return empty(hostId, Completeness.BUDGET_EXCEEDED, "cover_budget");
+            return empty(hostId, Completeness.BUDGET_EXCEEDED, "cover_budget", planOrigin);
         }
-        return analyzeCover(hostId, cover, voids == null ? ProtectedVoidIndex.Snapshot.empty() : voids,
-                List.of(), Set.of());
+        CoverBand band = new CoverBand(0, cover, boundaryOf(cover),
+                connectedComponents(cover).size(), regionId);
+        return analyzeCover(hostId, cover, voids, List.of(band), Set.of(),
+                planOrigin == null ? new Vec3i(0, 0, 0) : planOrigin, hostId);
     }
 
     private static Analysis analyzeDomain(
             String hostId,
+            Component mass,
             MassBooleanComposition.CsgResult domain,
-            ProtectedVoidIndex.Snapshot voids
+            ProtectedVoidIndex.Snapshot voids,
+            Vec3i planOrigin
     ) {
-        // Union of solid XZ across storeys = actual building coverage (not AABB).
-        LinkedHashSet<Long> union = new LinkedHashSet<>();
+        // C0: exposed tops only — never all-storey XZ union.
+        RoofExposedSurface.Extraction exposed = RoofExposedSurface.extract(hostId, domain,
+                voids == null ? ProtectedVoidIndex.Snapshot.empty() : voids);
+        if (!exposed.ok() && exposed.regions().isEmpty()) {
+            Completeness c = exposed.domainStatus() == BuildingGeometryContext.DomainStatus.VALID_EMPTY
+                    ? Completeness.EMPTY_MASK : Completeness.INCOMPLETE;
+            return empty(hostId, c, "exposed_empty:" + exposed.errorCode(), planOrigin);
+        }
+
+        LinkedHashSet<Long> unionPlan = new LinkedHashSet<>();
+        LinkedHashSet<Long> perBandCourtyard = new LinkedHashSet<>();
+        LinkedHashSet<Long> perBandRecess = new LinkedHashSet<>();
         List<CoverBand> bands = new ArrayList<>();
-        for (int y = domain.minY(); y < domain.maxY(); y++) {
-            Set<Long> slice = domain.footprintAt(y);
-            if (slice == null || slice.isEmpty()) continue;
-            if (union.size() + slice.size() > MAX_COVER_CELLS) {
-                return empty(hostId, Completeness.BUDGET_EXCEEDED, "cover_budget");
+        int scanWork = 0;
+        for (RoofExposedSurface.Region region : exposed.regions()) {
+            if (region == null || region.cells().isEmpty()) continue;
+            scanWork += region.cells().size();
+            if (scanWork > MAX_SCAN_CELLS) {
+                return empty(hostId, Completeness.BUDGET_EXCEEDED, "scan_budget", planOrigin);
             }
-            union.addAll(slice);
-            Set<Long> edge = boundaryOf(slice);
-            bands.add(new CoverBand(y, slice, edge, connectedComponents(slice).size()));
+            Set<Long> planCells = toPlanPack2(region.cells(), planOrigin);
+            if (unionPlan.size() + planCells.size() > MAX_COVER_CELLS
+                    && !unionPlan.containsAll(planCells)) {
+                // Unique cover budget — only fail when unique set would exceed.
+                LinkedHashSet<Long> probe = new LinkedHashSet<>(unionPlan);
+                probe.addAll(planCells);
+                if (probe.size() > MAX_COVER_CELLS) {
+                    return empty(hostId, Completeness.BUDGET_EXCEEDED, "cover_budget", planOrigin);
+                }
+            }
+            unionPlan.addAll(planCells);
+            int elevPlan = planOrigin.y() + region.elevationY();
+            bands.add(new CoverBand(
+                    elevPlan,
+                    planCells,
+                    boundaryOf(planCells),
+                    1,
+                    region.regionId()));
+            // C0: voids/recess from each exposed band — never from all-elevation XZ union.
+            FloodResult bandHoles = enclosedInteriorHolesBudgeted(planCells);
+            if (bandHoles.budgetExceeded()) {
+                return empty(hostId, Completeness.BUDGET_EXCEEDED, "hole_scan_budget", planOrigin);
+            }
+            FloodResult bandRecess = exteriorRecessCellsBudgeted(planCells);
+            if (bandRecess.budgetExceeded()) {
+                return empty(hostId, Completeness.BUDGET_EXCEEDED, "recess_scan_budget", planOrigin);
+            }
+            LinkedHashSet<Long> yard = new LinkedHashSet<>(bandHoles.cells());
+            yard.removeAll(bandRecess.cells());
+            perBandCourtyard.addAll(yard);
+            perBandRecess.addAll(bandRecess.cells());
+            // Prefer region.innerHoles already computed on host-local cells.
+            if (!region.innerHoles().isEmpty()) {
+                perBandCourtyard.addAll(toPlanPack2(region.innerHoles(), planOrigin));
+            }
         }
-        if (union.isEmpty()) {
-            return empty(hostId, Completeness.EMPTY_MASK, "no_solid_slices");
+        if (unionPlan.isEmpty()) {
+            return empty(hostId, Completeness.EMPTY_MASK, "no_exposed_regions", planOrigin);
         }
+        // Note: upper-band courtyard XZ may coincide with lower solid platforms in plan
+        // projection — that is intentional (C0). Do not subtract unionPlan from courtyards.
 
         LinkedHashSet<Long> csgVoidXz = new LinkedHashSet<>();
         for (var v : domain.carveVoids()) {
             if (v == null) continue;
-            if (!MassBooleanComposition.inPackRange2(v.x(), v.z())) continue;
-            csgVoidXz.add(MassBooleanComposition.pack2(v.x(), v.z()));
+            Vec3i plan = RoofCoordinateContract.planOfHostLocal(v.x(), v.y(), v.z(), planOrigin);
+            if (!MassBooleanComposition.inPackRange2(plan.x(), plan.z())) continue;
+            csgVoidXz.add(MassBooleanComposition.pack2(plan.x(), plan.z()));
         }
-        return analyzeCover(hostId, union, voids, bands, csgVoidXz);
+        return analyzeCover(hostId, unionPlan, voids, bands, csgVoidXz, planOrigin, hostId,
+                perBandCourtyard, perBandRecess);
     }
 
     private static Analysis analyzeCover(
@@ -171,60 +277,114 @@ public final class CourtyardRoofDomain {
             Set<Long> cover,
             ProtectedVoidIndex.Snapshot voids,
             List<CoverBand> bands,
-            Set<Long> csgVoidXz
+            Set<Long> csgVoidXz,
+            Vec3i planOrigin,
+            String hostFilter
     ) {
-        Set<Long> enclosed = RoofExposedSurface.enclosedInteriorHoles(cover);
-        Set<Long> recess = exteriorRecessCells(cover);
+        FloodResult enclosedFlood = enclosedInteriorHolesBudgeted(cover);
+        if (enclosedFlood.budgetExceeded()) {
+            return empty(hostId, Completeness.BUDGET_EXCEEDED, "hole_scan_budget", planOrigin);
+        }
+        FloodResult recessFlood = exteriorRecessCellsBudgeted(cover);
+        if (recessFlood.budgetExceeded()) {
+            return empty(hostId, Completeness.BUDGET_EXCEEDED, "recess_scan_budget", planOrigin);
+        }
+        return analyzeCover(hostId, cover, voids, bands, csgVoidXz, planOrigin, hostFilter,
+                enclosedFlood.cells(), recessFlood.cells());
+    }
+
+    private static Analysis analyzeCover(
+            String hostId,
+            Set<Long> cover,
+            ProtectedVoidIndex.Snapshot voids,
+            List<CoverBand> bands,
+            Set<Long> csgVoidXz,
+            Vec3i planOrigin,
+            String hostFilter,
+            Set<Long> enclosedIn,
+            Set<Long> recessIn
+    ) {
+        Set<Long> enclosed = enclosedIn == null ? Set.of() : enclosedIn;
+        Set<Long> recess = recessIn == null ? Set.of() : recessIn;
         Set<Long> exteriorBoundary = boundaryOf(cover);
 
-        // U-shaped open recess must never be labeled COURTYARD.
-        LinkedHashSet<Long> courtyard = new LinkedHashSet<>(enclosed);
-        courtyard.removeAll(recess);
+        LinkedHashSet<Long> geometricCourtyard = new LinkedHashSet<>(enclosed);
+        geometricCourtyard.removeAll(recess);
 
-        LinkedHashSet<Long> openToSky = new LinkedHashSet<>(courtyard);
+        // C2: explicit protected-space policy overrides geometric inference.
+        LinkedHashSet<Long> openToSky = new LinkedHashSet<>();
+        LinkedHashSet<Long> claimedByPolicy = new LinkedHashSet<>();
         List<VoidRegion> regions = new ArrayList<>();
 
-        // Protected void overlay (kinds / sky policy) — never invent styles.
-        Map<String, ProtectedVoidIndex.Space> spaces = voids == null ? Map.of() : indexSpaces(voids);
+        Map<String, ProtectedVoidIndex.Space> spaces = filterHostSpaces(voids, hostFilter);
         for (var e : spaces.entrySet()) {
             ProtectedVoidIndex.Space sp = e.getValue();
             if (sp == null || sp.planCells().isEmpty()) continue;
             LinkedHashSet<Long> xz = projectPack3ToPack2(sp.planCells());
             if (xz.isEmpty()) continue;
-            VoidKind kind = mapKind(sp);
-            boolean enclosedVoid = courtyard.containsAll(xz) || overlaps(courtyard, xz);
-            boolean openExt = overlaps(recess, xz) || !enclosedVoid && overlapsExterior(cover, xz);
-            String sky = sp.skyPolicy().isEmpty() && kind == VoidKind.COURTYARD
-                    ? "OPEN_TO_SKY" : sp.skyPolicy();
-            if ("OPEN_TO_SKY".equalsIgnoreCase(sky) || sky.isEmpty() && kind == VoidKind.COURTYARD) {
-                openToSky.addAll(xz);
+            // Only cells that relate to this cover / its voids.
+            LinkedHashSet<Long> relevant = new LinkedHashSet<>();
+            for (long k : xz) {
+                if (cover.contains(k) || geometricCourtyard.contains(k) || recess.contains(k)
+                        || adjacentTo(cover, MassBooleanComposition.unpackX(k),
+                        MassBooleanComposition.unpackZ(k))) {
+                    relevant.add(k);
+                }
             }
-            regions.add(new VoidRegion(kind, xz, enclosedVoid && !openExt, openExt, sky, sp.id()));
+            if (relevant.isEmpty()) continue;
+
+            VoidKind kind = mapKind(sp);
+            String sky = normalizeSkyPolicy(sp.skyPolicy(), kind);
+            boolean enclosedVoid = overlaps(geometricCourtyard, relevant);
+            boolean openExt = overlaps(recess, relevant);
+            regions.add(new VoidRegion(kind, relevant, enclosedVoid && !openExt, openExt, sky, sp.id()));
+            claimedByPolicy.addAll(relevant);
+            if (isOpenToSkyPolicy(sky)) {
+                openToSky.addAll(relevant);
+            }
+            // COVERED_* explicitly removes any prior open-to-sky claim on these cells.
+            if (isCoveredPolicy(sky)) {
+                openToSky.removeAll(relevant);
+            }
         }
 
-        for (Set<Long> holeComp : connectedComponents(courtyard)) {
-            if (alreadyCovered(regions, holeComp)) continue;
+        // Remaining geometric holes not claimed by explicit policy → default COURTYARD OPEN_TO_SKY.
+        for (Set<Long> holeComp : connectedComponents(geometricCourtyard)) {
+            LinkedHashSet<Long> remaining = new LinkedHashSet<>(holeComp);
+            remaining.removeAll(claimedByPolicy);
+            if (remaining.isEmpty()) continue;
             regions.add(new VoidRegion(
-                    VoidKind.COURTYARD, holeComp, true, false, "OPEN_TO_SKY", ""));
-            openToSky.addAll(holeComp);
+                    VoidKind.COURTYARD, remaining, true, false, "OPEN_TO_SKY", ""));
+            openToSky.addAll(remaining);
         }
         for (Set<Long> recComp : connectedComponents(recess)) {
-            if (alreadyCovered(regions, recComp)) continue;
+            LinkedHashSet<Long> remaining = new LinkedHashSet<>(recComp);
+            remaining.removeAll(claimedByPolicy);
+            if (remaining.isEmpty()) continue;
             regions.add(new VoidRegion(
-                    VoidKind.EXTERIOR_RECESS, recComp, false, true, "", ""));
+                    VoidKind.EXTERIOR_RECESS, remaining, false, true, "", ""));
         }
         if (!csgVoidXz.isEmpty()) {
             LinkedHashSet<Long> remaining = new LinkedHashSet<>(csgVoidXz);
-            remaining.removeAll(courtyard);
+            remaining.removeAll(geometricCourtyard);
             remaining.removeAll(recess);
+            remaining.removeAll(claimedByPolicy);
             for (Set<Long> c : connectedComponents(remaining)) {
                 if (c.isEmpty()) continue;
                 regions.add(new VoidRegion(VoidKind.CSG_VOID, c, false, false, "", ""));
             }
         }
 
+        // Courtyard cells for boundary: geometric enclosed minus covered-policy cells.
+        LinkedHashSet<Long> courtyardForBoundary = new LinkedHashSet<>(geometricCourtyard);
+        for (VoidRegion r : regions) {
+            if (isCoveredPolicy(r.skyPolicy())) {
+                courtyardForBoundary.removeAll(r.cells());
+            }
+        }
+
         List<CoverBand> outBands = bands.isEmpty()
-                ? List.of(new CoverBand(0, cover, exteriorBoundary, connectedComponents(cover).size()))
+                ? List.of(new CoverBand(0, cover, exteriorBoundary, connectedComponents(cover).size(), ""))
                 : bands;
 
         return new Analysis(
@@ -235,22 +395,39 @@ public final class CourtyardRoofDomain {
                 regions,
                 outBands,
                 openToSky,
-                courtyard,
+                courtyardForBoundary,
                 recess,
+                planOrigin,
                 "ok;cover=" + cover.size()
-                        + ";courtyard=" + courtyard.size()
+                        + ";courtyard=" + courtyardForBoundary.size()
                         + ";recess=" + recess.size()
+                        + ";openToSky=" + openToSky.size()
+                        + ";bands=" + outBands.size()
                         + ";voids=" + regions.size());
+    }
+
+    private record FloodResult(Set<Long> cells, boolean budgetExceeded) {
+        static FloodResult ok(Set<Long> cells) {
+            return new FloodResult(cells == null ? Set.of() : Set.copyOf(cells), false);
+        }
+
+        static FloodResult budget() {
+            return new FloodResult(Set.of(), true);
+        }
     }
 
     /** Missing cells inside AABB that are exterior-reachable — U/L recesses, not courtyards. */
     public static Set<Long> exteriorRecessCells(Set<Long> cover) {
-        if (cover == null || cover.isEmpty()) return Set.of();
+        return exteriorRecessCellsBudgeted(cover).cells();
+    }
+
+    static FloodResult exteriorRecessCellsBudgeted(Set<Long> cover) {
+        if (cover == null || cover.isEmpty()) return FloodResult.ok(Set.of());
         int[] b = aabb(cover);
-        if (b == null) return Set.of();
+        if (b == null) return FloodResult.ok(Set.of());
         int minX = b[0], maxX = b[1], minZ = b[2], maxZ = b[3];
         long area = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
-        if (area > MAX_COVER_CELLS) return Set.of();
+        if (area > MAX_AABB_FLOOD) return FloodResult.budget();
 
         Set<Long> outside = new HashSet<>();
         ArrayList<Long> queue = new ArrayList<>();
@@ -275,8 +452,6 @@ public final class CourtyardRoofDomain {
                 queue.add(nk);
             }
         }
-        // Exterior recess = exterior-flooded cells that are missing inside AABB and
-        // face-adjacent to cover (the notch), not the infinite exterior.
         LinkedHashSet<Long> recess = new LinkedHashSet<>();
         for (long k : outside) {
             if (cover.contains(k)) continue;
@@ -285,8 +460,6 @@ public final class CourtyardRoofDomain {
             if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
             if (adjacentTo(cover, x, z)) recess.add(k);
         }
-        // Also include exterior-flooded interior AABB empties that form the U cavity
-        // (not only the rim) — any outside cell strictly inside AABB.
         for (long k : outside) {
             int x = MassBooleanComposition.unpackX(k);
             int z = MassBooleanComposition.unpackZ(k);
@@ -294,7 +467,20 @@ public final class CourtyardRoofDomain {
                 recess.add(k);
             }
         }
-        return recess;
+        return FloodResult.ok(recess);
+    }
+
+    static FloodResult enclosedInteriorHolesBudgeted(Set<Long> cover) {
+        if (cover == null || cover.isEmpty()) return FloodResult.ok(Set.of());
+        int[] b = aabb(cover);
+        if (b == null) return FloodResult.ok(Set.of());
+        long area = (long) (b[1] - b[0] + 1) * (b[3] - b[2] + 1);
+        if (area > 1_000_000L) return FloodResult.budget();
+        if (area > MAX_AABB_FLOOD && area > cover.size() * 4L) {
+            // Large sparse AABB — still allow RoofExposedSurface helper but flag if huge.
+            if (area > MAX_SCAN_CELLS) return FloodResult.budget();
+        }
+        return FloodResult.ok(RoofExposedSurface.enclosedInteriorHoles(cover));
     }
 
     public static Set<Long> boundaryOf(Set<Long> cells) {
@@ -346,6 +532,19 @@ public final class CourtyardRoofDomain {
 
     private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
+    static Set<Long> toPlanPack2(Set<Long> localPack2, Vec3i planOrigin) {
+        LinkedHashSet<Long> out = new LinkedHashSet<>();
+        Vec3i o = planOrigin == null ? new Vec3i(0, 0, 0) : planOrigin;
+        for (long k : localPack2) {
+            int x = MassBooleanComposition.unpackX(k) + o.x();
+            int z = MassBooleanComposition.unpackZ(k) + o.z();
+            if (MassBooleanComposition.inPackRange2(x, z)) {
+                out.add(MassBooleanComposition.pack2(x, z));
+            }
+        }
+        return out;
+    }
+
     private static boolean adjacentTo(Set<Long> cells, int x, int z) {
         for (int[] d : DIRS) {
             int nx = x + d[0], nz = z + d[1];
@@ -381,12 +580,20 @@ public final class CourtyardRoofDomain {
         return new int[]{minX, maxX, minZ, maxZ};
     }
 
-    private static Map<String, ProtectedVoidIndex.Space> indexSpaces(ProtectedVoidIndex.Snapshot snap) {
+    private static Map<String, ProtectedVoidIndex.Space> filterHostSpaces(
+            ProtectedVoidIndex.Snapshot snap, String hostId
+    ) {
         LinkedHashMap<String, ProtectedVoidIndex.Space> out = new LinkedHashMap<>();
         if (snap == null || snap.spaces() == null) return out;
+        String host = hostId == null ? "" : hostId.trim();
         for (var e : snap.spaces().entrySet()) {
             ProtectedVoidIndex.Space s = e.getValue();
-            if (s != null && s.id() != null && !s.id().isBlank()) out.put(s.id(), s);
+            if (s == null || s.id() == null || s.id().isBlank()) continue;
+            if (!host.isEmpty() && s.hostId() != null && !s.hostId().isBlank()
+                    && !s.hostId().equalsIgnoreCase(host)) {
+                continue; // C1: do not overlay unrelated host voids
+            }
+            out.put(s.id(), s);
         }
         return out;
     }
@@ -413,6 +620,25 @@ public final class CourtyardRoofDomain {
         };
     }
 
+    private static String normalizeSkyPolicy(String raw, VoidKind kind) {
+        String sky = raw == null ? "" : raw.trim();
+        if (!sky.isEmpty()) return sky.toUpperCase(Locale.ROOT);
+        if (kind == VoidKind.COURTYARD) return "OPEN_TO_SKY";
+        return "";
+    }
+
+    private static boolean isOpenToSkyPolicy(String sky) {
+        if (sky == null || sky.isBlank()) return false;
+        String s = sky.toUpperCase(Locale.ROOT);
+        return s.equals("OPEN_TO_SKY") || s.equals("OPEN");
+    }
+
+    private static boolean isCoveredPolicy(String sky) {
+        if (sky == null || sky.isBlank()) return false;
+        String s = sky.toUpperCase(Locale.ROOT);
+        return s.contains("COVERED") || s.equals("CLOSED") || s.equals("ROOFED");
+    }
+
     private static boolean overlaps(Set<Long> a, Set<Long> b) {
         if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
         Set<Long> smaller = a.size() <= b.size() ? a : b;
@@ -423,33 +649,13 @@ public final class CourtyardRoofDomain {
         return false;
     }
 
-    private static boolean overlapsExterior(Set<Long> cover, Set<Long> xz) {
-        for (long k : xz) {
-            int x = MassBooleanComposition.unpackX(k);
-            int z = MassBooleanComposition.unpackZ(k);
-            for (int[] d : DIRS) {
-                int nx = x + d[0], nz = z + d[1];
-                if (!MassBooleanComposition.inPackRange2(nx, nz)) return true;
-                if (!cover.contains(MassBooleanComposition.pack2(nx, nz))
-                        && !xz.contains(MassBooleanComposition.pack2(nx, nz))) {
-                    // neighbor neither cover nor void — likely exterior
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean alreadyCovered(List<VoidRegion> regions, Set<Long> cells) {
-        for (VoidRegion r : regions) {
-            if (overlaps(r.cells(), cells)) return true;
-        }
-        return false;
-    }
-
     private static Analysis empty(String hostId, Completeness c, String detail) {
+        return empty(hostId, c, detail, new Vec3i(0, 0, 0));
+    }
+
+    private static Analysis empty(String hostId, Completeness c, String detail, Vec3i origin) {
         return new Analysis(hostId, c, Set.of(), Set.of(), List.of(), List.of(),
-                Set.of(), Set.of(), Set.of(), detail);
+                Set.of(), Set.of(), Set.of(), origin, detail);
     }
 
     private static String idOf(Component c) {

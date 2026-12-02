@@ -323,21 +323,36 @@ public final class ComponentPlanCompiler {
                         com.formacraft.common.generation.component.util.BuildingGeometryContext.putMass(mass);
                     }
                 }
-                // Phase 02.4.2.4-A/B Task D: read-only courtyard domain/boundary analysis.
-                // Does not authorize courtyard roof writes or mutate JunctionGrantIndex.
+                // Phase 02.4.2.4-C: courtyard domain/boundary/eave evidence in plan-space.
+                // Does not expand JunctionGrantIndex. First-batch eave emit is gated separately.
                 if (com.formacraft.common.generation.component.util.CourtyardRoofAudit.isEnabled()) {
                     var voidSnap = com.formacraft.common.generation.component.util.ProtectedVoidIndex.snapshot();
+                    java.util.LinkedHashMap<String, Component> hosts = new java.util.LinkedHashMap<>();
                     for (Component mass : components) {
                         if (!com.formacraft.common.generation.component.util.MassComponentKinds.isHostMass(mass)) {
                             continue;
                         }
+                        hosts.put(ComponentPlanTypes.paramIdentity(mass), mass);
+                    }
+                    for (var he : hosts.entrySet()) {
+                        Component mass = he.getValue();
                         var domain = com.formacraft.common.generation.component.util.CourtyardRoofDomain
-                                .analyze(mass, voidSnap);
+                                .analyze(mass, voidSnap, slotMap);
                         var boundary = com.formacraft.common.generation.component.util.CourtyardRoofBoundary
                                 .extract(domain);
-                        // Task C: evidence-only eave capability probe — never authorizes writes.
+                        // Foreign host cover = other hosts' plan-space coverable cells.
+                        java.util.LinkedHashSet<Long> foreign = new java.util.LinkedHashSet<>();
+                        for (var other : hosts.entrySet()) {
+                            if (other.getKey().equalsIgnoreCase(he.getKey())) continue;
+                            var od = com.formacraft.common.generation.component.util.CourtyardRoofDomain
+                                    .analyze(other.getValue(), voidSnap, slotMap);
+                            foreign.addAll(od.unionCoverable());
+                        }
+                        int overhang = 1;
+                        Object oh = mass.params() == null ? null : mass.params().get("eave_overhang");
+                        if (oh instanceof Number n) overhang = Math.max(1, n.intValue());
                         var eaveReport = com.formacraft.common.generation.component.util.CourtyardEaveCapability
-                                .evaluate(domain, boundary, java.util.Set.of());
+                                .evaluate(domain, boundary, foreign, overhang);
                         com.formacraft.common.generation.component.util.CourtyardRoofAudit
                                 .recordAnalysis(domain, boundary, eaveReport);
                     }

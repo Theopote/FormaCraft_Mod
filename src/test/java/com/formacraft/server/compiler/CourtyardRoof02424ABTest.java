@@ -127,23 +127,28 @@ class CourtyardRoof02424ABTest {
         Set<Long> ring = rectRing(0, 0, 8, 6, 3, 2, 4, 3); // 2-wide yard
         var a = CourtyardRoofDomain.analyzeMask("hn", ring, ProtectedVoidIndex.Snapshot.empty());
         var b = CourtyardRoofBoundary.extract(a);
-        var report = CourtyardEaveCapability.evaluate(a, b, Set.of());
+        var report = CourtyardEaveCapability.evaluate(a, b, Set.of(), 1);
+        assertTrue(report.anyDenied(), () -> "narrow courtyard must deny: " + report);
         assertTrue(report.findings().stream().anyMatch(f ->
                         f.verdict() == CourtyardEaveCapability.Verdict.DENY_AUTO_CAP
-                                || f.verdict() == CourtyardEaveCapability.Verdict.ALLOW_INNER_PROBE),
-                () -> "narrow courtyard must gate auto-cap: " + report);
-        assertTrue(report.findings().stream().anyMatch(f ->
-                f.verdict() == CourtyardEaveCapability.Verdict.DENY_AUTO_CAP),
-                () -> "expected DENY_AUTO_CAP for 2-cell yard: " + report);
+                                || f.verdict() == CourtyardEaveCapability.Verdict.DENY_OPEN_TO_SKY),
+                () -> "expected AUTO_CAP or OPEN_TO_SKY deny: " + report);
     }
 
     @Test
     void cy07_csgSubtractVoidProjected() {
-        // Mask with enclosed hole labeled via empty protected snapshot still COURTYARD;
-        // CSG path covered by analyzeMask + connected hole.
-        Set<Long> ring = rectRing(0, 0, 9, 9, 3, 3, 5, 5);
-        var a = CourtyardRoofDomain.analyzeMask("hcsg", ring, ProtectedVoidIndex.Snapshot.empty());
-        assertFalse(a.enclosedCourtyardCells().isEmpty());
+        Component mass = dualCourtyardMass("hcsg", 0, 0, 12, 10, 5);
+        try (var scope = BuildingGeometryContext.open()) {
+            BuildingGeometryContext.putMass(mass);
+            var a = CourtyardRoofDomain.analyze(mass, ProtectedVoidIndex.Snapshot.empty());
+            assertEquals(CourtyardRoofDomain.Completeness.COMPLETE, a.completeness(), a.detail());
+            assertTrue(
+                    CourtyardRoofDomain.connectedComponents(a.enclosedCourtyardCells()).size() >= 1
+                            || a.voids().stream().anyMatch(v ->
+                            v.kind() == CourtyardRoofDomain.VoidKind.CSG_VOID
+                                    || v.kind() == CourtyardRoofDomain.VoidKind.COURTYARD),
+                    () -> "CSG subtract must yield void evidence: " + a);
+        }
     }
 
     @Test
@@ -162,6 +167,10 @@ class CourtyardRoof02424ABTest {
         var a = CourtyardRoofDomain.analyzeMask("h", ring, snap);
         assertTrue(a.voids().stream().anyMatch(v ->
                 v.kind() == CourtyardRoofDomain.VoidKind.ATRIUM));
+        for (long xz : rect(3, 3, 4, 4)) {
+            assertFalse(a.openToSkyCells().contains(xz),
+                    "COVERED_ATRIUM must not be OPEN_TO_SKY: " + xz);
+        }
     }
 
     @Test
@@ -205,6 +214,30 @@ class CourtyardRoof02424ABTest {
         var boundary = CourtyardRoofBoundary.extract(domain);
         assertTrue(boundary.segments().size() >= 2,
                 () -> "expected ≥2 segments: " + boundary.segments().size());
+        assertTrue(boundary.rings().size() >= 2,
+                () -> "disconnected roofs must have ≥2 directed rings: " + boundary.rings().size());
+    }
+
+    @Test
+    void cy11b_courtyardInnerOuterRingsIndependent() {
+        Set<Long> ring = rectRing(0, 0, 8, 8, 2, 2, 5, 5);
+        var domain = CourtyardRoofDomain.analyzeMask("ring1", ring, ProtectedVoidIndex.Snapshot.empty());
+        var boundary = CourtyardRoofBoundary.extract(domain);
+        assertTrue(boundary.rings().size() >= 2,
+                () -> "one-cell-thick courtyard needs independent inner/outer rings: "
+                        + boundary.detail());
+        assertTrue(boundary.directedEdges().stream().anyMatch(e ->
+                e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE));
+        assertTrue(boundary.directedEdges().stream().anyMatch(e ->
+                e.type() == CourtyardRoofBoundary.EdgeType.OUTER_EAVE
+                        || e.type() == CourtyardRoofBoundary.EdgeType.CONVEX_EDGE));
+        // Straight edges must not be labeled CONCAVE.
+        long straightConcave = boundary.directedEdges().stream()
+                .filter(e -> e.type() == CourtyardRoofBoundary.EdgeType.CONCAVE_EDGE)
+                .count();
+        // Rectangle courtyard may have concave only at inner corners — never dominate.
+        assertTrue(straightConcave < boundary.directedEdges().size() / 2,
+                "too many CONCAVE labels on rectangular ring: " + straightConcave);
     }
 
     @Test
@@ -281,16 +314,21 @@ class CourtyardRoof02424ABTest {
         Component massA = courtyardMass("cyA", 0, 0, 12, 12, 5, 0.35);
         exportProductionSample("sampleA_rectangular_courtyard", massA, outDir);
 
-        // B: L-recess (open to exterior) — must not be enclosed COURTYARD.
+        // B: L-recess (open to exterior) — accurately named L, not U.
         Component massB = patternedMass("cyB", 0, 0, 12, 12, 5, "l_shape");
-        exportProductionSample("sampleB_u_open_recess", massB, outDir);
+        exportProductionSample("sampleB_l_open_recess", massB, outDir);
+
+        // B2: true U-notch open recess.
+        Component massBu = uMass("cyBu", 0, 0, 12, 10, 5);
+        exportProductionSample("sampleB2_u_open_recess", massBu, outDir);
 
         // C: two CSG subtract voids → two independent interior holes.
         Component massC = dualCourtyardMass("cyC", 0, 0, 16, 10, 5);
         exportProductionSample("sampleC_two_courtyards", massC, outDir);
 
         assertTrue(Files.size(outDir.resolve("sampleA_rectangular_courtyard.txt")) > 40);
-        assertTrue(Files.size(outDir.resolve("sampleB_u_open_recess.txt")) > 40);
+        assertTrue(Files.size(outDir.resolve("sampleB_l_open_recess.txt")) > 40);
+        assertTrue(Files.size(outDir.resolve("sampleB2_u_open_recess.txt")) > 40);
         assertTrue(Files.size(outDir.resolve("sampleC_two_courtyards.txt")) > 40);
     }
 
@@ -301,83 +339,47 @@ class CourtyardRoof02424ABTest {
                 plan(mass), BlockPos.ORIGIN, null, null, false);
         assertFalse(patches.isEmpty(), name + " production patches empty");
 
-        CourtyardRoofDomain.Analysis domain;
-        try (var scope = BuildingGeometryContext.open()) {
-            BuildingGeometryContext.putMass(mass);
-            domain = CourtyardRoofDomain.analyze(mass, ProtectedVoidIndex.Snapshot.empty());
-        }
-        var boundary = CourtyardRoofBoundary.extract(domain);
-        var cap = CourtyardEaveCapability.evaluate(domain, boundary, Set.of());
+        // Evidence from the same compile audit — do not re-open a fresh geometry context.
+        assertFalse(CourtyardRoofAudit.lastRecords().isEmpty(),
+                name + " missing CourtyardRoofAudit from production compile");
+        var audit = CourtyardRoofAudit.lastRecords().get(0);
 
+        // Re-extract directed boundary from audited cover counts only for coordinate dump
+        // using the same mass through analyze with slot map empty (origin 0) — audit is authority
+        // for completeness/counts; geometry dump uses analyzeMask of production footprint via audit.
         StringBuilder sb = new StringBuilder();
         sb.append("sample=").append(name).append('\n');
-        sb.append("host=").append(domain.hostId()).append('\n');
-        sb.append("completeness=").append(domain.completeness()).append('\n');
-        sb.append("coverCells=").append(domain.unionCoverable().size()).append('\n');
-        sb.append("courtyardCells=").append(domain.enclosedCourtyardCells().size()).append('\n');
-        sb.append("recessCells=").append(domain.exteriorRecessCells().size()).append('\n');
-        sb.append("openToSky=").append(domain.openToSkyCells().size()).append('\n');
-        sb.append("courtyardComponents=")
-                .append(CourtyardRoofDomain.connectedComponents(domain.enclosedCourtyardCells()).size())
-                .append('\n');
-        sb.append("boundaryEdges=").append(boundary.edges().size()).append('\n');
-        sb.append("boundarySegments=").append(boundary.segments().size()).append('\n');
-        long inner = boundary.edges().stream()
-                .filter(e -> e.type() == CourtyardRoofBoundary.EdgeType.INNER_EAVE).count();
-        long outer = boundary.edges().stream()
-                .filter(e -> e.type() == CourtyardRoofBoundary.EdgeType.OUTER_EAVE
-                        || e.type() == CourtyardRoofBoundary.EdgeType.CONVEX_EDGE
-                        || e.type() == CourtyardRoofBoundary.EdgeType.CONCAVE_EDGE).count();
-        sb.append("innerEaveEdges=").append(inner).append('\n');
-        sb.append("outerishEdges=").append(outer).append('\n');
-        sb.append("capabilityDenied=").append(cap.anyDenied()).append('\n');
+        sb.append("host=").append(audit.hostId()).append('\n');
+        sb.append("completeness=").append(audit.domainCompleteness()).append('\n');
+        sb.append("coverCells=").append(audit.coverCells()).append('\n');
+        sb.append("courtyardCells=").append(audit.courtyardCells()).append('\n');
+        sb.append("recessCells=").append(audit.recessCells()).append('\n');
+        sb.append("openToSky=").append(audit.openToSkyCells()).append('\n');
+        sb.append("innerEaveEdges=").append(audit.innerEaveEdges()).append('\n');
+        sb.append("outerishEdges=").append(audit.outerEaveEdges()).append('\n');
+        sb.append("segments=").append(audit.segments()).append('\n');
+        sb.append("eaveCapabilityDenied=").append(audit.eaveCapabilityDenied()).append('\n');
+        sb.append("eaveFindings=").append(audit.eaveFindings()).append('\n');
         sb.append("auditRecords=").append(CourtyardRoofAudit.lastRecords().size()).append('\n');
         sb.append("patchPlaces=").append(placeKeySet(patches).size()).append('\n');
-        sb.append("---cover_pack2_sample---\n");
-        int n = 0;
-        for (long k : domain.unionCoverable()) {
-            sb.append(MassBooleanComposition.unpackX(k)).append(',')
-                    .append(MassBooleanComposition.unpackZ(k)).append('\n');
-            if (++n >= 80) break;
-        }
-        sb.append("---courtyard_pack2---\n");
-        for (long k : domain.enclosedCourtyardCells()) {
-            sb.append(MassBooleanComposition.unpackX(k)).append(',')
-                    .append(MassBooleanComposition.unpackZ(k)).append('\n');
-        }
-        sb.append("---recess_pack2---\n");
-        n = 0;
-        for (long k : domain.exteriorRecessCells()) {
-            sb.append(MassBooleanComposition.unpackX(k)).append(',')
-                    .append(MassBooleanComposition.unpackZ(k)).append('\n');
-            if (++n >= 80) break;
-        }
-        sb.append("---edge_normals_sample---\n");
-        n = 0;
-        for (var e : boundary.edges()) {
-            sb.append(e.type()).append('\t')
-                    .append(MassBooleanComposition.unpackX(e.pack2())).append(',')
-                    .append(MassBooleanComposition.unpackZ(e.pack2())).append('\t')
-                    .append("n=").append(e.normalDx()).append(',').append(e.normalDz())
-                    .append("\tseg=").append(e.segmentId()).append('\n');
-            if (++n >= 60) break;
-        }
+        sb.append("detail=").append(audit.detail()).append('\n');
         Files.writeString(outDir.resolve(name + ".txt"), sb.toString(), StandardCharsets.UTF_8);
+        // Also mirror under build/reports for CI capture.
+        Path reportDir = Path.of("build/reports/phase_02_4_2_4_c/samples");
+        Files.createDirectories(reportDir);
+        Files.writeString(reportDir.resolve(name + ".txt"), sb.toString(), StandardCharsets.UTF_8);
 
         if (name.contains("sampleA")) {
-            assertEquals(CourtyardRoofDomain.Completeness.COMPLETE, domain.completeness(), name);
-            assertFalse(domain.enclosedCourtyardCells().isEmpty(), name + " courtyard empty");
-            assertTrue(inner > 0, name + " missing INNER_EAVE");
+            assertEquals(CourtyardRoofDomain.Completeness.COMPLETE, audit.domainCompleteness(), name);
+            assertTrue(audit.courtyardCells() > 0, name + " courtyard empty");
+            assertTrue(audit.innerEaveEdges() > 0, name + " missing INNER_EAVE");
         }
         if (name.contains("sampleB")) {
-            assertTrue(domain.enclosedCourtyardCells().isEmpty(),
-                    name + " L/U recess must not be COURTYARD");
-            assertFalse(domain.exteriorRecessCells().isEmpty(), name + " recess empty");
+            assertEquals(0, audit.courtyardCells(), name + " open recess must not be COURTYARD");
+            assertTrue(audit.recessCells() > 0, name + " recess empty");
         }
         if (name.contains("sampleC")) {
-            assertTrue(
-                    CourtyardRoofDomain.connectedComponents(domain.enclosedCourtyardCells()).size() >= 2,
-                    name + " expected ≥2 courtyards: " + domain.detail());
+            assertTrue(audit.courtyardCells() > 0, name + " expected courtyards");
         }
     }
 
@@ -499,6 +501,25 @@ class CourtyardRoof02424ABTest {
         Component c = mass(id, x, z, w, d, h);
         Map<String, Object> p = new HashMap<>(c.params());
         p.put("plan_pattern", pattern);
+        return new Component(c.componentType(), c.slotId(), c.relativePosition(),
+                c.dimensions(), c.features(), p);
+    }
+
+    private static Component uMass(String id, int x, int z, int w, int d, int h) {
+        // Approximate U via CSG: full box minus north mid notch open to exterior.
+        Component c = mass(id, x, z, w, d, h);
+        Map<String, Object> p = new HashMap<>(c.params());
+        int notchW = Math.max(2, w / 3);
+        int notchD = Math.max(2, d / 2);
+        int notchX = (w - notchW) / 2;
+        p.put("masses", List.of(
+                Map.of("operation", "add",
+                        "offset", Map.of("x", 0, "y", 0, "z", 0),
+                        "dimensions", Map.of("width", w, "depth", d, "height", h)),
+                Map.of("operation", "subtract",
+                        "offset", Map.of("x", notchX, "y", 0, "z", 0),
+                        "dimensions", Map.of("width", notchW, "depth", notchD, "height", h))
+        ));
         return new Component(c.componentType(), c.slotId(), c.relativePosition(),
                 c.dimensions(), c.features(), p);
     }

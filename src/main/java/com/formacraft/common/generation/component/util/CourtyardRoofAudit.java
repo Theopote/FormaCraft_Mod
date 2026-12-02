@@ -24,6 +24,8 @@ public final class CourtyardRoofAudit {
             boolean analysisEnabled,
             boolean eaveCapabilityDenied,
             int eaveFindings,
+            int eaveCandidatePatches,
+            int directedRings,
             String detail
     ) {
         public Record {
@@ -52,7 +54,7 @@ public final class CourtyardRoofAudit {
         ) {
             this(hostId, domainCompleteness, boundaryCompleteness, coverCells, courtyardCells,
                     recessCells, openToSkyCells, innerEaveEdges, outerEaveEdges, segments,
-                    analysisEnabled, false, 0, detail);
+                    analysisEnabled, false, 0, 0, 0, detail);
         }
     }
 
@@ -107,6 +109,15 @@ public final class CourtyardRoofAudit {
         }
         boolean denied = eaveReport != null && eaveReport.anyDenied();
         int findings = eaveReport == null ? 0 : eaveReport.findings().size();
+        int elev = domain.bands().isEmpty() ? 0 : domain.bands().get(0).elevationY();
+        // Evidence-only eave candidate build (C5) — does not commit patches here.
+        int eavePatches = 0;
+        if (eaveReport != null) {
+            var cand = CourtyardEaveEmit.emit(
+                    domain.hostId(), eaveReport, elev, "minecraft:oak_slab", 1);
+            eavePatches = cand.patches().size();
+        }
+        int rings = boundary == null ? 0 : boundary.rings().size();
         record(new Record(
                 domain.hostId(),
                 domain.completeness(),
@@ -121,8 +132,12 @@ public final class CourtyardRoofAudit {
                 true,
                 denied,
                 findings,
+                eavePatches,
+                rings,
                 domain.detail() + "|" + (boundary == null ? "" : boundary.detail())
-                        + (eaveReport == null ? "" : "|" + eaveReport.detail())));
+                        + (eaveReport == null ? "" : "|" + eaveReport.detail())
+                        + ";eaveCand=" + eavePatches
+                        + ";rings=" + rings));
     }
 
     public static List<Record> lastRecords() {
