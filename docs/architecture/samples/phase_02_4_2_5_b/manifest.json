@@ -1,0 +1,146 @@
+[
+  {
+    "case": "FB01_courtyard_lower_wing",
+    "finalVoxels": 1818,
+    "roofVoxels": 738,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 11
+  },
+  {
+    "case": "FB02_same_host_levels",
+    "finalVoxels": 1882,
+    "roofVoxels": 952,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 12
+  },
+  {
+    "case": "FB03_setback_skywell",
+    "finalVoxels": 1908,
+    "roofVoxels": 884,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 11
+  },
+  {
+    "case": "FB04_thickness_1",
+    "finalVoxels": 972,
+    "roofVoxels": 308,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FB04_thickness_2",
+    "finalVoxels": 1116,
+    "roofVoxels": 616,
+    "writerCount": 1,
+    "minY": 3,
+    "maxY": 6
+  },
+  {
+    "case": "FB04_thickness_3",
+    "finalVoxels": 1312,
+    "roofVoxels": 924,
+    "writerCount": 1,
+    "minY": 2,
+    "maxY": 6
+  },
+  {
+    "case": "FB05_gable_shell_and_closure",
+    "finalVoxels": 1232,
+    "roofVoxels": 660,
+    "writerCount": 1,
+    "minY": 3,
+    "maxY": 6
+  },
+  {
+    "case": "FR01_rect_gable",
+    "finalVoxels": 1294,
+    "roofVoxels": 732,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR01_rect_hip",
+    "finalVoxels": 1160,
+    "roofVoxels": 624,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR02_CROSS",
+    "finalVoxels": 656,
+    "roofVoxels": 272,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR02_L",
+    "finalVoxels": 612,
+    "roofVoxels": 279,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR02_T",
+    "finalVoxels": 632,
+    "roofVoxels": 274,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR03_different_eave",
+    "finalVoxels": 728,
+    "roofVoxels": 337,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 8
+  },
+  {
+    "case": "FR04_wall_gable",
+    "finalVoxels": 1206,
+    "roofVoxels": 483,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 12
+  },
+  {
+    "case": "FR04_wall_shed",
+    "finalVoxels": 618,
+    "roofVoxels": 35,
+    "writerCount": 1,
+    "minY": 3,
+    "maxY": 6
+  },
+  {
+    "case": "FR05_courtyard_gable",
+    "finalVoxels": 1100,
+    "roofVoxels": 520,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR05_courtyard_hip",
+    "finalVoxels": 1100,
+    "roofVoxels": 520,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR06_stepped",
+    "finalVoxels": 16642,
+    "roofVoxels": 4318,
+    "writerCount": 5,
+    "minY": 14,
+    "maxY": 34
+  }
+]

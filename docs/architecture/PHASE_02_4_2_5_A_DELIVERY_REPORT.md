@@ -1,10 +1,14 @@
 # Phase 02.4.2.5-A - Composite Roof Final Integration Gate
 
+> Current successor: [Phase 02.4.2.5-B final acceptance](PHASE_02_4_2_5_FINAL_DELIVERY_REPORT.md). Phase A results and schema-v1 samples below are historical; they do not certify the Phase B protection, thickness or ownership changes.
+
 ## Revision and scope
 
-Baseline HEAD: `f98d8f15a095426b79884901f8bde514afcff42f`. Validation applies to
-the uncommitted working tree delivered with this report, not to a remote CI run
-on that baseline. Local verification results are recorded below after completion.
+Implementation baseline: `f98d8f15a095426b79884901f8bde514afcff42f`.
+Observed HEAD after validation: `19770202` (commits created by an external process;
+this agent did not run a commit). Validation applies to the delivered workspace,
+including the final report/evidence updates, not to a remote CI run. Production
+source and tests have no uncommitted difference from that observed HEAD. Local verification results are recorded below. **Phase A local integration gate: PASS within the stated scope.**
 The pre-existing delivery-report edits and deleted diagnostic test were retained.
 
 The two review PDFs were treated as evidence and proposed scope, not as higher
@@ -26,6 +30,9 @@ Java implements the approved geometry and enforces protected-space and occupancy
 | ComponentSatelliteAligner | ComponentSatelliteAligner.java:611 | inherited overhang aliases | user/LLM | FORMAT_REPAIR | remove inherited alias group when roof authors an alias; explicit overhang=1 wins | roofOverhangAliasWinsOverHostDefault |
 | RoofGenerator slope promotion | RoofGenerator.java:277 | stair material vs locked rise | user/LLM | HARD_CONSTRAINT | preserve AI_PLANNED / USER_EXPLICIT height and pitch; unlocked compatibility promotion remains | ordinaryAndCourtyardRoofsReachAuthoredHeight / RoofGeneratorStairSlopeTest |
 | Roof provenance / exports | ComponentEmitPass.java:756 | actual writer evidence | production compiler | GEOMETRY diagnostics | populate missing writer identity; full final voxel/state exports, no material-based attribution | CompositeRoofEvidence / six production families |
+
+**Design-authority verdict: PASS** for the changed rules and deterministic evidence.
+This does not certify the untested complex roof capabilities listed below.
 
 No inserted design defaults, keyword lists, enums or presets. No RequestIntentInjector
 or building_contract geometry patch. No additional occupancy/junction privilege.
@@ -68,7 +75,16 @@ under `build/reports/composite-roof-final/`.
 
 ## Java build and full regression
 
-Pending final run.
+Full Java test task: **4161 tests, 0 failures, 0 errors, 6 skipped**, across 578 suites.
+Runtime target is Java 21; local launcher is JDK 22 / Gradle 9.1.0.
+`build constraintParityTest --offline --console=plain` also executes example, culture
+and generator-registry checks; the complete command finished **BUILD SUCCESSFUL** in 16m14s.
+Assembly examples: 43 files; culture cards: 63 files; generator registry: 39 keys;
+Assembly eval: 18 cases. All passed. The schema contract smoke check also passed.
+
+Fabric Loom emitted a Mercury `EmptyStackException` warning while remapping the
+source JAR. This is separate from Java compilation, runtime mod remapping and the
+test assertions. The source JAR is not certified as fully remapped by this report.
 
 ## Python regression
 
@@ -79,17 +95,25 @@ pytest temporary directory; no tests were removed to obtain this result.
 
 ## Constraint parity
 
-Pending final run.
+`constraintParityTest`: **200 tests passed**, no failures/errors/skips.
+Its `userStylePackTest` prerequisite: **4 tests passed**, no failures/errors/skips.
 
 ## Quality and Golden regression
 
-Pending final run.
+`python -m eval.ci_gate --quick`: **PASS**, exit 0.
+All six executed subgates passed: golden_scenarios, diversity_ci, diversity_negative,
+assembly_repair_negative, constraint_parity and shape_fixtures (12 fixtures).
+`--quick` skips the separate unittest subprocess; the full Python pytest suite was
+already executed as recorded above. No LLM provider or network generation is
+required for these offline scenarios. Expected invalid Assembly input reached
+`capability_gap E_CONN_UNKNOWN_PORT`, rather than an injected preset or fake success.
 
 ## Architecture
 
 All 19 script commands selected from the current build workflow passed, including
 architecture, dead/unreachable code, active documents, generator freeze, generation
-entrypoints and design authority. A final changed-file check follows delivery docs.
+entrypoints and design authority. Final changed-file checks also passed for design authority, generation entrypoints,
+active/dead-symbol documents and the panel line budget. `git diff --check` passed.
 
 ## Design authority and generation entrypoints
 

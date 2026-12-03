@@ -17,6 +17,72 @@ import java.util.Set;
 public final class RoofHostBinding {
     private RoofHostBinding() {}
 
+    /** Roof-local/emit-local protection: finite volume plus an upward-only sky channel. */
+    public record Protection(java.util.Map<Long, Integer> skyStarts, Set<Long> volume) {
+        public Protection {
+            skyStarts = java.util.Map.copyOf(skyStarts);
+            volume = Set.copyOf(volume);
+        }
+        public static Protection empty() { return new Protection(java.util.Map.of(), Set.of()); }
+        public boolean denies(int x, int y, int z) {
+            Integer start = skyStarts.get(MassBooleanComposition.pack2(x, z));
+            return (start != null && y >= start)
+                    || (MassBooleanComposition.inPackRange3(x,y,z)
+                    && volume.contains(MassBooleanComposition.pack3(x,y,z)));
+        }
+        public Set<Long> atElevation(int y) {
+            Set<Long> out = new LinkedHashSet<>(skyAtElevation(y));
+            for (long key : volume) if (MassBooleanComposition.unpack3Y(key) == y)
+                out.add(MassBooleanComposition.pack2(MassBooleanComposition.unpack3X(key),
+                        MassBooleanComposition.unpack3Z(key)));
+            return Set.copyOf(out);
+        }
+        public Set<Long> skyAtElevation(int y) {
+            Set<Long> out = new LinkedHashSet<>();
+            skyStarts.forEach((xz, start) -> { if (y >= start) out.add(xz); });
+            return Set.copyOf(out);
+        }
+        public Protection translated(int dx, int dy, int dz) {
+            java.util.Map<Long,Integer> sky = new java.util.LinkedHashMap<>();
+            skyStarts.forEach((xz,y) -> sky.put(MassBooleanComposition.pack2(
+                    MassBooleanComposition.unpackX(xz)+dx, MassBooleanComposition.unpackZ(xz)+dz),y+dy));
+            Set<Long> cells = new LinkedHashSet<>();
+            for (long key : volume) cells.add(MassBooleanComposition.pack3(
+                    MassBooleanComposition.unpack3X(key)+dx,MassBooleanComposition.unpack3Y(key)+dy,
+                    MassBooleanComposition.unpack3Z(key)+dz));
+            return new Protection(sky,cells);
+        }
+    }
+
+    /** Source coordinates are plan-space; result is relative to origin, without downward projection. */
+    public static Protection protection(Component roof, ProtectedVoidIndex.Snapshot voids, Vec3i origin) {
+        return protection(roof,voids,origin,hostIdOf(roof));
+    }
+    private static Protection protection(Component roof, ProtectedVoidIndex.Snapshot voids, Vec3i origin, String host) {
+        if (voids == null || voids.isEmpty()) return Protection.empty();
+        Vec3i o = origin == null ? new Vec3i(0,0,0) : origin;
+        java.util.Map<Long,Integer> sky = new java.util.LinkedHashMap<>();
+        Set<Long> volume = new LinkedHashSet<>();
+        String writer = roof == null || roof.params() == null ? "" : String.valueOf(roof.params().getOrDefault("component_id",""));
+        for (var s : voids.spaces().values()) {
+            if (!s.hostId().isEmpty() && !host.isEmpty() && !s.hostId().equalsIgnoreCase(host)) continue;
+            Set<Long> cells = s.planCells().isEmpty() ? spaceCellsFromIndex(s.id(),voids) : s.planCells();
+            boolean open = requiresOpenSky(skyPolicy(roof,s));
+            boolean finite = s.evaluate(writer,host,ProtectedVoidIndex.SemanticRole.GENERIC,
+                    ProtectedVoidIndex.WriteOp.PLACE).denied();
+            for (long key : cells) {
+                int x=MassBooleanComposition.unpack3X(key)-o.x();
+                int y=MassBooleanComposition.unpack3Y(key)-o.y();
+                int z=MassBooleanComposition.unpack3Z(key)-o.z();
+                if (!MassBooleanComposition.inPackRange3(x,y,z))
+                    throw new IllegalArgumentException("E_ROOF_PROTECTION_COORDINATE: protection transform outside pack range");
+                if (finite) volume.add(MassBooleanComposition.pack3(x,y,z));
+                if (open) sky.merge(MassBooleanComposition.pack2(x,z),y,Math::min);
+            }
+        }
+        return new Protection(sky,volume);
+    }
+
     public enum SkyPolicy {
         /** Atrium/courtyard must remain open to sky — roof must omit XZ projection. */
         OPEN_TO_SKY,
@@ -173,22 +239,8 @@ public final class RoofHostBinding {
         if (voids == null || voids.isEmpty()) return omit;
 
         Vec3i origin = planOrigin == null ? new Vec3i(0, 0, 0) : planOrigin;
-        for (ProtectedVoidIndex.Space s : voids.spaces().values()) {
-            if (s == null) continue;
-            SkyPolicy pol = skyPolicy(roof, s);
-            if (!requiresOpenSky(pol)) continue;
-            if (!s.hostId().isEmpty() && !s.hostId().equalsIgnoreCase(region.hostId())) continue;
-            Set<Long> planCells = s.planCells();
-            if (planCells == null || planCells.isEmpty()) {
-                planCells = spaceCellsFromIndex(s.id(), voids);
-            }
-            for (long planKey : planCells) {
-                long xz = RoofCoordinateContract.planKeyToHostLocalPack2(planKey, origin);
-                if (xz == Long.MIN_VALUE) continue;
-                if (!(region.cells().contains(xz) || region.innerHoles().contains(xz))) continue;
-                // Explicit protection outranks any geometric eave allowance.
-                omit.add(xz);
-            }
+        for (long xz : protection(roof,voids,origin,region.hostId()).skyAtElevation(region.elevationY())) {
+            if (region.cells().contains(xz) || region.innerHoles().contains(xz)) omit.add(xz);
         }
         return omit;
     }

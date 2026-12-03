@@ -162,6 +162,34 @@ public class RoofGenerator implements ComponentGenerator {
                 && roofType != RoofTypeKind.STEEP_THATCH) {
             sealSlopeRisers(out);
         }
+        // Only an authored thickness opts into a bounded vertical shell. Technical
+        // defaults retain legacy fill; gable closures are emitted separately below.
+        if (com.formacraft.common.generation.component.util.RoofGeometryContract.hasAuthoredThickness(params)
+                && roofType != RoofTypeKind.FLAT) {
+            if (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.HIP)
+                throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: explicit vertical shell requires GABLE or HIP");
+            Object raw = params.get("roof_thickness");
+            double value;
+            try { value = Double.parseDouble(String.valueOf(raw)); }
+            catch (NumberFormatException e) { throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof_thickness must be integral",e); }
+            if (!Double.isFinite(value) || value < 1 || value != Math.rint(value) || value > 64)
+                throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof_thickness must be an integer in 1..64");
+            int thickness = (int)value;
+            var tops = new java.util.TreeMap<Long,BlockPatch>();
+            for (var p : out) if (GeneratedSurfaceCapture.occupied(p)) {
+                long key = com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx(),p.dz());
+                var prior = tops.get(key);
+                if (prior == null || p.dy() > prior.dy()) tops.put(key,p);
+            }
+            if ((long)tops.size()*thickness > 200_000)
+                throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof thickness exceeds voxel budget");
+            out.clear();
+            for (var p : tops.values()) {
+                for (int layer=thickness-1;layer>0;layer--) out.add(new BlockPatch(BlockPatch.PLACE,
+                        p.dx(),p.dy()-layer,p.dz(),slopeFillBlock(p.targetBlock())));
+                out.add(p);
+            }
+        }
         List<BlockPatch> roofShell = List.copyOf(out);
         // Dormers are a mansard specialty — never stamp three floating dormers onto every pitched roof.
         boolean wantsDormers = mansardProfile != null

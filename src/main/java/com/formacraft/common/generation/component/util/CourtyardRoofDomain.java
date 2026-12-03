@@ -465,8 +465,15 @@ public final class CourtyardRoofDomain {
         for (var e : spaces.entrySet()) {
             ProtectedVoidIndex.Space sp = e.getValue();
             if (sp == null || sp.planCells().isEmpty()) continue;
-            if (!spaceIntersectsElevation(sp.planCells(), elev)) continue;
-            LinkedHashSet<Long> xz = projectPack3ToPack2(sp.planCells());
+            VoidKind kind = mapKind(sp);
+            String sky = normalizeSkyPolicy(sp.skyPolicy(), kind);
+            LinkedHashSet<Long> xz = new LinkedHashSet<>();
+            for (long key : sp.planCells()) {
+                int y = MassBooleanComposition.unpack3Y(key);
+                if ((isOpenToSkyPolicy(sky) && elev >= y)
+                        || (!isOpenToSkyPolicy(sky) && (elev == y || elev == y + 1)))
+                    xz.add(MassBooleanComposition.pack2(MassBooleanComposition.unpack3X(key),MassBooleanComposition.unpack3Z(key)));
+            }
             if (xz.isEmpty()) continue;
             LinkedHashSet<Long> relevant = new LinkedHashSet<>();
             for (long k : xz) {
@@ -478,8 +485,6 @@ public final class CourtyardRoofDomain {
             }
             if (relevant.isEmpty()) continue;
 
-            VoidKind kind = mapKind(sp);
-            String sky = normalizeSkyPolicy(sp.skyPolicy(), kind);
             boolean enclosedVoid = overlaps(yard, relevant);
             boolean openExt = overlaps(recess, relevant);
             regions.add(new VoidRegion(kind, relevant, enclosedVoid && !openExt, openExt, sky, sp.id()));

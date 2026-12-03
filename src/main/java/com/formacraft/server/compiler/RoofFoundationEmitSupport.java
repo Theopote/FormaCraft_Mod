@@ -241,7 +241,9 @@ final class RoofFoundationEmitSupport {
                 semantic.styleAttributes(),
                 semantic.genome()
         );
-        return BindResult.bound(next, region, omitEmit, expectedEmit, supportEmit, supportYEmit);
+        return BindResult.bound(next, region, omitEmit, expectedEmit, supportEmit, supportYEmit)
+                .withProtection(RoofHostBinding.protection(roof,voids,planOrigin)
+                        .translated(hostMin.x(),hostMin.y(),hostMin.z()));
     }
 
     /** Emit-frame expected XZ from injected roof_region_mask (roof-local → plan). */
@@ -288,10 +290,12 @@ final class RoofFoundationEmitSupport {
 
         if (!tops.ok() || tops.regions().isEmpty()) {
             Set<Long> voidOmitHost = voidOpenSkyOmit(roof, host, voids, planOrigin, null);
-            if (voidOmitHost.isEmpty()) return BindResult.skip();
+            if (voids.isEmpty()) return BindResult.skip();
             Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
                     voidOmitHost, hostMin.x(), hostMin.z());
-            return BindResult.bound(semantic, null, omitEmit, Set.of(), Set.of(), Integer.MIN_VALUE);
+            return BindResult.bound(semantic, null, omitEmit, Set.of(), Set.of(), Integer.MIN_VALUE)
+                    .withProtection(RoofHostBinding.protection(roof,voids,planOrigin)
+                            .translated(hostMin.x(),hostMin.y(),hostMin.z()));
         }
 
         Optional<RoofExposedSurface.Region> bound = bindRegion(roof, tops.regions(), hostMin);
@@ -304,7 +308,9 @@ final class RoofFoundationEmitSupport {
             Set<Long> supportEmit = RoofCoordinateContract.translatePack2(
                     region.cells(), hostMin.x(), hostMin.z());
             int supportY = hostMin.y() + region.attachBaseY();
-            return BindResult.bound(semantic, region, omitEmit, Set.of(), supportEmit, supportY);
+            return BindResult.bound(semantic, region, omitEmit, Set.of(), supportEmit, supportY)
+                    .withProtection(RoofHostBinding.protection(roof,voids,planOrigin)
+                            .translated(hostMin.x(),hostMin.y(),hostMin.z()));
         }
 
         String explicit = ComponentPlanTypes.getParamString(
@@ -317,10 +323,12 @@ final class RoofFoundationEmitSupport {
         // Unbound flat roofs receive explicit protection only, never a union of
         // geometric holes belonging to unrelated regions/elevations.
         Set<Long> omitHost = voidOpenSkyOmit(roof, host, voids, planOrigin, tops.regions());
-        if (omitHost.isEmpty()) return BindResult.skip();
+        if (voids.isEmpty()) return BindResult.skip();
         Set<Long> omitEmit = RoofCoordinateContract.translatePack2(
                 omitHost, hostMin.x(), hostMin.z());
-        return BindResult.bound(semantic, null, omitEmit, Set.of(), Set.of(), Integer.MIN_VALUE);
+        return BindResult.bound(semantic, null, omitEmit, Set.of(), Set.of(), Integer.MIN_VALUE)
+                    .withProtection(RoofHostBinding.protection(roof,voids,planOrigin)
+                            .translated(hostMin.x(),hostMin.y(),hostMin.z()));
     }
 
     /** Open-sky voids for host even when region bind is ambiguous. */
@@ -331,31 +339,9 @@ final class RoofFoundationEmitSupport {
             Vec3i planOrigin,
             List<RoofExposedSurface.Region> regions
     ) {
-        if (voids == null || voids.isEmpty()) return Set.of();
-        LinkedHashSet<Long> omit = new LinkedHashSet<>();
-        Vec3i origin = planOrigin == null ? new Vec3i(0, 0, 0) : planOrigin;
-        for (ProtectedVoidIndex.Space s : voids.spaces().values()) {
-            if (s == null) continue;
-            if (!RoofHostBinding.requiresOpenSky(RoofHostBinding.skyPolicy(roof, s))) continue;
-            if (!s.hostId().isEmpty() && !s.hostId().equalsIgnoreCase(host)) continue;
-            Set<Long> planCells = s.planCells();
-            if (planCells == null || planCells.isEmpty()) continue;
-            for (long planKey : planCells) {
-                long xz = RoofCoordinateContract.planKeyToHostLocalPack2(planKey, origin);
-                if (xz == Long.MIN_VALUE) continue;
-                if (regions == null || regions.isEmpty()) {
-                    omit.add(xz);
-                    continue;
-                }
-                for (RoofExposedSurface.Region r : regions) {
-                    if (r.cells().contains(xz) || r.innerHoles().contains(xz)) {
-                        omit.add(xz);
-                        break;
-                    }
-                }
-            }
-        }
-        return omit;
+        Vec3i hostMin = RoofCoordinateContract.hostOrigin(host, null);
+        int baseY = roof.relativePosition() == null ? 0 : roof.relativePosition().y();
+        return RoofHostBinding.protection(roof,voids,planOrigin).skyAtElevation(baseY-hostMin.y());
     }
 
     private static MassBooleanComposition.CsgResult domainOf(String host) {
@@ -389,6 +375,43 @@ final class RoofFoundationEmitSupport {
                     "屋顶已避让 OPEN_TO_SKY 投影，跳过 " + (before - shiftedPatches.size()) + " 条操作",
                     roof.componentType(), ComponentPlanTypes.paramIdentity(roof));
         }
+        return Optional.empty();
+    }
+
+    static void clipProtection(List<BlockPatch> patches, RoofHostBinding.Protection protection) {
+        patches.removeIf(p -> p != null && BlockPatch.PLACE.equals(p.action())
+                && protection.denies(p.dx(),p.dy(),p.dz()));
+    }
+
+    /** Check actual XYZ overhang candidates against the existing foreign host domains.
+     * A failed domain/budget is a gap, never evidence of empty space. No write grants. */
+    static Optional<CapabilityGap> constrainActualEaves(Component roof, RoofExposedSurface.Region region,
+            List<BlockPatch> patches, List<Component> foreign, Map<String,Slot> slots) {
+        if (region == null || patches.isEmpty()) return Optional.empty();
+        var hostOrigin = RoofCoordinateContract.planOrigin(region.hostId(),null,slots);
+        // planOrigin needs the actual host component to resolve its Slot.
+        var cached = com.formacraft.common.generation.component.util.CourtyardRoofAudit.getCache(region.hostId());
+        if (cached != null && cached.domain() != null) hostOrigin = cached.domain().planOrigin();
+        Set<Long> cover = RoofCoordinateContract.translatePack2(region.cells(),hostOrigin.x(),hostOrigin.z());
+        record Foreign(MassBooleanComposition.CsgResult domain, Vec3i origin) {}
+        List<Foreign> domains = new ArrayList<>();
+        for (var mass : foreign) {
+            var domain = com.formacraft.common.generation.component.util.SpatialDomainQuery.resolveDomain(mass);
+            if (domain == null) return Optional.of(new CapabilityGap("E_ROOF_EAVE_EVIDENCE_INCOMPLETE",
+                    "foreign host domain unavailable: " + ComponentPlanTypes.paramIdentity(mass),
+                    "components[].host_id",List.of("Repair the foreign host domain before eave construction")));
+            domains.add(new Foreign(domain, com.formacraft.common.generation.component.util.SpatialDomainQuery
+                    .originPlan(mass,RoofCoordinateContract.slotAnchor(mass,slots))));
+        }
+        long budget = (long)patches.size()*Math.max(1,domains.size());
+        if (budget > 2_000_000L) return Optional.of(new CapabilityGap("E_ROOF_EAVE_BUDGET",
+                "actual XYZ eave checks exceed budget: " + budget,"components[]",
+                List.of("Reduce roof candidates or foreign host count")));
+        patches.removeIf(p -> {
+            if (!BlockPatch.PLACE.equals(p.action()) || cover.contains(MassBooleanComposition.pack2(p.dx(),p.dz()))) return false;
+            for (var f : domains) if (f.domain().contains(p.dx()-f.origin().x(),p.dy()-f.origin().y(),p.dz()-f.origin().z())) return true;
+            return false;
+        });
         return Optional.empty();
     }
 
@@ -582,7 +605,10 @@ final class RoofFoundationEmitSupport {
 
         params.put("roof_region_id", resolved.roofRegionId());
         params.put("host_id", resolved.hostId());
-        params.put("roof_thickness", resolved.thickness());
+        if (!params.containsKey("roof_thickness")) {
+            com.formacraft.common.generation.design.DesignProvenance.putWithSource(null,params,"roof_thickness",
+                    resolved.thickness(),com.formacraft.common.generation.design.DesignParamSource.TECHNICAL_DEFAULT);
+        }
         if (!params.containsKey("overhang") && !params.containsKey("eave_overhang")) {
             params.put("overhang", resolved.eaveOverhang());
         }
@@ -698,6 +724,12 @@ final class RoofFoundationEmitSupport {
         final Set<Long> hostSupportPack2;
         final int supportY;
         final CapabilityGap gap;
+        RoofHostBinding.Protection protection = RoofHostBinding.Protection.empty();
+
+        BindResult withProtection(RoofHostBinding.Protection value) {
+            protection = value;
+            return this;
+        }
 
         private BindResult(
                 boolean skip,

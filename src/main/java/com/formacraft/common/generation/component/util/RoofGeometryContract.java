@@ -109,6 +109,15 @@ public final class RoofGeometryContract {
         ));
     }
 
+    /** Presence is not author intent when the existing value is a technical default. */
+    public static boolean hasAuthoredThickness(Map<String,Object> params) {
+        if (params == null || !params.containsKey("roof_thickness")) return false;
+        Object sources=params.get("design_sources");
+        Object raw=sources instanceof Map<?,?> m ? m.get("roof_thickness") : null;
+        return com.formacraft.common.generation.design.DesignParamSource.parse(raw == null ? null : raw.toString())
+                != com.formacraft.common.generation.design.DesignParamSource.TECHNICAL_DEFAULT;
+    }
+
     /**
      * Capability of a foundation type × outline pair.
      * <ul>

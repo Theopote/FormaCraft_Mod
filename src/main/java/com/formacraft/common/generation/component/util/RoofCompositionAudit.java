@@ -14,6 +14,42 @@ import java.util.Set;
 public final class RoofCompositionAudit {
     private RoofCompositionAudit() {}
 
+    /** Optional immutable terminal evidence. Never feeds routing or write authorization. */
+    public record FinalState(Map<Long, PatchSemanticIndex.Ownership> ownership,
+            Map<Long,String> states, Map<Long,String> writerTypes, String executedInput,
+            Map<String,Set<Long>> roofOpenings,
+            ProtectedVoidIndex.Snapshot protection, List<RoofSurfaceQuery.Surface> surfaces) {
+        public FinalState {
+            ownership = Map.copyOf(ownership); states = Map.copyOf(states); writerTypes = Map.copyOf(writerTypes);
+            var copy = new HashMap<String,Set<Long>>();
+            roofOpenings.forEach((id,cells) -> copy.put(id,Set.copyOf(cells)));
+            roofOpenings = Map.copyOf(copy); surfaces = List.copyOf(surfaces);
+        }
+    }
+    private static final ThreadLocal<Boolean> CAPTURE_FINAL = ThreadLocal.withInitial(() -> false);
+    private static final ThreadLocal<FinalState> FINAL_STATE = new ThreadLocal<>();
+    public record ClipStage(String writerId, String hostId, String regionId, String stage,
+            int proposedPlaces, int retainedPlaces, List<Long> removedPlanCells) {}
+    private static final ThreadLocal<List<ClipStage>> CLIP_STAGES = ThreadLocal.withInitial(ArrayList::new);
+    public static List<ClipStage> lastClipStages() { return List.copyOf(CLIP_STAGES.get()); }
+    public static void recordClip(String writer, String host, String region, String stage,
+            List<com.formacraft.common.patch.BlockPatch> before, List<com.formacraft.common.patch.BlockPatch> after) {
+        if (!capturesFinalState()) return;
+        Set<Long> proposed = new HashSet<>(), retained = new HashSet<>();
+        for (var p:before) if (GeneratedSurfaceCapture.occupied(p)) proposed.add(MassBooleanComposition.pack3(p.dx(),p.dy(),p.dz()));
+        for (var p:after) if (GeneratedSurfaceCapture.occupied(p)) retained.add(MassBooleanComposition.pack3(p.dx(),p.dy(),p.dz()));
+        int count=proposed.size(); proposed.removeAll(retained);
+        CLIP_STAGES.get().add(new ClipStage(writer,host,region,stage,count,retained.size(),proposed.stream().sorted().toList()));
+    }
+    public static void setCaptureFinalState(boolean enabled) {
+        CAPTURE_FINAL.set(enabled); FINAL_STATE.remove();
+    }
+    public static boolean capturesFinalState() { return CAPTURE_FINAL.get(); }
+    public static void publishFinalState(FinalState state) {
+        if (capturesFinalState()) FINAL_STATE.set(state);
+    }
+    public static FinalState lastFinalState() { return FINAL_STATE.get(); }
+
     public record FlushRecord(
             String groupId,
             RoofCompositionPlanner.Outcome outcome,
@@ -93,6 +129,8 @@ public final class RoofCompositionAudit {
             ThreadLocal.withInitial(HashMap::new);
 
     public static void clear() {
+        FINAL_STATE.remove();
+        CLIP_STAGES.get().clear();
         LAST.get().clear();
         STRATEGIES.get().clear();
         SEAM_XZ.get().clear();

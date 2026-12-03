@@ -1,5 +1,32 @@
 # Design decision inventory
 
+Phase 02.4.2.5-B: roof protection preserves finite XYZ volume and per-column
+OPEN_TO_SKY start Y (HARD_CONSTRAINT); it never projects protection infinitely
+downward. Region masks contain only sky channels active at the roof seating plane;
+actual pitched candidates additionally receive exact XYZ clipping. Coverage and
+final shape/continuity consume the same roof-specific opening evidence even when
+no unique top region exists. Final roof occupancy also checks upward sky channels.
+
+Actual eave candidates use foreign CSG domains at their actual XYZ, including
+diagonal positions (HARD_CONSTRAINT). Missing domains and exhausted work budgets
+report capability gaps; no additional occupancy or junction grants were added.
+Scoped capability evaluation retains foreign host evidence instead of Set.of().
+
+An explicitly authored canonical `roof_thickness` now bounds vertical GABLE/HIP
+shell layers before independent gable closure (GEOMETRY). Omitted thickness keeps
+legacy fill and the existing numeric default 1 is stamped TECHNICAL_DEFAULT only
+when absent; TECHNICAL_DEFAULT thickness never opts into an authored shell.
+Explicit thickness is never silently clamped or substituted; invalid values or
+unsupported specialty shell contracts return a capability gap. No global thin-shell
+default, keyword, building type, preset or routing heuristic was added.
+
+Optional final roof evidence is published only after successful full compile,
+using the postprocess-aware PatchOccupancyIndex ownership map (diagnostics only).
+Historical accepted writes cannot override that final owner, including equal-state
+overwrites. Capture is off by default, cleared at each compile entry, and failure
+publishes no terminal evidence. Test exports include exact roles, openings, bindings,
+wall-execution records, full states and reproducible source/input/geometry hashes.
+
 Phase 02.4.2.5-A: rectangular courtyard wings normalize their two-sided run by
 `floor((wing-1)/2)`; roof surface roles and stair directions use the sampled final
 height field (GEOMETRY). Authored roof type, rise, materials and provenance remain

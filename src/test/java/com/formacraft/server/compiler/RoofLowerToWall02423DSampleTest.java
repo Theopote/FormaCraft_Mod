@@ -41,9 +41,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RoofLowerToWall02423DSampleTest {
 
+    @org.junit.jupiter.api.AfterAll static void releaseEvidence() {
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.setCaptureFinalState(false);
+    }
+
     @BeforeAll
     static void boot() {
         MinecraftRegistryTestBootstrap.initialize();
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.setCaptureFinalState(true);
     }
 
     @Test
@@ -102,6 +107,7 @@ class RoofLowerToWall02423DSampleTest {
             List<BlockPatch> compiled = ComponentPlanCompiler.compile(
                     planOf(main, wing, mainRoof, wingRoof), BlockPos.ORIGIN, null, null, false);
             CompositeRoofEvidence.write("FR04_wall_gable", compiled);
+            verifyProductionAcceptance("wingR");
             return SampleEvidence.of("high_main_low_gable_wing", contact, rel, out, beforeN, compiled,
                     LowerRoofToWallExecutor.lastProductionOutcomes());
         }
@@ -132,6 +138,7 @@ class RoofLowerToWall02423DSampleTest {
             List<BlockPatch> compiled = ComponentPlanCompiler.compile(
                     planOf(main, porch, porchRoof), BlockPos.ORIGIN, null, null, false);
             CompositeRoofEvidence.write("FR04_wall_shed", compiled);
+            verifyProductionAcceptance("porchR");
             return SampleEvidence.of("high_main_low_shed_porch", contact, rel, out, beforeN, compiled,
                     LowerRoofToWallExecutor.lastProductionOutcomes());
         }
@@ -159,6 +166,22 @@ class RoofLowerToWall02423DSampleTest {
             return SampleEvidence.of("tower_low_connector", contact, rel, out, beforeN, compiled,
                     LowerRoofToWallExecutor.lastProductionOutcomes());
         }
+    }
+
+    private static void verifyProductionAcceptance(String roofId) {
+        var outcome=LowerRoofToWallExecutor.lastProductionOutcomes().stream()
+                .filter(r->roofId.equals(r.roofId())).findFirst().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(LowerRoofToWallExecutor.Outcome.EXECUTED,outcome.outcome());
+        var terminal=com.formacraft.common.generation.component.util.RoofCompositionAudit.lastFinalState();
+        org.junit.jupiter.api.Assertions.assertNotNull(terminal);
+        int checked=0;
+        for(var p:outcome.patches()) if(com.formacraft.common.generation.component.util.GeneratedSurfaceCapture.occupied(p)) {
+            long key=MassBooleanComposition.pack3(p.dx(),p.dy(),p.dz());
+            org.junit.jupiter.api.Assertions.assertEquals(p.targetBlock(),terminal.states().get(key));
+            org.junit.jupiter.api.Assertions.assertEquals(roofId,terminal.ownership().get(key).writerId());
+            checked++;
+        }
+        assertTrue(checked>0,"executed wall attachment must retain actual accepted roof cells");
     }
 
     private static void writeSample(String name, SampleEvidence ev) throws Exception {

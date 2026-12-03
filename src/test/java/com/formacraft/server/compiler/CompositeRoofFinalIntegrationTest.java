@@ -13,7 +13,12 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CompositeRoofFinalIntegrationTest {
-    @BeforeAll static void boot() { MinecraftRegistryTestBootstrap.initialize(); }
+    @org.junit.jupiter.api.AfterAll static void releaseEvidence() {
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.setCaptureFinalState(false);
+    }
+
+    @BeforeAll static void boot() { MinecraftRegistryTestBootstrap.initialize();
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.setCaptureFinalState(true); }
 
     @Test void ordinaryAndCourtyardRoofsReachAuthoredHeight() {
         for (String type : List.of("gable", "hip")) for (boolean yard : List.of(false, true)) {

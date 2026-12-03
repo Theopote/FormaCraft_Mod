@@ -71,6 +71,16 @@ Implemented in [DesignParamSource.java](../../src/main/java/com/formacraft/commo
 
 **Roof geometry:**
 
+- Explicit canonical `roof_thickness` on ordinary GABLE/HIP roofs means the number
+  of vertical occupied layers below each sampled surface cell, including the surface.
+  Valid range is integral 1..64, subject to the existing 200,000 voxel construction
+  budget. Surface height/pitch/material remain authored. Gable end closure is separate
+  from this shell and may fill below it. Missing thickness keeps historical support
+  fill; the inherited numeric 1 is TECHNICAL_DEFAULT and does not opt into a thin shell.
+  Unsupported specialty thickness contracts return `E_ROOF_THICKNESS_UNSUPPORTED`;
+  invalid values return `E_ROOF_GEOMETRY_INVALID`. Connectivity/attachment checks still
+  apply: a requested thin shell must not silently gain filler to bridge an unsupported gap.
+
 - `components[].dimensions.height` = component bounding box height (not ridge rise).
 - `params.roof_height` / `params.roof_pitch_degrees` = explicit roof rise design params ([RoofPitchGeometry](../../src/main/java/com/formacraft/common/generation/component/util/RoofPitchGeometry.java)). Invalid explicit values (height ≤ 0, pitch ∉ (0, 89), non-numeric) → `E_ROOF_GEOMETRY_INVALID`. When both are set they must agree within ±1 block or compile fails with `E_ROOF_GEOMETRY_CONFLICT`. Generators must not fall back to technical defaults for invalid explicit params.
 - Technical `span/3` capped at 8 applies only when neither rise param is set.

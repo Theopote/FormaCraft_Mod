@@ -38,9 +38,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RoofDifferentHeight02423EExecTest {
 
+    @org.junit.jupiter.api.AfterAll static void releaseEvidence() {
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.setCaptureFinalState(false);
+    }
+
     @BeforeAll
     static void boot() {
         MinecraftRegistryTestBootstrap.initialize();
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.setCaptureFinalState(true);
     }
 
     @Test

@@ -158,6 +158,7 @@ final class ComponentEmitPass {
             Set<Long> roofExpectedPack2 = null;
             Set<Long> roofHostSupportPack2 = null;
             int roofSupportY = Integer.MIN_VALUE;
+            var roofProtection = com.formacraft.common.generation.component.util.RoofHostBinding.Protection.empty();
             com.formacraft.common.generation.component.util.RoofExposedSurface.Region roofRegion = null;
             SemanticComponent emitSemantic = baseSemantic;
             Component component = baseComponent;
@@ -171,6 +172,7 @@ final class ComponentEmitPass {
                     return patchOccupancy;
                 }
                 if (bind.bound()) {
+                    roofProtection = bind.protection;
                     roofRegion = bind.region();
                     emitSemantic = bind.semantic();
                     component = emitSemantic.source();
@@ -380,8 +382,20 @@ final class ComponentEmitPass {
                     // Clip OPEN_TO_SKY in component-local space (matches roof_opening_mask).
                     if (ComponentPlanTypes.isRoofType(normalizedType)) {
                         var roofLocal = new ArrayList<>(patches);
+                        var beforeProtection = com.formacraft.common.generation.component.util.RoofCompositionAudit.capturesFinalState()
+                                ? List.copyOf(roofLocal) : List.<BlockPatch>of();
                         if (!roofOmitPack2.isEmpty()) {
                             RoofFoundationEmitSupport.clipOpenSky(c, roofLocal, roofOmitPack2);
+                        }
+                        RoofFoundationEmitSupport.clipProtection(roofLocal, roofProtection);
+                        if (com.formacraft.common.generation.component.util.RoofCompositionAudit.capturesFinalState()) {
+                            Vec3i sa = slot.anchor() == null ? new Vec3i(0,0,0) : slot.anchor();
+                            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordClip(
+                                    ComponentPlanTypes.paramIdentity(c),
+                                    com.formacraft.common.generation.component.util.RoofHostBinding.hostIdOf(c),
+                                    roofRegion == null ? "" : roofRegion.regionId(),"xyz_protection",
+                                    beforeProtection.stream().map(p->p.translated(sa.x(),sa.y(),sa.z())).toList(),
+                                    roofLocal.stream().map(p->p.translated(sa.x(),sa.y(),sa.z())).toList());
                         }
                         var qualityGap = RoofFoundationEmitSupport.validateQuality(
                                 c, roofLocal, roofExpectedPack2,
@@ -438,9 +452,12 @@ final class ComponentEmitPass {
                         trimCollidingRoofOverhang(c, components, slotMap, flightOffset, patchOccupancy, shiftedPatches,
                                 flatRoofs);
                         // C.1/D5: constrain using cached courtyard capability; authorize clipped sky.
+                        Set<Long> roofOpeningEvidence = new LinkedHashSet<>(roofOmitPack2);
+                        roofOpeningEvidence.addAll(roofProtection.atElevation(c.relativePosition().y()));
                         applyCourtyardEaveGate(c, shiftedPatches, flightOffset,
-                                roofRegion, roofOmitPack2, roofSupportY,
-                                authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
+                                roofRegion, roofOpeningEvidence, roofSupportY,
+                                authorizedRoofOpenings, authorizedRoofOpeningsByOwner, components, slotMap);
+                        if (AssemblyCompileDiagnostics.hasGap()) return patchOccupancy;
                         // Post-trim quality: coverage / attach after actual eave edits (02.4.2.2-A Task G).
                         Set<Long> expectedPlan = roofExpectedPack2 == null ? null
                                 : com.formacraft.common.generation.component.util.RoofCoordinateContract
@@ -2507,13 +2524,36 @@ final class ComponentEmitPass {
             Set<BlockPos> authorizedRoofOpenings,
             Map<String, Set<BlockPos>> authorizedRoofOpeningsByOwner
     ) {
-        if (roof == null || shiftedPatches == null || region == null) return;
+        applyCourtyardEaveGate(roof,shiftedPatches,flightOffset,region,omitEmit,supportY,
+                authorizedRoofOpenings,authorizedRoofOpeningsByOwner,List.of(),Map.of());
+    }
+
+    private static void applyCourtyardEaveGate(
+            Component roof, List<BlockPatch> shiftedPatches, BlockPos flightOffset,
+            com.formacraft.common.generation.component.util.RoofExposedSurface.Region region,
+            Set<Long> omitEmit, int supportY, Set<BlockPos> authorizedRoofOpenings,
+            Map<String, Set<BlockPos>> authorizedRoofOpeningsByOwner,
+            List<Component> components, Map<String,Slot> slots
+    ) {
+        if (roof == null || shiftedPatches == null) return;
         BlockPos offset = flightOffset == null ? BlockPos.ORIGIN : flightOffset;
+        String host = com.formacraft.common.generation.component.util.RoofHostBinding.hostIdOf(roof);
+        var foreign = components.stream().filter(c ->
+                com.formacraft.common.generation.component.util.MassComponentKinds.isHostMass(c)
+                        && !roofHostOwnedByOccupancy(host,c,components)).toList();
+        var beforeEave = com.formacraft.common.generation.component.util.RoofCompositionAudit.capturesFinalState()
+                ? List.copyOf(shiftedPatches) : List.<BlockPatch>of();
+        var eaveGap = RoofFoundationEmitSupport.constrainActualEaves(
+                roof,region,shiftedPatches,foreign,slots);
+        if (eaveGap.isPresent()) { AssemblyCompileDiagnostics.set(eaveGap.get()); return; }
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.recordClip(
+                ComponentPlanTypes.paramIdentity(roof),host,region == null ? "" : region.regionId(),
+                "actual_xyz_eaves",beforeEave,shiftedPatches);
         var cached = com.formacraft.common.generation.component.util.CourtyardRoofAudit
-                .getCache(region.hostId());
+                .getCache(com.formacraft.common.generation.component.util.RoofHostBinding.hostIdOf(roof));
         // The generation binding supplies region and elevation. Never reconstruct
         // them from patch Y, or fall back to other bands on the same host.
-        if (cached != null && cached.domain() != null && supportY != Integer.MIN_VALUE) {
+        if (region != null && cached != null && cached.domain() != null && supportY != Integer.MIN_VALUE) {
             var domain = cached.domain();
             int elevation = supportY + offset.getY();
             var bands = domain.bands().stream().filter(b -> b != null
@@ -2528,11 +2568,14 @@ final class ComponentEmitPass {
                         domain.planOrigin(), "bound roof=" + ComponentPlanTypes.paramIdentity(roof));
                 var capability = com.formacraft.common.generation.component.util.CourtyardEaveCapability.evaluate(
                         scoped, com.formacraft.common.generation.component.util.CourtyardRoofBoundary.extract(scoped),
-                        Set.of(), Math.max(0, ComponentParamParsers.intParam(roof.params(),
+                        Map.of(), foreign, slots, Math.max(0, ComponentParamParsers.intParam(roof.params(),
                                 ComponentParamParsers.keysFor("overhang"))));
                 var constrained = com.formacraft.common.generation.component.util.CourtyardEaveEmit
                         .constrainExistingRoof(shiftedPatches, capability, scoped,
                                 region.regionId(), elevation);
+                com.formacraft.common.generation.component.util.RoofCompositionAudit.recordClip(
+                        ComponentPlanTypes.paramIdentity(roof),host,region.regionId(),
+                        "bound_courtyard",shiftedPatches,constrained);
                 shiftedPatches.clear();
                 shiftedPatches.addAll(constrained);
             }
@@ -2831,6 +2874,7 @@ final class ComponentEmitPass {
         if (message.startsWith("E_ENTRANCE_DOOR_WIDTH")) return "E_ENTRANCE_DOOR_WIDTH";
         if (message.startsWith("E_WINDOW_COUNT_UNFIT")) return "E_WINDOW_COUNT_UNFIT";
         if (message.startsWith("E_FACADE_SCOPE_INVALID")) return "E_FACADE_SCOPE_INVALID";
+        if (message.startsWith("E_ROOF_THICKNESS_UNSUPPORTED")) return "E_ROOF_THICKNESS_UNSUPPORTED";
         if (message.startsWith("E_ROOF_GEOMETRY_INVALID")) return "E_ROOF_GEOMETRY_INVALID";
         if (message.startsWith("E_ROOF_GEOMETRY_CONFLICT")) return "E_ROOF_GEOMETRY_CONFLICT";
         if (message.startsWith("E_COURTYARD_RATIO_INVALID")) return "E_COURTYARD_RATIO_INVALID";

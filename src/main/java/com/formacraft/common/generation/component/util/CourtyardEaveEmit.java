@@ -145,7 +145,7 @@ public final class CourtyardEaveEmit {
                 continue;
             }
             Set<Long> skyHoles = skyByBand.getOrDefault(band, Set.of());
-            if (skyHoles.contains(xz)) {
+            if (skyHoles.contains(xz) && p.dy() >= band.elevationY()) {
                 continue; // never seal protected sky at this elevation
             }
             if ((denyAutoCap || incomplete || hardDeny)

@@ -39,9 +39,14 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class RoofCompositionFinalGate02422Test {
 
+    @org.junit.jupiter.api.AfterAll static void releaseEvidence() {
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.setCaptureFinalState(false);
+    }
+
     @BeforeAll
     static void boot() {
         MinecraftRegistryTestBootstrap.initialize();
+        com.formacraft.common.generation.component.util.RoofCompositionAudit.setCaptureFinalState(true);
     }
 
     @Test

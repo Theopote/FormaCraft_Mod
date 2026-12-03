@@ -110,6 +110,7 @@ public final class ComponentPlanCompiler {
             boolean applyTerrainAdaptation
     ) {
         List<BlockPatch> result = new ArrayList<>();
+        List<com.formacraft.common.generation.component.util.RoofSurfaceQuery.Surface> evidenceSurfaces = List.of();
         // A4: outermost compile entry — isolate composition audit + published PairFacts.
         com.formacraft.common.generation.component.util.RoofCompositionAudit.clear();
         com.formacraft.common.generation.component.util.CourtyardRoofAudit.clear();
@@ -425,6 +426,8 @@ public final class ComponentPlanCompiler {
                 voidSnapshot = com.formacraft.common.generation.component.util.ProtectedVoidIndex.snapshot();
                 ownershipSnapshot = com.formacraft.common.generation.component.util.PatchSemanticIndex
                         .ownershipSnapshot();
+                if (com.formacraft.common.generation.component.util.RoofCompositionAudit.capturesFinalState())
+                    evidenceSurfaces = com.formacraft.common.generation.component.util.RoofSurfaceRegistry.all();
                 requestedClearCells = voidSnapshot.requestedClearCells();
                 authorizedClearCells = voidSnapshot.authorizedClearCells();
             }
@@ -590,6 +593,13 @@ public final class ComponentPlanCompiler {
             var continuityPatches = finalPatches.stream().filter(p ->
                     belongsToRoofAudit(p, roofIdentity, roofHost, roofBaseY, auditOccupancy, !domeShellContinuity)).toList();
             var occludedColumns = new HashSet<BlockPos>();
+            // The final shape/continuity gate consumes the same roof-scoped
+            // opening evidence as coverage, not the original un-injected plan mask.
+            for (var opening : authorizedRoofOpeningsByOwner.getOrDefault(
+                    FlatRoofCoverageValidator.roofOpeningKey(roofIdentity),Set.of())) {
+                if (opening.getY() == roofBaseY)
+                    occludedColumns.add(new BlockPos(opening.getX(),0,opening.getZ()));
+            }
             for (var other : ComponentEmitPass.roofOccluders(roof, components, slotMap)) {
                 var b = other.bounds();
                 int baseY = roof.relativePosition().y();
@@ -755,7 +765,50 @@ public final class ComponentPlanCompiler {
             AssemblyCompileDiagnostics.set(spatialGap.get());
             return List.of();
         }
+        // Finite protected volumes were checked above. OPEN_TO_SKY additionally
+        // forbids roof/postprocess roof occupancy above each column's start Y.
+        if (!voidSnapshot.isEmpty() && patchOccupancy != null) {
+            var sky = com.formacraft.common.generation.component.util.RoofHostBinding
+                    .protection(null,voidSnapshot,new Vec3i(0,0,0)).skyStarts();
+            for (var p : finalOccupiedPatches(result)) {
+                Integer start = sky.get(com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx(),p.dz()));
+                if (start == null || p.dy() < start) continue;
+                var rec = patchOccupancy.placeAt(new BlockPos(p.dx(),p.dy(),p.dz()));
+                boolean roofWriter = rec != null && rec.writerType() != null && rec.writerType().startsWith("ROOF");
+                boolean roofPostprocess = rec != null && rec.originalOwner() != null
+                        && ComponentPlanTypes.isRoofType(rec.originalOwner().componentType());
+                if (roofWriter || roofPostprocess) {
+                    AssemblyCompileDiagnostics.set(new CapabilityGap("E_ROOF_OPEN_SKY_CONFLICT",
+                            "final roof occupies OPEN_TO_SKY channel at " + p.dx()+","+p.dy()+","+p.dz(),
+                            "components[]",List.of("Keep the explicit upward sky channel clear after all processing")));
+                    return List.of();
+                }
+            }
+        }
         AssemblyCirculationConstraints.publish(circulation);
+        if (com.formacraft.common.generation.component.util.RoofCompositionAudit.capturesFinalState()) {
+            Map<Long,String> states = new HashMap<>();
+            Map<Long,String> finalWriterTypes = new HashMap<>();
+            for (var p : finalOccupiedPatches(result)) states.put(
+                    com.formacraft.common.generation.component.util.MassBooleanComposition.pack3(p.dx(),p.dy(),p.dz()),p.targetBlock());
+            if (patchOccupancy != null) for (var p : finalOccupiedPatches(result)) {
+                var record = patchOccupancy.placeAt(new BlockPos(p.dx(),p.dy(),p.dz()));
+                if (record != null) finalWriterTypes.put(
+                        com.formacraft.common.generation.component.util.MassBooleanComposition.pack3(p.dx(),p.dy(),p.dz()),record.writerType());
+            }
+            Map<String,Set<Long>> openings = new HashMap<>();
+            authorizedRoofOpeningsByOwner.forEach((id,cells) -> {
+                Set<Long> packed = new HashSet<>();
+                for (var p:cells) packed.add(com.formacraft.common.generation.component.util.MassBooleanComposition
+                        .pack3(p.getX(),p.getY(),p.getZ()));
+                openings.put(id,packed);
+            });
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.publishFinalState(
+                    new com.formacraft.common.generation.component.util.RoofCompositionAudit.FinalState(
+                            ownershipSnapshot,states,finalWriterTypes,
+                            new com.google.gson.Gson().toJson(Map.of("components",components,"slots",slotMap)),
+                            openings,voidSnapshot,evidenceSurfaces));
+        }
         return result;
     }
 

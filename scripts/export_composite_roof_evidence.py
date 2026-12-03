@@ -7,7 +7,10 @@ Requires matplotlib/numpy only for this optional evidence renderer, not runtime 
 from __future__ import annotations
 
 import gzip
+import hashlib
+import subprocess
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -17,12 +20,29 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "build/reports/composite-roof-final"
-OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_2_5_a"
+OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
 
 
 def export(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     rows = data["roofVoxels"]
+    data["sourceRevision"] = subprocess.run(["git","rev-parse","HEAD"],cwd=ROOT,check=True,capture_output=True,text=True).stdout.strip()
+    source_hash = hashlib.sha256()
+    # Match java.nio.file.Path.compareTo used by the producing test JVM.
+    # Windows compares upper-cased path strings (not pathlib's lower-case keys).
+    source_key = lambda p: str(p).upper() if os.name == "nt" else str(p)
+    for source in sorted((ROOT/"src/main/java").rglob("*.java"), key=source_key):
+        source_hash.update(source.relative_to(ROOT).as_posix().encode())
+        source_hash.update(source.read_bytes().replace(b"\r\n",b"\n"))
+    if data.get("sourceFingerprint") != source_hash.hexdigest():
+        raise ValueError(f"stale production source evidence: {path}")
+    data["rendererFingerprint"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    data["sampleInputVersion"] = 2
+    data["sampleInputFingerprint"] = hashlib.sha256(json.dumps(json.loads(data["executedInput"]),sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    data["geometryFingerprint"] = hashlib.sha256(json.dumps(data["finalVoxels"],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    layers = {}
+    for row in rows: layers.setdefault((row["writer"],row["x"],row["z"]),set()).add(row["y"])
+    data["actualThicknessColumns"] = [{"writer":w,"x":x,"z":z,"ys":sorted(ys),"occupiedLayers":len(ys)} for (w,x,z),ys in sorted(layers.items())]
     if not rows or any(not r["writer"] for r in rows):
         raise ValueError(f"missing production writer: {path}")
     coords = np.array([[r["x"], r["y"], r["z"]] for r in rows])
@@ -57,7 +77,7 @@ def export(path: Path) -> dict:
     fig.savefig(OUTPUT / f"{path.stem}.png", dpi=150)
     plt.close(fig)
 
-    if path.stem in {"FR05_courtyard_hip", "FR03_different_eave"}:
+    if path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
         fig = plt.figure(figsize=(9, 7), layout="constrained")
         ax = fig.add_subplot(projection="3d")
         colors = plt.get_cmap("viridis")((ys-ys.min())/max(1,ys.max()-ys.min()))
@@ -69,6 +89,14 @@ def export(path: Path) -> dict:
         ax.set_box_aspect((np.ptp(xs)+1,np.ptp(zs)+1,np.ptp(ys)+1))
         fig.savefig(OUTPUT / f"{path.stem}_axon.png", dpi=150)
         plt.close(fig)
+        body = np.array([[r["x"],r["y"],r["z"]] for r in data["finalVoxels"]])
+        fig=plt.figure(figsize=(10,8),layout="constrained"); ax=fig.add_subplot(projection="3d")
+        colors=["#b77b43" if r["roof"] else "#b9c6cc" for r in data["finalVoxels"]]
+        ax.bar3d(body[:,0]-.5,body[:,2]-.5,body[:,1]-.5,1,1,1,color=colors,shade=True,linewidth=0)
+        ax.view_init(elev=30,azim=-55)
+        ax.set(xlabel="plan X",ylabel="plan Z",zlabel="plan Y",title=f"{path.stem}: full building occupancy (cubes, not game shapes)")
+        ax.set_box_aspect((np.ptp(body[:,0])+1,np.ptp(body[:,2])+1,np.ptp(body[:,1])+1))
+        fig.savefig(OUTPUT/f"{path.stem}_building.png",dpi=150);plt.close(fig)
     return {"case":path.stem,"finalVoxels":data["finalVoxelCount"],
             "roofVoxels":len(rows),"writerCount":len(writers),
             "minY":int(ys.min()),"maxY":int(ys.max())}
@@ -76,7 +104,7 @@ def export(path: Path) -> dict:
 
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    paths = sorted(SOURCE.glob("FR*.json"))
+    paths = sorted(p for p in SOURCE.glob("*.json") if p.stem.startswith(("FR", "FB01", "FB02", "FB03", "FB04", "FB05")))
     if not paths:
         raise SystemExit("Run the production Java roof tests first")
     summary = [export(p) for p in paths]
