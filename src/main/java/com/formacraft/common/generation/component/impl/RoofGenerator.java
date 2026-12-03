@@ -1336,6 +1336,8 @@ public class RoofGenerator implements ComponentGenerator {
             throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: pyramid needs two runs and an apex");
         // Four planes converge at the actual center for unequal spans as well;
         // HIP's equal-distance field instead produces a long ridge on rectangles.
+        boolean fillUnder = wantsStairSurface(semantic.source().params())
+                || height-1 < Math.max(1,(Math.min(width,depth)-1)/2)*.9;
         for(int x=0;x<width;x++) for(int z=0;z<depth;z++) {
             if (!allowsRoofCell(footprint,overhang,x-overhang,z-overhang,0,0)) continue;
             double tx=Math.min(x,width-1-x)/(double)((width-1)/2);
@@ -1348,7 +1350,7 @@ public class RoofGenerator implements ComponentGenerator {
                 String facing=tx<tz?(x<width/2?"east":"west"):(z<depth/2?"south":"north");
                 block=withStairsFacing(block,facing,isPerimeterCorner(x,z,width,depth)?cornerOuterShape(x,z,width,depth,facing):null);
             }
-            emitSlopeColumn(out,baseX+x,baseY,baseZ+z,rise,block,!apex);
+            emitSlopeColumn(out,baseX+x,baseY,baseZ+z,rise,block,fillUnder && !apex);
         }
     }
 
