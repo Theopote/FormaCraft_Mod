@@ -59,7 +59,9 @@ class BellcastHipRoofTest {
     }
 
     @Test void overhangAndCustomFoldKeepEveryNeighborJoined() {
-        var roof=generate(13,17,17,Map.of("overhang",2,"double_eave",true,"bellcast_break_run_fraction",0.5,
+        var unsupported=assertThrows(IllegalArgumentException.class,()->generate(13,17,17,Map.of("double_eave",true)));
+        assertTrue(unsupported.getMessage().contains("double_eave unsupported"));
+        var roof=generate(13,17,17,Map.of("overhang",2,"bellcast_break_run_fraction",0.5,
                 "bellcast_break_rise_fraction",0.2));
         assertEquals(-2,roof.stream().mapToInt(BlockPatch::dx).min().orElseThrow());
         assertEquals(14,roof.stream().mapToInt(BlockPatch::dx).max().orElseThrow());

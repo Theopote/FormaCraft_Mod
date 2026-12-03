@@ -34,7 +34,7 @@ EXPECTED_CASES = frozenset({
 
 def evidence_input_fingerprint() -> str:
     paths = set()
-    for root in ("src/main/java", "src/main/resources", "src/test/java", "src/test/resources", "config", "python_backend/eval/fixtures"):
+    for root in ("src/main/java", "src/main/resources", "src/test/java", "src/test/resources", "config", "python_backend/eval/fixtures", "python_backend/tests/fixtures"):
         paths.update(p.relative_to(ROOT).as_posix() for p in (ROOT/root).rglob("*") if p.is_file())
     for name in ("build.gradle", "settings.gradle", "gradle.properties", "gradle/wrapper/gradle-wrapper.properties"):
         if (ROOT/name).exists(): paths.add(name)
@@ -54,11 +54,11 @@ def require_cases(source: Path, output: Path) -> list[Path]:
     return [paths[name] for name in sorted(paths)]
 
 
-def export(path: Path) -> dict:
+def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("case") != path.stem or data.get("evidenceSchemaVersion") != 2:
         raise ValueError(f"invalid production sample identity/schema: {path}")
-    if data.get("evidenceInputFingerprint") != evidence_input_fingerprint():
+    if data.get("evidenceInputFingerprint") != (batch_input_fingerprint or evidence_input_fingerprint()):
         raise ValueError(f"stale fixture/resource/build evidence: {path}")
     rows = data["roofVoxels"]
     data["sourceRevision"] = subprocess.run(["git","rev-parse","HEAD"],cwd=ROOT,check=True,capture_output=True,text=True).stdout.strip()
@@ -152,6 +152,11 @@ def export(path: Path) -> dict:
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     paths = require_cases(SOURCE, OUTPUT)
-    summary = [export(p) for p in paths]
+    # Hash the full fixture/resource tree at both batch boundaries, rather than
+    # rescanning it for every image. Never publish a manifest across input changes.
+    batch_input_fingerprint = evidence_input_fingerprint()
+    summary = [export(p, batch_input_fingerprint) for p in paths]
+    if evidence_input_fingerprint() != batch_input_fingerprint:
+        raise ValueError("production evidence inputs changed during rendering")
     (OUTPUT / "manifest.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))

@@ -1329,9 +1329,8 @@ public class RoofGenerator implements ComponentGenerator {
                     footprint, overhang);
             return;
         }
-        if (footprint != null && footprint.footprint() != null
-                && footprint.footprint().shape() != com.formacraft.common.generation.component.util.ResolvedFootprint.FootprintShape.RECTANGLE)
-            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: pyramid supports rectangular or hexagonal facets only");
+        // Other footprint masks retain four-plane MASKED execution, not a claim
+        // of native eight-facet or arbitrary-polygon roof geometry.
         if (width < 3 || depth < 3 || height < 2)
             throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: pyramid needs two runs and an apex");
         // Four planes converge at the actual center for unequal spans as well;

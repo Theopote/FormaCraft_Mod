@@ -179,6 +179,36 @@ class TraditionalRoofFoundationTest {
             assertEquals(axis.equals("x"),sx>sz,"actual ridge follows authored axis");
         }
     }
+    @Test void plannedPavilionOverhangWinsFlyingEaveHintsInFinalOccupancy() throws Exception {
+        var plan=com.formacraft.common.llm.parser.LlmPlanParser.parse(java.nio.file.Files.readString(
+                java.nio.file.Path.of("src/test/resources/phase2/samples/east_asian_pavilion/plan.json")));
+        assertFalse(compile(plan).isEmpty());
+        var state=RoofCompositionAudit.lastFinalState();
+        var json=com.google.gson.JsonParser.parseString(state.executedInput()).getAsJsonObject();
+        var gson=new com.google.gson.Gson();int checked=0;
+        for(var raw:json.getAsJsonArray("components")) {
+            var c=gson.fromJson(raw,Component.class);if(!c.componentType().startsWith("ROOF"))continue;
+            var origin=com.formacraft.common.generation.component.util.ComponentFootprintUtil.resolveLegacyCornerOrigin(c);
+            var slot=json.getAsJsonObject("slots").get(c.slotId());
+            var anchor=slot==null?new Vec3i(0,0,0):gson.fromJson(slot,Slot.class).anchor();
+            int overhang=ComponentParamParsers.intParam(c.params(),ComponentParamParsers.keysFor("overhang"));
+            assertEquals(1,overhang);String writer=ComponentPlanTypes.paramIdentity(c);int cells=0;
+            for(var e:state.ownership().entrySet()) {
+                if(!writer.equals(e.getValue().writerId())||!state.writerTypes().getOrDefault(e.getKey(),"").startsWith("ROOF"))continue;
+                int x=MassBooleanComposition.unpack3X(e.getKey()),z=MassBooleanComposition.unpack3Z(e.getKey());
+                assertTrue(x>=origin.x()+anchor.x()-overhang&&x<origin.x()+anchor.x()+c.dimensions().width()+overhang,"style may not widen authored X eave");
+                assertTrue(z>=origin.z()+anchor.z()-overhang&&z<origin.z()+anchor.z()+c.dimensions().depth()+overhang,"style may not widen authored Z eave");cells++;
+            }
+            assertTrue(cells>0);checked++;
+        }
+        assertEquals(2,checked);
+    }
+    @Test void retainedTowerMaskCompositionCompilesWithoutChangingRecordedPlan() throws Exception {
+        var plan=com.formacraft.common.llm.dto.TransitionalSatellitePlans.ensureAllowIfAbsent(
+                com.formacraft.common.llm.parser.LlmPlanParser.parse(java.nio.file.Files.readString(java.nio.file.Path.of(
+                        "python_backend/tests/fixtures/complex_build_retest/oct18_evening_4.normalized.json"))));
+        assertTrue(compile(plan).size()>1000,"existing masked four-plane roof remains executable; no native polygon claim");
+    }
     @Test void unknownCurveAndUnsupportedTierAreGapsAndExplicitSingleTierWins() {
         for(var addition:List.of(Map.of("roof_slope_profile","not_curved"),Map.of("eave_tiers",3),Map.of("corner_lift",2),Map.of("roof_curve",0.7))) {
             var r=roof("gable",0);r.params().putAll(addition);

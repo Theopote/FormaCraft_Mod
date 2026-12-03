@@ -23,7 +23,7 @@ Semantic subroles not supplied by the producer (surface / fill / gable / ridge /
 ornament) remain explicitly unclassified. Material names never infer ownership or
 roles. The target state string and actual final owner remain authoritative.
 
-Plots include actual top heights, complete X/Z sections, roof axonometrics and full
+Plots include actual top heights, complete X/Z and key corner sections, roof axonometrics and full
 building occupancy. Stair and slab cells are drawn as whole cubes; these are not
 Minecraft screenshots, collision meshes, or a live visual-quality pass.
 

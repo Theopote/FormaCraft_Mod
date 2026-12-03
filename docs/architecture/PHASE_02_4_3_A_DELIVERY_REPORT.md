@@ -6,7 +6,9 @@
 修复确定的基础错误并建立生产基线。复合屋顶的 18 个既有样本保留回归；
 不开放 Level-3、任意角度求交或独立檐口扩展器，不在本轮实现完整飞檐和重檐系统。
 
-最终本地验收结果待本轮冻结源码的检查完成后填写。真机效果未验收。
+**本轮基础审查与入口修复：PASS（本地限定验收）。** 新改分支未引入设计替换或隐藏模板。
+**WARN：** 既有缺省风格推断、真实飞檐曲面、独立多层屋面及真机观感仍属下述边界，
+不将基础编译样本等同于完整传统营造算法验收。
 
 ## A0 - 复合屋顶收口与远程 CI
 
@@ -49,7 +51,7 @@ UnifiedGeneratorRouter → RoofGenerator → 最终占用和质量门。枚举�
 | 六角攒尖 pyramid + HEXAGON | 既有六边界法向距离场，实际 hex 掩码 | 六面向中心收敛；离散化可形成小顶台 | 既有材料与填充；无通用多边形层契约 | TR05_hexagon，17×15；修复绑定掩码丢失 HEXAGON 元数据 |
 | 卷棚 JUANPENG / JUANPENG_YINGSHAN / JUANPENG_XUANSHAN | 专用拱形双坡剖面 | 连续离散曲脊，硬山卷棚端部齐墙 | 材料状态保留；专用厚度诊断 | TR06_juanpeng；曲线来自现有专用剖面，不宣称任意曲线参数 |
 | 旧 double_eave GABLE/HIP/XIESHAN/XUANSHAN 路径 | 两个 inset frame + 中间檐带 | 两次曲面生成，层间尺寸／高度是旧推导值 | 不是独立语义屋面层；明确厚度诊断 | TR07_double_eave 仅既有路径基线；独立重檐几何留待 D 阶段 |
-| OCTAGON / 任意多边形攒尖 | mass footprint 存在不代表 roof facets 存在 | 不得把 AABB HIP 当作真实多边形收敛 | PYRAMID 的未实现多边形返回诊断 | 八角及通用多边形坡面冻结，不作为正例 |
+| OCTAGON / 其他掩码上的 PYRAMID | 保留既有四面高度场按精确域裁剪的 MASKED 组合 | 四面仍收敛到中心，不能把这种裁剪当作八坡或任意多面求解 | 不是 native 八面攒尖能力 | 既有 clock-tower 回放保持成功；真正八面及通用多面坡冻结 |
 | ChineseHallRoofGenerator | 显式 tailiang / typology 执行路径的辅助算法 | 自有 curve/cornerLift 和山墙处理 | PlannedBlock 辅助输出，与主 ROOF 不是同一能力 | 现有 ChineseRoofFormsTest 是 helper 测试；不冒充上述生产样本 |
 | HouseRoofGenerator / 传统固定 typology builders | 显式兼容／固定执行器 | 自有样式参数 | 不能作为开放请求的默认模板 | 不改路由、不新增 preset；本轮不扩展兼容架构 |
 
@@ -67,20 +69,20 @@ StyleRoofGeometry 负责既有剖面采样；RoofVoxelQuality / 最终 shape、c
 用户／LLM 决定形式、坡度、高度、悬挑、曲线、材料及层数；Java 只执行几何与必要约束。
 主路径、Python 提示／规范化、显式 preset 路由保持不变。
 
-| Finding | File / rule | Owner | Classification | User impact / remedy | Test |
-|---|---|---|---|---|---|
-| 最终通道只看屋顶 | FinalSpatialValidator / Space.evaluate | 用户空间用途；Java 约束 | HARD_CONSTRAINT | 所有 writer 检查实际 XYZ；保留显式空间例外 | 多类型占用、后处理归属、跨宿主角色、有限体积、生产编译负例 |
-| 平移起点溢出 | RoofHostBinding.Protection.translated | Java 坐标 | HARD_CONSTRAINT | 宽算术及全部轴范围检查 | 最大 pack Y、int 溢出、反向原点变换 |
-| 别名误作默认 | RoofGeometryContract.canonicalThicknessParams | 用户／LLM | FORMAT_REPAIR | 复制别名来源，规范字段明确值不被覆盖 | USER_EXPLICIT / AI_PLANNED / TECHNICAL_DEFAULT；生产两层壳 |
-| 平屋顶厚度忽略 | RoofGenerator / authored shell gate | 用户／LLM | GEOMETRY | 多层平板明确诊断；一层保持标高 | flat 1 正例、2 负例；旧 rf10 不再仅断言“至少一层” |
-| 重檐被最高列压缩 | RoofGenerator / thickness gate | 用户／LLM | GEOMETRY | 在重建之前拒绝未支持厚度 | gable/xieshan double_eave + thickness 负例 |
-| 默认悬挑覆盖 0 | RoofGenerator / authoredOverhang | 用户／LLM | GEOMETRY | 缺失才使用旧默认；明确值限制最终范围 | xuanshan / xieshan / wudian 明确 0；FB02 分别断言实际悬挑 |
-| 硬山端部与悬山相同 | RoofGenerator / exact hard-gable literal | 用户／LLM | GEOMETRY | 按已选形式保持山墙端齐墙 | TR01 端部边界、整体对称性 |
-| 六边形绑定降为矩形 | ComponentFootprintMask / ResolvedFootprint | 用户／LLM | GEOMETRY | 保留形状元数据；掩码仍决定实际占用 | TR05 完整生产、对称及平移 |
-| 长方形攒尖误长脊 | RoofGenerator.generatePyramidRoof | 用户／LLM | GEOMETRY | 四面分别归一化并向真实中心收敛 | 奇偶长宽、中心顶点断言、TR04_rectangular_pyramid |
-| 未知剖面／层数静默忽略 | StyleRoofGeometry / isDoubleEave | 用户／LLM | GEOMETRY | 明确 literal 操作；未知参数诊断；false 胜过特征提示 | not_curved、tiers=3 负例；single tier 保持 |
-| 歇山脊向／long 别名不一致 | RoofGenerator / resolveGableAlongDepth | 用户／LLM | GEOMETRY | 歇山使用明确脊向；long 跟随真正长边 | x/z 实际屋脊跨度；长边别名奇长宽 |
-| 小歇山变平顶 | RoofGenerator.generateXieshanRoof | 用户／LLM | GEOMETRY | 不改变屋顶形式，返回不适用诊断 | height=1 负例 |
+| Finding | File:line | Rule/branch | Owner | Classification | User impact | Remedy | Test |
+|---|---|---|---|---|---|---|---|
+| 最终通道只看屋顶 | FinalSpatialValidator.java:138 | Space.evaluate | 用户空间用途 / Java 约束 | HARD_CONSTRAINT | 非屋顶可能封闭天空 | 所有 writer 按真实 XYZ 和终态角色检查，保留每空间例外 | 多 writer、后处理、跨宿主角色、生产负例 |
+| 坐标平移溢出 | RoofHostBinding.java:45 | Protection.translated | Java 坐标 | HARD_CONSTRAINT | 起点 Y 或轴变换可能溢出 | long 中间值，全部轴范围验证 | pack 上界、int 溢出、反向原点 |
+| 别名误作默认 | RoofGeometryContract.java:124 | canonicalThicknessParams | 用户 / LLM | FORMAT_REPAIR | 明确厚度被错误当作默认 | 保留所选字段值与来源，不改原 map | USER_EXPLICIT / AI_PLANNED / default；生产两层壳 |
+| 平板厚度忽略 | RoofGenerator.java:178 | authored thickness gate | 用户 / LLM | GEOMETRY | 要求两层却输出一层 | 一层正例，大于一层明确诊断 | flat 1 / 2；rf10 严格断言 |
+| 重檐最高列压缩 | RoofGenerator.java:178 | doubleEave thickness gate | 用户 / LLM | GEOMETRY | 下层屋面可能丢失 | 未支持厚度在重建前拒绝 | gable / xieshan 重檐厚度负例 |
+| 默认悬挑覆盖计划 | RoofGenerator.java:92 | authoredOverhang | 用户 / LLM | GEOMETRY | 0 或 1 被风格强制外扩 | 缺失才默认，终态不超过明确边界 | 0 opt-out；FB02；楼阁一格悬挑 |
+| 硬山端部误悬挑 | RoofGenerator.java:234 | exact hard-gable literal | 用户 / LLM | GEOMETRY | 硬山与悬山没有端部区别 | 已选硬山形式端部齐墙 | TR01 两类端部与对称性 |
+| 六角元数据丢失 | ComponentFootprintMask.java:19 | ResolvedFootprint explicit mask | 用户 / LLM | GEOMETRY | 六边界坡面被矩形路径绕过 | 保留形状，精确掩码决定占用 | TR05 完整生产及平移 |
+| 长方形攒尖长脊 | RoofGenerator.java:1322 | generatePyramidRoof | 用户 / LLM | GEOMETRY | 攒尖产生 HIP 长脊 | 各跨度归一化，四面中心收敛；保留 MASKED 组合 | 奇偶长宽中心顶点；原始钟楼回放 |
+| 未知曲线 / 层数忽略 | StyleRoofGeometry.java:26 | profile / isDoubleEave | 用户 / LLM | GEOMETRY | 参数未执行却报告成功 | 未知曲线、专用 lift、未支持层数诊断；false 优先 | not_curved / tiers=3 / corner_lift / single tier |
+| 歇山脊向忽略 | RoofGenerator.java:1085 | resolveGableAlongDepth | 用户 / LLM | GEOMETRY | 明确方向不驱动几何 | 使用计划轴；long 选择实际长边 | x/z 实际屋脊跨度；long alias |
+| 小歇山退为平顶 | RoofGenerator.java:1083 | generateXieshanRoof | 用户 / LLM | GEOMETRY | 改变了计划屋顶形式 | 尺寸不适用返回诊断 | height=1 负例 |
 
 新增分支仅涉及明确几何操作、字段别名、范围预算和已有几何类型。没有新增建筑关键词、
 类型枚举、preset 或请求分类器。硬山 alias 清单沿用 RoofTypeCatalog 已接受的明确 roof_type，
@@ -103,7 +105,7 @@ StyleRoofGeometry 负责既有剖面采样；RoofVoxelQuality / 最终 shape、c
 
 ## A6 / A7 / A8 - 生产基线与严格证据
 
-全部 TR 正例通过完整 ComponentPlanCompiler。各样本验证最高点、实际终态归属、
+全部 TR 正例通过完整 ComponentPlanCompiler。各样本验证最高点、最高占用脊／顶层的实际连通性、悬挑边界、实际终态归属、
 对称性及非零 XYZ 平移的完整状态一致性；硬山／悬山断言不同端部边界，奇偶长方形攒尖
 断言中心顶点而不是长脊。FB01 加上真实 EXECUTED 贴墙结果，FB02/03 分别检查上下屋面的
 实际悬挑范围，不以参数存在代替几何执行证据。原有接缝及非参与构件保持门禁不降低。
@@ -120,40 +122,95 @@ StyleRoofGeometry 负责既有剖面采样；RoofVoxelQuality / 最终 shape、c
 “表层／填充／山墙／屋脊／装饰”子角色。因此这些子角色明确标为未分类，不根据材质猜测，
 也不将最高列误称为已证明的唯一屋面。该语义细分留给后续分层坡面工作。
 
-预期证据集合为 27 个样本：18 个复合回归 + 9 个传统变体。
+[最终 manifest](samples/phase_02_4_3_a/manifest.json)：**27 个样本，47,081 个最终占用体素，
+19,453 个实际屋顶 writer 体素**。其中传统 9 个变体为 11,093 / 5,977；
+复合 18 个变体为 35,988 / 13,476。逐个对比旧 Phase B 导出的 geometryFingerprint，
+**18 / 18 完全一致**，没有因本轮传统屋顶修复改变已冻结复合样本。
 
-图像包含俯视高度图、两个主要方向完整断面、屋顶轴测及完整建筑占用图。
+已独立解压全部 27 份 JSON.gz，检查唯一 XYZ、完整状态／实际归属子集、
+输入／几何／renderer／Java 源码／fixture-resource-build 指纹，以及壳层数、
+实际天井、长方形中心顶点和六角轮廓。故意过期的源码及 fixture 指纹均被拒绝。
+导出器批次开始与结束都核对输入指纹，防止绘图期间发生输入变化；独立导出器测试 3 / 3。
+日志：`tmp-roof-tr-integrity.log`、`tmp-roof-tr-export.log`。
+
+导出时 HEAD：`67d79dca9c79b202e6a942a8b35e16cdcf69870b`；它只是版本定位，
+包含工作区修改的实际验证版本以指纹为准：
+
+- Java source SHA-256：`57f1087502e21bc27710c0d7c5c59f02596106c7c9951b22d62d454fdc75ba38`。
+- Evidence input SHA-256：`e340f02716a51333c54e3d3e1c67eef8bec80a58fc979b4abe457354d25026a4`。
+
+已查看 [TR03 完整建筑](samples/phase_02_4_3_a/TR03_xieshan_building.png)、
+[TR05 六角完整建筑](samples/phase_02_4_3_a/TR05_hexagon_building.png)、
+[TR05 转角断面](samples/phase_02_4_3_a/TR05_hexagon_corners.png) 和
+[TR06 卷棚断面](samples/phase_02_4_3_a/TR06_juanpeng.png)。输出含 64 张数据驱动图像。
+歇山仍为当前离散转换基线，没有独立山花及戗脊网络；不能仅凭有 XIESHAN 枚举就宣称
+传统歇山造型已完整实现。
+
+图像包含俯视高度图、两个主要方向完整断面、转角对角线及近檐断面、屋顶轴测及完整建筑占用图。
 体素图把楼梯、半砖等画成占用立方体，不能替代 Minecraft 实际形状、贴图及真机质量验收。
+
+## 历史契约与 Golden 更新说明
+
+初次完整回归发现五个失败：两项旧专用屋顶用例传入 double_eave=true 却断言单层几何；
+一条 clock-tower 回放被新增的多边形限制误拒；同一个楼阁摘要改变导致两个 Golden 断言失败。
+
+- Mansard / Bellcast-HIP 用例的所有原始单层几何断言保留，并新增未支持重檐必须诊断的负例；
+  不再通过静默忽略层数让用例成功。
+- 撤销过度严格的 footprint 排斥，保留既有 MASKED 四面组合；未修改捕获的回放 JSON，
+  未加入回放白名单或降低 >1000 patches 的整体建筑门槛。
+- 四面攒尖的支撑填充沿用既有材质／坡度规则，避免引入强制实心填充默认值。
+- east_asian_pavilion 的计划不变，明确 overhang=1 现在优先于 flying_eaves 提示扩张；
+  新增对终态两片屋顶的实际边界断言。Golden 预览摘要由 `0bdaf93985520472` 更新为
+  `17cfbfab7f06f7bc`，保留预览／应用一致性及原结构检查，其余五个样本摘要不变。
 
 ## Java full regression
 
-待最终冻结源码完整构建。
+最终 `build constraintParityTest --offline --console=plain`：BUILD SUCCESSFUL。
+主测试 **4,186 项，0 failures / errors，6 skipped**；独立 userStylePackTest **4 / 4**。
+全部 13 项 TraditionalRoofFoundationTest 及原有屋顶／回放／预览应用一致性检查均包含在内。
+完整 JUnit：`build/test-results/test/`；日志：`tmp-roof-tr-final-full.log`。
+
+环境为缓存 Gradle 9.1.0 + JDK 22，测试使用工作区 java.io.tmpdir。
+Fabric Loom 的 Mercury remapSourcesJar 发出非致命 EmptyStackException 源码映射警告；
+最终构建与检查已成功，未把该警告隐藏为“无警告”。
+
 
 ## Python full regression
 
-待本轮完整测试结束。
+最终完整运行：1,316 passed，1 skipped，1 warning（依赖库弃用提示）。
+使用 backend venv 与工作区 pytest 临时目录。报告：`build/test-results/python/pytest.xml`；
+日志：`tmp-python-tr-final-tests.log`。
 
 ## Constraint parity
 
-待本轮检查结束。
+constraintParityTest **200 / 200**；quality gate 的独立 parity 调用也通过。
+`python_backend/tools/spec_contract_smoke.py`：PASS。
+
 
 ## Quality Gate and Golden
 
-待本轮检查结束。
+`python -m eval.ci_gate --quick` 六项全部 PASS：golden_scenarios、diversity_ci、
+diversity_negative、assembly_repair_negative、constraint_parity、shape_fixtures。
+quick 模式跳过的 unittest 子进程由上方完整 Python 回归覆盖；不是省略整个后端验证。
+日志：`tmp-roof-tr-final-quality.log`。Java 六类样本的结构、预览／应用与 Golden 也通过。
+
 
 ## Architecture
 
-待本轮检查结束。
+当前 workflow 中 19 条架构脚本命令全部通过，包括分层、结构生成器冻结、活动文档、
+死符号文档、死代码／接口／不可达类型、设计权威和生成入口及其自测。
+日志：`tmp-roof-tr-final-architecture.log`；最终文档写入后另复核文档与面板行数门禁。
 
 ## Design authority and generation entrypoints
 
-待本轮检查结束。既有否定、未知词、用户覆盖、AI 值保持、显式遗漏与 preset opt-in
+静态设计权威和生成入口检查通过。既有否定、未知词、用户覆盖、AI 值保持、显式遗漏与 preset opt-in
 仍通过原有全量套件验证；本轮不修改关键词提取器或 building_contract。
 
 ## 仍冻结的能力与下一步
 
 - 通用三屋面以上组合、任意角度求交、复杂非中心庭院仍冻结。
-- 任意多边形攒尖、独立曲面层／重檐交接、多层厚度、平板向下填充的净空契约暂未实现。
+- 原生任意多边形多面攒尖、独立曲面层／重檐交接、多层厚度、平板向下填充的净空契约暂未实现；
+  既有四面高度场的 MASKED 组合保留，不标成原生多面能力。
 - StyleRoofGeometry 的缺省 style 推断及 hasRoofFeature 的 legacy substring 提示仍有偏置风险；
   本轮保证明确字段不被其覆盖，不宣称已完成所有历史推断退出。
 - 专用剖面类型（卷棚、钟形等）使用各自内建剖面，通用 roof_slope_profile 不是所有类型的任意曲线 API；
@@ -161,7 +218,8 @@ StyleRoofGeometry 负责既有剖面采样；RoofVoxelQuality / 最终 shape、c
 - 现有 flying_eaves / dougong 主要是檐下带／装饰近似，不等同于举折、翼角上翘的真实曲面。
 - 檐口实际 XYZ 外部碰撞已有门禁，但未绑定 region 的几何许可和独立合法悬挑域仍为既有限制；
   不在本轮重开檐口事务架构。
-- 未运行 LLM provider 生成或 Minecraft 真机预览／确认／撤销；本轮新改动未推送。
+- 未运行 LLM provider 生成或 Minecraft 真机预览／确认／撤销；本代理未执行提交或推送。
+  工作区指纹用于标识本次验证源码，不能把其他提交的远程 CI 当作工作区验证结果。
 
 本轮完成基础审查、必要修复及基线后停止。下一阶段建议 Phase 02.4.3-B：
 在现有生产路径内定义可审计的坡面剖面与翼角参数，保留用户／LLM 设计权威，再逐步扩展飞檐；

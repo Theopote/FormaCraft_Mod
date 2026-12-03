@@ -19,7 +19,7 @@ final class CompositeRoofEvidence {
         try {
             var digest=java.security.MessageDigest.getInstance("SHA-256");
             var paths=new TreeSet<String>();
-            for(String root:List.of("src/main/java","src/main/resources","src/test/java","src/test/resources","config","python_backend/eval/fixtures")) {
+            for(String root:List.of("src/main/java","src/main/resources","src/test/java","src/test/resources","config","python_backend/eval/fixtures","python_backend/tests/fixtures")) {
                 if (!Files.exists(Path.of(root))) continue;
                 try(var files=Files.walk(Path.of(root))) {
                     files.filter(Files::isRegularFile).forEach(p -> paths.add(p.toString().replace('\\','/')));

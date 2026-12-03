@@ -22,7 +22,8 @@ field is absent. Exact yingshan literals preserve hard-gable end flushness while
 xuanshan retains authored end overhang. Explicit masks retain the authored footprint
 shape metadata, keeping exact occupancy authoritative and restoring the existing
 hexagonal pyramid path. Rectangular PYRAMID uses four center-converging planes,
-not HIP's elongated ridge. Undersized XIESHAN fails instead of becoming FLAT.
+not HIP's elongated ridge. Existing masked four-plane roof compositions on other
+domains remain executable; they are not advertised as native eight-facet solvers. Undersized XIESHAN fails instead of becoming FLAT.
 XIESHAN consumes the authored ridge axis and the long-axis alias now follows the
 actual longer span. Authored slope profiles use exact supported operator names; unknown profiles and
 hall-only curve/lift fields diagnose instead of being silently ignored. Explicit

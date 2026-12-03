@@ -30,9 +30,9 @@ class EvidenceGuardTest(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 renderer.ROOT=Path(tmp)
-                for name in ("src/test/java/Fixture.java","src/main/resources/palette.json","build.gradle"):
+                for name in ("src/test/java/Fixture.java","src/main/resources/palette.json","python_backend/tests/fixtures/case.json","build.gradle"):
                     p=renderer.ROOT/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"original")
-                for name in ("src/test/java/Fixture.java","src/main/resources/palette.json","build.gradle"):
+                for name in ("src/test/java/Fixture.java","src/main/resources/palette.json","python_backend/tests/fixtures/case.json","build.gradle"):
                     before=renderer.evidence_input_fingerprint();p=renderer.ROOT/name;p.write_bytes(b"changed")
                     self.assertNotEqual(before,renderer.evidence_input_fingerprint(),name)
         finally:renderer.ROOT=previous
