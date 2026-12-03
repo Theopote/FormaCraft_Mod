@@ -1,5 +1,42 @@
 # Design decision inventory
 
+Phase 02.4.3-A (foundation audit / entry repair): final OPEN_TO_SKY checks now
+use actual occupied XYZ and final writer/host/semantic role through Space.evaluate,
+for every component and postprocessor (HARD_CONSTRAINT). Explicit per-space grants
+remain local; foreign-host role-only RESERVE grants still require matching binding.
+Finite volume stays finite; upward channels never extend downward. Roof protection
+uses GENERIC, the actual role used for ROOF in PatchSemanticIndex (there is no ROOF
+role enum), and now honors explicit exceptions consistently. Coordinate transforms
+use wide arithmetic and validate all XYZ, including sky start Y, before packing.
+
+Thickness spelling repair preserves value/provenance (FORMAT_REPAIR): authored
+`thickness` beats a TECHNICAL_DEFAULT canonical value, and authored `roof_thickness`
+wins ties. Input maps stay unchanged. Flat plates accept explicit thickness 1;
+>1 returns E_ROOF_THICKNESS_UNSUPPORTED pending an interior-clearance contract.
+Authored specialty or multilayer thickness is diagnosed before any highest-column
+rebuild; it must never discard a lower independent roof tier. No thin-shell default.
+
+Traditional geometry repairs (GEOMETRY, exact planned operators): explicit zero and
+positive overhang bound the result; style/flying-eave defaults only apply when the
+field is absent. Exact yingshan literals preserve hard-gable end flushness while
+xuanshan retains authored end overhang. Explicit masks retain the authored footprint
+shape metadata, keeping exact occupancy authoritative and restoring the existing
+hexagonal pyramid path. Rectangular PYRAMID uses four center-converging planes,
+not HIP's elongated ridge. Undersized XIESHAN fails instead of becoming FLAT.
+XIESHAN consumes the authored ridge axis and the long-axis alias now follows the
+actual longer span. Authored slope profiles use exact supported operator names; unknown profiles and
+hall-only curve/lift fields diagnose instead of being silently ignored. Explicit
+single-tier/false double_eave wins feature hints; unsupported tier counts or roof
+forms diagnose. These are geometry contracts, not building-name request routing.
+
+Remaining traditional risks are recorded in PHASE_02_4_3_A_DELIVERY_REPORT.md:
+style-based missing-field inference / feature substring hints remain legacy scope;
+true wing curvature, independent multilayer surfaces, arbitrary polygon facets and
+surface/fill/gable/ornament subroles are not newly claimed. Existing final semantics
+are exported; missing subroles are marked unclassified, never guessed from material.
+No preset, building class, schema enum or keyword-to-architecture route was added.
+
+
 Phase 02.4.2.5-B: roof protection preserves finite XYZ volume and per-column
 OPEN_TO_SKY start Y (HARD_CONSTRAINT); it never projects protection infinitely
 downward. Region masks contain only sky channels active at the roof seating plane;

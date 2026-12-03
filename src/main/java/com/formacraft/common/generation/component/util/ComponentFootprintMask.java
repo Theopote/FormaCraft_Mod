@@ -17,7 +17,7 @@ public final class ComponentFootprintMask {
     }
 
     public static ComponentFootprintMask from(SemanticComponent semantic, Map<String, Object> params, int width, int depth) {
-        ResolvedFootprint explicit = tryExplicitRoofMask(params, width, depth);
+        ResolvedFootprint explicit = tryExplicitRoofMask(semantic, params, width, depth);
         if (explicit != null) return new ComponentFootprintMask(explicit);
         return new ComponentFootprintMask(ResolvedFootprint.resolve(semantic, params, width, depth));
     }
@@ -28,7 +28,7 @@ public final class ComponentFootprintMask {
      * ABSENT (no key / no status) falls through to ordinary footprint resolve.
      */
     @SuppressWarnings("unchecked")
-    private static ResolvedFootprint tryExplicitRoofMask(Map<String, Object> params, int width, int depth) {
+    private static ResolvedFootprint tryExplicitRoofMask(SemanticComponent semantic, Map<String, Object> params, int width, int depth) {
         if (params == null) return null;
         Object status = params.get("roof_region_mask_status");
         String st = status == null ? "" : String.valueOf(status).trim();
@@ -42,7 +42,8 @@ public final class ComponentFootprintMask {
         }
         if ("VALID_EMPTY".equalsIgnoreCase(st)) {
             // Explicit empty — do not fall back to rectangular resolve.
-            return ResolvedFootprint.fromExplicitMask(width, depth, java.util.Set.of(), holes);
+            return ResolvedFootprint.fromExplicitMask(width, depth, java.util.Set.of(), holes,
+                    ResolvedFootprint.resolve(semantic,params,width,depth).shape());
         }
         if (!(raw instanceof java.util.Collection<?> col) || col.isEmpty()) return null;
         java.util.LinkedHashSet<Long> mask = new java.util.LinkedHashSet<>();
@@ -58,7 +59,8 @@ public final class ComponentFootprintMask {
             // Empty collection without VALID_EMPTY status → treat as ABSENT (legacy).
             return null;
         }
-        return ResolvedFootprint.fromExplicitMask(width, depth, mask, holes);
+        return ResolvedFootprint.fromExplicitMask(width, depth, mask, holes,
+                ResolvedFootprint.resolve(semantic,params,width,depth).shape());
     }
 
     public ResolvedFootprint footprint() {

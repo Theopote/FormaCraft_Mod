@@ -323,17 +323,24 @@ class RoofGeometryFoundation0241Test {
 
     @Test
     void rf10_thicknessAndEave_actualEmit() {
-        Map<Vec3i, String> b = blocksOk(plan(
+        var unsupported = compile(plan(
                 mass("rf10", 0, 0, 0, 8, 8, 5, Map.of("roof_type", "none")),
                 roof("rf10#roof", "rf10", "flat", 8, 8, 5,
                         Map.of("roof_thickness", 2, "eave_overhang", 1))));
+        assertTrue(unsupported.isEmpty(), "multi-layer flat must never silently become one layer");
+        assertEquals("E_ROOF_THICKNESS_UNSUPPORTED",AssemblyCompileDiagnostics.get().code());
+        AssemblyCompileDiagnostics.clear();
+        Map<Vec3i, String> b = blocksOk(plan(
+                mass("rf10", 0, 0, 0, 8, 8, 5, Map.of("roof_type", "none")),
+                roof("rf10#roof", "rf10", "flat", 8, 8, 5,
+                        Map.of("roof_thickness", 1, "eave_overhang", 1))));
         Map<Vec3i, String> roof = roofCells(b, 4);
         assertFalse(roof.isEmpty());
         int minX = roof.keySet().stream().mapToInt(Vec3i::x).min().orElse(0);
         int maxX = roof.keySet().stream().mapToInt(Vec3i::x).max().orElse(0);
         assertTrue(maxX - minX + 1 >= 9, "eave overhang expands footprint");
         Set<Integer> ys = roof.keySet().stream().map(Vec3i::y).collect(Collectors.toSet());
-        assertTrue(ys.size() >= 1);
+        assertEquals(1,ys.size());
     }
 
     @Test

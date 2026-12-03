@@ -598,6 +598,7 @@ final class RoofFoundationEmitSupport {
     ) {
         Map<String, Object> params = new HashMap<>();
         if (roof.params() != null) params.putAll(roof.params());
+        params = RoofGeometryContract.canonicalThicknessParams(params);
         boolean explicitRegion = ComponentPlanTypes.getParamString(
                 roof.params(), "roof_region_id", "region_id", "roofRegionId") != null;
         RoofGeometryContract.OutlineClass outline = RoofGeometryContract.classifyOutline(region.cells());

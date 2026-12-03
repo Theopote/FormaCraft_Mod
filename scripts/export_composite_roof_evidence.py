@@ -20,11 +20,46 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "build/reports/composite-roof-final"
-OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
+OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a"
+
+EXPECTED_CASES = frozenset({
+    "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell",
+    "FB04_thickness_1", "FB04_thickness_2", "FB04_thickness_3", "FB05_gable_shell_and_closure",
+    "FR01_rect_gable", "FR01_rect_hip", "FR02_CROSS", "FR02_L", "FR02_T", "FR03_different_eave",
+    "FR04_wall_gable", "FR04_wall_shed", "FR05_courtyard_gable", "FR05_courtyard_hip", "FR06_stepped",
+    "TR01_yingshan", "TR01_xuanshan", "TR02_wudian", "TR03_xieshan", "TR04_pyramid",
+    "TR05_hexagon", "TR06_juanpeng", "TR07_double_eave", "TR04_rectangular_pyramid",
+})
+
+
+def evidence_input_fingerprint() -> str:
+    paths = set()
+    for root in ("src/main/java", "src/main/resources", "src/test/java", "src/test/resources", "config", "python_backend/eval/fixtures"):
+        paths.update(p.relative_to(ROOT).as_posix() for p in (ROOT/root).rglob("*") if p.is_file())
+    for name in ("build.gradle", "settings.gradle", "gradle.properties", "gradle/wrapper/gradle-wrapper.properties"):
+        if (ROOT/name).exists(): paths.add(name)
+    digest = hashlib.sha256()
+    for name in sorted(paths):
+        digest.update(name.encode()); digest.update(b"\0")
+        digest.update((ROOT/name).read_bytes()); digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def require_cases(source: Path, output: Path) -> list[Path]:
+    paths = {p.stem:p for p in source.glob("*.json") if p.stem.startswith(("FR", "FB0", "TR"))}
+    if set(paths) != EXPECTED_CASES:
+        raise ValueError(f"production cases mismatch: missing={sorted(EXPECTED_CASES-set(paths))}, extra={sorted(set(paths)-EXPECTED_CASES)}")
+    stale = {p.name.removesuffix(".json.gz") for p in output.glob("*.json.gz")}-EXPECTED_CASES
+    if stale: raise ValueError(f"unexpected old output samples: {sorted(stale)}")
+    return [paths[name] for name in sorted(paths)]
 
 
 def export(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("case") != path.stem or data.get("evidenceSchemaVersion") != 2:
+        raise ValueError(f"invalid production sample identity/schema: {path}")
+    if data.get("evidenceInputFingerprint") != evidence_input_fingerprint():
+        raise ValueError(f"stale fixture/resource/build evidence: {path}")
     rows = data["roofVoxels"]
     data["sourceRevision"] = subprocess.run(["git","rev-parse","HEAD"],cwd=ROOT,check=True,capture_output=True,text=True).stdout.strip()
     source_hash = hashlib.sha256()
@@ -77,7 +112,19 @@ def export(path: Path) -> dict:
     fig.savefig(OUTPUT / f"{path.stem}.png", dpi=150)
     plt.close(fig)
 
-    if path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
+    if path.stem.startswith("TR"):
+        fig, axes = plt.subplots(1,3,figsize=(15,4.5),constrained_layout=True)
+        selections = [(xs-minx == zs-minz, xs-minx, "Min-X / min-Z corner diagonal"),
+                      (xs == minx+1, zs, f"Corner section X={minx+1}"),
+                      (zs == minz+1, xs, f"Corner section Z={minz+1}")]
+        for ax, (mask, horizontal, title) in zip(axes,selections):
+            ax.scatter(horizontal[mask],ys[mask],marker="s",s=35,edgecolor="black",linewidth=.2)
+            ax.set(xlabel="plan coordinate / diagonal X offset",ylabel="plan Y",title=title)
+            ax.set_aspect("equal",adjustable="datalim");ax.grid(alpha=.2)
+        fig.suptitle(f"{path.stem}: complete occupied corner sections")
+        fig.savefig(OUTPUT/f"{path.stem}_corners.png",dpi=150);plt.close(fig)
+
+    if path.stem.startswith("TR") or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
         fig = plt.figure(figsize=(9, 7), layout="constrained")
         ax = fig.add_subplot(projection="3d")
         colors = plt.get_cmap("viridis")((ys-ys.min())/max(1,ys.max()-ys.min()))
@@ -104,9 +151,7 @@ def export(path: Path) -> dict:
 
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    paths = sorted(p for p in SOURCE.glob("*.json") if p.stem.startswith(("FR", "FB01", "FB02", "FB03", "FB04", "FB05")))
-    if not paths:
-        raise SystemExit("Run the production Java roof tests first")
+    paths = require_cases(SOURCE, OUTPUT)
     summary = [export(p) for p in paths]
     (OUTPUT / "manifest.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))

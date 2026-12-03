@@ -47,7 +47,8 @@ public class RoofGenerator implements ComponentGenerator {
 
         Dimensions d = c.dimensions();
         Vec3i rp = com.formacraft.common.generation.component.util.ComponentFootprintUtil.resolveLegacyCornerOrigin(c);
-        Map<String, Object> params = c.params();
+        Map<String, Object> params = com.formacraft.common.generation.component.util.RoofGeometryContract
+                .canonicalThicknessParams(c.params());
 
         int coreWidth = Math.max(1, d.width());
         int coreDepth = Math.max(1, d.depth());
@@ -61,6 +62,11 @@ public class RoofGenerator implements ComponentGenerator {
         Palette palette = PaletteLibrary.forStyle(styleProfile);
 
         RoofTypeKind roofType = resolveRoofType(c, semantic, params);
+        // These fields belong to the separate explicit hall executor, not this
+        // component's profile contract. Never pretend that its curve/lift ran.
+        for(String key:List.of("roof_curve","roofCurve","corner_lift","cornerLift"))
+            if(params.containsKey(key)) throw new IllegalArgumentException(
+                    "E_ROOF_GEOMETRY_INVALID: component roof does not implement "+key+"; use supported roof_slope_profile or replan");
         int domeDrumHeight = roofType.isDome()
                 ? domeDetailInteger(params, "dome_drum_height", Integer.MAX_VALUE) : 0;
         Direction saltboxLongSlope = roofType == RoofTypeKind.SALTBOX
@@ -82,16 +88,19 @@ public class RoofGenerator implements ComponentGenerator {
         }
 
         int overhang = ComponentParamParsers.intParam(params, ComponentParamParsers.keysFor("overhang"));
-        if ((roofType == RoofTypeKind.XUANSHAN || roofType == RoofTypeKind.JUANPENG_XUANSHAN) && overhang <= 0) {
+        if (overhang < 0) throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: overhang must not be negative");
+        boolean authoredOverhang = java.util.Arrays.stream(ComponentParamParsers.keysFor("overhang"))
+                .anyMatch(params::containsKey);
+        if (!authoredOverhang && (roofType == RoofTypeKind.XUANSHAN || roofType == RoofTypeKind.JUANPENG_XUANSHAN) && overhang <= 0) {
             overhang = 2;
-        } else if (roofType == RoofTypeKind.XIESHAN && overhang <= 0) {
+        } else if (!authoredOverhang && roofType == RoofTypeKind.XIESHAN && overhang <= 0) {
             overhang = 1;
-        } else if (roofType == RoofTypeKind.HIP && overhang <= 0
+        } else if (!authoredOverhang && roofType == RoofTypeKind.HIP && overhang <= 0
                 && (isAsianStyleProfile(styleProfile) || hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐", "重檐"))) {
             // East-asian hip roofs read incomplete without a one-block eave strip.
             overhang = 1;
         }
-        if (hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐")) {
+        if (!authoredOverhang && hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐")) {
             int minOverhang = (roofType == RoofTypeKind.XIESHAN || roofType == RoofTypeKind.XUANSHAN) ? 3 : 2;
             overhang = Math.max(overhang, minOverhang);
         }
@@ -112,8 +121,10 @@ public class RoofGenerator implements ComponentGenerator {
                 ? ComponentRoofSpecialtyDecorator.resolveMansardProfile(
                         mansardSpan > 0 ? mansardSpan : width, mansardSpan > 0 ? mansardSpan : depth, height, params) : null;
         boolean profiledGable = roofType.isProfiledGable();
-        boolean doubleEave = !profiledGable && roofType != RoofTypeKind.BELLCAST_HIP && roofType != RoofTypeKind.MANSARD
-                && isDoubleEave(params, c.features());
+        boolean doubleEave = isDoubleEave(params, c.features());
+        if (doubleEave && roofType != RoofTypeKind.XIESHAN && roofType != RoofTypeKind.XUANSHAN
+                && roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.DOUBLE_GABLE && roofType != RoofTypeKind.HIP)
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: double_eave unsupported for authored roof type "+roofType);
         if (doubleEave && (roofType == RoofTypeKind.XIESHAN || roofType == RoofTypeKind.XUANSHAN || roofType == RoofTypeKind.GABLE
                 || roofType == RoofTypeKind.DOUBLE_GABLE || roofType == RoofTypeKind.HIP)) {
             generateDoubleEaveRoof(out, semantic, roofType, baseX, rp.y(), baseZ, width, depth, height, palette,
@@ -164,10 +175,9 @@ public class RoofGenerator implements ComponentGenerator {
         }
         // Only an authored thickness opts into a bounded vertical shell. Technical
         // defaults retain legacy fill; gable closures are emitted separately below.
-        if (com.formacraft.common.generation.component.util.RoofGeometryContract.hasAuthoredThickness(params)
-                && roofType != RoofTypeKind.FLAT) {
-            if (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.HIP)
-                throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: explicit vertical shell requires GABLE or HIP");
+        if (com.formacraft.common.generation.component.util.RoofGeometryContract.hasAuthoredThickness(params)) {
+            if (doubleEave || (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.HIP && roofType != RoofTypeKind.FLAT))
+                throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: explicit shell requires single-layer GABLE/HIP or a one-cell FLAT plate");
             Object raw = params.get("roof_thickness");
             double value;
             try { value = Double.parseDouble(String.valueOf(raw)); }
@@ -175,6 +185,8 @@ public class RoofGenerator implements ComponentGenerator {
             if (!Double.isFinite(value) || value < 1 || value != Math.rint(value) || value > 64)
                 throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof_thickness must be an integer in 1..64");
             int thickness = (int)value;
+            if (roofType == RoofTypeKind.FLAT && thickness != 1)
+                throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: multi-cell FLAT plate needs an interior-clearance contract");
             var tops = new java.util.TreeMap<Long,BlockPatch>();
             for (var p : out) if (GeneratedSurfaceCapture.occupied(p)) {
                 long key = com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx(),p.dz());
@@ -211,14 +223,18 @@ public class RoofGenerator implements ComponentGenerator {
 
         boolean emphasizeEaves = hasRoofFeature(c, semantic, "dougong", "flying_eaves", "flying eaves", "飞檐", "斗拱", "重檐")
                 || (roofType == RoofTypeKind.HIP && appliedOverhang > 0 && isAsianStyleProfile(styleProfile));
-        if (emphasizeEaves && roofType != RoofTypeKind.FLAT
+        if (emphasizeEaves && roofType != RoofTypeKind.FLAT && (!authoredOverhang || appliedOverhang > 0)
                 && !com.formacraft.common.style.ExplicitDesignPolicy.noComplexDecor(null, params)) {
             int eaveOutset = hasRoofFeature(c, semantic, "dougong", "斗拱") ? 2 : 1;
             int eaveY = rp.y() > 0 ? rp.y() - 1 : rp.y();
             addEaveLayer(out, semantic, baseX, eaveY, baseZ, width, depth, palette, eaveOutset, footprint, appliedOverhang);
         }
 
-        if (roofType == RoofTypeKind.JUANPENG_YINGSHAN) {
+        // Exact explicitly selected form, never a building-name/style router.
+        boolean hardGable = roofType == RoofTypeKind.GABLE && RoofTypeCatalog.extractExplicitType(c,params)
+                .map(t -> java.util.Set.of("yingshan","ying_shan","ying-shan","hard_gable","hard gable","硬山")
+                        .contains(t.trim().toLowerCase(java.util.Locale.ROOT))).orElse(false);
+        if (roofType == RoofTypeKind.JUANPENG_YINGSHAN || hardGable) {
             // Clip the roof and its trim at the gable walls, keeping the side eaves.
             int endStart = alongDepthHint ? rp.z() : rp.x();
             int endLimit = endStart + (alongDepthHint ? coreDepth : coreWidth);
@@ -227,6 +243,8 @@ public class RoofGenerator implements ComponentGenerator {
                 return along < endStart || along >= endLimit;
             });
         }
+        if (authoredOverhang) out.removeIf(p -> p.dx()<rp.x()-appliedOverhang || p.dx()>=rp.x()+coreWidth+appliedOverhang
+                || p.dz()<rp.z()-appliedOverhang || p.dz()>=rp.z()+coreDepth+appliedOverhang);
         // Record only final occupancy: dormer / specialty REMOVE carves must not leave
         // earlier PLACE cells as required ROOF surfaces (E_SURFACE_GENERATION_INCOMPLETE).
         if (GeneratedSurfaceCapture.isCapturing()) {
@@ -921,7 +939,7 @@ public class RoofGenerator implements ComponentGenerator {
                     return true; // across = width → E/W slopes
                 }
                 case "long", "long_side" -> {
-                    return width >= depth; // ridge along longer plan axis
+                    return depth >= width; // ridge along longer plan axis
                 }
             }
         }
@@ -1062,11 +1080,9 @@ public class RoofGenerator implements ComponentGenerator {
                                      int width, int depth, int height, Palette palette,
                                      ComponentFootprintMask footprint, int overhang, int fpOffsetX, int fpOffsetZ) {
         if (width < 2 || depth < 2 || height < 2) {
-            generateFlatRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
-                    fpOffsetX, fpOffsetZ);
-            return;
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: XIESHAN requires both spans and rise >= 2");
         }
-        boolean ridgeAlongDepth = depth >= width;
+        boolean ridgeAlongDepth = resolveGableAlongDepth(semantic.source().params(),width,depth);
         int across = ridgeAlongDepth ? width : depth;
         int spanAcross = Math.max(1, (across - 1) / 2);
         int ridgeInset = Math.max(1, (ridgeAlongDepth ? depth : width) / 4);
@@ -1313,7 +1329,27 @@ public class RoofGenerator implements ComponentGenerator {
                     footprint, overhang);
             return;
         }
-        generateHipRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang, 0, 0);
+        if (footprint != null && footprint.footprint() != null
+                && footprint.footprint().shape() != com.formacraft.common.generation.component.util.ResolvedFootprint.FootprintShape.RECTANGLE)
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: pyramid supports rectangular or hexagonal facets only");
+        if (width < 3 || depth < 3 || height < 2)
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: pyramid needs two runs and an apex");
+        // Four planes converge at the actual center for unequal spans as well;
+        // HIP's equal-distance field instead produces a long ridge on rectangles.
+        for(int x=0;x<width;x++) for(int z=0;z<depth;z++) {
+            if (!allowsRoofCell(footprint,overhang,x-overhang,z-overhang,0,0)) continue;
+            double tx=Math.min(x,width-1-x)/(double)((width-1)/2);
+            double tz=Math.min(z,depth-1-z)/(double)((depth-1)/2);
+            int rise=(int)Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                    semantic,Math.min(tx,tz))*(height-1));
+            boolean apex=rise==height-1;
+            String block=getBlockForPart(semantic,palette,apex?SemanticPart.ROOF_SURFACE:SemanticPart.ROOF);
+            if(!apex) {
+                String facing=tx<tz?(x<width/2?"east":"west"):(z<depth/2?"south":"north");
+                block=withStairsFacing(block,facing,isPerimeterCorner(x,z,width,depth)?cornerOuterShape(x,z,width,depth,facing):null);
+            }
+            emitSlopeColumn(out,baseX+x,baseY,baseZ+z,rise,block,!apex);
+        }
     }
 
     /**
@@ -1812,6 +1848,14 @@ public class RoofGenerator implements ComponentGenerator {
     }
 
     private static boolean isDoubleEave(Map<String, Object> params, List<String> features) {
+        for (String key : List.of("double_eave","doubleEave","double_eaved","double_eave_roof"))
+            if (params != null && params.containsKey(key)) return getParamBoolean(params,key);
+        if (params != null && params.containsKey("eave_tiers")) {
+            Object raw = params.get("eave_tiers");
+            if ("1".equals(String.valueOf(raw))) return false;
+            if ("2".equals(String.valueOf(raw))) return true;
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: eave_tiers supports only 1 or 2; no multilayer approximation");
+        }
         if (getParamBoolean(params, "double_eave", "doubleEave", "double_eaved", "double_eave_roof")) {
             return true;
         }

@@ -165,8 +165,15 @@ final class ComponentEmitPass {
             if (ComponentPlanTypes.isRoofType(normalizedType)) {
                 recordRoofJunctionIntent(
                         ComponentPlanTypes.paramIdentity(authored), authored.params());
-                var bind = RoofFoundationEmitSupport.bindBeforeGenerate(
-                        baseSemantic, components, slotMap);
+                RoofFoundationEmitSupport.BindResult bind;
+                try {
+                    bind = RoofFoundationEmitSupport.bindBeforeGenerate(baseSemantic, components, slotMap);
+                } catch (IllegalArgumentException ex) {
+                    if (ex.getMessage() == null || !ex.getMessage().startsWith("E_ROOF_PROTECTION_COORDINATE")) throw ex;
+                    AssemblyCompileDiagnostics.set(new CapabilityGap("E_ROOF_PROTECTION_COORDINATE",ex.getMessage(),
+                            "components[].params.protected_spaces",List.of("Keep transformed protection within supported coordinates")));
+                    return patchOccupancy;
+                }
                 if (bind.hasGap()) {
                     AssemblyCompileDiagnostics.set(bind.gap());
                     return patchOccupancy;
@@ -2875,6 +2882,7 @@ final class ComponentEmitPass {
         if (message.startsWith("E_WINDOW_COUNT_UNFIT")) return "E_WINDOW_COUNT_UNFIT";
         if (message.startsWith("E_FACADE_SCOPE_INVALID")) return "E_FACADE_SCOPE_INVALID";
         if (message.startsWith("E_ROOF_THICKNESS_UNSUPPORTED")) return "E_ROOF_THICKNESS_UNSUPPORTED";
+        if (message.startsWith("E_ROOF_PROTECTION_COORDINATE")) return "E_ROOF_PROTECTION_COORDINATE";
         if (message.startsWith("E_ROOF_GEOMETRY_INVALID")) return "E_ROOF_GEOMETRY_INVALID";
         if (message.startsWith("E_ROOF_GEOMETRY_CONFLICT")) return "E_ROOF_GEOMETRY_CONFLICT";
         if (message.startsWith("E_COURTYARD_RATIO_INVALID")) return "E_COURTYARD_RATIO_INVALID";

@@ -765,26 +765,6 @@ public final class ComponentPlanCompiler {
             AssemblyCompileDiagnostics.set(spatialGap.get());
             return List.of();
         }
-        // Finite protected volumes were checked above. OPEN_TO_SKY additionally
-        // forbids roof/postprocess roof occupancy above each column's start Y.
-        if (!voidSnapshot.isEmpty() && patchOccupancy != null) {
-            var sky = com.formacraft.common.generation.component.util.RoofHostBinding
-                    .protection(null,voidSnapshot,new Vec3i(0,0,0)).skyStarts();
-            for (var p : finalOccupiedPatches(result)) {
-                Integer start = sky.get(com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx(),p.dz()));
-                if (start == null || p.dy() < start) continue;
-                var rec = patchOccupancy.placeAt(new BlockPos(p.dx(),p.dy(),p.dz()));
-                boolean roofWriter = rec != null && rec.writerType() != null && rec.writerType().startsWith("ROOF");
-                boolean roofPostprocess = rec != null && rec.originalOwner() != null
-                        && ComponentPlanTypes.isRoofType(rec.originalOwner().componentType());
-                if (roofWriter || roofPostprocess) {
-                    AssemblyCompileDiagnostics.set(new CapabilityGap("E_ROOF_OPEN_SKY_CONFLICT",
-                            "final roof occupies OPEN_TO_SKY channel at " + p.dx()+","+p.dy()+","+p.dz(),
-                            "components[]",List.of("Keep the explicit upward sky channel clear after all processing")));
-                    return List.of();
-                }
-            }
-        }
         AssemblyCirculationConstraints.publish(circulation);
         if (com.formacraft.common.generation.component.util.RoofCompositionAudit.capturesFinalState()) {
             Map<Long,String> states = new HashMap<>();

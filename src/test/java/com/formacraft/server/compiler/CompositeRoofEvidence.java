@@ -13,6 +13,27 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Complete final folded production data. Writer evidence never comes from material names. */
 final class CompositeRoofEvidence {
     private static String sourceFingerprint;
+    private static String evidenceFingerprint;
+    static String fingerprintEvidenceInputs() {
+        if (evidenceFingerprint != null) return evidenceFingerprint;
+        try {
+            var digest=java.security.MessageDigest.getInstance("SHA-256");
+            var paths=new TreeSet<String>();
+            for(String root:List.of("src/main/java","src/main/resources","src/test/java","src/test/resources","config","python_backend/eval/fixtures")) {
+                if (!Files.exists(Path.of(root))) continue;
+                try(var files=Files.walk(Path.of(root))) {
+                    files.filter(Files::isRegularFile).forEach(p -> paths.add(p.toString().replace('\\','/')));
+                }
+            }
+            for(String file:List.of("build.gradle","settings.gradle","gradle.properties","gradle/wrapper/gradle-wrapper.properties"))
+                if(Files.exists(Path.of(file))) paths.add(file);
+            for(String file:paths) {
+                digest.update(file.getBytes(java.nio.charset.StandardCharsets.UTF_8));digest.update((byte)0);
+                digest.update(Files.readAllBytes(Path.of(file)));digest.update((byte)0);
+            }
+            return evidenceFingerprint=java.util.HexFormat.of().formatHex(digest.digest());
+        } catch(java.security.NoSuchAlgorithmException|IOException e) { throw new IllegalStateException(e); }
+    }
     static String fingerprintSources() {
         if (sourceFingerprint != null) return sourceFingerprint;
         try {
@@ -89,6 +110,8 @@ final class CompositeRoofEvidence {
         data.put("executedInput",terminal.executedInput());
         data.put("evidenceSchemaVersion",2);
         data.put("sourceFingerprint",fingerprintSources());
+        data.put("evidenceInputFingerprint",fingerprintEvidenceInputs());
+        data.put("roleResolution","Final writer/semanticRole are authoritative; surface, fill, gable and ornament subroles remain unclassified where the producer supplies no subrole.");
         try {
             Path dir = Path.of("build/reports/composite-roof-final");
             Files.createDirectories(dir);

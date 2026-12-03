@@ -116,6 +116,9 @@ class CompositeRoofBFinalTest {
         var result=compile(plan(new Vec3i(0,0,0),courtyard,wing,mainRoof,low));
         CompositeRoofEvidence.write("FB01_courtyard_lower_wing",result);
         assertFalse(finalRoof(result,"roof").isEmpty()); assertFalse(finalRoof(result,"wingRoof").isEmpty());
+        assertTrue(LowerRoofToWallExecutor.lastProductionOutcomes().stream()
+                .anyMatch(o -> o.roofId().equals("wingRoof") && o.outcome().name().equals("EXECUTED")
+                        && o.patches().stream().anyMatch(GeneratedSurfaceCapture::occupied)),"FB01 must execute the real wall attachment");
     }
 
     @Test void fb02SameHostDifferentLevelsAndOverhangs() { stepped(false); }
@@ -191,6 +194,14 @@ class CompositeRoofBFinalTest {
         assertFalse(finalRoof(result,"roof").isEmpty());assertFalse(finalRoof(result,"upper").isEmpty());
         assertEquals(4,finalRoof(result,"roof").stream().mapToInt(BlockPatch::dy).min().orElseThrow());
         assertEquals(9,finalRoof(result,"upper").stream().mapToInt(BlockPatch::dy).min().orElseThrow());
+        for(String id:List.of("roof","upper")) {
+            var cells=finalRoof(result,id);
+            int min=id.equals("roof")?-1:2, max=id.equals("roof")?20:17;
+            assertEquals(min,cells.stream().mapToInt(BlockPatch::dx).min().orElseThrow());
+            assertEquals(max,cells.stream().mapToInt(BlockPatch::dx).max().orElseThrow());
+            assertEquals(min,cells.stream().mapToInt(BlockPatch::dz).min().orElseThrow());
+            assertEquals(max,cells.stream().mapToInt(BlockPatch::dz).max().orElseThrow());
+        }
         if(sky) for(var p:result) if(GeneratedSurfaceCapture.occupied(p))
             assertFalse(p.dx()>=8 && p.dx()<12 && p.dz()>=8 && p.dz()<12 && p.dy()>=1);
     }

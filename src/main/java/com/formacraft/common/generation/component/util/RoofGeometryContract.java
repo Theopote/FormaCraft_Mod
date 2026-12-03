@@ -51,7 +51,7 @@ public final class RoofGeometryContract {
      */
     public static Optional<Resolved> resolve(Component roof, RoofExposedSurface.Region region) {
         if (roof == null || roof.params() == null) return Optional.empty();
-        Map<String, Object> params = roof.params();
+        Map<String, Object> params = canonicalThicknessParams(roof.params());
         Optional<RoofTypeKind> typed = RoofTypeCatalog.parseExplicit(
                 ComponentParamParsers.stringOrNull(params, "roof_type", "roofType"));
         if (typed.isEmpty()) return Optional.empty();
@@ -111,11 +111,32 @@ public final class RoofGeometryContract {
 
     /** Presence is not author intent when the existing value is a technical default. */
     public static boolean hasAuthoredThickness(Map<String,Object> params) {
-        if (params == null || !params.containsKey("roof_thickness")) return false;
+        params = canonicalThicknessParams(params);
+        if (!params.containsKey("roof_thickness")) return false;
         Object sources=params.get("design_sources");
         Object raw=sources instanceof Map<?,?> m ? m.get("roof_thickness") : null;
         return com.formacraft.common.generation.design.DesignParamSource.parse(raw == null ? null : raw.toString())
                 != com.formacraft.common.generation.design.DesignParamSource.TECHNICAL_DEFAULT;
+    }
+
+    /** FORMAT_REPAIR: keep the value and provenance of the selected spelling.
+     * An authored alias beats a technical canonical default; authored canonical wins ties. */
+    public static Map<String,Object> canonicalThicknessParams(Map<String,Object> params) {
+        Map<String,Object> result = new java.util.HashMap<>();
+        if (params == null) return result;
+        result.putAll(params);
+        Map<String,Object> sources = new java.util.HashMap<>();
+        if (params.get("design_sources") instanceof Map<?,?> raw)
+            raw.forEach((k,v) -> sources.put(String.valueOf(k),v));
+        boolean canonicalDefault = "TECHNICAL_DEFAULT".equalsIgnoreCase(String.valueOf(sources.get("roof_thickness")));
+        boolean aliasDefault = "TECHNICAL_DEFAULT".equalsIgnoreCase(String.valueOf(sources.get("thickness")));
+        if (params.containsKey("thickness") && (!params.containsKey("roof_thickness") || (canonicalDefault && !aliasDefault))) {
+            result.put("roof_thickness",params.get("thickness"));
+            if (sources.containsKey("thickness")) sources.put("roof_thickness",sources.get("thickness"));
+            else sources.remove("roof_thickness");
+            result.put("design_sources",sources);
+        }
+        return result;
     }
 
     /**

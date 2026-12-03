@@ -44,14 +44,23 @@ public final class RoofHostBinding {
         }
         public Protection translated(int dx, int dy, int dz) {
             java.util.Map<Long,Integer> sky = new java.util.LinkedHashMap<>();
-            skyStarts.forEach((xz,y) -> sky.put(MassBooleanComposition.pack2(
-                    MassBooleanComposition.unpackX(xz)+dx, MassBooleanComposition.unpackZ(xz)+dz),y+dy));
+            skyStarts.forEach((xz,y) -> {
+                int x = coordinate((long)MassBooleanComposition.unpackX(xz)+dx);
+                int z = coordinate((long)MassBooleanComposition.unpackZ(xz)+dz);
+                sky.put(MassBooleanComposition.pack2(x,z),coordinate((long)y+dy));
+            });
             Set<Long> cells = new LinkedHashSet<>();
             for (long key : volume) cells.add(MassBooleanComposition.pack3(
-                    MassBooleanComposition.unpack3X(key)+dx,MassBooleanComposition.unpack3Y(key)+dy,
-                    MassBooleanComposition.unpack3Z(key)+dz));
+                    coordinate((long)MassBooleanComposition.unpack3X(key)+dx),coordinate((long)MassBooleanComposition.unpack3Y(key)+dy),
+                    coordinate((long)MassBooleanComposition.unpack3Z(key)+dz)));
             return new Protection(sky,cells);
         }
+    }
+
+    private static int coordinate(long value) {
+        if (value < -(1 << 20) || value >= (1 << 20))
+            throw new IllegalArgumentException("E_ROOF_PROTECTION_COORDINATE: protection transform outside pack range");
+        return (int)value;
     }
 
     /** Source coordinates are plan-space; result is relative to origin, without downward projection. */
@@ -67,13 +76,15 @@ public final class RoofHostBinding {
         for (var s : voids.spaces().values()) {
             if (!s.hostId().isEmpty() && !host.isEmpty() && !s.hostId().equalsIgnoreCase(host)) continue;
             Set<Long> cells = s.planCells().isEmpty() ? spaceCellsFromIndex(s.id(),voids) : s.planCells();
-            boolean open = requiresOpenSky(skyPolicy(roof,s));
             boolean finite = s.evaluate(writer,host,ProtectedVoidIndex.SemanticRole.GENERIC,
                     ProtectedVoidIndex.WriteOp.PLACE).denied();
+            // Roof blocks use actual GENERIC semantics in PatchSemanticIndex; respect
+            // explicit component/role exceptions for the sky channel as well.
+            boolean open = finite && requiresOpenSky(skyPolicy(roof,s));
             for (long key : cells) {
-                int x=MassBooleanComposition.unpack3X(key)-o.x();
-                int y=MassBooleanComposition.unpack3Y(key)-o.y();
-                int z=MassBooleanComposition.unpack3Z(key)-o.z();
+                int x=coordinate((long)MassBooleanComposition.unpack3X(key)-o.x());
+                int y=coordinate((long)MassBooleanComposition.unpack3Y(key)-o.y());
+                int z=coordinate((long)MassBooleanComposition.unpack3Z(key)-o.z());
                 if (!MassBooleanComposition.inPackRange3(x,y,z))
                     throw new IllegalArgumentException("E_ROOF_PROTECTION_COORDINATE: protection transform outside pack range");
                 if (finite) volume.add(MassBooleanComposition.pack3(x,y,z));

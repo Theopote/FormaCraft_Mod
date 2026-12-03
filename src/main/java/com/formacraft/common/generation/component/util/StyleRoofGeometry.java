@@ -23,6 +23,13 @@ public final class StyleRoofGeometry {
         double t = Math.clamp(progress, 0.0, 1.0);
         var params = semantic.source().params();
         Object authored = params == null ? null : params.getOrDefault("roof_slope_profile", params.get("roofSlopeProfile"));
+        if (authored != null) return switch (authored.toString().trim().toLowerCase(Locale.ROOT)) {
+            case "linear", "none", "japanese", "日式", "hui", "徽" -> t;
+            case "curved", "chinese", "中式" -> Math.pow(t,1.7);
+            case "thai", "泰式" -> Math.pow(t,2.1);
+            case "gothic", "哥特" -> Math.pow(t,.72);
+            default -> throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: unsupported roof_slope_profile="+authored);
+        };
         String style = authored == null ? identity(semantic) : authored.toString().toLowerCase(Locale.ROOT);
         if (style.contains("linear") || style.equals("none")) return t;
         // Keep the same eave and ridge elevations; vary how quickly the slope rises.

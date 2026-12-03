@@ -25,9 +25,12 @@ class LShapedMansardRoofTest {
     }
 
     @Test void innerAndOuterEavesStayLevelAndAllValleysJoinAtEveryCorner() {
+        // Unsupported layer intent must diagnose, never masquerade as the plain roof below.
+        var unsupported=assertThrows(IllegalArgumentException.class,()->roof(Map.of("double_eave",true)));
+        assertTrue(unsupported.getMessage().contains("double_eave unsupported"));
         for(String corner:List.of("NW","NE","SW","SE")) for(int overhang:List.of(0,1,2)) {
             int w=17+2*overhang,d=21+2*overhang;
-            var patches=roof(Map.of("l_corner",corner,"overhang",overhang,"double_eave",true));
+            var patches=roof(Map.of("l_corner",corner,"overhang",overhang));
             var columns=new HashMap<List<Integer>,Set<Integer>>();
             for(var p:patches) {
                 int x=corner.endsWith("E") ? 16+overhang-p.dx() : p.dx()+overhang;

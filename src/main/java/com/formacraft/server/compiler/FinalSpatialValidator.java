@@ -135,6 +135,41 @@ final class FinalSpatialValidator {
                     ));
                 }
             }
+            // OPEN_TO_SKY extends upward, using the same per-space policy and
+            // actual final semantic owner as finite protection. No writer-type gate.
+            Map<Long, Map<String, Integer>> skyColumns = new HashMap<>();
+            for (var space : voidSnapshot.spaces().values()) {
+                if (!com.formacraft.common.generation.component.util.RoofHostBinding.requiresOpenSky(
+                        com.formacraft.common.generation.component.util.RoofHostBinding.skyPolicy(null, space))) continue;
+                Set<Long> cells = space.planCells().isEmpty()
+                        ? voidSnapshot.cellIndex().stream().filter(k -> voidSnapshot.cellToSpaceIds()
+                                .getOrDefault(k,List.of()).contains(space.id())).collect(java.util.stream.Collectors.toSet())
+                        : space.planCells();
+                for (long cell : cells) skyColumns.computeIfAbsent(MassBooleanComposition.pack2(
+                        MassBooleanComposition.unpack3X(cell),MassBooleanComposition.unpack3Z(cell)),k -> new HashMap<>())
+                        .merge(space.id(),MassBooleanComposition.unpack3Y(cell),Math::min);
+            }
+            for (var cell : occupied.entrySet()) {
+                var p = cell.getKey();
+                if (isAir(cell.getValue())) continue;
+                if (!MassBooleanComposition.inPackRange3(p.x(),p.y(),p.z()))
+                    return Optional.of(new CapabilityGap("E_SPATIAL_COORDINATE_RANGE","final occupied coordinate outside protection range",
+                            "components[]",List.of("Keep final geometry within supported coordinates")));
+                var column = skyColumns.get(MassBooleanComposition.pack2(p.x(),p.z()));
+                if (column == null) continue;
+                var own = ownership.get(MassBooleanComposition.pack3(p.x(),p.y(),p.z()));
+                for (var start : column.entrySet()) {
+                    if (p.y() < start.getValue()) continue;
+                    var space = voidSnapshot.spaces().get(start.getKey());
+                    if (!space.evaluate(own == null ? "unknown_final" : own.writerId(),
+                            own == null ? "" : own.hostId(),own == null ? ProtectedVoidIndex.SemanticRole.GENERIC : own.role(),
+                            ProtectedVoidIndex.WriteOp.PLACE).denied()) continue;
+                    return Optional.of(new CapabilityGap("E_OPEN_SKY_CONFLICT",
+                            "final occupancy blocks OPEN_TO_SKY space="+space.id()+" at "+p+" writer="+(own == null ? "unknown_final" : own.writerId()),
+                            "plan_meta.protected_spaces|components[].params.protected_spaces",
+                            List.of("Keep the upward channel clear or explicitly authorize the spatial use")));
+                }
+            }
         }
         return Optional.empty();
     }

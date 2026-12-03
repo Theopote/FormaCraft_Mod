@@ -9,11 +9,11 @@ No new roof type, building preset, arbitrary-angle intersection, Level-3 composi
 system or parallel write transaction was added. Production eave extension remains disabled.
 
 Local acceptance: **PASS** for the bounded production scope below. Release evidence:
-**WARN** because remote CI on these workspace changes and Minecraft live-world
-acceptance have not been performed. No universal roof capability is claimed.
+**WARN** for Minecraft live-world acceptance. The Phase B baseline remote CI is
+now confirmed in the closure update below. No universal roof capability is claimed.
 
 当前本地回归已通过；本轮修复三维保护、实际檐口碰撞、未绑定屋顶开口授权、
-最终体素归属和显式屋面厚度，并新增跨功能组合证据。远程 CI 与真机验收仍单列。
+最终体素归属和显式屋面厚度，并新增跨功能组合证据。基线远程 CI 已在下方收口更新中确认，真机验收仍单列。
 
 ## Design authority audit
 
@@ -173,9 +173,17 @@ omission and preset opt-in suites remain part of the full Java/Python regression
 
 ## Remote CI
 
-The connected GitHub query for push workflow runs on the starting HEAD returned no
-runs. No remote success is inferred from an older commit. These workspace changes
-have not been published by this agent; local verification is reported separately.
+Updated on 2026-12-03 for composite closure: baseline commit
+`58922b99aa2bfea81c909474a8aec691aa370ae6` has a successful push
+[build run 47031312340](https://github.com/Theopote/FormaCraft_Mod/actions/runs/47031312340).
+The connected GitHub API independently confirmed all four jobs: architecture,
+quality, java and python succeeded. This closes the earlier remote verification
+pending status for Phase B. It does not certify later uncommitted Phase 02.4.3-A work.
+
+The 18 samples and bounded supported families above are frozen as regression
+baselines. Level-3 composition, arbitrary-angle intersections and independent eave
+extension remain frozen. Entry repairs and traditional foundation evidence are in
+[Phase 02.4.3-A delivery](PHASE_02_4_3_A_DELIVERY_REPORT.md).
 
 ## Frozen and untested capabilities
 
@@ -184,5 +192,5 @@ complex courtyard ridge networks and new traditional curved roofs remain outside
 this acceptance. Explicit specialty shell thickness beyond GABLE/HIP is diagnosed,
 not approximated by a different roof or silently accepted.
 No Minecraft live-world preview/confirm/undo session or provider generation was run.
-Remote CI and game-world acceptance remain separate release evidence; no claim of
+Phase B remote CI is confirmed; game-world acceptance remains separate release evidence. No claim of
 universal roof capability or a live visual quality pass is made here.

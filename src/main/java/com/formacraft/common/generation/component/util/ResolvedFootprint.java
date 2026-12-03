@@ -47,11 +47,11 @@ public record ResolvedFootprint(
     }
 
     public static ResolvedFootprint fromExplicitMask(
-            int width, int depth, java.util.Set<Long> localPack2, java.util.Set<Long> holePack2
+            int width, int depth, java.util.Set<Long> localPack2, java.util.Set<Long> holePack2, FootprintShape shape
     ) {
         return new ResolvedFootprint(
                 Math.max(1, width), Math.max(1, depth),
-                FootprintShape.RECTANGLE, 0, PlanPattern.NONE, 0, 0.0, null, 1,
+                shape, 0, PlanPattern.NONE, 0, 0.0, null, 1,
                 0, 0, -1, -1, localPack2, holePack2);
     }
     public enum FootprintShape {

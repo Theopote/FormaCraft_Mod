@@ -71,12 +71,14 @@ Implemented in [DesignParamSource.java](../../src/main/java/com/formacraft/commo
 
 **Roof geometry:**
 
-- Explicit canonical `roof_thickness` on ordinary GABLE/HIP roofs means the number
+- Explicit `roof_thickness` (alias `thickness`, retaining design source) on single-layer ordinary GABLE/HIP roofs means the number
   of vertical occupied layers below each sampled surface cell, including the surface.
   Valid range is integral 1..64, subject to the existing 200,000 voxel construction
   budget. Surface height/pitch/material remain authored. Gable end closure is separate
   from this shell and may fill below it. Missing thickness keeps historical support
   fill; the inherited numeric 1 is TECHNICAL_DEFAULT and does not opt into a thin shell.
+  Flat plates support authored thickness 1; larger values and multilayer thickness
+  return `E_ROOF_THICKNESS_UNSUPPORTED` pending independent layer/interior-clearance contracts.
   Unsupported specialty thickness contracts return `E_ROOF_THICKNESS_UNSUPPORTED`;
   invalid values return `E_ROOF_GEOMETRY_INVALID`. Connectivity/attachment checks still
   apply: a requested thin shell must not silently gain filler to bridge an unsupported gap.
