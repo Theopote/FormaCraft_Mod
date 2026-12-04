@@ -145,8 +145,12 @@ public final class ComponentPlanCompiler {
         // can coerce null/NaN/fractions or overflow an expanded roof envelope.
         if(plan.components()!=null)for(var c:plan.components())
             if(c!=null && ComponentPlanTypes.isRoofType(c.componentType())
-                    && !com.formacraft.common.style.ExplicitDesignPolicy.roofDisabled(c))
-                com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(c.params());
+                    && !com.formacraft.common.style.ExplicitDesignPolicy.roofDisabled(c)) {
+                try {com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(c.params());}
+                catch(com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault fault) {
+                    AssemblyCompileDiagnostics.set(fault.gap(c));return List.of();
+                }
+            }
 
         plan = com.formacraft.common.llm.DistinguishingFeaturesBridge.enrich(plan);
         plan = NonClassicalEnrichmentGuard.sanitize(plan);

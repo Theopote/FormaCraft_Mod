@@ -49,7 +49,7 @@ public class RoofGenerator implements ComponentGenerator {
         Dimensions d = c.dimensions();
         Vec3i rp = com.formacraft.common.generation.component.util.ComponentFootprintUtil.resolveLegacyCornerOrigin(c);
         Map<String, Object> params = com.formacraft.common.generation.component.util.RoofGeometryContract
-                .parameters(c.params());
+                .effectiveParameters(c.params(), c.features());
         semantic = semantic.withMergedParams(params);
         c = semantic.source();
 
@@ -71,6 +71,7 @@ public class RoofGenerator implements ComponentGenerator {
             if(params.containsKey(key)) throw new IllegalArgumentException(
                     "E_ROOF_GEOMETRY_INVALID: component roof does not implement "+key+"; use supported roof_slope_profile or replan");
         com.formacraft.common.generation.component.util.RoofGeometryContract.validateParameters(roofType,params,coreWidth,coreDepth);
+        com.formacraft.common.generation.component.util.RoofGeometryContract.validateSurfaceParameters(roofType,params,footprint);
         int domeDrumHeight = roofType.isDome()
                 ? domeDetailInteger(params, "dome_drum_height", Integer.MAX_VALUE) : 0;
         Direction saltboxLongSlope = roofType == RoofTypeKind.SALTBOX
@@ -131,7 +132,7 @@ public class RoofGenerator implements ComponentGenerator {
                 ? ComponentRoofSpecialtyDecorator.resolveMansardProfile(
                         mansardSpan > 0 ? mansardSpan : width, mansardSpan > 0 ? mansardSpan : depth, height, params) : null;
         boolean profiledGable = roofType.isProfiledGable();
-        boolean doubleEave = isDoubleEave(params, c.features());
+        boolean doubleEave = com.formacraft.common.generation.component.util.RoofGeometryContract.doubleEave(params);
         if (doubleEave && roofType != RoofTypeKind.XIESHAN && roofType != RoofTypeKind.XUANSHAN
                 && roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.DOUBLE_GABLE && roofType != RoofTypeKind.HIP)
             throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: double_eave unsupported for authored roof type "+roofType);
@@ -1820,29 +1821,6 @@ public class RoofGenerator implements ComponentGenerator {
             return RoofTypeKind.FLAT;
         }
         return RoofTypeKind.GABLE;
-    }
-
-    private static boolean isDoubleEave(Map<String, Object> params, List<String> features) {
-        var p=com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(params);
-        if(p.containsKey("double_eave")||p.containsKey("eave_tiers"))
-            return com.formacraft.common.generation.component.util.RoofGeometryContract.doubleEave(p);
-        if (features == null) {
-            return false;
-        }
-        for (String feature : features) {
-            if (feature == null) {
-                continue;
-            }
-            String lower = feature.toLowerCase(java.util.Locale.ROOT).trim();
-            if(!positiveFeature(lower,"double_eave")&&!positiveFeature(lower,"double-eave")
-                    &&!positiveFeature(lower,"重檐")&&!positiveFeature(lower,"多层屋檐")&&!positiveFeature(lower,"叠檐"))continue;
-            if (lower.contains("double_eave") || lower.contains("double-eave")
-                    || (lower.contains("double") && lower.contains("eave"))
-                    || lower.contains("重檐") || lower.contains("多层屋檐") || lower.contains("叠檐")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean positiveFeature(String text,String token) {

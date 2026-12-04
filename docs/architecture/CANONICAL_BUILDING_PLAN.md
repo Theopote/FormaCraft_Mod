@@ -227,3 +227,24 @@ The supported operations and conditional parameter combinations are recorded in
 Missing-field legacy style inference is still an audited limitation. It cannot
 replace locked explicit type/height/profile/overhang/axis in the paths hardened
 here; global tower prose cannot redesign foreign-host roofs.
+
+### Phase 02.4.3-B.0 execution entry clarification
+
+Scalar-pitch capability follows the actual bound ComponentFootprintMask /
+ResolvedFootprint sampling domain, not shape-field presence. A complete rectangle
+with an explicit mask or NONE pattern remains eligible; an irregular roof without
+scalar pitch retains its existing native/masked capability. Native L-shaped HIP
+can consume the existing explicit profile sampler, verified at final voxel level.
+
+Effective layers resolve before validation, pitch, thickness and emission. Exact
+legacy double-eave markers may supply COMPILER_INFERRED tiers only when both
+structured layer fields are absent. Explicit false/1 beats those hints. Cross-field
+technical companions yield to authored height/pitch or bool/tier decisions; two
+contradictory authored fields still require a diagnostic/replan. Higher provenance
+survives host inheritance; equal-rank local parameters may specialize the host.
+The internal compiler_suppressed_roof switch is not inherited design authority.
+
+Roof parameter gaps preserve component/host identity, original parameters,
+provenance and capability context. Existing flat-coverage automatic repair is not
+a general roof-parameter repair service. B.0 verifies this boundary without
+claiming an online LLM repair or adding a parallel planning/repair architecture.

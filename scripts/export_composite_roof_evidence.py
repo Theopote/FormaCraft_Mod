@@ -46,10 +46,12 @@ def evidence_input_fingerprint() -> str:
 
 
 A1_CASES = EXPECTED_CASES | {"PC01_gable_pitch", "PC02_shed_pitch", "PC03_double_gable_axis", "PC04_pyramid_apex_plateau"}
+B0_CASES = A1_CASES | {"BG01_lhip_curved", "BG02_explicit_single_layer", "BG03_roof_type_synonyms", "BG04_inherited_authority"}
 
 
 def require_cases(source: Path, output: Path, expected=EXPECTED_CASES) -> list[Path]:
-    paths = {p.stem:p for p in source.glob("*.json") if p.stem.startswith(("FR", "FB0", "TR", "PC"))}
+    prefixes = ("FR", "FB0", "TR", "PC", "BG") if expected == B0_CASES else ("FR", "FB0", "TR", "PC")
+    paths = {p.stem:p for p in source.glob("*.json") if p.stem.startswith(prefixes)}
     if set(paths) != expected:
         raise ValueError(f"production cases mismatch: missing={sorted(expected-set(paths))}, extra={sorted(set(paths)-expected)}")
     stale = {p.name.removesuffix(".json.gz") for p in output.glob("*.json.gz")}-expected
@@ -136,7 +138,7 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
     fig.savefig(OUTPUT / f"{path.stem}.png", dpi=150)
     plt.close(fig)
 
-    if path.stem.startswith(("TR", "PC")):
+    if path.stem.startswith(("TR", "PC", "BG")):
         fig, axes = plt.subplots(1,3,figsize=(15,4.5),constrained_layout=True)
         selections = [(xs-minx == zs-minz, xs-minx, "Min-X / min-Z corner diagonal"),
                       (xs == minx+1, zs, f"Corner section X={minx+1}"),
@@ -148,7 +150,7 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
         fig.suptitle(f"{path.stem}: complete occupied corner sections")
         fig.savefig(OUTPUT/f"{path.stem}_corners.png",dpi=150);plt.close(fig)
 
-    if path.stem.startswith(("TR", "PC")) or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
+    if path.stem.startswith(("TR", "PC", "BG")) or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
         fig = plt.figure(figsize=(9, 7), layout="constrained")
         ax = fig.add_subplot(projection="3d")
         colors = plt.get_cmap("viridis")((ys-ys.min())/max(1,ys.max()-ys.min()))
@@ -176,13 +178,14 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("a", "a1"), default="a")
+    parser.add_argument("--phase", choices=("a", "a1", "b0"), default="a")
     args = parser.parse_args()
-    expected = A1_CASES if args.phase == "a1" else EXPECTED_CASES
+    expected = B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
     if args.phase == "a1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a_1"
+    if args.phase == "b0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
     OUTPUT.mkdir(parents=True, exist_ok=True)
     paths = require_cases(SOURCE, OUTPUT, expected)
-    if args.phase == "a1":
+    if args.phase in ("a1", "b0"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
         if len(list(baseline.glob("*.json.gz"))) != 18:
             raise ValueError("frozen baseline must contain all 18 original samples")

@@ -599,7 +599,7 @@ final class ComponentSatelliteAligner {
     }
 
     static Component alignRoofToMass(Component llmRoof, Component mass, LlmPlan plan) {
-        Component template = ComponentSatelliteInference.makeRoofComponent(plan, mass, mass.slotId());
+        Component template = ComponentSatelliteInference.makeRoofComponent(plan, roofDesignHost(mass,plan), mass.slotId());
         if (template == null) {
             return llmRoof;
         }
@@ -608,13 +608,11 @@ final class ComponentSatelliteAligner {
         if (template.params() != null) {
             params.putAll(template.params());
         }
-        // An authored roof alias replaces the entire inherited overhang alias
-        // group. Otherwise eave_overhang from MASS can outrank roof overhang=1.
-        if (hasRawOverhangKey(llmRoof.params())) {
-            for (String key : ComponentParamParsers.keysFor("overhang")) params.remove(key);
-        }
         if (llmRoof.params() != null) {
-            params = com.formacraft.common.generation.component.util.RoofGeometryContract.mergeParameters(params,llmRoof.params());
+            try {params = com.formacraft.common.generation.component.util.RoofGeometryContract.mergeParameters(params,llmRoof.params());}
+            catch(com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault fault) {
+                AssemblyCompileDiagnostics.set(fault.gap(llmRoof));return null;
+            }
         }
         copyFootprintParams(mass.params(), params);
         params.put("anchor_mode", "min_corner");
@@ -733,6 +731,31 @@ final class ComponentSatelliteAligner {
                 mergeFeatureLists(template.features(), llmRoof.features()),
                 params
         ));
+    }
+
+    /** FORMAT_REPAIR: compiler_suppressed_roof disables duplicate host emission;
+     * its synthetic none is not an inherited user design decision. Read the
+     * existing plan's host fields, retaining the already resolved host pose. */
+    private static Component roofDesignHost(Component mass,LlmPlan plan) {
+        if(mass.params()==null||!Boolean.TRUE.equals(mass.params().get("compiler_suppressed_roof"))
+                ||plan==null||plan.components()==null)return mass;
+        String id=ComponentPlanTypes.paramIdentity(mass);
+        var originals=plan.components().stream().filter(c->c!=null&&c.params()!=null
+                &&id.equals(ComponentPlanTypes.paramIdentity(c))&&!Boolean.TRUE.equals(c.params().get("compiler_suppressed_roof"))).toList();
+        var params=new HashMap<String,Object>(mass.params());
+        Map<String,Object> sources=new HashMap<>();
+        if(params.get("design_sources") instanceof Map<?,?> raw)raw.forEach((k,v)->sources.put(String.valueOf(k),v));
+        for(String key:ComponentParamParsers.keysFor("roof_type")) {
+            params.remove(key);sources.remove(key);
+            // Hosts without an authored id may have received a generated identity
+            // during prepare. With no unique original, synthetic none still has
+            // no design authority; leave the type absent for the existing default.
+            var original=originals.size()==1?originals.getFirst().params():Map.<String,Object>of();
+            if(original.containsKey(key))params.put(key,original.get(key));
+            if(original.get("design_sources") instanceof Map<?,?> raw&&raw.containsKey(key))sources.put(key,raw.get(key));
+        }
+        params.put("design_sources",sources);
+        return new Component(mass.componentType(),mass.slotId(),mass.relativePosition(),mass.dimensions(),mass.features(),params);
     }
 
     /**

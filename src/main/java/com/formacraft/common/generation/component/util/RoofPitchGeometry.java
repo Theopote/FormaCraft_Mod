@@ -62,8 +62,7 @@ public final class RoofPitchGeometry {
         if(authoredPitch&&!authoredHeight)height=null;
         if(p.containsKey("roof_pitch_degrees") && (!authoredHeight || authoredPitch)) {
             var runs=slopeRuns(type,width,depth,p);
-            if(type==RoofTypeKind.PYRAMID && (!runs.faceRuns().getFirst().equals(runs.faceRuns().getLast())
-                    || String.valueOf(p.get("shape")).toLowerCase(java.util.Locale.ROOT).contains("hex")))
+            if(type==RoofTypeKind.PYRAMID && !runs.faceRuns().getFirst().equals(runs.faceRuns().getLast()))
                 throw RoofGeometryContract.unsupported("roof_pitch_degrees",RoofGeometryContract.ParameterSupport.CONDITIONAL,
                         "a single pitch cannot specify unequal polygon face runs");
             double delta=runs.primaryRun()*Math.tan(Math.toRadians((Double)p.get("roof_pitch_degrees")));

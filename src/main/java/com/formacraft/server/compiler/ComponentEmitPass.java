@@ -214,6 +214,19 @@ final class ComponentEmitPass {
                 var surfaceCells = new ArrayList<GeneratedSurfaceCapture.Cell>();
                 try (var surfaceCapture = GeneratedSurfaceCapture.captureTo(surfaceCells::add)) {
                     // PATH smart-emit is owned by GenerationHub / UnifiedGeneratorRouter (Phase 01.6).
+                    // GEOMETRY: bound footprint capability before the router's exception
+                    // adapter, so parameter identity/context survives into preview/replan.
+                    if(ComponentPlanTypes.isRoofType(c.componentType())) {
+                        try {
+                            var contract=com.formacraft.common.generation.component.util.RoofGeometryContract.effectiveParameters(c.params(),c.features());
+                            var kind=com.formacraft.common.generation.component.util.RoofTypeCatalog.extractExplicitType(c,contract)
+                                    .flatMap(com.formacraft.common.generation.component.util.RoofTypeCatalog::parseExplicit).orElse(null);
+                            if(kind!=null&&c.dimensions()!=null)com.formacraft.common.generation.component.util.RoofGeometryContract.validateSurfaceParameters(
+                                    kind,contract,com.formacraft.common.generation.component.util.ComponentFootprintMask.from(semantic,contract,c.dimensions().width(),c.dimensions().depth()));
+                        }catch(com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault fault) {
+                            AssemblyCompileDiagnostics.set(fault.gap(baseComponent));return patchOccupancy;
+                        }
+                    }
                     var routed = GenerationHub.generateComponentResult(semantic, world, globalAnchor);
                     if (routed != null && !routed.commitAllowed() && routed.isHardFail()
                             && !isSoftGenerationFailure(c)) {

@@ -65,6 +65,20 @@ public final class RoofTypeCatalog {
         return Optional.of(mapToken(normalized));
     }
 
+    /** FORMAT_REPAIR identity for aliases; retain hard-end / low-pitch design variants. */
+    public static String parameterIdentity(String raw) {
+        String token=raw.trim().toLowerCase(Locale.ROOT);
+        var kind=parseExplicit(token);if(kind.isEmpty())return token;
+        if(kind.get()==RoofTypeKind.GABLE) return switch(token) {
+            case "yingshan","ying_shan","ying-shan","hard_gable","hard gable","硬山" -> "yingshan";
+            case "gable_low_pitch","low_pitch_gable" -> "gable_low_pitch";
+            default -> "gable";
+        };
+        // Faceted dome tokens may carry their own historical default details.
+        if(Set.of("polyhedral_dome","faceted_dome","polygonal_dome").contains(token))return "faceted_dome";
+        return kind.get().name();
+    }
+
     public static Optional<String> extractExplicitParamType(Map<String, Object> params) {
         if (params == null) {
             return Optional.empty();

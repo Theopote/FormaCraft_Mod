@@ -23,7 +23,9 @@ final class RoofSurfaceContinuityAudit {
         var kind = RoofTypeCatalog.parseExplicit(type).orElse(null);
         if (kind == null || kind == RoofTypeKind.FLAT || !isContinuityAudited(kind)) return Optional.empty();
         // Double-eave mid shelves intentionally break a single continuous slope column graph.
-        if (isDoubleEave(c.params()) && !kind.isProfiledGable() && kind != RoofTypeKind.BELLCAST_HIP) {
+        if (com.formacraft.common.generation.component.util.RoofGeometryContract.doubleEave(
+                com.formacraft.common.generation.component.util.RoofGeometryContract.effectiveParameters(c.params(),c.features()))
+                && !kind.isProfiledGable() && kind != RoofTypeKind.BELLCAST_HIP) {
             return Optional.empty();
         }
         int width = c.dimensions().width(), depth = c.dimensions().depth();
@@ -104,12 +106,6 @@ final class RoofSurfaceContinuityAudit {
                 || kind == RoofTypeKind.HIP
                 || kind == RoofTypeKind.MANSARD
                 || kind == RoofTypeKind.GAMBREL;
-    }
-
-    private static boolean isDoubleEave(Map<String, Object> params) {
-        if (params == null) return false;
-        return Boolean.TRUE.equals(params.get("double_eave"))
-                || Boolean.TRUE.equals(params.get("doubleEave"));
     }
 
     private static Optional<CapabilityGap> gap(Object id,String reason,BlockPos pos) {

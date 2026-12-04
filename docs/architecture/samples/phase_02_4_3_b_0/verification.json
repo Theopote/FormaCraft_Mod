@@ -1,0 +1,188 @@
+{
+  "date": "2026-12-04",
+  "baselineRevision": "2518e2c74f54ae8f1b00b6fbcf827963a57716fc",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "3f2b636948f56229b34c931649565e9402a7de6e291abe3664fd646b67131542",
+  "evidenceInputFingerprint": "52e8195d7ae6e35ec0fbbeead3ea35211189c68924008cf73541308cd72b6340",
+  "rendererFingerprint": "21c775cc67ebef4994d3bbb1cc33e85bd97dd0d9a462ceaae1736eed2f024ecb",
+  "cases": 35,
+  "retainedCases": 31,
+  "newCases": 4,
+  "pngs": 96,
+  "manifestFingerprint": "2627e150ec2414a2e919c9e8da1e4bbf482b58ed7dd181591d410e2d98a313c8",
+  "java": {
+    "test": {
+      "counts": {
+        "tests": 4210,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 6
+      },
+      "skipped": [
+        {
+          "class": "com.formacraft.server.build.UserStylePackRuntimeTest",
+          "test": "invalidPacksNeverPartiallyCommitOrReplaceBuiltinIds()",
+          "reason": ""
+        },
+        {
+          "class": "com.formacraft.server.build.UserStylePackRuntimeTest",
+          "test": "failedDiscoveryDoesNotChangeTheActiveStartupSnapshot()",
+          "reason": ""
+        },
+        {
+          "class": "com.formacraft.server.build.UserStylePackRuntimeTest",
+          "test": "userAliasesProfilesPalettesGenomesAndTypologiesReachActualRegistries()",
+          "reason": ""
+        },
+        {
+          "class": "com.formacraft.server.build.UserStylePackRuntimeTest",
+          "test": "twoUserPlansCompileAndKeepMaterialAndClippingParity()",
+          "reason": ""
+        },
+        {
+          "class": "com.formacraft.server.config.CommunityServiceConfigTest",
+          "test": "rejectsSymlinkedConfigurationAndParent()",
+          "reason": "Assumption failed: Symbolic links unavailable: FileSystemException"
+        },
+        {
+          "class": "com.formacraft.server.phase2.Phase2GoldenDigestCaptureTest",
+          "test": "writeGoldenDigestsIntoSampleJson()",
+          "reason": "Assumption failed: set PHASE2_WRITE_GOLDEN=true to refresh goldens"
+        }
+      ]
+    },
+    "constraintParityTest": {
+      "counts": {
+        "tests": 200,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "skipped": []
+    },
+    "userStylePackTest": {
+      "counts": {
+        "tests": 4,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "skipped": []
+    }
+  },
+  "targetedJava": {
+    "classes": [
+      {
+        "class": "com.formacraft.server.compiler.ComponentPlanCompilerFoundationFacadeTest",
+        "tests": 3,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "class": "com.formacraft.server.compiler.ExteriorGameRegressionTest",
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "class": "com.formacraft.server.compiler.RoofParameterContractA1Test",
+        "tests": 16,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "class": "com.formacraft.server.compiler.RoofSurfaceEntryB0Test",
+        "tests": 8,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "class": "com.formacraft.server.network.OffThreadPlanCompileGuardTest",
+        "tests": 8,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    ],
+    "counts": {
+      "tests": 42,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "log": "tmp-roof-b0-recovery-final.log"
+  },
+  "python": {
+    "tests": 1317,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "architecture": {
+    "scripts": 20,
+    "results": {
+      "scripts/test_check_architecture.py": "0",
+      "scripts/check_architecture.py": "0",
+      "scripts/check_structure_generator_freeze.py": "0",
+      "scripts/test_check_generation_entrypoints.py": "0",
+      "scripts/check_generation_entrypoints.py": "0",
+      "scripts/test_check_active_docs.py": "0",
+      "scripts/check_active_docs.py": "0",
+      "scripts/test_check_doc_dead_symbols.py": "0",
+      "scripts/check_doc_dead_symbols.py": "0",
+      "scripts/banner_archived_docs.py --check": "0",
+      "scripts/check_banned_resurrect.py": "0",
+      "scripts/test_check_dead_code.py": "0",
+      "scripts/check_dead_code.py": "0",
+      "scripts/test_check_unused_interface_methods.py": "0",
+      "scripts/check_unused_interface_methods.py": "0",
+      "scripts/test_check_unreachable_types.py": "0",
+      "scripts/check_unreachable_types.py": "0",
+      "scripts/test_check_design_authority_invariants.py": "0",
+      "scripts/check_design_authority_invariants.py": "0",
+      "scripts/check_panel_line_budget.py": "0"
+    },
+    "log": "tmp-roof-b0-architecture-final.log"
+  },
+  "quality": {
+    "checks": [
+      "golden_scenarios",
+      "diversity_ci",
+      "diversity_negative",
+      "assembly_repair_negative",
+      "constraint_parity",
+      "shape_fixtures"
+    ],
+    "log": "tmp-roof-b0-quality.log"
+  },
+  "fullBuildLog": "tmp-roof-b0-complete-final.log",
+  "exportLog": "tmp-roof-b0-export-final.log",
+  "exportGuardTests": {
+    "tests": 6,
+    "failures": 0,
+    "log": "tmp-roof-b0-export-tests.log"
+  },
+  "baselineRemoteCI": {
+    "run": 47257353613,
+    "jobsPassed": 4
+  },
+  "workingTreeRemoteCI": false,
+  "liveMinecraftAcceptance": false,
+  "onlineLLMProviderAcceptance": false,
+  "roofParameterAutomaticRepairIntegrated": false,
+  "immutableCapturesAndPriorEvidenceUnchanged": true,
+  "finalDocumentChecks": {
+    "results": {
+      "scripts/check_active_docs.py": 0,
+      "scripts/check_doc_dead_symbols.py": 0,
+      "scripts/banner_archived_docs.py --check": 0,
+      "scripts/check_panel_line_budget.py": 0
+    },
+    "log": "tmp-roof-b0-docs-final.log"
+  },
+  "gitDiffWhitespaceCheck": "PASS"
+}

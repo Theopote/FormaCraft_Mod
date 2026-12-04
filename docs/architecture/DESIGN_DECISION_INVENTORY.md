@@ -890,3 +890,18 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 See [A.1 delivery report](PHASE_02_4_3_A_1_DELIVERY_REPORT.md) for final results,
 before/after examples, residual style branches and the acceptance audit. No prior
 inventory entry is deleted; the missing-field style risks remain open.
+
+## Phase 02.4.3-B.0 — surface capability entry gate
+
+| Decision | Previous risk | Ownership / remedy / evidence |
+|---|---|---|
+| Actual roof domain | Presence of plan_pattern/mask rejected rectangles; shape aliases bypassed pitch bounds | GEOMETRY: keep syntax validation early, classify the bound ComponentFootprintMask / ResolvedFootprint before scalar-pitch emission. No extension of per-face pitch; MASKED execution without pitch remains available. B0 actual domain production cases. |
+| L-shaped HIP profile | Existing sampleRoofProfile execution was blocked by a plan_type string | GEOMETRY: remove the artificial restriction; test actual coverage, six-neighbor continuity, height, BlockStates and translations across profiles/spans/eaves. |
+| Effective layers | Late feature inference differed from pitch/thickness/audit | NONBINDING_HINT compatibility: exact historical markers resolve before execution into COMPILER_INFERRED tiers only when structured fields are absent; explicit false/1 wins. No new prose regex. |
+| Cross-field defaults | Technical tier/pitch companion could defeat an authored decision | FORMAT_REPAIR: discard lower-rank non-authored companion on execution copy; contradictory authored fields still gap. Host merge preserves higher provenance; equal-rank local specialization remains. |
+| Roof type synonyms | Equivalent catalog spellings conflicted; naive kind canonicalization would erase hard-end variants | FORMAT_REPAIR: catalog identity for comparisons only; retain original selected token and hard/low-pitch distinctions. |
+| Repair context | Generic route exception lost exact parameter path and sources | HARD_CONSTRAINT / observability: diagnose bound capability before exception adapter; include component/host/original params/provenance. Existing automatic repair remains flat-coverage-only; do not claim roof parameter auto-repair or online Provider acceptance. |
+
+No existing inventory entry is deleted. Missing-field style inference and general
+roof-parameter AI replan integration remain disclosed limitations. See the
+[B.0 report](PHASE_02_4_3_B_0_DELIVERY_REPORT.md) and [B.1 design](ROOF_PROFILE_B_1_DESIGN.md).

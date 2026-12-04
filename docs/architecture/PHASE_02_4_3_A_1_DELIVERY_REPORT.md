@@ -267,6 +267,13 @@ HIP 非自然脊向、非矩形标量坡度、长方攒尖等坡度矛盾、专�
 复合屋顶和保护/事务/终态门禁不扩展能力、不降阈值。
 完成 A.1 后停止，不自动进入 Phase 02.4.3-B。
 
+### Subsequent remote CI closure — 2026-12-04
+
+A.1 已作为 `2518e2c74f54ae8f1b00b6fbcf827963a57716fc` 提交。
+通过 GitHub connector 独立核实 [Run 47257353613](https://github.com/Theopote/FormaCraft_Mod/actions/runs/47257353613)：
+architecture / java / python / quality 四项 completed / success。上文“未提交工作区”是交付当时状态；
+本条只补充 A.1 的提交后证据，不替代后续 B.0 工作区的本地或远程验收。
+
 ## Source locations
 
 - `src/main/java/com/formacraft/common/generation/component/util/RoofPitchGeometry.java:24` — `public static int halfRun`。
