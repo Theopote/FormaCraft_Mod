@@ -1104,19 +1104,8 @@ public final class RoofCompositionPlanner {
     }
 
     private static boolean ridgeAlongDepth(Component c) {
-        if (c == null || c.dimensions() == null) return true;
-        int w = Math.max(1, c.dimensions().width());
-        int d = Math.max(1, c.dimensions().depth());
-        if (c.params() != null) {
-            Object raw = c.params().get("ridge_axis");
-            if (raw == null) raw = c.params().get("ridgeAxis");
-            if (raw != null) {
-                String s = String.valueOf(raw).trim().toLowerCase(Locale.ROOT);
-                if ("z".equals(s) || "depth".equals(s)) return true;
-                if ("x".equals(s) || "width".equals(s)) return false;
-            }
-        }
-        return d >= w;
+        if(c==null||c.dimensions()==null)return true;
+        return RoofGeometryContract.ridgeAlongDepth(c.params(),c.dimensions().width(),c.dimensions().depth());
     }
 
     private static Set<Long> intersectKeys(Set<Long> a, Set<Long> b) {

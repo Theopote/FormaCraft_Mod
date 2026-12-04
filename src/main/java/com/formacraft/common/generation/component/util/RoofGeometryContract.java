@@ -51,7 +51,7 @@ public final class RoofGeometryContract {
      */
     public static Optional<Resolved> resolve(Component roof, RoofExposedSurface.Region region) {
         if (roof == null || roof.params() == null) return Optional.empty();
-        Map<String, Object> params = canonicalThicknessParams(roof.params());
+        Map<String, Object> params = parameters(roof.params());
         Optional<RoofTypeKind> typed = RoofTypeCatalog.parseExplicit(
                 ComponentParamParsers.stringOrNull(params, "roof_type", "roofType"));
         if (typed.isEmpty()) return Optional.empty();
@@ -137,6 +137,266 @@ public final class RoofGeometryContract {
             result.put("design_sources",sources);
         }
         return result;
+    }
+
+    /** Parameter execution capability, not a catalog of buildings. */
+    public enum ParameterSupport { SUPPORTED, CONDITIONAL, NOT_APPLICABLE, UNSUPPORTED }
+    public static final List<String> DESIGN_PARAMETERS = List.of("roof_height","roof_pitch_degrees","ridge_axis",
+            "overhang","roof_thickness","roof_slope_profile","double_eave","eave_tiers","roof_curve","corner_lift");
+
+    public static final class ParameterFault extends IllegalArgumentException {
+        private final String parameter;
+        private final ParameterSupport support;
+        ParameterFault(String code,String parameter,ParameterSupport support,String reason) {
+            super(code+": "+parameter+": "+reason);this.parameter=parameter;this.support=support;
+        }
+        public CapabilityGap gap() {
+            String code=getMessage().substring(0,getMessage().indexOf(':'));
+            return new CapabilityGap(code,getMessage(),parameter.equals("dimensions")?"components[].dimensions":"components[].params."+parameter,
+                    List.of("Preserve the design and repair the invalid/conflicting parameter or request a supported operation"),
+                    Map.of("parameter",parameter,"parameter_support",support.name()));
+        }
+    }
+    static ParameterFault invalid(String key,String reason) {
+        return new ParameterFault("E_ROOF_GEOMETRY_INVALID",key,ParameterSupport.UNSUPPORTED,reason);
+    }
+    static ParameterFault conflict(String key,String reason) {
+        return new ParameterFault("E_ROOF_GEOMETRY_CONFLICT",key,ParameterSupport.UNSUPPORTED,reason);
+    }
+    static ParameterFault unsupported(String key,ParameterSupport support,String reason) {
+        return new ParameterFault("E_ROOF_PARAMETER_UNSUPPORTED",key,support,reason);
+    }
+    private static int priority(Map<String,Object> p,String key) {
+        Object raw=p.get("design_sources");Object value=raw instanceof Map<?,?> m?m.get(key):null;
+        String source=String.valueOf(value).toUpperCase(Locale.ROOT);
+        return switch(source) { case "USER_EXPLICIT"->4; case "TECHNICAL_DEFAULT"->0; case "DERIVED_GEOMETRY","COMPILER_INFERRED"->1; default->3; };
+    }
+    public static boolean authored(Map<String,Object> p,String key) { return p!=null&&p.containsKey(key)&&priority(p,key)>=3; }
+    public static int integer(Object raw,String key) {
+        if(raw==null)throw invalid(key,"explicit null is not absence");
+        try { return new java.math.BigDecimal(raw.toString().trim()).intValueExact(); }
+        catch(NumberFormatException|ArithmeticException e){throw invalid(key,"must be a finite integral int value");}
+    }
+    private static double number(Object raw,String key) {
+        if(raw==null)throw invalid(key,"explicit null is not absence");
+        try { double d=Double.parseDouble(raw.toString().trim());if(Double.isFinite(d))return d; }
+        catch(NumberFormatException ignored) { }
+        throw invalid(key,"must be finite and numeric");
+    }
+    private static Object normalizeValue(String key,Object raw) {
+        if(raw==null)throw invalid(key,"explicit null is not absence");
+        if(List.of("roof_height","overhang","roof_thickness","eave_tiers").contains(key))return integer(raw,key);
+        if(key.equals("roof_pitch_degrees"))return number(raw,key);
+        String v=raw.toString().trim().toLowerCase(Locale.ROOT);
+        if(key.equals("double_eave")) {
+            if(v.equals("true"))return true;if(v.equals("false"))return false;
+            throw invalid(key,"must be true or false");
+        }
+        if(key.equals("ridge_axis"))return switch(v) {
+            case "x","east_west","east-west","ew","width"->"x";
+            case "z","north_south","north-south","ns","depth"->"z";
+            case "long","long_side"->"long";case "short","short_side"->"short";
+            default->throw invalid(key,"unknown ridge axis: "+v);
+        };
+        if(key.equals("shed_rise_direction"))return switch(v) {
+            case "east","e","东"->"east";case "west","w","西"->"west";
+            case "north","n","北"->"north";case "south","s","南"->"south";
+            default->throw invalid(key,"unknown direction: "+v);
+        };
+        if(key.equals("roof_slope_profile"))return switch(v) {
+            case "linear","none","japanese","日式","hui","徽"->"linear";
+            case "curved","chinese","中式"->"curved";case "thai","泰式"->"thai";case "gothic","哥特"->"gothic";
+            default->throw invalid(key,"unknown slope profile: "+v);
+        };
+        return key.equals("roof_type")?v:raw;
+    }
+    private static void group(Map<String,Object> p,String key,String... aliases) {
+        String selected=null;Object value=null;int rank=-1;
+        var keys=new java.util.LinkedHashSet<String>();keys.add(key);keys.addAll(List.of(aliases));
+        int highest=keys.stream().filter(p::containsKey).mapToInt(name->priority(p,name)).max().orElse(-1);
+        for(String name:keys)if(p.containsKey(name)&&priority(p,name)==highest) {
+            Object candidate=normalizeValue(key,p.get(name));int r=highest;
+            if(r>rank){selected=name;value=candidate;rank=r;}
+            else if(r==rank&&!java.util.Objects.equals(value,candidate))throw conflict(key,"conflicting aliases "+selected+" / "+name);
+        }
+        if(selected==null)return;
+        Object rawSources=p.get("design_sources");Map<String,Object> sources=new java.util.HashMap<>();
+        if(rawSources instanceof Map<?,?> m)m.forEach((k,v)->sources.put(String.valueOf(k),v));
+        Object source=sources.get(selected);if(source==null)sources.remove(key);else sources.put(key,source);
+        p.put(key,value);p.put("design_sources",sources);
+        for(String name:keys)if(!name.equals(key))p.remove(name);
+    }
+    /** FORMAT_REPAIR on a copy: one alias/number/enum contract for validators and emitters. */
+    public static Map<String,Object> parameters(Map<String,Object> raw) {
+        Map<String,Object> p=new java.util.HashMap<>();if(raw!=null)p.putAll(raw);
+        // FORMAT_REPAIR: historical boolean overhang is an enable/disable flag,
+        // not a measured distance. true keeps the missing-distance legacy path;
+        // false is an explicit zero and must survive style hints.
+        for(String key:ComponentParamParsers.keysFor("overhang","eave_overhang","eaveOverhang"))
+            if(p.get(key) instanceof Boolean enabled) {if(enabled)p.remove(key);else p.put(key,0);}
+        group(p,"roof_type","roofType");
+        group(p,"roof_height",ComponentParamParsers.keysFor("roof_height","roofHeight","roofHeightBlocks","rise"));
+        group(p,"roof_pitch_degrees",ComponentParamParsers.keysFor("roof_pitch_degrees","pitch_degrees"));
+        group(p,"overhang",ComponentParamParsers.keysFor("overhang","eave_overhang","eaveOverhang"));
+        group(p,"roof_thickness","thickness");
+        group(p,"ridge_axis","ridgeAxis","ridge_direction","ridge_dir","gable_axis");
+        group(p,"roof_slope_profile","roofSlopeProfile");
+        group(p,"double_eave","doubleEave","double_eaved","double_eave_roof");
+        group(p,"eave_tiers","eaveTiers");
+        group(p,"shed_rise_direction","shed_direction","rise_direction","shed_rise");
+        group(p,"roof_curve","roofCurve");group(p,"corner_lift","cornerLift");
+        for(String key:List.of("roof_height","roof_thickness"))if(p.containsKey(key)&&(int)p.get(key)<1)throw invalid(key,"must be >= 1");
+        if(p.containsKey("overhang")&&(int)p.get("overhang")<0)throw invalid("overhang","must be >= 0");
+        if(p.containsKey("overhang") && 2L*(int)p.get("overhang")+1>Math.sqrt(RoofSurfaceQuery.MAX_MASK_CELLS))
+            throw invalid("overhang","cannot fit even one core cell within the surface budget");
+        if(p.containsKey("roof_height") && (int)p.get("roof_height")>RoofSurfaceQuery.MAX_EXPAND_WORK)
+            throw invalid("roof_height","exceeds roof work budget");
+
+        if(p.containsKey("roof_pitch_degrees")) {double v=(double)p.get("roof_pitch_degrees");if(v<=0||v>=89)throw invalid("roof_pitch_degrees","must be in (0,89)");}
+        if(p.containsKey("eave_tiers")) {
+            int tiers=(int)p.get("eave_tiers");if(tiers!=1&&tiers!=2)throw invalid("eave_tiers","only 1 or 2 are executable");
+            if(p.containsKey("double_eave")&&(boolean)p.get("double_eave")!=(tiers==2))throw conflict("eave_tiers","conflicts with double_eave");
+        }
+        return p;
+    }
+    /** Authored roof fields replace inherited aliases as one group; retain each source. */
+    public static Map<String,Object> mergeParameters(Map<String,Object> inherited,Map<String,Object> authored) {
+        var base=parameters(inherited);var overlay=parameters(authored);
+        Map<String,Object> sources=new java.util.HashMap<>();
+        if(base.get("design_sources") instanceof Map<?,?> m)m.forEach((k,v)->sources.put(String.valueOf(k),v));
+        if(overlay.get("design_sources") instanceof Map<?,?> m)m.forEach((k,v)->sources.put(String.valueOf(k),v));
+        var keys=new java.util.ArrayList<>(DESIGN_PARAMETERS);keys.add("roof_type");keys.add("shed_rise_direction");
+        Object raw=overlay.get("design_sources");
+        for(String key:keys)if(overlay.containsKey(key)&&!(raw instanceof Map<?,?> m&&m.containsKey(key)))sources.remove(key);
+        base.putAll(overlay);base.put("design_sources",sources);return base;
+    }
+    public static boolean ridgeAlongDepth(Map<String,Object> raw,int width,int depth) {
+        var p=parameters(raw);
+        // GEOMETRY: dedicated face directions define the existing native surface
+        // when there is no authored ridge. Derived/default metadata must agree.
+        if(!authored(p,"ridge_axis")) {
+            var kind=RoofTypeCatalog.parseExplicit(ComponentParamParsers.stringOrNull(p,"roof_type")).orElse(null);
+            if(kind==RoofTypeKind.SALTBOX && p.containsKey("saltbox_long_slope")) {
+                String dir=String.valueOf(p.get("saltbox_long_slope")).trim().toLowerCase(Locale.ROOT);
+                if(!List.of("east","west","north","south").contains(dir))throw invalid("saltbox_long_slope","must be a cardinal direction");
+                return dir.equals("east")||dir.equals("west");
+            }
+            if(kind==RoofTypeKind.SAWTOOTH) {
+                String glazing=ComponentParamParsers.stringOrNull(p,"sawtooth_glazing_facing");
+                if(glazing!=null)return glazing.equalsIgnoreCase("east")||glazing.equalsIgnoreCase("west");
+                String axis=ComponentParamParsers.stringOrNull(p,"sawtooth_axis");
+                return axis!=null&&axis.equalsIgnoreCase("x");
+            }
+        }
+        return switch(String.valueOf(p.getOrDefault("ridge_axis","long"))) {
+            case "x"->false;case "z"->true;case "short"->depth<width;default->depth>=width;
+        };
+    }
+    public static boolean doubleEave(Map<String,Object> p) {
+        return Boolean.TRUE.equals(p.get("double_eave"))||Integer.valueOf(2).equals(p.get("eave_tiers"));
+    }
+    public static ParameterSupport parameterSupport(RoofTypeKind type,String key) {
+        return switch(key) {
+            case "roof_height"->type==RoofTypeKind.FLAT?ParameterSupport.CONDITIONAL:ParameterSupport.SUPPORTED;
+            case "overhang"->ParameterSupport.SUPPORTED;
+            case "roof_pitch_degrees"->switch(type) {
+                case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,SHED,XIESHAN->ParameterSupport.CONDITIONAL;
+                case PYRAMID->ParameterSupport.CONDITIONAL;
+                default->ParameterSupport.NOT_APPLICABLE;
+            };
+            case "ridge_axis"->switch(type) {
+                case GABLE,DOUBLE_GABLE,XUANSHAN,XIESHAN,JUANPENG,JUANPENG_YINGSHAN,JUANPENG_XUANSHAN,SALTBOX,BUTTERFLY,CROSS_GABLE,BELLCAST,SAWTOOTH->ParameterSupport.SUPPORTED;
+                case HIP->ParameterSupport.CONDITIONAL;default->ParameterSupport.NOT_APPLICABLE;
+            };
+            case "roof_thickness"->switch(type) {case GABLE,HIP,FLAT->ParameterSupport.CONDITIONAL;default->ParameterSupport.UNSUPPORTED;};
+            case "roof_slope_profile"->switch(type) {
+                case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID->ParameterSupport.CONDITIONAL;
+                default->ParameterSupport.CONDITIONAL;
+            };
+            case "double_eave","eave_tiers"->ParameterSupport.CONDITIONAL;
+            default->ParameterSupport.UNSUPPORTED;
+        };
+    }
+    public static void validateParameters(RoofTypeKind type,Map<String,Object> p,int width,int depth) {
+        if(width<1||depth<1)throw invalid("dimensions","must be positive");
+        if(p.containsKey("roof_type")&&p.get("roof_type")==null)throw invalid("roof_type","explicit null is not absence");
+        for(String key:List.of("roof_curve","corner_lift"))if(authored(p,key))throw unsupported(key,ParameterSupport.UNSUPPORTED,"no component executor for this parameter");
+        if(authored(p,"roof_slope_profile")&&!p.get("roof_slope_profile").equals("linear")) {
+            boolean nativeProfile=switch(type){case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID->true;default->false;};
+            if(!nativeProfile || type==RoofTypeKind.HIP&&String.valueOf(p.get("plan_type")).equalsIgnoreCase("l_shape"))
+                throw unsupported("roof_slope_profile",ParameterSupport.NOT_APPLICABLE,"specialty surface keeps its intrinsic profile; only identity additional profile is executable");
+        }
+        if(authored(p,"ridge_axis")) {
+            var status=parameterSupport(type,"ridge_axis");
+            if(status==ParameterSupport.NOT_APPLICABLE)throw unsupported("ridge_axis",status,"type "+type+" has no directional ridge; component="+p.get("component_id"));
+            if(type==RoofTypeKind.SALTBOX && p.containsKey("saltbox_long_slope")) {
+                String dir=String.valueOf(p.get("saltbox_long_slope")).trim().toLowerCase(Locale.ROOT);
+                if(!List.of("east","west","north","south").contains(dir))
+                    throw invalid("saltbox_long_slope","must be a cardinal direction");
+                if(ridgeAlongDepth(p,width,depth)!=(dir.equals("east")||dir.equals("west")))
+                    throw conflict("ridge_axis","conflicts with saltbox_long_slope");
+            }
+            if(type==RoofTypeKind.SAWTOOTH) {
+                boolean acrossX=ridgeAlongDepth(p,width,depth);
+                String axis=ComponentParamParsers.stringOrNull(p,"sawtooth_axis");
+                String glazing=ComponentParamParsers.stringOrNull(p,"sawtooth_glazing_facing");
+                if(axis!=null && acrossX!=axis.equalsIgnoreCase("x")
+                        || glazing!=null && acrossX!=(glazing.equalsIgnoreCase("east")||glazing.equalsIgnoreCase("west")))
+                    throw conflict("ridge_axis","conflicts with sawtooth face direction");
+            }
+            if(type==RoofTypeKind.HIP&&ridgeAlongDepth(p,width,depth)!=(depth>=width)&&width!=depth)
+                throw unsupported("ridge_axis",status,"anisotropic HIP ridge rotation is not implemented");
+        }
+        if(doubleEave(p)&&type!=RoofTypeKind.GABLE&&type!=RoofTypeKind.DOUBLE_GABLE&&type!=RoofTypeKind.XUANSHAN&&type!=RoofTypeKind.XIESHAN&&type!=RoofTypeKind.HIP)
+            throw invalid("double_eave","unsupported for authored roof type "+type);
+        if(authored(p,"roof_pitch_degrees")) {
+            if(parameterSupport(type,"roof_pitch_degrees")==ParameterSupport.NOT_APPLICABLE||doubleEave(p))
+                throw unsupported("roof_pitch_degrees",ParameterSupport.UNSUPPORTED,"no single pitch contract for specialty or derived multilayer surface");
+            if(p.containsKey("roof_region_mask")||p.containsKey("plan_pattern")||List.of("courtyard","l_shape","cross","u_shape").contains(String.valueOf(p.get("plan_type"))))
+                throw unsupported("roof_pitch_degrees",ParameterSupport.CONDITIONAL,"nonrectangular roof needs bound per-face runs");
+        }
+    }
+    public static void validateDimensions(RoofTypeKind type,Map<String,Object> p,int width,int depth,int height) {
+        int hang=(int)p.getOrDefault("overhang",0);
+        int w=RoofPitchGeometry.expandedSpan(width,hang),d=RoofPitchGeometry.expandedSpan(depth,hang);
+        boolean directional=type==RoofTypeKind.GABLE||type==RoofTypeKind.DOUBLE_GABLE||type==RoofTypeKind.XUANSHAN;
+        boolean pitched=directional||type==RoofTypeKind.HIP||type==RoofTypeKind.XIESHAN||type==RoofTypeKind.PYRAMID;
+        if(pitched && (height<2||w<2||d<2|| (directional?(ridgeAlongDepth(p,width,depth)?w:d)<3:Math.min(w,d)<3)))
+            throw invalid("dimensions","requested pitched form has no positive sampled eave-to-ridge run");
+        if((type==RoofTypeKind.CONE||type.isDome())&&(w<2||d<2||height<2))
+            throw invalid("dimensions","cone/dome cannot execute its cap; no FLAT replacement");
+        if(type.isProfiledGable()&&type!=RoofTypeKind.CROSS_GABLE) {
+            var directionParams=new java.util.HashMap<>(p);
+            directionParams.putIfAbsent("roof_type",type.name().toLowerCase(Locale.ROOT));
+            if((ridgeAlongDepth(directionParams,width,depth)?w:d)<3)
+                throw invalid("dimensions","intrinsic profile has no positive sampled crest run");
+        }
+        if(type==RoofTypeKind.SHED&&(RoofPitchGeometry.shedAcrossWidth(w,d,p)?w:d)<2)
+            throw invalid("dimensions","shed has no positive directional surface run");
+        if((long)w*d>250_000L||(long)w*d*Math.max(1,height)>2_000_000L)
+            throw invalid("dimensions","roof exceeds existing surface/work budgets");
+    }
+    /** TECHNICAL_DEFAULT, only when missing. Shared with the existing binding adapter;
+     * do not promote a legacy envelope before this provenance/ordering boundary. */
+    public static void supplyMissingHeight(Map<String,Object> p,int height) {
+        if(!p.containsKey("roof_height")&&!p.containsKey("roof_pitch_degrees")&&height>0)
+            com.formacraft.common.generation.design.DesignProvenance.putWithSource(null,p,"roof_height",height,
+                    com.formacraft.common.generation.design.DesignParamSource.TECHNICAL_DEFAULT);
+    }
+    public static Optional<CapabilityGap> parameterGap(Component roof) {
+        if(roof==null||roof.dimensions()==null)return Optional.empty();
+        try {
+            var p=parameters(roof.params());var type=RoofTypeCatalog.extractExplicitType(roof,p).flatMap(RoofTypeCatalog::parseExplicit).orElse(RoofTypeKind.GABLE);
+            validateParameters(type,p,roof.dimensions().width(),roof.dimensions().depth());
+            int height=RoofPitchGeometry.resolveRise(type,roof.dimensions().width(),roof.dimensions().depth(),roof.dimensions().height(),p);
+            var execution=new java.util.HashMap<>(p);
+            supplyMissingHeight(execution,height);
+            height = com.formacraft.common.generation.component.impl.RoofGenerator.normalizeStairRoofRise(
+                    height,roof.dimensions().width(),roof.dimensions().depth(),type,execution,
+                    ridgeAlongDepth(p,roof.dimensions().width(),roof.dimensions().depth()));
+            validateDimensions(type,p,roof.dimensions().width(),roof.dimensions().depth(),height);
+            return Optional.empty();
+        }catch(ParameterFault e){return Optional.of(e.gap());}
     }
 
     /**
@@ -465,28 +725,6 @@ public final class RoofGeometryContract {
     }
 
     private static boolean resolveRidgeAlongDepth(Map<String, Object> params, int width, int depth) {
-        // Align with RoofGenerator.resolveGableAlongDepth keys (ridge_axis / ridgeAxis).
-        String axis = ComponentParamParsers.stringOrNull(params, "ridge_axis", "ridgeAxis");
-        if (axis != null) {
-            String a = axis.trim().toLowerCase(Locale.ROOT);
-            return switch (a) {
-                case "x", "east_west", "east-west", "ew" -> false;
-                case "z", "north_south", "north-south", "ns" -> true;
-                // ridgeAlongDepth=true means ridge parallel to Z; long axis along Z when depth>=width.
-                case "long", "long_side" -> depth >= width;
-                default -> depth >= width;
-            };
-        }
-        String dir = ComponentParamParsers.stringOrNull(params, "ridge_direction", "ridge_dir", "gable_axis");
-        if (dir != null) {
-            String s = dir.toLowerCase(Locale.ROOT);
-            if (s.contains("x") || s.contains("east") || s.contains("west") || s.contains("width")) {
-                return false;
-            }
-            if (s.contains("z") || s.contains("north") || s.contains("south") || s.contains("depth")) {
-                return true;
-            }
-        }
-        return depth >= width;
+        return ridgeAlongDepth(params,width,depth);
     }
 }

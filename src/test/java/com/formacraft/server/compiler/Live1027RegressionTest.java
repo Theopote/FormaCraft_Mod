@@ -46,13 +46,8 @@ class Live1027RegressionTest {
         }
         assertFalse(blocks.stream().anyMatch(b->b.dy()<4 && b.targetBlock().contains("cobblestone")));
     }
-    @Test void pavilionWallTypeNoneProducesAirAndPosts() throws Exception {
-        var plan=load("000302");var live=snapshot(compile(plan),BlockPos.ORIGIN);
-        for(var c:plan.components()) if("MASS_MAIN".equals(c.componentType())) {
-            var a=plan.layout().slots().stream().filter(t->t.slotId().equals(c.slotId())).findFirst().orElseThrow().anchor();
-            for(int[] d:new int[][]{{0,2},{0,-2},{2,0},{-2,0}}) for(int y=2;y<=3;y++)
-                assertTrue(live.get(new BlockPos(a.x()+d[0],y,a.z()+d[1])).isAir());
-        }
+    @Test void capturedPavilionCorridorsCannotSilentlyFlattenTheirTwoCellGables() throws Exception {
+        RoofParameterContractA1Test.assertCapturedRoofDimensionsRejected(load("000302"));
     }
     @Test void centralSkywellDoesNotOverwriteAnyWing() throws Exception {
         compile(load("000853"));

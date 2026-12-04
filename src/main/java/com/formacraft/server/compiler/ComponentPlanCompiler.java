@@ -125,6 +125,7 @@ public final class ComponentPlanCompiler {
         }
 
         AssemblyCompileDiagnostics.clear();
+        try {
 
         var invalidRoof = com.formacraft.common.palette.dynamic.ExplicitMaterialPolicy
                 .invalidAuthoredRoofId(plan.styleAttributes(), plan.components());
@@ -140,6 +141,13 @@ public final class ComponentPlanCompiler {
         plan = SlotPrimaryAnchorRepair.apply(plan);
         // Preserve authoritative user intent even if LLM dropped typology markers.
         plan = RequestIntentInjector.ensure(plan, (String) null);
+        // FORMAT_REPAIR validation after authoritative omissions, before helpers
+        // can coerce null/NaN/fractions or overflow an expanded roof envelope.
+        if(plan.components()!=null)for(var c:plan.components())
+            if(c!=null && ComponentPlanTypes.isRoofType(c.componentType())
+                    && !com.formacraft.common.style.ExplicitDesignPolicy.roofDisabled(c))
+                com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(c.params());
+
         plan = com.formacraft.common.llm.DistinguishingFeaturesBridge.enrich(plan);
         plan = NonClassicalEnrichmentGuard.sanitize(plan);
         plan = FootprintCombinationRepair.apply(plan);
@@ -790,6 +798,10 @@ public final class ComponentPlanCompiler {
                             openings,voidSnapshot,evidenceSurfaces));
         }
         return result;
+        } catch(com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault ex) {
+            AssemblyCompileDiagnostics.set(ex.gap());
+            return List.of();
+        }
     }
 
     /** Last-write-wins occupied cells only (PLACE superseded by REMOVE at the same coordinate). */

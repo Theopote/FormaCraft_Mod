@@ -39,22 +39,9 @@ final class RoofDesignValidator {
                         "components[]",
                         List.of("Use a supported roof_type token or omit roof_type for style defaults.")));
             }
-            Dimensions dimensions = component.dimensions();
-            if (dimensions != null) {
-                Optional<String> geometryIssue = RoofPitchGeometry.validateRoofGeometryParams(
-                        dimensions.width(), dimensions.depth(), params);
-                if (geometryIssue.isPresent()) {
-                    String message = geometryIssue.get();
-                    boolean conflict = message.contains("conflicts with");
-                    return Optional.of(new CapabilityGap(
-                            conflict ? "E_ROOF_GEOMETRY_CONFLICT" : "E_ROOF_GEOMETRY_INVALID",
-                            message,
-                            "components[]",
-                            List.of(conflict
-                                    ? "Align roof_height with roof_pitch_degrees or specify only one."
-                                    : "Provide a positive roof_height and/or roof_pitch_degrees in (0, 89).")));
-                }
-            }
+            var parameterIssue=com.formacraft.common.generation.component.util.RoofGeometryContract.parameterGap(component);
+            if(parameterIssue.isPresent())return parameterIssue;
+
         }
         return Optional.empty();
     }

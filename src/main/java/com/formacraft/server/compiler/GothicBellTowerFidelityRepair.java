@@ -50,11 +50,12 @@ final class GothicBellTowerFidelityRepair {
             if ("STRUCTURE".equals(type) && looksButtressAccessory(c)) {
                 next = remapButtressToMass(c, primaryMass);
             } else if (type.startsWith("MASS") || "MAIN_MASS".equals(type)) {
-                next = repairMass(c, accent, corpus);
+                next = repairMass(c, accent, c==primaryMass?corpus:"",plan);
             } else if ("FACADE_WINDOWS".equals(type)) {
                 next = repairWindows(c, glazing);
             } else if ("ROOF".equals(type) || type.startsWith("ROOF")) {
-                next = repairRoof(c, corpus);
+                // NONBINDING_HINT: a tower's prose cannot redesign a foreign host roof.
+                if (belongsToPrimaryHost(c,primaryMass)) next = repairRoof(c, corpus,plan);
             } else if ("ENTRANCE".equals(type)) {
                 // Host-scoped: never snap a side-chapel / annex door onto the primary shaft.
                 if (belongsToPrimaryHost(c, primaryMass)) {
@@ -107,7 +108,7 @@ final class GothicBellTowerFidelityRepair {
                 c.dimensions(), c.features(), params);
     }
 
-    private static Component repairMass(Component c, String accent, String corpus) {
+    private static Component repairMass(Component c, String accent, String corpus,LlmPlan plan) {
         Map<String, Object> params = c.params() == null ? new HashMap<>() : new HashMap<>(c.params());
         boolean changed = false;
         Object pattern = params.get("wall_pattern");
@@ -123,7 +124,8 @@ final class GothicBellTowerFidelityRepair {
         // Lower shaft should not declare a pitched roof when a separate spire ROOF exists.
         Object rt = params.get("roof_type");
         if (rt == null) rt = params.get("roofType");
-        if (rt != null && "flat".equalsIgnoreCase(String.valueOf(rt))
+        if (com.formacraft.common.generation.design.DesignProvenance.canMutateParam(plan,params,"roof_type")
+                && rt != null && "flat".equalsIgnoreCase(String.valueOf(rt))
                 && (corpus.contains("尖") || corpus.contains("spire") || corpus.contains("尖顶"))) {
             params.remove("roof_type");
             params.remove("roofType");
@@ -192,7 +194,8 @@ final class GothicBellTowerFidelityRepair {
                 c.dimensions(), features, params);
     }
 
-    private static Component repairRoof(Component c, String corpus) {
+    private static Component repairRoof(Component c, String corpus,LlmPlan plan) {
+        if(!com.formacraft.common.generation.design.DesignProvenance.canMutateParam(plan,c.params(),"roof_type"))return c;
         Map<String, Object> params = c.params() == null ? new HashMap<>() : new HashMap<>(c.params());
         boolean changed = false;
         String id = String.valueOf(params.getOrDefault("component_id", "")).toLowerCase(Locale.ROOT);
@@ -215,7 +218,7 @@ final class GothicBellTowerFidelityRepair {
             else if (rise != null) {
                 try { riseVal = Integer.parseInt(String.valueOf(rise).trim()); } catch (NumberFormatException ignored) {}
             }
-            if (riseVal < 6) {
+            if (riseVal < 6 && !com.formacraft.common.generation.component.util.RoofPitchGeometry.hasExplicitRiseIntent(params)) {
                 params.put("roof_rise", Math.max(6, c.dimensions() == null ? 8 : Math.max(6, c.dimensions().height())));
                 changed = true;
             }

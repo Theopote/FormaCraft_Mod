@@ -598,7 +598,7 @@ final class RoofFoundationEmitSupport {
     ) {
         Map<String, Object> params = new HashMap<>();
         if (roof.params() != null) params.putAll(roof.params());
-        params = RoofGeometryContract.canonicalThicknessParams(params);
+        params = RoofGeometryContract.parameters(params);
         boolean explicitRegion = ComponentPlanTypes.getParamString(
                 roof.params(), "roof_region_id", "region_id", "roofRegionId") != null;
         RoofGeometryContract.OutlineClass outline = RoofGeometryContract.classifyOutline(region.cells());
@@ -613,10 +613,12 @@ final class RoofFoundationEmitSupport {
         if (!params.containsKey("overhang") && !params.containsKey("eave_overhang")) {
             params.put("overhang", resolved.eaveOverhang());
         }
-        params.put("ridge_axis", resolved.ridgeAlongDepth() ? "z" : "x");
-        if (!params.containsKey("roof_height") && !params.containsKey("rise") && resolved.rise() > 0) {
-            params.put("roof_height", resolved.rise());
+        if(!params.containsKey("ridge_axis") && RoofGeometryContract.parameterSupport(resolved.type(),"ridge_axis")
+                != RoofGeometryContract.ParameterSupport.NOT_APPLICABLE) {
+            com.formacraft.common.generation.design.DesignProvenance.putWithSource(null,params,"ridge_axis",
+                    resolved.ridgeAlongDepth()?"z":"x",com.formacraft.common.generation.design.DesignParamSource.TECHNICAL_DEFAULT);
         }
+        RoofGeometryContract.supplyMissingHeight(params,resolved.rise());
 
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;

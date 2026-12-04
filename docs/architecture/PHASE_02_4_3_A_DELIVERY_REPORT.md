@@ -224,3 +224,13 @@ quick 模式跳过的 unittest 子进程由上方完整 Python 回归覆盖；�
 本轮完成基础审查、必要修复及基线后停止。下一阶段建议 Phase 02.4.3-B：
 在现有生产路径内定义可审计的坡面剖面与翼角参数，保留用户／LLM 设计权威，再逐步扩展飞檐；
 不同时扩展复杂体量、室内及立面系统。
+
+
+## Baseline remote CI closure (verified 2026-12-04)
+
+GitHub Actions [run 47134939153](https://github.com/Theopote/FormaCraft_Mod/actions/runs/47134939153)
+was independently fetched through the GitHub connector for push commit
+`b97bde0b5290a34539415024fa5b4363a2d81940`: architecture, java, python and quality
+are all completed / success (4/4). This closes the baseline remote-CI uncertainty
+above. It does not certify the later uncommitted A.1 workspace; see its separate
+[delivery report](PHASE_02_4_3_A_1_DELIVERY_REPORT.md).

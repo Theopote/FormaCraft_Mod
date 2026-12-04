@@ -46,8 +46,8 @@ class RoofGeneratorStairSlopeTest {
         params.put("prefer_stairs", true);
         params.put("ridge_axis", "x");
         params.put("overhang", 0);
-        // Leave height shallow in dimensions; generator must bump.
-        params.put("roof_height", 3);
+        // Only a missing height may use the technical stair-surface default.
+        // Authored shallow heights are covered by RoofParameterContractA1Test.
         Component c = new Component("ROOF", "hall", new Vec3i(0, 8, 0),
                 new Dimensions(12, 10, 3), List.of(), params);
         Slot slot = new Slot("hall", new Vec3i(0, 0, 0), GlobalConstraints.Facing.SOUTH, null, null, null);

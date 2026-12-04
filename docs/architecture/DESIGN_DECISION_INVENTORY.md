@@ -872,3 +872,21 @@ Roof omission uses the same first nonblank parameter and alias resolution as the
 | Phase 02.4.2.4-D.2 omit eave belt | Full innerHoles omit stripped legal inner eaves (CD03) | **Fixed:** `RoofHostBinding.skyCoreOnly` omits core only; tiny yards keep full omit. HARD_CONSTRAINT. CD03 |
 | Phase 02.4.2.4-D.2 opening authority | All bands projected to one attachY; null regionId NPE | **Fixed:** null-safe regionId; authorize clipped sky on matching region/elev bands. HARD_CONSTRAINT |
 | Phase 02.4.2.4-D.2 setback≠sky | Lower terrace holes occupied by higher cover marked OPEN_TO_SKY → constrain floated ziggurat roofs | **Fixed:** `scrubSetbackHoles` drops yard cells coverable on higher bands before geometric OPEN. GEOMETRY. oct19 / CD16 |
+
+
+## Phase 02.4.3-A.1 — roof parameter contract and fidelity
+
+| Decision | Previous risk | Ownership / remedy / evidence |
+|---|---|---|
+| Roof aliases and provenance | Independent parsers disagreed; null/fractions/defaults could be coerced | FORMAT_REPAIR: `RoofGeometryContract.parameters` on copy; USER_EXPLICIT > AI_PLANNED/unlabelled > compiler > technical. Equal-rank conflict fails. A1 production alias/invalid/source tests. |
+| Pitch run and occupied height | Short side ignored selected axis; N versus N−1 ambiguous | GEOMETRY: shared sampled half/full/end runs, overhang included; secant delta N−1; unsupported per-face cases diagnose. A1 20×10/10×20, SHED four directions, HIP/XIESHAN tests. |
+| Double-eave axis / layers | Layer dimensions reselected ridge; false bypassed tiers validation | GEOMETRY / FORMAT_REPAIR: parse bool+tiers together; carry gable direction into both tiers and hard-end clipping. A1 upper-tier occupancy and conflict tests. |
+| Roof parameter capability | Specialty surface silently ignored generic curves | HARD_CONSTRAINT: all 26 kinds × 10 parameters expose support status; nonlinear specialty warps, curve/lift and unsupported pitch return gaps. No additional roof kind, cultural keyword or preset. |
+| Pyramid apex semantics | Highest rounded band mistaken for design vertex | GEOMETRY: derived continuous center + lattice candidates in existing surface query; plateau voxels unchanged, no spike. A1 aspect/height/curvature/parity/translation tests. |
+| Infeasible pitched dimensions | GABLE/HIP/hex PYRAMID and tiny CONE/DOME silently emitted FLAT | HARD_CONSTRAINT: invalid dimensions fail before successful generation, including selected-axis profile and zero-run SHED bounds; no aesthetic substitute. Missing-height validation shares binding order to retain frozen legacy geometry. A1 + traditional tests. |
+| Legacy style / tower cues | Global spire prose rewrote other hosts; locked roof fields and explicit tier controls could be replaced | NONBINDING_HINT boundary: preserve locked roof type and authored tier controls; host-scope tower roof repair; negation-aware feature matching. A1 / historical clocktower production replay. Missing-field cultural inference remains WARN; not fully retired. |
+| Evidence batch | New examples could hide missing frozen examples | HARD_CONSTRAINT: A.1 export requires exact 31 cases (27 retained + 4 contract cases), source/input hashes checked; original snapshots remain untouched. Export guard tests and fingerprint comparison in delivery report. |
+
+See [A.1 delivery report](PHASE_02_4_3_A_1_DELIVERY_REPORT.md) for final results,
+before/after examples, residual style branches and the acceptance audit. No prior
+inventory entry is deleted; the missing-field style risks remain open.

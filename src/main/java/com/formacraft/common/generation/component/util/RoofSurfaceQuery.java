@@ -36,6 +36,31 @@ public final class RoofSurfaceQuery {
      * @param surfaceMinYByXz     roof-surface column min Y (surface band only)
      * @param occupiedYsByXz      sparse discrete occupied Y set per column (all PLACE after fold)
      */
+    /** Continuous design vertex, independent of the highest voxel plateau.
+     * centralCells are nearest lattice binding candidates, not permission to PLACE. */
+    public record ApexGeometry(double planX,double planZ,int designedPeakY,Set<Long> centralCells,String basis) {
+        public ApexGeometry { centralCells=Set.copyOf(centralCells); }
+    }
+    public static ApexGeometry apexGeometry(Component roof,BlockPos frameOffset) {
+        if(roof==null||roof.dimensions()==null||roof.relativePosition()==null)return null;
+        var p=RoofGeometryContract.parameters(roof.params());
+        if(RoofTypeCatalog.extractExplicitType(roof,p).flatMap(RoofTypeCatalog::parseExplicit).orElse(null)!=RoofTypeKind.PYRAMID)return null;
+        var origin=ComponentFootprintUtil.resolveLegacyCornerOrigin(roof);var offset=frameOffset==null?BlockPos.ORIGIN:frameOffset;
+        double x=(double)origin.x()+offset.getX()+(roof.dimensions().width()-1)/2.0;
+        double z=(double)origin.z()+offset.getZ()+(roof.dimensions().depth()-1)/2.0;
+        int height=RoofPitchGeometry.resolveRise(roof.dimensions().width(),roof.dimensions().depth(),roof.dimensions().height(),p);
+        height=com.formacraft.common.generation.component.impl.RoofGenerator.normalizeStairRoofRise(
+                height,roof.dimensions().width(),roof.dimensions().depth(),RoofTypeKind.PYRAMID,p,
+                RoofGeometryContract.ridgeAlongDepth(p,roof.dimensions().width(),roof.dimensions().depth()));
+        long y=(long)origin.y()+offset.getY()+height-1;
+        if(x<-(1<<20)||z<-(1<<20)||x>=(1<<20)||z>=(1<<20)||y<-(1<<20)||y>=(1<<20))
+            throw RoofGeometryContract.invalid("dimensions","apex transform outside pack range");
+        Set<Long> cells=new LinkedHashSet<>();
+        for(int cx:new int[]{(int)Math.floor(x),(int)Math.ceil(x)})for(int cz:new int[]{(int)Math.floor(z),(int)Math.ceil(z)})
+            cells.add(MassBooleanComposition.pack3(cx,(int)y,cz));
+        return new ApexGeometry(x,z,(int)y,cells,"CONTINUOUS_FRAME_CENTER_BEFORE_VOXELIZATION");
+    }
+
     public record Surface(
             String roofId,
             String hostId,
@@ -55,8 +80,36 @@ public final class RoofSurfaceQuery {
             int maxX,
             int minZ,
             int maxZ,
-            boolean authoritative
+            boolean authoritative,
+            ApexGeometry apex
     ) {
+        public Surface(
+            String roofId,
+            String hostId,
+            String regionId,
+            Set<Long> footprintMask,
+            Set<Long> eaveFootprint,
+            Set<Long> intendedFootprint,
+            Set<Long> openingProjection,
+            Map<Long, Integer> surfaceHeightByXz,
+            Map<Long, Integer> surfaceMinYByXz,
+            Map<Long, Set<Integer>> occupiedYsByXz,
+            int attachmentY,
+            boolean ridgeAlongDepth,
+            int thickness,
+            int designRise,
+            int minX,
+            int maxX,
+            int minZ,
+            int maxZ,
+            boolean authoritative
+        ) {
+            this(roofId, hostId, regionId, footprintMask, eaveFootprint, intendedFootprint, openingProjection, surfaceHeightByXz, surfaceMinYByXz, occupiedYsByXz, attachmentY, ridgeAlongDepth, thickness, designRise, minX, maxX, minZ, maxZ, authoritative, null);
+        }
+        public Surface withApex(ApexGeometry geometry) {
+            return new Surface(roofId, hostId, regionId, footprintMask, eaveFootprint, intendedFootprint, openingProjection, surfaceHeightByXz, surfaceMinYByXz, occupiedYsByXz, attachmentY, ridgeAlongDepth, thickness, designRise, minX, maxX, minZ, maxZ, authoritative,geometry);
+        }
+
         public Surface {
             roofId = roofId == null ? "" : roofId.trim();
             hostId = hostId == null ? "" : hostId.trim();
@@ -244,7 +297,7 @@ public final class RoofSurfaceQuery {
         int rise = roof == null || roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().height());
         if (roof != null && roof.params() != null) {
             try {
-                rise = Math.max(rise, RoofPitchGeometry.resolveRise(w, depth, rise, roof.params()));
+                rise = RoofPitchGeometry.resolveRise(w, depth, rise, roof.params());
             } catch (RuntimeException ignored) {
             }
         }
@@ -471,17 +524,7 @@ public final class RoofSurfaceQuery {
     }
 
     private static boolean ridgeAlongDepth(Map<String, Object> params, int width, int depth) {
-        if (params == null) return depth >= width;
-        Object raw = params.get("ridge_axis");
-        if (raw == null) raw = params.get("ridgeAxis");
-        if (raw != null) {
-            String s = String.valueOf(raw).trim().toLowerCase(Locale.ROOT);
-            if ("z".equals(s) || "depth".equals(s) || "long".equals(s) && depth >= width) return true;
-            if ("x".equals(s) || "width".equals(s)) return false;
-            if ("long".equals(s)) return depth >= width;
-            if ("short".equals(s)) return depth < width;
-        }
-        return depth >= width;
+        return RoofGeometryContract.ridgeAlongDepth(params,width,depth);
     }
 
     private static String param(Component c, String... keys) {

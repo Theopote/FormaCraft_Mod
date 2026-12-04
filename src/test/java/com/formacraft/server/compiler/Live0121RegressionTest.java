@@ -118,14 +118,8 @@ class Live0121RegressionTest {
         // No ground glass or corner cutting is permitted.
         for(var b:patch) {assertTrue(b.dy()>=1);assertTrue(cells.get(new BlockPos(b.dx(),b.dy(),b.dz())).isOpaque());}
     }
-    @Test void stiltRepairRestoresExplicitSevenBySevenAndWoodSupports() throws Exception {
-        var live=snapshot(compile(load("011057")),BlockPos.ORIGIN);
-        for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++)for(int y=0;y<3;y++) {
-            var state=live.get(new BlockPos(x,y,z));
-            if((x==-3||x==0||x==3)&&(z==-3||z==0||z==3))assertTrue(state!=null&&state.isOf(net.minecraft.block.Blocks.OAK_LOG));
-            else assertTrue(state==null||state.isAir(),"Underfloor void "+x+","+y+","+z);
-        }
-        assertTrue(live.get(new BlockPos(3,3,3)).isOpaque());
+    @Test void capturedStiltPlanWithTwoCellGableRequiresRoofReplan() throws Exception {
+        RoofParameterContractA1Test.assertCapturedRoofDimensionsRejected(load("011057"));
     }
     @Test void huizhouWingsCompileWithoutOverlappingCorners() throws Exception {
         var cells=snapshot(compile(load("011447")),BlockPos.ORIGIN);

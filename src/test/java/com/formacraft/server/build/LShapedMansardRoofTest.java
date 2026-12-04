@@ -27,7 +27,7 @@ class LShapedMansardRoofTest {
     @Test void innerAndOuterEavesStayLevelAndAllValleysJoinAtEveryCorner() {
         // Unsupported layer intent must diagnose, never masquerade as the plain roof below.
         var unsupported=assertThrows(IllegalArgumentException.class,()->roof(Map.of("double_eave",true)));
-        assertTrue(unsupported.getMessage().contains("double_eave unsupported"));
+        assertEquals("components[].params.double_eave", assertInstanceOf(com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault.class,unsupported).gap().path());
         for(String corner:List.of("NW","NE","SW","SE")) for(int overhang:List.of(0,1,2)) {
             int w=17+2*overhang,d=21+2*overhang;
             var patches=roof(Map.of("l_corner",corner,"overhang",overhang));

@@ -20,6 +20,10 @@ class LoggedHuizhouCompilerTest {
             plan=mapper.readValue(in,LlmPlan.class);
         }
         AssemblyCompileDiagnostics.clear();
+        boolean invalidRoof=plan.components().stream().filter(c->"ROOF".equals(c.componentType()))
+                .map(com.formacraft.common.generation.component.util.RoofGeometryContract::parameterGap).flatMap(java.util.Optional::stream)
+                .anyMatch(g->g.code().equals("E_ROOF_GEOMETRY_INVALID")&&g.path().equals("components[].dimensions"));
+        if(invalidRoof) {RoofParameterContractA1Test.assertCapturedRoofDimensionsRejected(plan);return;}
         var blocks=ComponentPlanCompiler.compile(plan,BlockPos.ORIGIN,null,null,false);
         assertNull(AssemblyCompileDiagnostics.get());
         assertFalse(blocks.isEmpty());

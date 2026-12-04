@@ -8,6 +8,7 @@ import com.formacraft.common.generation.component.util.ResolvedFootprint;
 import com.formacraft.common.generation.component.util.StyleRoofGeometry;
 import com.formacraft.common.generation.component.util.RoofTypeCatalog;
 import com.formacraft.common.generation.component.util.RoofTypeKind;
+import com.formacraft.common.generation.component.util.RoofPitchGeometry;
 import com.formacraft.common.generation.component.util.ComponentRoofSpecialtyDecorator;
 import com.formacraft.common.compiler.semantic.SemanticComponent;
 import com.formacraft.common.generation.component.ComponentGenerator;
@@ -48,7 +49,9 @@ public class RoofGenerator implements ComponentGenerator {
         Dimensions d = c.dimensions();
         Vec3i rp = com.formacraft.common.generation.component.util.ComponentFootprintUtil.resolveLegacyCornerOrigin(c);
         Map<String, Object> params = com.formacraft.common.generation.component.util.RoofGeometryContract
-                .canonicalThicknessParams(c.params());
+                .parameters(c.params());
+        semantic = semantic.withMergedParams(params);
+        c = semantic.source();
 
         int coreWidth = Math.max(1, d.width());
         int coreDepth = Math.max(1, d.depth());
@@ -67,6 +70,7 @@ public class RoofGenerator implements ComponentGenerator {
         for(String key:List.of("roof_curve","roofCurve","corner_lift","cornerLift"))
             if(params.containsKey(key)) throw new IllegalArgumentException(
                     "E_ROOF_GEOMETRY_INVALID: component roof does not implement "+key+"; use supported roof_slope_profile or replan");
+        com.formacraft.common.generation.component.util.RoofGeometryContract.validateParameters(roofType,params,coreWidth,coreDepth);
         int domeDrumHeight = roofType.isDome()
                 ? domeDetailInteger(params, "dome_drum_height", Integer.MAX_VALUE) : 0;
         Direction saltboxLongSlope = roofType == RoofTypeKind.SALTBOX
@@ -75,7 +79,7 @@ public class RoofGenerator implements ComponentGenerator {
         // Prefer explicit roof_height / roof_pitch_degrees over span/3 technical default (cap 8).
         try {
             height = com.formacraft.common.generation.component.util.RoofPitchGeometry.resolveRise(
-                    width, depth, d.height(), params);
+                    roofType, width, depth, d.height(), params);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: " + e.getMessage(), e);
         }
@@ -91,16 +95,16 @@ public class RoofGenerator implements ComponentGenerator {
         if (overhang < 0) throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: overhang must not be negative");
         boolean authoredOverhang = java.util.Arrays.stream(ComponentParamParsers.keysFor("overhang"))
                 .anyMatch(params::containsKey);
-        if (!authoredOverhang && (roofType == RoofTypeKind.XUANSHAN || roofType == RoofTypeKind.JUANPENG_XUANSHAN) && overhang <= 0) {
+        if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && (roofType == RoofTypeKind.XUANSHAN || roofType == RoofTypeKind.JUANPENG_XUANSHAN) && overhang <= 0) {
             overhang = 2;
-        } else if (!authoredOverhang && roofType == RoofTypeKind.XIESHAN && overhang <= 0) {
+        } else if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && roofType == RoofTypeKind.XIESHAN && overhang <= 0) {
             overhang = 1;
-        } else if (!authoredOverhang && roofType == RoofTypeKind.HIP && overhang <= 0
+        } else if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && roofType == RoofTypeKind.HIP && overhang <= 0
                 && (isAsianStyleProfile(styleProfile) || hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐", "重檐"))) {
             // East-asian hip roofs read incomplete without a one-block eave strip.
             overhang = 1;
         }
-        if (!authoredOverhang && hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐")) {
+        if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐")) {
             int minOverhang = (roofType == RoofTypeKind.XIESHAN || roofType == RoofTypeKind.XUANSHAN) ? 3 : 2;
             overhang = Math.max(overhang, minOverhang);
         }
@@ -110,9 +114,15 @@ public class RoofGenerator implements ComponentGenerator {
         if (overhang > 0) {
             baseX = rp.x() - overhang;
             baseZ = rp.z() - overhang;
-            width = Math.max(1, coreWidth + overhang * 2);
-            depth = Math.max(1, coreDepth + overhang * 2);
+            width = com.formacraft.common.generation.component.util.RoofPitchGeometry.expandedSpan(coreWidth,overhang);
+            depth = com.formacraft.common.generation.component.util.RoofPitchGeometry.expandedSpan(coreDepth,overhang);
         }
+
+        if ((long)width*depth > 250_000L || (long)width*depth*height > 2_000_000L)
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof exceeds surface/work budget");
+
+        var dimensionParams=new java.util.HashMap<>(params);dimensionParams.put("overhang",appliedOverhang);
+        com.formacraft.common.generation.component.util.RoofGeometryContract.validateDimensions(roofType,dimensionParams,coreWidth,coreDepth,height);
 
         int mansardSpan = isLShapedHipFootprint(footprint) ? 2 * lHipMaxRun(width, depth, footprint) + 1 : 0;
         if (roofType == RoofTypeKind.MANSARD && mansardSpan > 0 && mansardSpan < 5)
@@ -128,7 +138,7 @@ public class RoofGenerator implements ComponentGenerator {
         if (doubleEave && (roofType == RoofTypeKind.XIESHAN || roofType == RoofTypeKind.XUANSHAN || roofType == RoofTypeKind.GABLE
                 || roofType == RoofTypeKind.DOUBLE_GABLE || roofType == RoofTypeKind.HIP)) {
             generateDoubleEaveRoof(out, semantic, roofType, baseX, rp.y(), baseZ, width, depth, height, palette,
-                    footprint, appliedOverhang);
+                    footprint, appliedOverhang, alongDepthHint);
         } else {
             switch (roofType) {
                 case GAMBREL, BARREL_VAULT, ONION_DOME, STEEP_THATCH -> out.addAll(
@@ -322,6 +332,8 @@ public class RoofGenerator implements ComponentGenerator {
      */
     public static int normalizeStairRoofRise(int height, int width, int depth, RoofTypeKind roofType,
                                       Map<String, Object> params, boolean alongDepth) {
+        if (com.formacraft.common.generation.component.util.RoofGeometryContract.authored(params,"roof_height")
+                || com.formacraft.common.generation.component.util.RoofGeometryContract.authored(params,"roof_pitch_degrees")) return height;
         // Material-driven slope preferences cannot override authored architectural
         // height/pitch. Keep historical promotion only for unlocked defaults.
         if (com.formacraft.common.generation.design.DesignParameterRegistry
@@ -338,7 +350,7 @@ public class RoofGenerator implements ComponentGenerator {
             default -> alongDepth ? width : depth;
         };
         if (across <= 0) return Math.max(1, height);
-        int half = Math.max(1, (across - 1) / 2);
+        int half = RoofPitchGeometry.halfRun(across);
         int rise = Math.max(1, height) - 1;
         boolean stairs = wantsStairSurface(params);
         if (hasExplicitShallowPitch(params, half) && !stairs) {
@@ -490,31 +502,14 @@ public class RoofGenerator implements ComponentGenerator {
                 break;
             }
         }
-        boolean acrossX;
-        boolean mirrored;
-        if (riseDir == Direction.EAST) {
-            acrossX = true;
-            mirrored = false;
-        } else if (riseDir == Direction.WEST) {
-            acrossX = true;
-            mirrored = true;
-        } else if (riseDir == Direction.SOUTH) {
-            acrossX = false;
-            mirrored = false;
-        } else if (riseDir == Direction.NORTH) {
-            acrossX = false;
-            mirrored = true;
-        } else {
-            // Legacy fallback when AI did not author a direction.
-            acrossX = width <= depth;
-            mirrored = false;
-        }
+        boolean acrossX=RoofPitchGeometry.shedAcrossWidth(width,depth,params);
+        boolean mirrored=riseDir==Direction.WEST||riseDir==Direction.NORTH;
         int span = acrossX ? width : depth;
         for (int x = 0; x < width; x++) for (int z = 0; z < depth; z++) {
             if (!allowsRoofCell(footprint, overhang, x - overhang, z - overhang)) continue;
             int axis = acrossX ? x : z;
             if (mirrored) axis = span - 1 - axis;
-            int rise = axis * Math.max(0, height - 1) / Math.max(1, span - 1);
+            int rise = axis * Math.max(0, height - 1) / RoofPitchGeometry.fullRun(span);
             out.add(new BlockPatch(BlockPatch.PLACE, baseX + x, baseY + rise, baseZ + z,
                     getBlockForPart(semantic, palette, SemanticPart.ROOF)));
         }
@@ -525,8 +520,9 @@ public class RoofGenerator implements ComponentGenerator {
                                       ComponentFootprintMask footprint, int overhang) {
         var params = semantic.source().params();
         Direction glazingFacing = roofCardinalDirection(params, "sawtooth_glazing_facing");
-        boolean acrossX = glazingFacing == null ? "x".equalsIgnoreCase(getParamString(params, "sawtooth_axis"))
-                : glazingFacing.getAxis() == Direction.Axis.X;
+        boolean acrossX = glazingFacing != null ? glazingFacing.getAxis() == Direction.Axis.X
+                : getParamString(params,"sawtooth_axis") != null ? "x".equalsIgnoreCase(getParamString(params,"sawtooth_axis"))
+                : params != null && params.containsKey("ridge_axis") && resolveGableAlongDepth(params,width,depth);
         boolean mirrored = glazingFacing == Direction.NORTH || glazingFacing == Direction.WEST;
         int span = acrossX ? width : depth;
         int count = ComponentParamParsers.intParam(params, 0, "sawtooth_count");
@@ -575,17 +571,15 @@ public class RoofGenerator implements ComponentGenerator {
                                    int width, int depth, int height, Palette palette,
                                    ComponentFootprintMask footprint, int overhang, int fpOffsetX, int fpOffsetZ) {
         generateGableRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
-                fpOffsetX, fpOffsetZ, depth >= width);
+                fpOffsetX, fpOffsetZ, resolveGableAlongDepth(semantic.source().params(),width,depth));
     }
 
     private void generateGableRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
                                    int width, int depth, int height, Palette palette,
                                    ComponentFootprintMask footprint, int overhang, int fpOffsetX, int fpOffsetZ,
                                    boolean alongDepth) {
-        if (width < 2 || depth < 2 || height < 2) {
-            generateFlatRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
-                    fpOffsetX, fpOffsetZ);
-            return;
+        if (width < 2 || depth < 2 || (alongDepth?width:depth)<3 || height < 2) {
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: generateGableRoof has no executable pitched surface");
         }
         // Rectangular courtyard: inner+outer slopes share the annular height field (D2/D3).
         if (generateCourtyardAnnularRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette,
@@ -593,7 +587,7 @@ public class RoofGenerator implements ComponentGenerator {
             return;
         }
         int across = alongDepth ? width : depth;
-        int maxSpan = Math.max(1, (across - 1) / 2);
+        int maxSpan = RoofPitchGeometry.halfRun(across);
         boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
                 || (height - 1) < maxSpan * 0.9;
         for (int x = 0; x < width; x++) {
@@ -913,7 +907,7 @@ public class RoofGenerator implements ComponentGenerator {
     }
 
     private static double profiledGableRise(int across, int last, int ridgeStart, RoofTypeKind kind, int maxRise, BellcastProfile bellcast) {
-        if (last < 2) return 0;
+        if (last < 2) throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: profiled roof has no sampled crest run");
         double fraction = switch (kind) {
             case JUANPENG, JUANPENG_YINGSHAN, JUANPENG_XUANSHAN ->
                     Math.sin(Math.PI / 2 * Math.min(across, last - across) / ridgeStart);
@@ -928,22 +922,7 @@ public class RoofGenerator implements ComponentGenerator {
 
     /** ridge_axis x ⇒ slopes face N/S (ridge along width); z ⇒ slopes face E/W. */
     public static boolean resolveGableAlongDepth(Map<String, Object> params, int width, int depth) {
-        String axis = getParamString(params, "ridge_axis", "ridgeAxis");
-        if (axis != null) {
-            String a = axis.trim().toLowerCase(java.util.Locale.ROOT);
-            switch (a) {
-                case "x", "east_west", "east-west", "ew" -> {
-                    return false; // across = depth → N/S slopes
-                }
-                case "z", "north_south", "north-south", "ns" -> {
-                    return true; // across = width → E/W slopes
-                }
-                case "long", "long_side" -> {
-                    return depth >= width; // ridge along longer plan axis
-                }
-            }
-        }
-        return depth >= width;
+        return com.formacraft.common.generation.component.util.RoofGeometryContract.ridgeAlongDepth(params,width,depth);
     }
 
     private void generateHipRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
@@ -1036,16 +1015,14 @@ public class RoofGenerator implements ComponentGenerator {
     private void generateHipRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
                                  int width, int depth, int height, Palette palette,
                                  ComponentFootprintMask footprint, int overhang, int fpOffsetX, int fpOffsetZ) {
-        if (width < 2 || depth < 2 || height < 2) {
-            generateFlatRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
-                    fpOffsetX, fpOffsetZ);
-            return;
+        if (width < 3 || depth < 3 || height < 2) {
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: generateHipRoof has no executable pitched surface");
         }
         if (generateCourtyardAnnularRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette,
                 footprint, overhang, fpOffsetX, fpOffsetZ)) {
             return;
         }
-        int maxSpan = Math.max(1, (Math.min(width, depth) - 1) / 2);
+        int maxSpan = RoofPitchGeometry.halfRun(Math.min(width,depth));
         boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
                 || (height - 1) < maxSpan * 0.9;
         for (int x = 0; x < width; x++) {
@@ -1079,13 +1056,13 @@ public class RoofGenerator implements ComponentGenerator {
     private void generateXieshanRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
                                      int width, int depth, int height, Palette palette,
                                      ComponentFootprintMask footprint, int overhang, int fpOffsetX, int fpOffsetZ) {
-        if (width < 2 || depth < 2 || height < 2) {
+        if (width < 3 || depth < 3 || height < 2) {
             throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: XIESHAN requires both spans and rise >= 2");
         }
         boolean ridgeAlongDepth = resolveGableAlongDepth(semantic.source().params(),width,depth);
         int across = ridgeAlongDepth ? width : depth;
-        int spanAcross = Math.max(1, (across - 1) / 2);
-        int ridgeInset = Math.max(1, (ridgeAlongDepth ? depth : width) / 4);
+        int spanAcross = RoofPitchGeometry.halfRun(across);
+        int ridgeInset = RoofPitchGeometry.xieshanEndRun(ridgeAlongDepth?depth:width);
         int maxRise = height - 1;
 
         for (int x = 0; x < width; x++) {
@@ -1133,7 +1110,7 @@ public class RoofGenerator implements ComponentGenerator {
 
     private void generateDoubleEaveRoof(List<BlockPatch> out, SemanticComponent semantic, RoofTypeKind roofType, int baseX, int baseY,
                                         int baseZ, int width, int depth, int height, Palette palette,
-                                        ComponentFootprintMask footprint, int overhang) {
+                                        ComponentFootprintMask footprint, int overhang, boolean ridgeAlongDepth) {
         int upperHeight = Math.max(2, height / 2);
         int upperInset = Math.max(2, Math.min(width, depth) / 4);
         int upperWidth = Math.max(2, width - (upperInset * 2));
@@ -1154,10 +1131,10 @@ public class RoofGenerator implements ComponentGenerator {
             }
             case XUANSHAN, GABLE, DOUBLE_GABLE -> {
                 generateGableRoof(out, semantic, lower.worldBaseX(), baseY, lower.worldBaseZ(),
-                        lower.width(), lower.depth(), height, palette, footprint, overhang, 0, 0);
+                        lower.width(), lower.depth(), height, palette, footprint, overhang, 0, 0, ridgeAlongDepth);
                 generateGableRoof(out, semantic, upper.worldBaseX(), upperBaseY, upper.worldBaseZ(),
                         upper.width(), upper.depth(), upperHeight, palette, footprint, overhang,
-                        upper.originOffsetX(), upper.originOffsetZ());
+                        upper.originOffsetX(), upper.originOffsetZ(), ridgeAlongDepth);
             }
             case HIP -> {
                 generateHipRoof(out, semantic, lower.worldBaseX(), baseY, lower.worldBaseZ(),
@@ -1339,17 +1316,17 @@ public class RoofGenerator implements ComponentGenerator {
                 || height-1 < Math.max(1,(Math.min(width,depth)-1)/2)*.9;
         for(int x=0;x<width;x++) for(int z=0;z<depth;z++) {
             if (!allowsRoofCell(footprint,overhang,x-overhang,z-overhang,0,0)) continue;
-            double tx=Math.min(x,width-1-x)/(double)((width-1)/2);
-            double tz=Math.min(z,depth-1-z)/(double)((depth-1)/2);
+            double tx=Math.min(x,width-1-x)/(double)RoofPitchGeometry.halfRun(width);
+            double tz=Math.min(z,depth-1-z)/(double)RoofPitchGeometry.halfRun(depth);
             int rise=(int)Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                     semantic,Math.min(tx,tz))*(height-1));
-            boolean apex=rise==height-1;
-            String block=getBlockForPart(semantic,palette,apex?SemanticPart.ROOF_SURFACE:SemanticPart.ROOF);
-            if(!apex) {
+            boolean topBand=rise==height-1;
+            String block=getBlockForPart(semantic,palette,topBand?SemanticPart.ROOF_SURFACE:SemanticPart.ROOF);
+            if(!topBand) {
                 String facing=tx<tz?(x<width/2?"east":"west"):(z<depth/2?"south":"north");
                 block=withStairsFacing(block,facing,isPerimeterCorner(x,z,width,depth)?cornerOuterShape(x,z,width,depth,facing):null);
             }
-            emitSlopeColumn(out,baseX+x,baseY,baseZ+z,rise,block,fillUnder && !apex);
+            emitSlopeColumn(out,baseX+x,baseY,baseZ+z,rise,block,fillUnder && !topBand);
         }
     }
 
@@ -1361,10 +1338,8 @@ public class RoofGenerator implements ComponentGenerator {
                                             int baseX, int baseY, int baseZ,
                                             int width, int depth, int height, Palette palette,
                                             ComponentFootprintMask footprint, int overhang) {
-        if (width < 2 || depth < 2 || height < 2) {
-            generateFlatRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
-                    0, 0);
-            return;
+        if (width < 3 || depth < 3 || height < 2) {
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: hexagonal pyramid has no executable pitched surface");
         }
         boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
                 || height >= 3;
@@ -1417,8 +1392,7 @@ public class RoofGenerator implements ComponentGenerator {
         }
         if (width < 2 || depth < 2 || height < 2) {
             if (openingRadius > 0) throw new IllegalArgumentException(openingError);
-            generateFlatRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang);
-            return;
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: cone/dome has no executable cap");
         }
         int capRise = height - drumHeight - 1;
         int[][] capColumns = drumHeight > 0 || openingRadius > 0 ? new int[width][depth] : null;
@@ -1671,7 +1645,7 @@ public class RoofGenerator implements ComponentGenerator {
                     footprint, overhang, profile::continuousRiseAt);
             return;
         }
-        int maxSpan = Math.max(1, (Math.min(width, depth) - 1) / 2);
+        int maxSpan = RoofPitchGeometry.halfRun(Math.min(width,depth));
         String fullBlock = resolveFullRoofBlock(semantic, palette);
         String stairs = MaterialBlockFamily.stairs(fullBlock);
         String slab = MaterialBlockFamily.slab(fullBlock);
@@ -1849,17 +1823,9 @@ public class RoofGenerator implements ComponentGenerator {
     }
 
     private static boolean isDoubleEave(Map<String, Object> params, List<String> features) {
-        for (String key : List.of("double_eave","doubleEave","double_eaved","double_eave_roof"))
-            if (params != null && params.containsKey(key)) return getParamBoolean(params,key);
-        if (params != null && params.containsKey("eave_tiers")) {
-            Object raw = params.get("eave_tiers");
-            if ("1".equals(String.valueOf(raw))) return false;
-            if ("2".equals(String.valueOf(raw))) return true;
-            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: eave_tiers supports only 1 or 2; no multilayer approximation");
-        }
-        if (getParamBoolean(params, "double_eave", "doubleEave", "double_eaved", "double_eave_roof")) {
-            return true;
-        }
+        var p=com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(params);
+        if(p.containsKey("double_eave")||p.containsKey("eave_tiers"))
+            return com.formacraft.common.generation.component.util.RoofGeometryContract.doubleEave(p);
         if (features == null) {
             return false;
         }
@@ -1868,6 +1834,8 @@ public class RoofGenerator implements ComponentGenerator {
                 continue;
             }
             String lower = feature.toLowerCase(java.util.Locale.ROOT).trim();
+            if(!positiveFeature(lower,"double_eave")&&!positiveFeature(lower,"double-eave")
+                    &&!positiveFeature(lower,"重檐")&&!positiveFeature(lower,"多层屋檐")&&!positiveFeature(lower,"叠檐"))continue;
             if (lower.contains("double_eave") || lower.contains("double-eave")
                     || (lower.contains("double") && lower.contains("eave"))
                     || lower.contains("重檐") || lower.contains("多层屋檐") || lower.contains("叠檐")) {
@@ -1877,13 +1845,21 @@ public class RoofGenerator implements ComponentGenerator {
         return false;
     }
 
+    private static boolean positiveFeature(String text,String token) {
+        String phrase=text.toLowerCase(java.util.Locale.ROOT).replace('_',' ').replace('-',' ');
+        String literal=token.toLowerCase(java.util.Locale.ROOT).replace('_',' ').replace('-',' ');
+        if(!phrase.contains(literal))return false;
+        String negation="(?:\\b(?:no|not|without)\\s+|不要|不含|没有|无)"+java.util.regex.Pattern.quote(literal);
+        return !java.util.regex.Pattern.compile(negation).matcher(phrase).find();
+    }
+
     private static boolean hasRoofFeature(Component component, SemanticComponent semantic, String... tokens) {
         if (component != null && component.features() != null) {
             for (String feature : component.features()) {
                 if (feature == null) continue;
                 String lower = feature.toLowerCase();
                 for (String token : tokens) {
-                    if (token != null && lower.contains(token.toLowerCase())) {
+                    if (token != null && positiveFeature(lower,token)) {
                         return true;
                     }
                 }
@@ -1895,7 +1871,7 @@ public class RoofGenerator implements ComponentGenerator {
                 if (element == null) continue;
                 String lower = element.toLowerCase();
                 for (String token : tokens) {
-                    if (token != null && lower.contains(token.toLowerCase())) {
+                    if (token != null && positiveFeature(lower,token)) {
                         return true;
                     }
                 }

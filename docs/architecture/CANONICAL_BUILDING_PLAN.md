@@ -185,3 +185,45 @@ Optional fields added in [llm_plan_json_schema.py](../../python_backend/app/mode
 3. Structure generators registered as geometry/template plugins keyed by explicit plan references.
 
 See updated [MIGRATION_LLMPLAN_VS_BUILDINGSPEC.md](../MIGRATION_LLMPLAN_VS_BUILDINGSPEC.md).
+
+## Roof execution contract — Phase 02.4.3-A.1
+
+`components[].params` remains the roof design authority; `RoofGeometryContract.parameters`
+normalizes a copy for execution. No second plan or aesthetic preset is introduced.
+The supported operations and conditional parameter combinations are recorded in
+[the A.1 delivery report](PHASE_02_4_3_A_1_DELIVERY_REPORT.md).
+
+- `roof_height` on pitched sampled surfaces is an occupied elevation count N;
+  the eave-to-peak elevation difference is N−1. It is not the number of filled voxels
+  in every column. FLAT retains its historical one-course plate with height as an
+  envelope budget; physical plate thickness is separately constrained to 1.
+- Scalar `roof_pitch_degrees` specifies the secant of the principal sampled face,
+  including declared overhang, with rounded elevation difference. It is not a local
+  curved-profile tangent or Minecraft stair collision angle. GABLE uses the run
+  perpendicular to the resolved ridge, SHED uses its whole directional run, HIP
+  uses the nearest principal ridge run, XIESHAN exposes principal and end runs.
+  Unequal rectangular PYRAMID face runs cannot all share one scalar pitch; report
+  a capability gap. Specialty profiles, derived double layers and nonrectangular
+  domains also require a richer per-face contract before accepting scalar pitch.
+- Integer half-run, full-run and XIESHAN end-run helpers are shared by the pitch
+  solver and emitting height fields. Explicit height + pitch must agree within
+  one occupied elevation level. Authored values outrank technical defaults.
+- Ridge aliases (`ridge_axis`, `ridgeAxis`, `ridge_direction`, `ridge_dir`,
+  `gable_axis`) resolve once. Equal-priority contradictory aliases fail; user
+  values outrank AI values, which outrank compiler/technical defaults. Explicit
+  null, unknown enums, fractional integers, nonfinite values and overflow fail.
+- `double_eave` / `eave_tiers` and their aliases are validated together. Supported
+  legacy two-tier execution inherits the resolved gable axis at both layers;
+  no new independent roof-layer design model is implied.
+- Explicit unimplemented `roof_curve` / `corner_lift`, specialty nonlinear generic
+  profiles and inapplicable ridge axes return structured diagnostics. Keeping a
+  JSON field is not evidence of execution. `linear` is an identity *additional*
+  profile; on JUANPENG it leaves the intrinsic sine profile intact.
+- `RoofSurfaceQuery.ApexGeometry` is a read-only fact derived from the existing
+  PYRAMID frame, not a design override or PLACE grant. Its continuous center and
+  nearest lattice binding candidates remain distinct from a rounded highest
+  voxel platform. Coordinate translation preserves the fact without adding height.
+
+Missing-field legacy style inference is still an audited limitation. It cannot
+replace locked explicit type/height/profile/overhang/axis in the paths hardened
+here; global tower prose cannot redesign foreign-host roofs.

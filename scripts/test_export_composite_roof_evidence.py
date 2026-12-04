@@ -1,4 +1,6 @@
 """Acceptance guards for complete, current production evidence; requires renderer deps."""
+import gzip
+import json
 import importlib.util
 import tempfile
 import unittest
@@ -19,6 +21,28 @@ class EvidenceGuardTest(unittest.TestCase):
             missing.write_text("{}")
             (source/"TR99_unexpected.json").write_text("{}")
             with self.assertRaisesRegex(ValueError,"extra=.*TR99_unexpected"):renderer.require_cases(source,output)
+    def test_a1_requires_new_cases_as_well_as_all_frozen_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"source";output=Path(tmp)/"output";source.mkdir();output.mkdir()
+            for name in renderer.A1_CASES:(source/(name+".json")).write_text("{}")
+            self.assertEqual(31,len(renderer.require_cases(source,output,renderer.A1_CASES)))
+            (source/"PC04_pyramid_apex_plateau.json").unlink()
+            with self.assertRaisesRegex(ValueError,"missing=.*PC04_pyramid_apex_plateau"):
+                renderer.require_cases(source,output,renderer.A1_CASES)
+
+    def test_frozen_geometry_drift_cannot_publish_a_new_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"case.json";baseline=Path(tmp)/"frozen";baseline.mkdir()
+            value={"case":"case","finalVoxels":[{"x":0,"y":1,"z":0,"blockState":"minecraft:stone"}]}
+            (baseline/"case.json.gz").write_bytes(gzip.compress(json.dumps(value).encode()))
+            source.write_text(json.dumps(value),encoding="utf-8")
+            renderer.require_frozen_geometry([source],baseline)
+            value["finalVoxels"][0]["y"]=2;source.write_text(json.dumps(value),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"frozen geometry drift"):
+                renderer.require_frozen_geometry([source],baseline)
+            with self.assertRaisesRegex(ValueError,"missing frozen case"):
+                renderer.require_frozen_geometry([],baseline)
+
     def test_old_output_is_not_silently_retained(self):
         with tempfile.TemporaryDirectory() as tmp:
             source=Path(tmp)/"source";output=Path(tmp)/"output";source.mkdir();output.mkdir()

@@ -614,7 +614,7 @@ final class ComponentSatelliteAligner {
             for (String key : ComponentParamParsers.keysFor("overhang")) params.remove(key);
         }
         if (llmRoof.params() != null) {
-            params.putAll(llmRoof.params());
+            params = com.formacraft.common.generation.component.util.RoofGeometryContract.mergeParameters(params,llmRoof.params());
         }
         copyFootprintParams(mass.params(), params);
         params.put("anchor_mode", "min_corner");

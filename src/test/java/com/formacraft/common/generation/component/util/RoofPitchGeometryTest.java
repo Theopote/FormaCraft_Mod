@@ -12,10 +12,10 @@ class RoofPitchGeometryTest {
 
     @Test
     void steepPitchExceedsTechnicalCapOfEight() {
-        // span 30 → half 15 → tan(58°)≈1.6 → rise ≈ 24
+        // 30 occupied sample positions -> integer eave/ridge run 14 -> delta 22 -> 23 levels
         int rise = RoofPitchGeometry.resolveRise(30, 30, 0, Map.of("roof_pitch_degrees", 58));
         assertTrue(rise > RoofPitchGeometry.TECHNICAL_MAX_RISE, "rise=" + rise);
-        assertEquals(24, rise);
+        assertEquals(23, rise);
     }
 
     @Test

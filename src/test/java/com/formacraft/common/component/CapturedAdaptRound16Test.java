@@ -130,7 +130,8 @@ class CapturedAdaptRound16Test {
         if (emptyRequired.patches().isEmpty()) {
             assertEquals(ComponentGenerationOutcome.Status.GEOMETRY_INVALID, emptyRequired.status());
             assertTrue(emptyRequired.diagnostics().stream()
-                    .anyMatch(d -> "required_component_empty".equals(d.code())));
+                    .anyMatch(d -> "required_component_empty".equals(d.code())
+                            || "generator_exception".equals(d.code()) && d.message().startsWith("E_ROOF_GEOMETRY_INVALID:")));
         }
 
         Component disabled = new Component(

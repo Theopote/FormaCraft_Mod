@@ -100,6 +100,19 @@ class ComplexBuildRetest {
                 var output = postProcess ? ComponentPlanCompiler.compile(plan, net.minecraft.util.math.BlockPos.ORIGIN, null, null)
                         : ComponentPlanCompiler.compile(plan);
                 var gap = AssemblyCompileDiagnostics.get();
+                // Immutable historical captures may contain contradictory authored aliases.
+                // Verify the general syntax contract, never pick an alias or whitelist a case.
+                com.formacraft.common.llm.dto.CapabilityGap authoredFault=null;
+                for(var c:plan.components())if(c.componentType()!=null&&c.componentType().startsWith("ROOF")) {
+                    try {com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(c.params());}
+                    catch(com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault e){authoredFault=e.gap();break;}
+                }
+                if(authoredFault!=null) {
+                    assertTrue(output.isEmpty(),"invalid authored roof parameters must not produce successful geometry");
+                    assertNotNull(gap);assertEquals(authoredFault.code(),gap.code());assertEquals(authoredFault.path(),gap.path());
+                    System.out.println("Diagnosed immutable capture "+n+": "+gap);
+                    continue;
+                }
                 assertFalse(output.isEmpty(), "empty patches: " + gap);
                 assertFalse(AssemblyCompileDiagnostics.hasGap(), "capability gap: " + gap);
                 // Coarse whole-building floor: prevents silent collapse to a few decor patches.

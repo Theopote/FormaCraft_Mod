@@ -45,13 +45,32 @@ def evidence_input_fingerprint() -> str:
     return digest.hexdigest()
 
 
-def require_cases(source: Path, output: Path) -> list[Path]:
-    paths = {p.stem:p for p in source.glob("*.json") if p.stem.startswith(("FR", "FB0", "TR"))}
-    if set(paths) != EXPECTED_CASES:
-        raise ValueError(f"production cases mismatch: missing={sorted(EXPECTED_CASES-set(paths))}, extra={sorted(set(paths)-EXPECTED_CASES)}")
-    stale = {p.name.removesuffix(".json.gz") for p in output.glob("*.json.gz")}-EXPECTED_CASES
+A1_CASES = EXPECTED_CASES | {"PC01_gable_pitch", "PC02_shed_pitch", "PC03_double_gable_axis", "PC04_pyramid_apex_plateau"}
+
+
+def require_cases(source: Path, output: Path, expected=EXPECTED_CASES) -> list[Path]:
+    paths = {p.stem:p for p in source.glob("*.json") if p.stem.startswith(("FR", "FB0", "TR", "PC"))}
+    if set(paths) != expected:
+        raise ValueError(f"production cases mismatch: missing={sorted(expected-set(paths))}, extra={sorted(set(paths)-expected)}")
+    stale = {p.name.removesuffix(".json.gz") for p in output.glob("*.json.gz")}-expected
     if stale: raise ValueError(f"unexpected old output samples: {sorted(stale)}")
     return [paths[name] for name in sorted(paths)]
+
+
+def require_frozen_geometry(paths: list[Path], baseline: Path) -> None:
+    """Do not publish A.1 over drift in the immutable composite-roof baseline."""
+    current = {p.stem: p for p in paths}
+    frozen = list(baseline.glob("*.json.gz"))
+    if not frozen:
+        raise ValueError("missing frozen production baseline")
+    for path in frozen:
+        old = json.loads(gzip.decompress(path.read_bytes()))
+        case = old["case"]
+        if case not in current:
+            raise ValueError(f"missing frozen case: {case}")
+        now = json.loads(current[case].read_text(encoding="utf-8"))
+        if old["finalVoxels"] != now["finalVoxels"]:
+            raise ValueError(f"frozen geometry drift: {case}; review the design contract and voxel diff, do not refresh Golden")
 
 
 def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
@@ -100,6 +119,11 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
                         extent=[xs.min()-.5,xs.max()+.5,zs.min()-.5,zs.max()+.5])
     fig.colorbar(im, ax=axes[0], label="highest actual roof Y")
     axes[0].set(xlabel="plan X", ylabel="plan Z", title="Actual roof height (blank = no roof)")
+    for surface in data.get("roofSurfaces", []):
+        apex = surface.get("apex")
+        if apex:
+            axes[0].scatter([apex["planX"]], [apex["planZ"]], marker="x", color="red", s=85, label="continuous apex (not plateau)")
+            axes[0].legend(fontsize=7)
     for ax, axis, label in [(axes[1], 0, "X"), (axes[2], 2, "Z")]:
         other = 2 if axis == 0 else 0
         cut = int(np.median(coords[:, other]))
@@ -112,7 +136,7 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
     fig.savefig(OUTPUT / f"{path.stem}.png", dpi=150)
     plt.close(fig)
 
-    if path.stem.startswith("TR"):
+    if path.stem.startswith(("TR", "PC")):
         fig, axes = plt.subplots(1,3,figsize=(15,4.5),constrained_layout=True)
         selections = [(xs-minx == zs-minz, xs-minx, "Min-X / min-Z corner diagonal"),
                       (xs == minx+1, zs, f"Corner section X={minx+1}"),
@@ -124,7 +148,7 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
         fig.suptitle(f"{path.stem}: complete occupied corner sections")
         fig.savefig(OUTPUT/f"{path.stem}_corners.png",dpi=150);plt.close(fig)
 
-    if path.stem.startswith("TR") or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
+    if path.stem.startswith(("TR", "PC")) or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
         fig = plt.figure(figsize=(9, 7), layout="constrained")
         ax = fig.add_subplot(projection="3d")
         colors = plt.get_cmap("viridis")((ys-ys.min())/max(1,ys.max()-ys.min()))
@@ -150,8 +174,19 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--phase", choices=("a", "a1"), default="a")
+    args = parser.parse_args()
+    expected = A1_CASES if args.phase == "a1" else EXPECTED_CASES
+    if args.phase == "a1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a_1"
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    paths = require_cases(SOURCE, OUTPUT)
+    paths = require_cases(SOURCE, OUTPUT, expected)
+    if args.phase == "a1":
+        baseline = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
+        if len(list(baseline.glob("*.json.gz"))) != 18:
+            raise ValueError("frozen baseline must contain all 18 original samples")
+        require_frozen_geometry(paths, baseline)
     # Hash the full fixture/resource tree at both batch boundaries, rather than
     # rescanning it for every image. Never publish a manifest across input changes.
     batch_input_fingerprint = evidence_input_fingerprint()

@@ -804,7 +804,8 @@ final class ComponentEmitPass {
                             roofRolePlan.add(cell.shift(flightOffset).position());
                         }
                         capturedSurface = com.formacraft.common.generation.component.util.RoofSurfaceQuery
-                                .fromEmittedPatches(c, shiftedPatches, corePlan, openingPlan, attachPlan, roofRolePlan);
+                                .fromEmittedPatches(c, shiftedPatches, corePlan, openingPlan, attachPlan, roofRolePlan)
+                                .withApex(com.formacraft.common.generation.component.util.RoofSurfaceQuery.apexGeometry(c,flightOffset));
                         com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(capturedSurface);
                         if (deferRoofCommit) {
                             deferredCandidates.put(ComponentPlanTypes.paramIdentity(c),
@@ -1761,7 +1762,8 @@ final class ComponentEmitPass {
                         surf == null ? Set.of() : surf.intendedFootprint(),
                         surf == null ? Set.of() : surf.openingProjection(),
                         surf == null ? 0 : surf.attachmentY(),
-                        cand.roofRoleCells() == null ? Set.of() : cand.roofRoleCells());
+                        cand.roofRoleCells() == null ? Set.of() : cand.roofRoleCells())
+                .withApex(surf==null?null:surf.apex());
         com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(refreshed);
     }
 
@@ -1882,7 +1884,8 @@ final class ComponentEmitPass {
                             m.surface().intendedFootprint(),
                             m.surface().openingProjection(),
                             m.surface().attachmentY(),
-                            m.roofRoleCells() == null ? Set.of() : m.roofRoleCells());
+                            m.roofRoleCells() == null ? Set.of() : m.roofRoleCells())
+                    .withApex(m.surface().apex());
             com.formacraft.common.generation.component.util.RoofSurfaceRegistry.put(refreshed);
         }
     }
@@ -2881,6 +2884,7 @@ final class ComponentEmitPass {
         if (message.startsWith("E_ENTRANCE_DOOR_WIDTH")) return "E_ENTRANCE_DOOR_WIDTH";
         if (message.startsWith("E_WINDOW_COUNT_UNFIT")) return "E_WINDOW_COUNT_UNFIT";
         if (message.startsWith("E_FACADE_SCOPE_INVALID")) return "E_FACADE_SCOPE_INVALID";
+        if (message.startsWith("E_ROOF_PARAMETER_UNSUPPORTED")) return "E_ROOF_PARAMETER_UNSUPPORTED";
         if (message.startsWith("E_ROOF_THICKNESS_UNSUPPORTED")) return "E_ROOF_THICKNESS_UNSUPPORTED";
         if (message.startsWith("E_ROOF_PROTECTION_COORDINATE")) return "E_ROOF_PROTECTION_COORDINATE";
         if (message.startsWith("E_ROOF_GEOMETRY_INVALID")) return "E_ROOF_GEOMETRY_INVALID";

@@ -100,27 +100,18 @@ class Live2250RegressionTest {
             assertTrue(reached.stream().anyMatch(pos->pos.getY()>=a.y()+19),name+" must reach the top via real treads and landings");
         }
     }
-    @Test void latestHuizhouHasSealableInwardLattice() throws Exception {
-        var blocks=compile(load("230712"));
-        var live=new HashMap<BlockPos,net.minecraft.block.BlockState>();
-        int minX=blocks.stream().mapToInt(b->b.dx()).min().orElseThrow(),maxX=blocks.stream().mapToInt(b->b.dx()).max().orElseThrow();
-        int minZ=blocks.stream().mapToInt(b->b.dz()).min().orElseThrow(),maxZ=blocks.stream().mapToInt(b->b.dz()).max().orElseThrow();
-        int maxY=blocks.stream().mapToInt(b->b.dy()).max().orElseThrow();
-        for(var p:BlockPos.iterate(new BlockPos(minX,0,minZ),new BlockPos(maxX,maxY,maxZ)))
-            live.put(p.toImmutable(),net.minecraft.block.Blocks.AIR.getDefaultState());
-        for(var b:blocks) live.put(new BlockPos(b.dx(),b.dy(),b.dz()),
-                "minecraft:air".equals(b.targetBlock())?net.minecraft.block.Blocks.AIR.getDefaultState():
-                com.formacraft.common.patch.BlockPatchTargetResolver.parse(b.targetBlock()));
-        var result=com.formacraft.server.edit.WindowSealCompiler.compile(live,BlockPos.ORIGIN,
-                new BlockPos((minX+maxX)/2,0,(minZ+maxZ)/2),Set.of(),p->{
-                    for(int y=p.getY()+1;y<=maxY;y++) if(!live.getOrDefault(new BlockPos(p.getX(),y,p.getZ()),net.minecraft.block.Blocks.AIR.getDefaultState()).isAir()) return false;
-                    return true;
-                },true,true);
-        assertFalse(result.isEmpty(),"Actual inward-facing lattice must be identified");
-        for(var b:result) {
-            assertTrue(live.get(new BlockPos(b.dx(),b.dy(),b.dz())).getBlock() instanceof net.minecraft.block.FenceBlock);
-            assertEquals("minecraft:white_concrete",b.targetBlock());
-        }
+    @Test void contradictoryHuizhouOverhangAliasesFailBeforeGeometry() throws Exception {
+        // Keep the immutable capture intact; a window-sealing test cannot turn
+        // contradictory roof dimensions into a successful building.
+        var plan=load("230712");
+        boolean conflicting=plan.components().stream().anyMatch(c->c.params()!=null
+                && c.params().containsKey("overhang") && c.params().containsKey("eave_overhang")
+                && !Objects.equals(c.params().get("overhang"),c.params().get("eave_overhang")));
+        assertTrue(conflicting);
+        assertTrue(ComponentPlanCompiler.compile(plan,BlockPos.ORIGIN,null,null,false).isEmpty());
+        assertNotNull(AssemblyCompileDiagnostics.get());
+        assertEquals("E_ROOF_GEOMETRY_CONFLICT",AssemblyCompileDiagnostics.get().code());
+        assertEquals("components[].params.overhang",AssemblyCompileDiagnostics.get().path());
     }
     private boolean solid(String s) {return s!=null && !s.contains(":air") && !s.contains("_fence") && !s.contains("_door") && !s.contains("glass") && !s.contains("iron_bars");}
 }

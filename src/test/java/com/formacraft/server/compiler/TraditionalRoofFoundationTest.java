@@ -104,7 +104,7 @@ class TraditionalRoofFoundationTest {
             if(type.equals("pyramid"))r.params().put("roof_type","pyramid");
             if(type.equals("hexagon")) { body.params().put("shape","hexagon");r.params().put("shape","hexagon");r.params().put("roof_type","pyramid"); }
             if(type.equals("double_eave")) {r.params().put("roof_type","xieshan");r.params().put("double_eave",true);r.params().put("roof_height",6);}
-            if(type.equals("juanpeng"))r.params().put("roof_slope_profile","curved");
+            if(type.equals("juanpeng"))r.params().remove("roof_slope_profile");
             int w=type.equals("hexagon")?17:type.equals("xieshan")?20:16;
             int d=type.equals("hexagon")?15:type.equals("wudian")?20:16;
             body=new Component("MASS_MAIN","main",new Vec3i(0,0,0),new Dimensions(w,d,5),List.of(),body.params());
@@ -213,7 +213,7 @@ class TraditionalRoofFoundationTest {
         for(var addition:List.of(Map.of("roof_slope_profile","not_curved"),Map.of("eave_tiers",3),Map.of("corner_lift",2),Map.of("roof_curve",0.7))) {
             var r=roof("gable",0);r.params().putAll(addition);
             assertTrue(ComponentPlanCompiler.compile(plan(new Vec3i(0,0,0),mass(false),r),BlockPos.ORIGIN,null,null,false).isEmpty());
-            assertEquals("E_ROOF_GEOMETRY_INVALID",AssemblyCompileDiagnostics.get().code());
+            assertEquals(addition.containsKey("corner_lift")||addition.containsKey("roof_curve")?"E_ROOF_PARAMETER_UNSUPPORTED":"E_ROOF_GEOMETRY_INVALID",AssemblyCompileDiagnostics.get().code());
         }
         var r=roof("gable",0);r.params().put("double_eave",false);
         var single=finalRoof(compile(plan(new Vec3i(0,0,0),mass(false),r)),"roof");

@@ -388,7 +388,9 @@ final class PlanIntentFidelityRepair {
                 ? (isSpecialtyRoofCarrier(component, hints.roofType())
                     || (!multiBuilding && inPrimaryRoofScope))
                 : inPrimaryRoofScope;
-        if ((mass || roof || structure) && hints.roofType() != null && roofStampScope) {
+        // NONBINDING_HINT: locked local user/model decisions outrank legacy global hints.
+        if ((mass || roof || structure) && hints.roofType() != null && roofStampScope
+                && DesignProvenance.canMutateParam(plan,params,"roof_type")) {
             String current = ComponentPlanTypes.getParamString(params, "roof_type", "roofType");
             String want = hints.roofType();
             boolean currentNone = "none".equalsIgnoreCase(current);
@@ -412,7 +414,8 @@ final class PlanIntentFidelityRepair {
             }
         }
         // Double-eave intent binds only to the primary host mass / roofs on that host.
-        if ((mass || roof || structure) && hints.doubleEave() && inPrimaryRoofScope) {
+        if ((mass || roof || structure) && hints.doubleEave() && inPrimaryRoofScope
+                && java.util.stream.Stream.of("double_eave","doubleEave","double_eaved","double_eave_roof","eave_tiers","eaveTiers").noneMatch(params::containsKey)) {
             Object existing = params.get("double_eave");
             if (existing == null) existing = params.get("doubleEave");
             if (!Boolean.TRUE.equals(existing) && !"true".equalsIgnoreCase(String.valueOf(existing))) {
@@ -502,13 +505,20 @@ final class PlanIntentFidelityRepair {
                 }
             }
         }
-        if ((mass || roof) && hints.ridgeAxis() != null
-                && isBlank(ComponentPlanTypes.getParamString(params, "ridge_axis", "ridgeAxis"))) {
+        // NONBINDING_HINT: never infer a directional ridge on a point/curved roof,
+        // and never overwrite an authored alias (including explicit invalid/null values).
+        var ridgeKind=com.formacraft.common.generation.component.util.RoofTypeCatalog.extractExplicitType(component,params)
+                .flatMap(com.formacraft.common.generation.component.util.RoofTypeCatalog::parseExplicit).orElse(null);
+        boolean directionalRidge=ridgeKind==null || com.formacraft.common.generation.component.util.RoofGeometryContract
+                .parameterSupport(ridgeKind,"ridge_axis")!=com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterSupport.NOT_APPLICABLE;
+        if ((mass || roof) && directionalRidge && hints.ridgeAxis() != null
+                && java.util.stream.Stream.of("ridge_axis","ridgeAxis","ridge_direction","ridge_dir","gable_axis").noneMatch(params::containsKey)) {
             String axis = hints.ridgeAxis();
             if ("long".equals(axis) && component.dimensions() != null) {
                 axis = component.dimensions().width() >= component.dimensions().depth() ? "x" : "z";
             }
-            changed |= DesignProvenance.putIfAllowed(plan, params, "ridge_axis", axis);
+            changed |= DesignProvenance.putWithSource(plan, params, "ridge_axis", axis,
+                    com.formacraft.common.generation.design.DesignParamSource.COMPILER_INFERRED);
         }
 
         if (mass || facade) {
