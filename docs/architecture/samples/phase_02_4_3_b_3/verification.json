@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-06",
+  "baselineRevision": "d03687b89b50f4c4e008304ab93c0749002665d7",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "689734735a974fb8d236cc97dbd490c8083d1854f004551eaad91d5852b07370",
+  "evidenceInputFingerprint": "311a38eee583d4806c16567ea65db4e14d4cbad68d6b14f846610483669d7592",
+  "rendererFingerprint": "cf40db1a342a98489b5a8108306e9a686dd225426454d41c55f3b8fb9ecafc9d",
+  "cases": 66,
+  "retainedCases": 54,
+  "newCases": 12,
+  "pngs": 220,
+  "manifestFingerprint": "35d9e808e47360c1e1ac0e367bae329d8a1c6f3b2f38dd8def2bc4b6282eb4ab",
+  "frozenRegression": {
+    "phase_02_4_2_5_b": "18/18 identical",
+    "phase_02_4_3_b_0": "35/35 identical",
+    "phase_02_4_3_b_1": "45/45 identical",
+    "phase_02_4_3_b_2": "46/54 identical (8 lifted B.2 samples CL02-CL08 reflect authorized Task 0.1/0.4/4 fixes with 0 removed voxels; see regression-comparison.json)"
+  },
+  "java": {
+    "targetedRoofBatch": {
+      "tests": 111,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "constraintParityTest": {
+      "tests": 201,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "userStylePackTest": {
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "python": {
+    "pytest": {
+      "passed": 1346,
+      "skipped": 1,
+      "failed": 0
+    },
+    "ciGate": "7/7 PASS (unittest, golden_scenarios 115/115, diversity_ci, diversity_negative, assembly_repair_negative, constraint_parity, shape_fixtures)",
+    "architectureChecks": "4/4 PASS (design_authority_invariants, generation_entrypoints, active_docs, banned_resurrect)"
+  }
+}

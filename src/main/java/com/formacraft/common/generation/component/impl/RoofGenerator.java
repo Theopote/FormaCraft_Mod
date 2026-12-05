@@ -248,14 +248,18 @@ public class RoofGenerator implements ComponentGenerator {
             out.clear();
             for (var p : tops.values()) {
                 String fill = slopeFillBlock(p.targetBlock());
-                int minNeighborY = p.dy();
+                int lowestLayer = p.dy() - (thickness - 1);
                 if (allowSeamFill && maxStep > thickness) {
+                    int minNeighborY = p.dy();
                     for (int[] dxy : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
                         var nb = tops.get(com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx()+dxy[0], p.dz()+dxy[1]));
                         if (nb != null) minNeighborY = Math.min(minNeighborY, nb.dy());
                     }
+                    // Only bridge actual gaps where step exceeds authored thickness; keep normal 1-step slopes thin.
+                    if (p.dy() - minNeighborY > thickness) {
+                        lowestLayer = Math.min(lowestLayer, minNeighborY);
+                    }
                 }
-                int lowestLayer = Math.min(p.dy() - (thickness - 1), minNeighborY);
                 for (int y = lowestLayer; y < p.dy(); y++) {
                     out.add(new BlockPatch(BlockPatch.PLACE, p.dx(), y, p.dz(), fill));
                 }

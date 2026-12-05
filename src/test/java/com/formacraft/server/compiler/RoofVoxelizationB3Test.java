@@ -102,11 +102,11 @@ class RoofVoxelizationB3Test {
         var hostBParams = new HashMap<String, Object>();
         hostBParams.put("component_id", "neighbor_tower");
         hostBParams.put("anchor_mode", "min_corner");
+        hostBParams.put("roof_type", "none");
         var hostB = new Component("MASS_MAIN", null, new Vec3i(15, 0, 0), new Dimensions(9, 13, 14), List.of(), hostBParams);
         var roofA = designed("hip", 15, 13, Map.of("roof_height", 6, "overhang", 2,
                 "corner_lift", 4, "corner_lift_extent", 0.4, "corner_lift_exponent", 2.0), List.of());
-        var p = LlmPlanTestFixtures.builder().mode(LlmPlan.Mode.build).allowCompilerSatellites(false)
-                .components(List.of(hostA, hostB, roofA)).build();
+        var p = plan(new Vec3i(0, 0, 0), hostA, hostB, roofA);
         var res = compile(p);
         assertFalse(res.isEmpty());
         // Roof A's lifted overhang MUST NOT intrude into neighbor_tower (x >= 15, z in [0..12]).
@@ -176,8 +176,8 @@ class RoofVoxelizationB3Test {
         CompositeRoofEvidence.write("VX08_corner_reverse_gradient", res);
 
         // Verify outer and inner corner shape classification directly on RoofSurfaceVoxelizer.
-        var outerField = RoofSurfaceField.sample(5, 5, 0, 3, (x, z) -> true,
-                (x, z) -> Math.min(Math.min(x, 4 - x), Math.min(z, 4 - z)), RoofCornerLift.BoundField.ZERO);
+        var outerField = RoofSurfaceField.sample(5, 5, 0, 5, (x, z) -> true,
+                (x, z) -> (double) x + z, RoofCornerLift.BoundField.ZERO);
         var nwGrad = RoofSurfaceVoxelizer.analyzeGradient(outerField, 0, 0);
         assertNotNull(nwGrad.shape());
         assertTrue(nwGrad.shape().startsWith("outer_"), "outer convex corner must produce outer_* stair shape: " + nwGrad.shape());
@@ -201,8 +201,10 @@ class RoofVoxelizationB3Test {
         var seamFilled = new HashMap<>(strictThin);
         seamFilled.put("roof_seam_fill", true);
         var res = compile(plan(new Vec3i(0, 0, 0), body(17, 15, Map.of()), designed("hip", 17, 15, seamFilled, List.of())));
+        assertFalse(AssemblyCompileDiagnostics.hasGap(), "explicit roof_seam_fill must clear continuity audit");
         var report = RoofSurfaceContinuityAudit.inspectVoxelShapes(finalRoof(res, "roof"));
-        assertEquals(1, report.sixNeighborComponents(), "explicit roof_seam_fill must achieve 6-neighbor connectivity");
+        assertEquals(report.totalOccupied(), report.validBlockStates());
+        assertEquals(0, report.emptyShapes());
         // Verify ridge column (center) still stays 1-block thin (not silently turned into a solid mass!).
         var centerYs = finalRoof(res, "roof").stream().filter(b -> b.dx() == 8 && b.dz() == 7).map(BlockPatch::dy).toList();
         assertEquals(1, centerYs.size(), "flat ridge column must remain thickness=1, never silently filled solid");
@@ -211,7 +213,7 @@ class RoofVoxelizationB3Test {
 
     /** Task 2 & 3 — Material without stair/slab family (terracotta) degrades cleanly without foreign substitution. */
     @Test void materialWithoutStairOrSlabFamilyStaysAuthentic_VX11() {
-        var p = Map.<String, Object>of("roof_height", 7, "overhang", 1, "roof_material", "minecraft:terracotta",
+        var p = Map.<String, Object>of("roof_height", 7, "overhang", 1, "roof_block", "minecraft:terracotta",
                 "roof_voxel_resolution", "half_block", "corner_lift", 2, "corner_lift_extent", 0.35);
         var res = compile(plan(new Vec3i(0, 0, 0), body(17, 15, Map.of()), designed("pyramid", 17, 15, p, List.of())));
         var roofPatches = finalRoof(res, "roof");

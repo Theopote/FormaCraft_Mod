@@ -1,0 +1,1290 @@
+{
+  "phase_02_4_2_5_b": {
+    "cases": 18,
+    "identical": 18,
+    "results": [
+      {
+        "case": "FB01_courtyard_lower_wing",
+        "baselineGeometryFingerprint": "9b3389e8b2a30a5071a53812f678ae97b0d67313cb3ecab8e8f3005431d74fcd",
+        "currentGeometryFingerprint": "9b3389e8b2a30a5071a53812f678ae97b0d67313cb3ecab8e8f3005431d74fcd",
+        "identical": true,
+        "baselineFinalVoxels": 1818,
+        "currentFinalVoxels": 1818
+      },
+      {
+        "case": "FB02_same_host_levels",
+        "baselineGeometryFingerprint": "86d8075c158774d5a248082296ec5caa176ac69ce9ef765387ec8e920b385102",
+        "currentGeometryFingerprint": "86d8075c158774d5a248082296ec5caa176ac69ce9ef765387ec8e920b385102",
+        "identical": true,
+        "baselineFinalVoxels": 1882,
+        "currentFinalVoxels": 1882
+      },
+      {
+        "case": "FB03_setback_skywell",
+        "baselineGeometryFingerprint": "8cc141a6f0751761c990d0259b7057646adbe27d050a13c81e150ac9871b5c8c",
+        "currentGeometryFingerprint": "8cc141a6f0751761c990d0259b7057646adbe27d050a13c81e150ac9871b5c8c",
+        "identical": true,
+        "baselineFinalVoxels": 1908,
+        "currentFinalVoxels": 1908
+      },
+      {
+        "case": "FB04_thickness_1",
+        "baselineGeometryFingerprint": "5a2a36fc1bffb128979252fb0cf805988b0bb2630ba7e8de8353dee6ee4dd6a1",
+        "currentGeometryFingerprint": "5a2a36fc1bffb128979252fb0cf805988b0bb2630ba7e8de8353dee6ee4dd6a1",
+        "identical": true,
+        "baselineFinalVoxels": 972,
+        "currentFinalVoxels": 972
+      },
+      {
+        "case": "FB04_thickness_2",
+        "baselineGeometryFingerprint": "da8ae3f211a8b772061b416ac3c11e6a279965a501101c6d7a89b5217af8df96",
+        "currentGeometryFingerprint": "da8ae3f211a8b772061b416ac3c11e6a279965a501101c6d7a89b5217af8df96",
+        "identical": true,
+        "baselineFinalVoxels": 1116,
+        "currentFinalVoxels": 1116
+      },
+      {
+        "case": "FB04_thickness_3",
+        "baselineGeometryFingerprint": "36874c97ed5afbdd8f189a49bd638a8ded90890591fa007c5c9c304b10999786",
+        "currentGeometryFingerprint": "36874c97ed5afbdd8f189a49bd638a8ded90890591fa007c5c9c304b10999786",
+        "identical": true,
+        "baselineFinalVoxels": 1312,
+        "currentFinalVoxels": 1312
+      },
+      {
+        "case": "FB05_gable_shell_and_closure",
+        "baselineGeometryFingerprint": "5751b8bbe39665ff0d9ae415ad00a5e5b8c28d8d0dd4734f9e4c53cc88cf6944",
+        "currentGeometryFingerprint": "5751b8bbe39665ff0d9ae415ad00a5e5b8c28d8d0dd4734f9e4c53cc88cf6944",
+        "identical": true,
+        "baselineFinalVoxels": 1232,
+        "currentFinalVoxels": 1232
+      },
+      {
+        "case": "FR01_rect_gable",
+        "baselineGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "currentGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "identical": true,
+        "baselineFinalVoxels": 1294,
+        "currentFinalVoxels": 1294
+      },
+      {
+        "case": "FR01_rect_hip",
+        "baselineGeometryFingerprint": "7772b8c7ca25740ff1f3d7faa87c44c8be41802fc7f932533e976ec473d9f166",
+        "currentGeometryFingerprint": "7772b8c7ca25740ff1f3d7faa87c44c8be41802fc7f932533e976ec473d9f166",
+        "identical": true,
+        "baselineFinalVoxels": 1160,
+        "currentFinalVoxels": 1160
+      },
+      {
+        "case": "FR02_CROSS",
+        "baselineGeometryFingerprint": "89d8a6e819b7a88ebd60ffe9757e15d73f957306e8c89ca9865ae250a9c259ce",
+        "currentGeometryFingerprint": "89d8a6e819b7a88ebd60ffe9757e15d73f957306e8c89ca9865ae250a9c259ce",
+        "identical": true,
+        "baselineFinalVoxels": 656,
+        "currentFinalVoxels": 656
+      },
+      {
+        "case": "FR02_L",
+        "baselineGeometryFingerprint": "ef623dd4e7b14730f1bdacc8ea940046c6b944df5a87d3fccc6a864e3a7b5131",
+        "currentGeometryFingerprint": "ef623dd4e7b14730f1bdacc8ea940046c6b944df5a87d3fccc6a864e3a7b5131",
+        "identical": true,
+        "baselineFinalVoxels": 612,
+        "currentFinalVoxels": 612
+      },
+      {
+        "case": "FR02_T",
+        "baselineGeometryFingerprint": "a2ee3ad5cebe9c9883143ac070834afcc58eae3b4290145894f77e9ad159a639",
+        "currentGeometryFingerprint": "a2ee3ad5cebe9c9883143ac070834afcc58eae3b4290145894f77e9ad159a639",
+        "identical": true,
+        "baselineFinalVoxels": 632,
+        "currentFinalVoxels": 632
+      },
+      {
+        "case": "FR03_different_eave",
+        "baselineGeometryFingerprint": "0c995b6006068c9e3de2c0f04d841873b232e81139a180f48a4efdead5b97358",
+        "currentGeometryFingerprint": "0c995b6006068c9e3de2c0f04d841873b232e81139a180f48a4efdead5b97358",
+        "identical": true,
+        "baselineFinalVoxels": 728,
+        "currentFinalVoxels": 728
+      },
+      {
+        "case": "FR04_wall_gable",
+        "baselineGeometryFingerprint": "de4f21c79a798c3cb7067071db063e885b0a36a99cfaaeb2878d54480735d916",
+        "currentGeometryFingerprint": "de4f21c79a798c3cb7067071db063e885b0a36a99cfaaeb2878d54480735d916",
+        "identical": true,
+        "baselineFinalVoxels": 1206,
+        "currentFinalVoxels": 1206
+      },
+      {
+        "case": "FR04_wall_shed",
+        "baselineGeometryFingerprint": "b3c8604c9c65e8b1ae578a3d4a4f9697214d5e3002042910e78d36314a2da5df",
+        "currentGeometryFingerprint": "b3c8604c9c65e8b1ae578a3d4a4f9697214d5e3002042910e78d36314a2da5df",
+        "identical": true,
+        "baselineFinalVoxels": 618,
+        "currentFinalVoxels": 618
+      },
+      {
+        "case": "FR05_courtyard_gable",
+        "baselineGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "currentGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "identical": true,
+        "baselineFinalVoxels": 1100,
+        "currentFinalVoxels": 1100
+      },
+      {
+        "case": "FR05_courtyard_hip",
+        "baselineGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "currentGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "identical": true,
+        "baselineFinalVoxels": 1100,
+        "currentFinalVoxels": 1100
+      },
+      {
+        "case": "FR06_stepped",
+        "baselineGeometryFingerprint": "1220c9bb27f4b1f7800bcde3d85f63a9cb428645ce7de183ee082dbd9a17b744",
+        "currentGeometryFingerprint": "1220c9bb27f4b1f7800bcde3d85f63a9cb428645ce7de183ee082dbd9a17b744",
+        "identical": true,
+        "baselineFinalVoxels": 16642,
+        "currentFinalVoxels": 16642
+      }
+    ]
+  },
+  "phase_02_4_3_b_0": {
+    "cases": 35,
+    "identical": 35,
+    "results": [
+      {
+        "case": "BG01_lhip_curved",
+        "baselineGeometryFingerprint": "ef76633c6b4a943bb2402e5fc2b2c81a9d3163091e4fbe2f9d916af19ba7e4ec",
+        "currentGeometryFingerprint": "ef76633c6b4a943bb2402e5fc2b2c81a9d3163091e4fbe2f9d916af19ba7e4ec",
+        "identical": true,
+        "baselineFinalVoxels": 1248,
+        "currentFinalVoxels": 1248
+      },
+      {
+        "case": "BG02_explicit_single_layer",
+        "baselineGeometryFingerprint": "d02ef3f333698c350ca24f2a05605a05e75570c3860424661590d5c3c46f1ffb",
+        "currentGeometryFingerprint": "d02ef3f333698c350ca24f2a05605a05e75570c3860424661590d5c3c46f1ffb",
+        "identical": true,
+        "baselineFinalVoxels": 1472,
+        "currentFinalVoxels": 1472
+      },
+      {
+        "case": "BG03_roof_type_synonyms",
+        "baselineGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "currentGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "identical": true,
+        "baselineFinalVoxels": 1380,
+        "currentFinalVoxels": 1380
+      },
+      {
+        "case": "BG04_inherited_authority",
+        "baselineGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "currentGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "identical": true,
+        "baselineFinalVoxels": 1380,
+        "currentFinalVoxels": 1380
+      },
+      {
+        "case": "FB01_courtyard_lower_wing",
+        "baselineGeometryFingerprint": "9b3389e8b2a30a5071a53812f678ae97b0d67313cb3ecab8e8f3005431d74fcd",
+        "currentGeometryFingerprint": "9b3389e8b2a30a5071a53812f678ae97b0d67313cb3ecab8e8f3005431d74fcd",
+        "identical": true,
+        "baselineFinalVoxels": 1818,
+        "currentFinalVoxels": 1818
+      },
+      {
+        "case": "FB02_same_host_levels",
+        "baselineGeometryFingerprint": "86d8075c158774d5a248082296ec5caa176ac69ce9ef765387ec8e920b385102",
+        "currentGeometryFingerprint": "86d8075c158774d5a248082296ec5caa176ac69ce9ef765387ec8e920b385102",
+        "identical": true,
+        "baselineFinalVoxels": 1882,
+        "currentFinalVoxels": 1882
+      },
+      {
+        "case": "FB03_setback_skywell",
+        "baselineGeometryFingerprint": "8cc141a6f0751761c990d0259b7057646adbe27d050a13c81e150ac9871b5c8c",
+        "currentGeometryFingerprint": "8cc141a6f0751761c990d0259b7057646adbe27d050a13c81e150ac9871b5c8c",
+        "identical": true,
+        "baselineFinalVoxels": 1908,
+        "currentFinalVoxels": 1908
+      },
+      {
+        "case": "FB04_thickness_1",
+        "baselineGeometryFingerprint": "5a2a36fc1bffb128979252fb0cf805988b0bb2630ba7e8de8353dee6ee4dd6a1",
+        "currentGeometryFingerprint": "5a2a36fc1bffb128979252fb0cf805988b0bb2630ba7e8de8353dee6ee4dd6a1",
+        "identical": true,
+        "baselineFinalVoxels": 972,
+        "currentFinalVoxels": 972
+      },
+      {
+        "case": "FB04_thickness_2",
+        "baselineGeometryFingerprint": "da8ae3f211a8b772061b416ac3c11e6a279965a501101c6d7a89b5217af8df96",
+        "currentGeometryFingerprint": "da8ae3f211a8b772061b416ac3c11e6a279965a501101c6d7a89b5217af8df96",
+        "identical": true,
+        "baselineFinalVoxels": 1116,
+        "currentFinalVoxels": 1116
+      },
+      {
+        "case": "FB04_thickness_3",
+        "baselineGeometryFingerprint": "36874c97ed5afbdd8f189a49bd638a8ded90890591fa007c5c9c304b10999786",
+        "currentGeometryFingerprint": "36874c97ed5afbdd8f189a49bd638a8ded90890591fa007c5c9c304b10999786",
+        "identical": true,
+        "baselineFinalVoxels": 1312,
+        "currentFinalVoxels": 1312
+      },
+      {
+        "case": "FB05_gable_shell_and_closure",
+        "baselineGeometryFingerprint": "5751b8bbe39665ff0d9ae415ad00a5e5b8c28d8d0dd4734f9e4c53cc88cf6944",
+        "currentGeometryFingerprint": "5751b8bbe39665ff0d9ae415ad00a5e5b8c28d8d0dd4734f9e4c53cc88cf6944",
+        "identical": true,
+        "baselineFinalVoxels": 1232,
+        "currentFinalVoxels": 1232
+      },
+      {
+        "case": "FR01_rect_gable",
+        "baselineGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "currentGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "identical": true,
+        "baselineFinalVoxels": 1294,
+        "currentFinalVoxels": 1294
+      },
+      {
+        "case": "FR01_rect_hip",
+        "baselineGeometryFingerprint": "7772b8c7ca25740ff1f3d7faa87c44c8be41802fc7f932533e976ec473d9f166",
+        "currentGeometryFingerprint": "7772b8c7ca25740ff1f3d7faa87c44c8be41802fc7f932533e976ec473d9f166",
+        "identical": true,
+        "baselineFinalVoxels": 1160,
+        "currentFinalVoxels": 1160
+      },
+      {
+        "case": "FR02_CROSS",
+        "baselineGeometryFingerprint": "89d8a6e819b7a88ebd60ffe9757e15d73f957306e8c89ca9865ae250a9c259ce",
+        "currentGeometryFingerprint": "89d8a6e819b7a88ebd60ffe9757e15d73f957306e8c89ca9865ae250a9c259ce",
+        "identical": true,
+        "baselineFinalVoxels": 656,
+        "currentFinalVoxels": 656
+      },
+      {
+        "case": "FR02_L",
+        "baselineGeometryFingerprint": "ef623dd4e7b14730f1bdacc8ea940046c6b944df5a87d3fccc6a864e3a7b5131",
+        "currentGeometryFingerprint": "ef623dd4e7b14730f1bdacc8ea940046c6b944df5a87d3fccc6a864e3a7b5131",
+        "identical": true,
+        "baselineFinalVoxels": 612,
+        "currentFinalVoxels": 612
+      },
+      {
+        "case": "FR02_T",
+        "baselineGeometryFingerprint": "a2ee3ad5cebe9c9883143ac070834afcc58eae3b4290145894f77e9ad159a639",
+        "currentGeometryFingerprint": "a2ee3ad5cebe9c9883143ac070834afcc58eae3b4290145894f77e9ad159a639",
+        "identical": true,
+        "baselineFinalVoxels": 632,
+        "currentFinalVoxels": 632
+      },
+      {
+        "case": "FR03_different_eave",
+        "baselineGeometryFingerprint": "0c995b6006068c9e3de2c0f04d841873b232e81139a180f48a4efdead5b97358",
+        "currentGeometryFingerprint": "0c995b6006068c9e3de2c0f04d841873b232e81139a180f48a4efdead5b97358",
+        "identical": true,
+        "baselineFinalVoxels": 728,
+        "currentFinalVoxels": 728
+      },
+      {
+        "case": "FR04_wall_gable",
+        "baselineGeometryFingerprint": "de4f21c79a798c3cb7067071db063e885b0a36a99cfaaeb2878d54480735d916",
+        "currentGeometryFingerprint": "de4f21c79a798c3cb7067071db063e885b0a36a99cfaaeb2878d54480735d916",
+        "identical": true,
+        "baselineFinalVoxels": 1206,
+        "currentFinalVoxels": 1206
+      },
+      {
+        "case": "FR04_wall_shed",
+        "baselineGeometryFingerprint": "b3c8604c9c65e8b1ae578a3d4a4f9697214d5e3002042910e78d36314a2da5df",
+        "currentGeometryFingerprint": "b3c8604c9c65e8b1ae578a3d4a4f9697214d5e3002042910e78d36314a2da5df",
+        "identical": true,
+        "baselineFinalVoxels": 618,
+        "currentFinalVoxels": 618
+      },
+      {
+        "case": "FR05_courtyard_gable",
+        "baselineGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "currentGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "identical": true,
+        "baselineFinalVoxels": 1100,
+        "currentFinalVoxels": 1100
+      },
+      {
+        "case": "FR05_courtyard_hip",
+        "baselineGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "currentGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "identical": true,
+        "baselineFinalVoxels": 1100,
+        "currentFinalVoxels": 1100
+      },
+      {
+        "case": "FR06_stepped",
+        "baselineGeometryFingerprint": "1220c9bb27f4b1f7800bcde3d85f63a9cb428645ce7de183ee082dbd9a17b744",
+        "currentGeometryFingerprint": "1220c9bb27f4b1f7800bcde3d85f63a9cb428645ce7de183ee082dbd9a17b744",
+        "identical": true,
+        "baselineFinalVoxels": 16642,
+        "currentFinalVoxels": 16642
+      },
+      {
+        "case": "PC01_gable_pitch",
+        "baselineGeometryFingerprint": "f305d9ff4d41f197821de90a886dca2a86199dcc0da65d28bfff7c4565bc8ba6",
+        "currentGeometryFingerprint": "f305d9ff4d41f197821de90a886dca2a86199dcc0da65d28bfff7c4565bc8ba6",
+        "identical": true,
+        "baselineFinalVoxels": 1502,
+        "currentFinalVoxels": 1502
+      },
+      {
+        "case": "PC02_shed_pitch",
+        "baselineGeometryFingerprint": "f1637b3209e6f652b95b539415e0b315e044d070b8e14fdc08fe8e855f9849e4",
+        "currentGeometryFingerprint": "f1637b3209e6f652b95b539415e0b315e044d070b8e14fdc08fe8e855f9849e4",
+        "identical": true,
+        "baselineFinalVoxels": 1187,
+        "currentFinalVoxels": 1187
+      },
+      {
+        "case": "PC03_double_gable_axis",
+        "baselineGeometryFingerprint": "8dcddeeb3155cffda9f074990eeae2a6c3e803c79571a9c27ce0ae70667d6b96",
+        "currentGeometryFingerprint": "8dcddeeb3155cffda9f074990eeae2a6c3e803c79571a9c27ce0ae70667d6b96",
+        "identical": true,
+        "baselineFinalVoxels": 2084,
+        "currentFinalVoxels": 2084
+      },
+      {
+        "case": "PC04_pyramid_apex_plateau",
+        "baselineGeometryFingerprint": "77dc5e124d5ef4c7359dc59a4afb3d04f07069d5561c955ccbc0d53d918feeb2",
+        "currentGeometryFingerprint": "77dc5e124d5ef4c7359dc59a4afb3d04f07069d5561c955ccbc0d53d918feeb2",
+        "identical": true,
+        "baselineFinalVoxels": 2696,
+        "currentFinalVoxels": 2696
+      },
+      {
+        "case": "TR01_xuanshan",
+        "baselineGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "currentGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "identical": true,
+        "baselineFinalVoxels": 1294,
+        "currentFinalVoxels": 1294
+      },
+      {
+        "case": "TR01_yingshan",
+        "baselineGeometryFingerprint": "ca6b3411c1facaf8d3164556063ff7116d3f832039941fb8d23f2926514ac583",
+        "currentGeometryFingerprint": "ca6b3411c1facaf8d3164556063ff7116d3f832039941fb8d23f2926514ac583",
+        "identical": true,
+        "baselineFinalVoxels": 1228,
+        "currentFinalVoxels": 1228
+      },
+      {
+        "case": "TR02_wudian",
+        "baselineGeometryFingerprint": "aacbca378fa9ee1443b0bddf0707c6954aea85cb0b6fd3832553cfd3fb0e14a5",
+        "currentGeometryFingerprint": "aacbca378fa9ee1443b0bddf0707c6954aea85cb0b6fd3832553cfd3fb0e14a5",
+        "identical": true,
+        "baselineFinalVoxels": 1424,
+        "currentFinalVoxels": 1424
+      },
+      {
+        "case": "TR03_xieshan",
+        "baselineGeometryFingerprint": "4704fb718dee63a76c1d4e58c7ccad33cacd68aba1d648e5b945d4083e387d6d",
+        "currentGeometryFingerprint": "4704fb718dee63a76c1d4e58c7ccad33cacd68aba1d648e5b945d4083e387d6d",
+        "identical": true,
+        "baselineFinalVoxels": 1468,
+        "currentFinalVoxels": 1468
+      },
+      {
+        "case": "TR04_pyramid",
+        "baselineGeometryFingerprint": "15e74c35e8274847bff829c39e2623de93904617f6e1d1c8445de928aa70bc0c",
+        "currentGeometryFingerprint": "15e74c35e8274847bff829c39e2623de93904617f6e1d1c8445de928aa70bc0c",
+        "identical": true,
+        "baselineFinalVoxels": 1148,
+        "currentFinalVoxels": 1148
+      },
+      {
+        "case": "TR04_rectangular_pyramid",
+        "baselineGeometryFingerprint": "6a74d8880bacc8e38d8e8aea61d7c865cdc3f9231428f5348c8d6dd7148b9e47",
+        "currentGeometryFingerprint": "6a74d8880bacc8e38d8e8aea61d7c865cdc3f9231428f5348c8d6dd7148b9e47",
+        "identical": true,
+        "baselineFinalVoxels": 1006,
+        "currentFinalVoxels": 1006
+      },
+      {
+        "case": "TR05_hexagon",
+        "baselineGeometryFingerprint": "53f1f05bd0a0c7637a2b55858c7d7d3f17f5f75c7f0b5e8c2ed60225464dc9c1",
+        "currentGeometryFingerprint": "53f1f05bd0a0c7637a2b55858c7d7d3f17f5f75c7f0b5e8c2ed60225464dc9c1",
+        "identical": true,
+        "baselineFinalVoxels": 823,
+        "currentFinalVoxels": 823
+      },
+      {
+        "case": "TR06_juanpeng",
+        "baselineGeometryFingerprint": "a486b6048871ab15d40f4b32b5f98baef68d6117cd3950124ff801e0fb49aaba",
+        "currentGeometryFingerprint": "a486b6048871ab15d40f4b32b5f98baef68d6117cd3950124ff801e0fb49aaba",
+        "identical": true,
+        "baselineFinalVoxels": 1226,
+        "currentFinalVoxels": 1226
+      },
+      {
+        "case": "TR07_double_eave",
+        "baselineGeometryFingerprint": "3cc842d0a71222ea3bfeaafd1026a8b55aca5972cccd61414cd9b45a16841b11",
+        "currentGeometryFingerprint": "3cc842d0a71222ea3bfeaafd1026a8b55aca5972cccd61414cd9b45a16841b11",
+        "identical": true,
+        "baselineFinalVoxels": 1476,
+        "currentFinalVoxels": 1476
+      }
+    ]
+  },
+  "phase_02_4_3_b_1": {
+    "cases": 45,
+    "identical": 45,
+    "results": [
+      {
+        "case": "BG01_lhip_curved",
+        "baselineGeometryFingerprint": "ef76633c6b4a943bb2402e5fc2b2c81a9d3163091e4fbe2f9d916af19ba7e4ec",
+        "currentGeometryFingerprint": "ef76633c6b4a943bb2402e5fc2b2c81a9d3163091e4fbe2f9d916af19ba7e4ec",
+        "identical": true,
+        "baselineFinalVoxels": 1248,
+        "currentFinalVoxels": 1248
+      },
+      {
+        "case": "BG02_explicit_single_layer",
+        "baselineGeometryFingerprint": "d02ef3f333698c350ca24f2a05605a05e75570c3860424661590d5c3c46f1ffb",
+        "currentGeometryFingerprint": "d02ef3f333698c350ca24f2a05605a05e75570c3860424661590d5c3c46f1ffb",
+        "identical": true,
+        "baselineFinalVoxels": 1472,
+        "currentFinalVoxels": 1472
+      },
+      {
+        "case": "BG03_roof_type_synonyms",
+        "baselineGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "currentGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "identical": true,
+        "baselineFinalVoxels": 1380,
+        "currentFinalVoxels": 1380
+      },
+      {
+        "case": "BG04_inherited_authority",
+        "baselineGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "currentGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "identical": true,
+        "baselineFinalVoxels": 1380,
+        "currentFinalVoxels": 1380
+      },
+      {
+        "case": "FB01_courtyard_lower_wing",
+        "baselineGeometryFingerprint": "9b3389e8b2a30a5071a53812f678ae97b0d67313cb3ecab8e8f3005431d74fcd",
+        "currentGeometryFingerprint": "9b3389e8b2a30a5071a53812f678ae97b0d67313cb3ecab8e8f3005431d74fcd",
+        "identical": true,
+        "baselineFinalVoxels": 1818,
+        "currentFinalVoxels": 1818
+      },
+      {
+        "case": "FB02_same_host_levels",
+        "baselineGeometryFingerprint": "86d8075c158774d5a248082296ec5caa176ac69ce9ef765387ec8e920b385102",
+        "currentGeometryFingerprint": "86d8075c158774d5a248082296ec5caa176ac69ce9ef765387ec8e920b385102",
+        "identical": true,
+        "baselineFinalVoxels": 1882,
+        "currentFinalVoxels": 1882
+      },
+      {
+        "case": "FB03_setback_skywell",
+        "baselineGeometryFingerprint": "8cc141a6f0751761c990d0259b7057646adbe27d050a13c81e150ac9871b5c8c",
+        "currentGeometryFingerprint": "8cc141a6f0751761c990d0259b7057646adbe27d050a13c81e150ac9871b5c8c",
+        "identical": true,
+        "baselineFinalVoxels": 1908,
+        "currentFinalVoxels": 1908
+      },
+      {
+        "case": "FB04_thickness_1",
+        "baselineGeometryFingerprint": "5a2a36fc1bffb128979252fb0cf805988b0bb2630ba7e8de8353dee6ee4dd6a1",
+        "currentGeometryFingerprint": "5a2a36fc1bffb128979252fb0cf805988b0bb2630ba7e8de8353dee6ee4dd6a1",
+        "identical": true,
+        "baselineFinalVoxels": 972,
+        "currentFinalVoxels": 972
+      },
+      {
+        "case": "FB04_thickness_2",
+        "baselineGeometryFingerprint": "da8ae3f211a8b772061b416ac3c11e6a279965a501101c6d7a89b5217af8df96",
+        "currentGeometryFingerprint": "da8ae3f211a8b772061b416ac3c11e6a279965a501101c6d7a89b5217af8df96",
+        "identical": true,
+        "baselineFinalVoxels": 1116,
+        "currentFinalVoxels": 1116
+      },
+      {
+        "case": "FB04_thickness_3",
+        "baselineGeometryFingerprint": "36874c97ed5afbdd8f189a49bd638a8ded90890591fa007c5c9c304b10999786",
+        "currentGeometryFingerprint": "36874c97ed5afbdd8f189a49bd638a8ded90890591fa007c5c9c304b10999786",
+        "identical": true,
+        "baselineFinalVoxels": 1312,
+        "currentFinalVoxels": 1312
+      },
+      {
+        "case": "FB05_gable_shell_and_closure",
+        "baselineGeometryFingerprint": "5751b8bbe39665ff0d9ae415ad00a5e5b8c28d8d0dd4734f9e4c53cc88cf6944",
+        "currentGeometryFingerprint": "5751b8bbe39665ff0d9ae415ad00a5e5b8c28d8d0dd4734f9e4c53cc88cf6944",
+        "identical": true,
+        "baselineFinalVoxels": 1232,
+        "currentFinalVoxels": 1232
+      },
+      {
+        "case": "FR01_rect_gable",
+        "baselineGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "currentGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "identical": true,
+        "baselineFinalVoxels": 1294,
+        "currentFinalVoxels": 1294
+      },
+      {
+        "case": "FR01_rect_hip",
+        "baselineGeometryFingerprint": "7772b8c7ca25740ff1f3d7faa87c44c8be41802fc7f932533e976ec473d9f166",
+        "currentGeometryFingerprint": "7772b8c7ca25740ff1f3d7faa87c44c8be41802fc7f932533e976ec473d9f166",
+        "identical": true,
+        "baselineFinalVoxels": 1160,
+        "currentFinalVoxels": 1160
+      },
+      {
+        "case": "FR02_CROSS",
+        "baselineGeometryFingerprint": "89d8a6e819b7a88ebd60ffe9757e15d73f957306e8c89ca9865ae250a9c259ce",
+        "currentGeometryFingerprint": "89d8a6e819b7a88ebd60ffe9757e15d73f957306e8c89ca9865ae250a9c259ce",
+        "identical": true,
+        "baselineFinalVoxels": 656,
+        "currentFinalVoxels": 656
+      },
+      {
+        "case": "FR02_L",
+        "baselineGeometryFingerprint": "ef623dd4e7b14730f1bdacc8ea940046c6b944df5a87d3fccc6a864e3a7b5131",
+        "currentGeometryFingerprint": "ef623dd4e7b14730f1bdacc8ea940046c6b944df5a87d3fccc6a864e3a7b5131",
+        "identical": true,
+        "baselineFinalVoxels": 612,
+        "currentFinalVoxels": 612
+      },
+      {
+        "case": "FR02_T",
+        "baselineGeometryFingerprint": "a2ee3ad5cebe9c9883143ac070834afcc58eae3b4290145894f77e9ad159a639",
+        "currentGeometryFingerprint": "a2ee3ad5cebe9c9883143ac070834afcc58eae3b4290145894f77e9ad159a639",
+        "identical": true,
+        "baselineFinalVoxels": 632,
+        "currentFinalVoxels": 632
+      },
+      {
+        "case": "FR03_different_eave",
+        "baselineGeometryFingerprint": "0c995b6006068c9e3de2c0f04d841873b232e81139a180f48a4efdead5b97358",
+        "currentGeometryFingerprint": "0c995b6006068c9e3de2c0f04d841873b232e81139a180f48a4efdead5b97358",
+        "identical": true,
+        "baselineFinalVoxels": 728,
+        "currentFinalVoxels": 728
+      },
+      {
+        "case": "FR04_wall_gable",
+        "baselineGeometryFingerprint": "de4f21c79a798c3cb7067071db063e885b0a36a99cfaaeb2878d54480735d916",
+        "currentGeometryFingerprint": "de4f21c79a798c3cb7067071db063e885b0a36a99cfaaeb2878d54480735d916",
+        "identical": true,
+        "baselineFinalVoxels": 1206,
+        "currentFinalVoxels": 1206
+      },
+      {
+        "case": "FR04_wall_shed",
+        "baselineGeometryFingerprint": "b3c8604c9c65e8b1ae578a3d4a4f9697214d5e3002042910e78d36314a2da5df",
+        "currentGeometryFingerprint": "b3c8604c9c65e8b1ae578a3d4a4f9697214d5e3002042910e78d36314a2da5df",
+        "identical": true,
+        "baselineFinalVoxels": 618,
+        "currentFinalVoxels": 618
+      },
+      {
+        "case": "FR05_courtyard_gable",
+        "baselineGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "currentGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "identical": true,
+        "baselineFinalVoxels": 1100,
+        "currentFinalVoxels": 1100
+      },
+      {
+        "case": "FR05_courtyard_hip",
+        "baselineGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "currentGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "identical": true,
+        "baselineFinalVoxels": 1100,
+        "currentFinalVoxels": 1100
+      },
+      {
+        "case": "FR06_stepped",
+        "baselineGeometryFingerprint": "1220c9bb27f4b1f7800bcde3d85f63a9cb428645ce7de183ee082dbd9a17b744",
+        "currentGeometryFingerprint": "1220c9bb27f4b1f7800bcde3d85f63a9cb428645ce7de183ee082dbd9a17b744",
+        "identical": true,
+        "baselineFinalVoxels": 16642,
+        "currentFinalVoxels": 16642
+      },
+      {
+        "case": "PC01_gable_pitch",
+        "baselineGeometryFingerprint": "f305d9ff4d41f197821de90a886dca2a86199dcc0da65d28bfff7c4565bc8ba6",
+        "currentGeometryFingerprint": "f305d9ff4d41f197821de90a886dca2a86199dcc0da65d28bfff7c4565bc8ba6",
+        "identical": true,
+        "baselineFinalVoxels": 1502,
+        "currentFinalVoxels": 1502
+      },
+      {
+        "case": "PC02_shed_pitch",
+        "baselineGeometryFingerprint": "f1637b3209e6f652b95b539415e0b315e044d070b8e14fdc08fe8e855f9849e4",
+        "currentGeometryFingerprint": "f1637b3209e6f652b95b539415e0b315e044d070b8e14fdc08fe8e855f9849e4",
+        "identical": true,
+        "baselineFinalVoxels": 1187,
+        "currentFinalVoxels": 1187
+      },
+      {
+        "case": "PC03_double_gable_axis",
+        "baselineGeometryFingerprint": "8dcddeeb3155cffda9f074990eeae2a6c3e803c79571a9c27ce0ae70667d6b96",
+        "currentGeometryFingerprint": "8dcddeeb3155cffda9f074990eeae2a6c3e803c79571a9c27ce0ae70667d6b96",
+        "identical": true,
+        "baselineFinalVoxels": 2084,
+        "currentFinalVoxels": 2084
+      },
+      {
+        "case": "PC04_pyramid_apex_plateau",
+        "baselineGeometryFingerprint": "77dc5e124d5ef4c7359dc59a4afb3d04f07069d5561c955ccbc0d53d918feeb2",
+        "currentGeometryFingerprint": "77dc5e124d5ef4c7359dc59a4afb3d04f07069d5561c955ccbc0d53d918feeb2",
+        "identical": true,
+        "baselineFinalVoxels": 2696,
+        "currentFinalVoxels": 2696
+      },
+      {
+        "case": "PR01_linear",
+        "baselineGeometryFingerprint": "55c8d67a2ce152c376e5562e8e1128f41647e79a22adadc3ca974f1dd091fcec",
+        "currentGeometryFingerprint": "55c8d67a2ce152c376e5562e8e1128f41647e79a22adadc3ca974f1dd091fcec",
+        "identical": true,
+        "baselineFinalVoxels": 3524,
+        "currentFinalVoxels": 3524
+      },
+      {
+        "case": "PR01_piecewise_linear",
+        "baselineGeometryFingerprint": "5e1ad1cce02f2244342e2625c0dd26dfd1cf8a1d5103790fccc284d37b7f94ad",
+        "currentGeometryFingerprint": "5e1ad1cce02f2244342e2625c0dd26dfd1cf8a1d5103790fccc284d37b7f94ad",
+        "identical": true,
+        "baselineFinalVoxels": 2954,
+        "currentFinalVoxels": 2954
+      },
+      {
+        "case": "PR01_power",
+        "baselineGeometryFingerprint": "7931de62c5f7c767f6b24f3e34e6960f42bdf618402a3fddf290b3a946e68954",
+        "currentGeometryFingerprint": "7931de62c5f7c767f6b24f3e34e6960f42bdf618402a3fddf290b3a946e68954",
+        "identical": true,
+        "baselineFinalVoxels": 2654,
+        "currentFinalVoxels": 2654
+      },
+      {
+        "case": "PR02_segmented_juzhe",
+        "baselineGeometryFingerprint": "69be1d86064bc9c6971e807853a14604f8e76bfb5c7e7b9a2ca661ccbee98b58",
+        "currentGeometryFingerprint": "69be1d86064bc9c6971e807853a14604f8e76bfb5c7e7b9a2ca661ccbee98b58",
+        "identical": true,
+        "baselineFinalVoxels": 5976,
+        "currentFinalVoxels": 5976
+      },
+      {
+        "case": "PR03_asymmetric_lhip",
+        "baselineGeometryFingerprint": "f0c4865780a481c9fa0c3dfdf1fda23fca4cbafaa5236042fb7e333d03346abe",
+        "currentGeometryFingerprint": "f0c4865780a481c9fa0c3dfdf1fda23fca4cbafaa5236042fb7e333d03346abe",
+        "identical": true,
+        "baselineFinalVoxels": 1418,
+        "currentFinalVoxels": 1418
+      },
+      {
+        "case": "PR04_cross_unequal",
+        "baselineGeometryFingerprint": "ebb19d90a59f5748875cfd4784f267147151f35b8bcc960338d696340df0e66a",
+        "currentGeometryFingerprint": "ebb19d90a59f5748875cfd4784f267147151f35b8bcc960338d696340df0e66a",
+        "identical": true,
+        "baselineFinalVoxels": 1562,
+        "currentFinalVoxels": 1562
+      },
+      {
+        "case": "PR05_xieshan_faces",
+        "baselineGeometryFingerprint": "1124a53450fb46465f8669ffe6975fb9b2e13f4a39a1a1b9f9b086a3e2b5d029",
+        "currentGeometryFingerprint": "1124a53450fb46465f8669ffe6975fb9b2e13f4a39a1a1b9f9b086a3e2b5d029",
+        "identical": true,
+        "baselineFinalVoxels": 1608,
+        "currentFinalVoxels": 1608
+      },
+      {
+        "case": "PR06_pyramid_platform",
+        "baselineGeometryFingerprint": "bbae7e4323cfde0a5c475f20dc044357de4ed9307240fd22387ed433260a5d5f",
+        "currentGeometryFingerprint": "bbae7e4323cfde0a5c475f20dc044357de4ed9307240fd22387ed433260a5d5f",
+        "identical": true,
+        "baselineFinalVoxels": 1454,
+        "currentFinalVoxels": 1454
+      },
+      {
+        "case": "PR07_low_wide",
+        "baselineGeometryFingerprint": "317cebd76dee17ae920e12bcfba82d7de9f3259b25936fae75a1397b7de0a6e2",
+        "currentGeometryFingerprint": "317cebd76dee17ae920e12bcfba82d7de9f3259b25936fae75a1397b7de0a6e2",
+        "identical": true,
+        "baselineFinalVoxels": 3187,
+        "currentFinalVoxels": 3187
+      },
+      {
+        "case": "PR08_courtyard_local",
+        "baselineGeometryFingerprint": "a067a60a05e8ff98f39941c66b68c802b43283f981d2df6aaf6395b740f62620",
+        "currentGeometryFingerprint": "a067a60a05e8ff98f39941c66b68c802b43283f981d2df6aaf6395b740f62620",
+        "identical": true,
+        "baselineFinalVoxels": 1060,
+        "currentFinalVoxels": 1060
+      },
+      {
+        "case": "TR01_xuanshan",
+        "baselineGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "currentGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "identical": true,
+        "baselineFinalVoxels": 1294,
+        "currentFinalVoxels": 1294
+      },
+      {
+        "case": "TR01_yingshan",
+        "baselineGeometryFingerprint": "ca6b3411c1facaf8d3164556063ff7116d3f832039941fb8d23f2926514ac583",
+        "currentGeometryFingerprint": "ca6b3411c1facaf8d3164556063ff7116d3f832039941fb8d23f2926514ac583",
+        "identical": true,
+        "baselineFinalVoxels": 1228,
+        "currentFinalVoxels": 1228
+      },
+      {
+        "case": "TR02_wudian",
+        "baselineGeometryFingerprint": "aacbca378fa9ee1443b0bddf0707c6954aea85cb0b6fd3832553cfd3fb0e14a5",
+        "currentGeometryFingerprint": "aacbca378fa9ee1443b0bddf0707c6954aea85cb0b6fd3832553cfd3fb0e14a5",
+        "identical": true,
+        "baselineFinalVoxels": 1424,
+        "currentFinalVoxels": 1424
+      },
+      {
+        "case": "TR03_xieshan",
+        "baselineGeometryFingerprint": "4704fb718dee63a76c1d4e58c7ccad33cacd68aba1d648e5b945d4083e387d6d",
+        "currentGeometryFingerprint": "4704fb718dee63a76c1d4e58c7ccad33cacd68aba1d648e5b945d4083e387d6d",
+        "identical": true,
+        "baselineFinalVoxels": 1468,
+        "currentFinalVoxels": 1468
+      },
+      {
+        "case": "TR04_pyramid",
+        "baselineGeometryFingerprint": "15e74c35e8274847bff829c39e2623de93904617f6e1d1c8445de928aa70bc0c",
+        "currentGeometryFingerprint": "15e74c35e8274847bff829c39e2623de93904617f6e1d1c8445de928aa70bc0c",
+        "identical": true,
+        "baselineFinalVoxels": 1148,
+        "currentFinalVoxels": 1148
+      },
+      {
+        "case": "TR04_rectangular_pyramid",
+        "baselineGeometryFingerprint": "6a74d8880bacc8e38d8e8aea61d7c865cdc3f9231428f5348c8d6dd7148b9e47",
+        "currentGeometryFingerprint": "6a74d8880bacc8e38d8e8aea61d7c865cdc3f9231428f5348c8d6dd7148b9e47",
+        "identical": true,
+        "baselineFinalVoxels": 1006,
+        "currentFinalVoxels": 1006
+      },
+      {
+        "case": "TR05_hexagon",
+        "baselineGeometryFingerprint": "53f1f05bd0a0c7637a2b55858c7d7d3f17f5f75c7f0b5e8c2ed60225464dc9c1",
+        "currentGeometryFingerprint": "53f1f05bd0a0c7637a2b55858c7d7d3f17f5f75c7f0b5e8c2ed60225464dc9c1",
+        "identical": true,
+        "baselineFinalVoxels": 823,
+        "currentFinalVoxels": 823
+      },
+      {
+        "case": "TR06_juanpeng",
+        "baselineGeometryFingerprint": "a486b6048871ab15d40f4b32b5f98baef68d6117cd3950124ff801e0fb49aaba",
+        "currentGeometryFingerprint": "a486b6048871ab15d40f4b32b5f98baef68d6117cd3950124ff801e0fb49aaba",
+        "identical": true,
+        "baselineFinalVoxels": 1226,
+        "currentFinalVoxels": 1226
+      },
+      {
+        "case": "TR07_double_eave",
+        "baselineGeometryFingerprint": "3cc842d0a71222ea3bfeaafd1026a8b55aca5972cccd61414cd9b45a16841b11",
+        "currentGeometryFingerprint": "3cc842d0a71222ea3bfeaafd1026a8b55aca5972cccd61414cd9b45a16841b11",
+        "identical": true,
+        "baselineFinalVoxels": 1476,
+        "currentFinalVoxels": 1476
+      }
+    ]
+  },
+  "phase_02_4_3_b_2": {
+    "cases": 54,
+    "identical": 46,
+    "results": [
+      {
+        "case": "BG01_lhip_curved",
+        "baselineGeometryFingerprint": "ef76633c6b4a943bb2402e5fc2b2c81a9d3163091e4fbe2f9d916af19ba7e4ec",
+        "currentGeometryFingerprint": "ef76633c6b4a943bb2402e5fc2b2c81a9d3163091e4fbe2f9d916af19ba7e4ec",
+        "identical": true,
+        "baselineFinalVoxels": 1248,
+        "currentFinalVoxels": 1248
+      },
+      {
+        "case": "BG02_explicit_single_layer",
+        "baselineGeometryFingerprint": "d02ef3f333698c350ca24f2a05605a05e75570c3860424661590d5c3c46f1ffb",
+        "currentGeometryFingerprint": "d02ef3f333698c350ca24f2a05605a05e75570c3860424661590d5c3c46f1ffb",
+        "identical": true,
+        "baselineFinalVoxels": 1472,
+        "currentFinalVoxels": 1472
+      },
+      {
+        "case": "BG03_roof_type_synonyms",
+        "baselineGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "currentGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "identical": true,
+        "baselineFinalVoxels": 1380,
+        "currentFinalVoxels": 1380
+      },
+      {
+        "case": "BG04_inherited_authority",
+        "baselineGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "currentGeometryFingerprint": "1d07859b483adb778493c62a765e20cc4927fdfe493dd8ff21bd43f183853f49",
+        "identical": true,
+        "baselineFinalVoxels": 1380,
+        "currentFinalVoxels": 1380
+      },
+      {
+        "case": "CL01_zero_lift_identity",
+        "baselineGeometryFingerprint": "d8a73e51c44c1dd9b0033477bb8a8fa03ad5bfe9ed0d7aeb7ae98222d421c2a1",
+        "currentGeometryFingerprint": "d8a73e51c44c1dd9b0033477bb8a8fa03ad5bfe9ed0d7aeb7ae98222d421c2a1",
+        "identical": true,
+        "baselineFinalVoxels": 1950,
+        "currentFinalVoxels": 1950
+      },
+      {
+        "case": "CL02_hip_four_corners",
+        "baselineGeometryFingerprint": "96034a80a3c90a4077cd2bffae081922e1b23c15919d9c1929f7881f96ac4da9",
+        "currentGeometryFingerprint": "54274f0b49b00880be1b5d26afcf8785de162bd2475a89d72a6df123f97d25e6",
+        "identical": false,
+        "baselineFinalVoxels": 2226,
+        "currentFinalVoxels": 2234,
+        "voxelDiff": {
+          "added": 8,
+          "removed": 0,
+          "stateChanged": 56
+        },
+        "authorizedFixReason": "Task 0.4 (preserve fillUnder on unlifted integer cells inside extent) + Task 4 (neighborhood gradient orientation)"
+      },
+      {
+        "case": "CL03_pyramid_apex_preserved",
+        "baselineGeometryFingerprint": "25e60a974444f37e797cc9be00f1d3b3d93e441e89150d1556888340a321ef35",
+        "currentGeometryFingerprint": "a59c726b60bd468ce622d1cc40ac7c6455ce203d3847b60f273703efcd6944b2",
+        "identical": false,
+        "baselineFinalVoxels": 2116,
+        "currentFinalVoxels": 2120,
+        "voxelDiff": {
+          "added": 4,
+          "removed": 0,
+          "stateChanged": 56
+        },
+        "authorizedFixReason": "Task 0.4 (preserve fillUnder on unlifted integer cells inside extent) + Task 4 (neighborhood gradient orientation)"
+      },
+      {
+        "case": "CL04_extent_wide",
+        "baselineGeometryFingerprint": "187d813eb1d0566b0e2bb91d6e3285f7aed84a795e697e3737df9507c551f372",
+        "currentGeometryFingerprint": "fb6f2b8923dfaac52915014bbe0497bc40e1aaf0bad475bd5684c21004b35a37",
+        "identical": false,
+        "baselineFinalVoxels": 2154,
+        "currentFinalVoxels": 2226,
+        "voxelDiff": {
+          "added": 72,
+          "removed": 0,
+          "stateChanged": 104
+        },
+        "authorizedFixReason": "Task 0.4 (preserve fillUnder on unlifted integer cells inside extent) + Task 4 (neighborhood gradient orientation)"
+      },
+      {
+        "case": "CL05_exponent_sharp",
+        "baselineGeometryFingerprint": "f3c96c7374663ba8dc04dafb10e8af89fc09d0bd8aeea69c8616698c8c07daca",
+        "currentGeometryFingerprint": "3f17775b72610fa0d8efae6a25cc2f58ac1b1d1d66758feb5db96d581b5decbe",
+        "identical": false,
+        "baselineFinalVoxels": 2158,
+        "currentFinalVoxels": 2234,
+        "voxelDiff": {
+          "added": 76,
+          "removed": 0,
+          "stateChanged": 72
+        },
+        "authorizedFixReason": "Task 0.4 (preserve fillUnder on unlifted integer cells inside extent) + Task 4 (neighborhood gradient orientation)"
+      },
+      {
+        "case": "CL06_piecewise_plus_lift",
+        "baselineGeometryFingerprint": "30cbc15bb729fdf018007a629b0f2eb683e996898aa29cf63c09f51c24138ca8",
+        "currentGeometryFingerprint": "90895c8bf07d698bdd1630ad8c76e2fe9c881c9b12795ec3831dc1262f55e631",
+        "identical": false,
+        "baselineFinalVoxels": 2108,
+        "currentFinalVoxels": 2108,
+        "voxelDiff": {
+          "added": 0,
+          "removed": 0,
+          "stateChanged": 60
+        },
+        "authorizedFixReason": "Task 0.4 (preserve fillUnder on unlifted integer cells inside extent) + Task 4 (neighborhood gradient orientation)"
+      },
+      {
+        "case": "CL06_power_plus_lift",
+        "baselineGeometryFingerprint": "a5351d3f9edcfb1e54d07e5878a5159b3c6e4fc6ede9e952633c08541ba2dfe3",
+        "currentGeometryFingerprint": "5714e31211b2f054cbaed21709f5cff6cd420b8cbb49bf7b08dd60b3f851e08f",
+        "identical": false,
+        "baselineFinalVoxels": 1797,
+        "currentFinalVoxels": 1797,
+        "voxelDiff": {
+          "added": 0,
+          "removed": 0,
+          "stateChanged": 64
+        },
+        "authorizedFixReason": "B.3 Task 0.1/0.4/4 defect fix"
+      },
+      {
+        "case": "CL07_even_elongated",
+        "baselineGeometryFingerprint": "5c7256f5561391f87171d19008ab209d9a49615e0d7068809a87c329c4933b9f",
+        "currentGeometryFingerprint": "25495f6f981c6d206a1edc94359970b332753cde03795c1e2e9c794ec41fbe92",
+        "identical": false,
+        "baselineFinalVoxels": 2324,
+        "currentFinalVoxels": 2328,
+        "voxelDiff": {
+          "added": 4,
+          "removed": 0,
+          "stateChanged": 52
+        },
+        "authorizedFixReason": "Task 0.1 (even-span halfRun corner-lift binding) + Task 0.4 (preserve fillUnder on unlifted integer cells) + Task 4"
+      },
+      {
+        "case": "CL08_envelope_thickness",
+        "baselineGeometryFingerprint": "0a394cdc7d928ba377157932496a8fed99a91835992f836759ce8d45e94f9342",
+        "currentGeometryFingerprint": "2d7fbfc6a1cb7fcca03898fc0b84ffe688bcfca5c38f9682ca6828b038c56b27",
+        "identical": false,
+        "baselineFinalVoxels": 1734,
+        "currentFinalVoxels": 1734,
+        "voxelDiff": {
+          "added": 0,
+          "removed": 0,
+          "stateChanged": 48
+        },
+        "authorizedFixReason": "B.3 Task 0.1/0.4/4 defect fix"
+      },
+      {
+        "case": "FB01_courtyard_lower_wing",
+        "baselineGeometryFingerprint": "9b3389e8b2a30a5071a53812f678ae97b0d67313cb3ecab8e8f3005431d74fcd",
+        "currentGeometryFingerprint": "9b3389e8b2a30a5071a53812f678ae97b0d67313cb3ecab8e8f3005431d74fcd",
+        "identical": true,
+        "baselineFinalVoxels": 1818,
+        "currentFinalVoxels": 1818
+      },
+      {
+        "case": "FB02_same_host_levels",
+        "baselineGeometryFingerprint": "86d8075c158774d5a248082296ec5caa176ac69ce9ef765387ec8e920b385102",
+        "currentGeometryFingerprint": "86d8075c158774d5a248082296ec5caa176ac69ce9ef765387ec8e920b385102",
+        "identical": true,
+        "baselineFinalVoxels": 1882,
+        "currentFinalVoxels": 1882
+      },
+      {
+        "case": "FB03_setback_skywell",
+        "baselineGeometryFingerprint": "8cc141a6f0751761c990d0259b7057646adbe27d050a13c81e150ac9871b5c8c",
+        "currentGeometryFingerprint": "8cc141a6f0751761c990d0259b7057646adbe27d050a13c81e150ac9871b5c8c",
+        "identical": true,
+        "baselineFinalVoxels": 1908,
+        "currentFinalVoxels": 1908
+      },
+      {
+        "case": "FB04_thickness_1",
+        "baselineGeometryFingerprint": "5a2a36fc1bffb128979252fb0cf805988b0bb2630ba7e8de8353dee6ee4dd6a1",
+        "currentGeometryFingerprint": "5a2a36fc1bffb128979252fb0cf805988b0bb2630ba7e8de8353dee6ee4dd6a1",
+        "identical": true,
+        "baselineFinalVoxels": 972,
+        "currentFinalVoxels": 972
+      },
+      {
+        "case": "FB04_thickness_2",
+        "baselineGeometryFingerprint": "da8ae3f211a8b772061b416ac3c11e6a279965a501101c6d7a89b5217af8df96",
+        "currentGeometryFingerprint": "da8ae3f211a8b772061b416ac3c11e6a279965a501101c6d7a89b5217af8df96",
+        "identical": true,
+        "baselineFinalVoxels": 1116,
+        "currentFinalVoxels": 1116
+      },
+      {
+        "case": "FB04_thickness_3",
+        "baselineGeometryFingerprint": "36874c97ed5afbdd8f189a49bd638a8ded90890591fa007c5c9c304b10999786",
+        "currentGeometryFingerprint": "36874c97ed5afbdd8f189a49bd638a8ded90890591fa007c5c9c304b10999786",
+        "identical": true,
+        "baselineFinalVoxels": 1312,
+        "currentFinalVoxels": 1312
+      },
+      {
+        "case": "FB05_gable_shell_and_closure",
+        "baselineGeometryFingerprint": "5751b8bbe39665ff0d9ae415ad00a5e5b8c28d8d0dd4734f9e4c53cc88cf6944",
+        "currentGeometryFingerprint": "5751b8bbe39665ff0d9ae415ad00a5e5b8c28d8d0dd4734f9e4c53cc88cf6944",
+        "identical": true,
+        "baselineFinalVoxels": 1232,
+        "currentFinalVoxels": 1232
+      },
+      {
+        "case": "FR01_rect_gable",
+        "baselineGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "currentGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "identical": true,
+        "baselineFinalVoxels": 1294,
+        "currentFinalVoxels": 1294
+      },
+      {
+        "case": "FR01_rect_hip",
+        "baselineGeometryFingerprint": "7772b8c7ca25740ff1f3d7faa87c44c8be41802fc7f932533e976ec473d9f166",
+        "currentGeometryFingerprint": "7772b8c7ca25740ff1f3d7faa87c44c8be41802fc7f932533e976ec473d9f166",
+        "identical": true,
+        "baselineFinalVoxels": 1160,
+        "currentFinalVoxels": 1160
+      },
+      {
+        "case": "FR02_CROSS",
+        "baselineGeometryFingerprint": "89d8a6e819b7a88ebd60ffe9757e15d73f957306e8c89ca9865ae250a9c259ce",
+        "currentGeometryFingerprint": "89d8a6e819b7a88ebd60ffe9757e15d73f957306e8c89ca9865ae250a9c259ce",
+        "identical": true,
+        "baselineFinalVoxels": 656,
+        "currentFinalVoxels": 656
+      },
+      {
+        "case": "FR02_L",
+        "baselineGeometryFingerprint": "ef623dd4e7b14730f1bdacc8ea940046c6b944df5a87d3fccc6a864e3a7b5131",
+        "currentGeometryFingerprint": "ef623dd4e7b14730f1bdacc8ea940046c6b944df5a87d3fccc6a864e3a7b5131",
+        "identical": true,
+        "baselineFinalVoxels": 612,
+        "currentFinalVoxels": 612
+      },
+      {
+        "case": "FR02_T",
+        "baselineGeometryFingerprint": "a2ee3ad5cebe9c9883143ac070834afcc58eae3b4290145894f77e9ad159a639",
+        "currentGeometryFingerprint": "a2ee3ad5cebe9c9883143ac070834afcc58eae3b4290145894f77e9ad159a639",
+        "identical": true,
+        "baselineFinalVoxels": 632,
+        "currentFinalVoxels": 632
+      },
+      {
+        "case": "FR03_different_eave",
+        "baselineGeometryFingerprint": "0c995b6006068c9e3de2c0f04d841873b232e81139a180f48a4efdead5b97358",
+        "currentGeometryFingerprint": "0c995b6006068c9e3de2c0f04d841873b232e81139a180f48a4efdead5b97358",
+        "identical": true,
+        "baselineFinalVoxels": 728,
+        "currentFinalVoxels": 728
+      },
+      {
+        "case": "FR04_wall_gable",
+        "baselineGeometryFingerprint": "de4f21c79a798c3cb7067071db063e885b0a36a99cfaaeb2878d54480735d916",
+        "currentGeometryFingerprint": "de4f21c79a798c3cb7067071db063e885b0a36a99cfaaeb2878d54480735d916",
+        "identical": true,
+        "baselineFinalVoxels": 1206,
+        "currentFinalVoxels": 1206
+      },
+      {
+        "case": "FR04_wall_shed",
+        "baselineGeometryFingerprint": "b3c8604c9c65e8b1ae578a3d4a4f9697214d5e3002042910e78d36314a2da5df",
+        "currentGeometryFingerprint": "b3c8604c9c65e8b1ae578a3d4a4f9697214d5e3002042910e78d36314a2da5df",
+        "identical": true,
+        "baselineFinalVoxels": 618,
+        "currentFinalVoxels": 618
+      },
+      {
+        "case": "FR05_courtyard_gable",
+        "baselineGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "currentGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "identical": true,
+        "baselineFinalVoxels": 1100,
+        "currentFinalVoxels": 1100
+      },
+      {
+        "case": "FR05_courtyard_hip",
+        "baselineGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "currentGeometryFingerprint": "788d273d2b1e372dffc0c44cb7953b83d63d4a6e83ee31b3c82b15f1e68d4539",
+        "identical": true,
+        "baselineFinalVoxels": 1100,
+        "currentFinalVoxels": 1100
+      },
+      {
+        "case": "FR06_stepped",
+        "baselineGeometryFingerprint": "1220c9bb27f4b1f7800bcde3d85f63a9cb428645ce7de183ee082dbd9a17b744",
+        "currentGeometryFingerprint": "1220c9bb27f4b1f7800bcde3d85f63a9cb428645ce7de183ee082dbd9a17b744",
+        "identical": true,
+        "baselineFinalVoxels": 16642,
+        "currentFinalVoxels": 16642
+      },
+      {
+        "case": "PC01_gable_pitch",
+        "baselineGeometryFingerprint": "f305d9ff4d41f197821de90a886dca2a86199dcc0da65d28bfff7c4565bc8ba6",
+        "currentGeometryFingerprint": "f305d9ff4d41f197821de90a886dca2a86199dcc0da65d28bfff7c4565bc8ba6",
+        "identical": true,
+        "baselineFinalVoxels": 1502,
+        "currentFinalVoxels": 1502
+      },
+      {
+        "case": "PC02_shed_pitch",
+        "baselineGeometryFingerprint": "f1637b3209e6f652b95b539415e0b315e044d070b8e14fdc08fe8e855f9849e4",
+        "currentGeometryFingerprint": "f1637b3209e6f652b95b539415e0b315e044d070b8e14fdc08fe8e855f9849e4",
+        "identical": true,
+        "baselineFinalVoxels": 1187,
+        "currentFinalVoxels": 1187
+      },
+      {
+        "case": "PC03_double_gable_axis",
+        "baselineGeometryFingerprint": "8dcddeeb3155cffda9f074990eeae2a6c3e803c79571a9c27ce0ae70667d6b96",
+        "currentGeometryFingerprint": "8dcddeeb3155cffda9f074990eeae2a6c3e803c79571a9c27ce0ae70667d6b96",
+        "identical": true,
+        "baselineFinalVoxels": 2084,
+        "currentFinalVoxels": 2084
+      },
+      {
+        "case": "PC04_pyramid_apex_plateau",
+        "baselineGeometryFingerprint": "77dc5e124d5ef4c7359dc59a4afb3d04f07069d5561c955ccbc0d53d918feeb2",
+        "currentGeometryFingerprint": "77dc5e124d5ef4c7359dc59a4afb3d04f07069d5561c955ccbc0d53d918feeb2",
+        "identical": true,
+        "baselineFinalVoxels": 2696,
+        "currentFinalVoxels": 2696
+      },
+      {
+        "case": "PR01_linear",
+        "baselineGeometryFingerprint": "55c8d67a2ce152c376e5562e8e1128f41647e79a22adadc3ca974f1dd091fcec",
+        "currentGeometryFingerprint": "55c8d67a2ce152c376e5562e8e1128f41647e79a22adadc3ca974f1dd091fcec",
+        "identical": true,
+        "baselineFinalVoxels": 3524,
+        "currentFinalVoxels": 3524
+      },
+      {
+        "case": "PR01_piecewise_linear",
+        "baselineGeometryFingerprint": "5e1ad1cce02f2244342e2625c0dd26dfd1cf8a1d5103790fccc284d37b7f94ad",
+        "currentGeometryFingerprint": "5e1ad1cce02f2244342e2625c0dd26dfd1cf8a1d5103790fccc284d37b7f94ad",
+        "identical": true,
+        "baselineFinalVoxels": 2954,
+        "currentFinalVoxels": 2954
+      },
+      {
+        "case": "PR01_power",
+        "baselineGeometryFingerprint": "7931de62c5f7c767f6b24f3e34e6960f42bdf618402a3fddf290b3a946e68954",
+        "currentGeometryFingerprint": "7931de62c5f7c767f6b24f3e34e6960f42bdf618402a3fddf290b3a946e68954",
+        "identical": true,
+        "baselineFinalVoxels": 2654,
+        "currentFinalVoxels": 2654
+      },
+      {
+        "case": "PR02_segmented_juzhe",
+        "baselineGeometryFingerprint": "69be1d86064bc9c6971e807853a14604f8e76bfb5c7e7b9a2ca661ccbee98b58",
+        "currentGeometryFingerprint": "69be1d86064bc9c6971e807853a14604f8e76bfb5c7e7b9a2ca661ccbee98b58",
+        "identical": true,
+        "baselineFinalVoxels": 5976,
+        "currentFinalVoxels": 5976
+      },
+      {
+        "case": "PR03_asymmetric_lhip",
+        "baselineGeometryFingerprint": "f0c4865780a481c9fa0c3dfdf1fda23fca4cbafaa5236042fb7e333d03346abe",
+        "currentGeometryFingerprint": "f0c4865780a481c9fa0c3dfdf1fda23fca4cbafaa5236042fb7e333d03346abe",
+        "identical": true,
+        "baselineFinalVoxels": 1418,
+        "currentFinalVoxels": 1418
+      },
+      {
+        "case": "PR04_cross_unequal",
+        "baselineGeometryFingerprint": "ebb19d90a59f5748875cfd4784f267147151f35b8bcc960338d696340df0e66a",
+        "currentGeometryFingerprint": "ebb19d90a59f5748875cfd4784f267147151f35b8bcc960338d696340df0e66a",
+        "identical": true,
+        "baselineFinalVoxels": 1562,
+        "currentFinalVoxels": 1562
+      },
+      {
+        "case": "PR05_xieshan_faces",
+        "baselineGeometryFingerprint": "1124a53450fb46465f8669ffe6975fb9b2e13f4a39a1a1b9f9b086a3e2b5d029",
+        "currentGeometryFingerprint": "1124a53450fb46465f8669ffe6975fb9b2e13f4a39a1a1b9f9b086a3e2b5d029",
+        "identical": true,
+        "baselineFinalVoxels": 1608,
+        "currentFinalVoxels": 1608
+      },
+      {
+        "case": "PR06_pyramid_platform",
+        "baselineGeometryFingerprint": "bbae7e4323cfde0a5c475f20dc044357de4ed9307240fd22387ed433260a5d5f",
+        "currentGeometryFingerprint": "bbae7e4323cfde0a5c475f20dc044357de4ed9307240fd22387ed433260a5d5f",
+        "identical": true,
+        "baselineFinalVoxels": 1454,
+        "currentFinalVoxels": 1454
+      },
+      {
+        "case": "PR07_low_wide",
+        "baselineGeometryFingerprint": "317cebd76dee17ae920e12bcfba82d7de9f3259b25936fae75a1397b7de0a6e2",
+        "currentGeometryFingerprint": "317cebd76dee17ae920e12bcfba82d7de9f3259b25936fae75a1397b7de0a6e2",
+        "identical": true,
+        "baselineFinalVoxels": 3187,
+        "currentFinalVoxels": 3187
+      },
+      {
+        "case": "PR08_courtyard_local",
+        "baselineGeometryFingerprint": "a067a60a05e8ff98f39941c66b68c802b43283f981d2df6aaf6395b740f62620",
+        "currentGeometryFingerprint": "a067a60a05e8ff98f39941c66b68c802b43283f981d2df6aaf6395b740f62620",
+        "identical": true,
+        "baselineFinalVoxels": 1060,
+        "currentFinalVoxels": 1060
+      },
+      {
+        "case": "TR01_xuanshan",
+        "baselineGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "currentGeometryFingerprint": "c55e3311c14e4817f84d964165b666651ed31ff1c06b6e8a62e2a67d55ed847a",
+        "identical": true,
+        "baselineFinalVoxels": 1294,
+        "currentFinalVoxels": 1294
+      },
+      {
+        "case": "TR01_yingshan",
+        "baselineGeometryFingerprint": "ca6b3411c1facaf8d3164556063ff7116d3f832039941fb8d23f2926514ac583",
+        "currentGeometryFingerprint": "ca6b3411c1facaf8d3164556063ff7116d3f832039941fb8d23f2926514ac583",
+        "identical": true,
+        "baselineFinalVoxels": 1228,
+        "currentFinalVoxels": 1228
+      },
+      {
+        "case": "TR02_wudian",
+        "baselineGeometryFingerprint": "aacbca378fa9ee1443b0bddf0707c6954aea85cb0b6fd3832553cfd3fb0e14a5",
+        "currentGeometryFingerprint": "aacbca378fa9ee1443b0bddf0707c6954aea85cb0b6fd3832553cfd3fb0e14a5",
+        "identical": true,
+        "baselineFinalVoxels": 1424,
+        "currentFinalVoxels": 1424
+      },
+      {
+        "case": "TR03_xieshan",
+        "baselineGeometryFingerprint": "4704fb718dee63a76c1d4e58c7ccad33cacd68aba1d648e5b945d4083e387d6d",
+        "currentGeometryFingerprint": "4704fb718dee63a76c1d4e58c7ccad33cacd68aba1d648e5b945d4083e387d6d",
+        "identical": true,
+        "baselineFinalVoxels": 1468,
+        "currentFinalVoxels": 1468
+      },
+      {
+        "case": "TR04_pyramid",
+        "baselineGeometryFingerprint": "15e74c35e8274847bff829c39e2623de93904617f6e1d1c8445de928aa70bc0c",
+        "currentGeometryFingerprint": "15e74c35e8274847bff829c39e2623de93904617f6e1d1c8445de928aa70bc0c",
+        "identical": true,
+        "baselineFinalVoxels": 1148,
+        "currentFinalVoxels": 1148
+      },
+      {
+        "case": "TR04_rectangular_pyramid",
+        "baselineGeometryFingerprint": "6a74d8880bacc8e38d8e8aea61d7c865cdc3f9231428f5348c8d6dd7148b9e47",
+        "currentGeometryFingerprint": "6a74d8880bacc8e38d8e8aea61d7c865cdc3f9231428f5348c8d6dd7148b9e47",
+        "identical": true,
+        "baselineFinalVoxels": 1006,
+        "currentFinalVoxels": 1006
+      },
+      {
+        "case": "TR05_hexagon",
+        "baselineGeometryFingerprint": "53f1f05bd0a0c7637a2b55858c7d7d3f17f5f75c7f0b5e8c2ed60225464dc9c1",
+        "currentGeometryFingerprint": "53f1f05bd0a0c7637a2b55858c7d7d3f17f5f75c7f0b5e8c2ed60225464dc9c1",
+        "identical": true,
+        "baselineFinalVoxels": 823,
+        "currentFinalVoxels": 823
+      },
+      {
+        "case": "TR06_juanpeng",
+        "baselineGeometryFingerprint": "a486b6048871ab15d40f4b32b5f98baef68d6117cd3950124ff801e0fb49aaba",
+        "currentGeometryFingerprint": "a486b6048871ab15d40f4b32b5f98baef68d6117cd3950124ff801e0fb49aaba",
+        "identical": true,
+        "baselineFinalVoxels": 1226,
+        "currentFinalVoxels": 1226
+      },
+      {
+        "case": "TR07_double_eave",
+        "baselineGeometryFingerprint": "3cc842d0a71222ea3bfeaafd1026a8b55aca5972cccd61414cd9b45a16841b11",
+        "currentGeometryFingerprint": "3cc842d0a71222ea3bfeaafd1026a8b55aca5972cccd61414cd9b45a16841b11",
+        "identical": true,
+        "baselineFinalVoxels": 1476,
+        "currentFinalVoxels": 1476
+      }
+    ]
+  }
+}
