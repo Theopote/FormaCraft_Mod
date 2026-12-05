@@ -659,14 +659,15 @@ public final class ComponentPlanCompiler {
                 // A5: soft-omit only when failure column is near a composed seam band.
                 boolean nearSeam = continuityNearComposedSeam(roofIdentity, continuityGap.get().message());
                 String contMsg = continuityGap.get().message() == null ? "" : continuityGap.get().message();
-                if (nearSeam && contMsg.contains("disconnected_slope_rows")) {
+                if (nearSeam && (contMsg.contains("disconnected_slope_rows")
+                        || contMsg.contains("disconnected_eave_rows"))) {
                     diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
                             result, continuityPatches, auditOccupancy, continuityGap.get());
                     FormacraftMod.LOGGER.warn(
                             "[RoofContinuityAudit] seam-scoped composed soft omit: {}", continuityGap.get());
                     AssemblyCompileDiagnostics.addSoftWarning(
                             "E_ROOF_CONTINUITY_COMPOSED_SOFT",
-                            "composed seam altered solo slope continuity: disconnected_slope_rows",
+                            "composed seam altered solo slope continuity near junction",
                             "ROOF",
                             roofIdentity);
                 } else {
@@ -1132,7 +1133,11 @@ public final class ComponentPlanCompiler {
                 || writerType.startsWith("DECOR");
     }
 
-    /** Strict roof shell voxels for overhang continuity (excludes POSTPROCESS / foreign joins). */
+    /**
+     * Strict shell voxels for overhang continuity: this roof's ownership only.
+     * Sibling ROOF writers (cross junctions), POSTPROCESS cornice, ENTRANCE/DECOR
+     * must not seed another roof's eave graph.
+     */
     private static boolean belongsToRoofSurface(
             BlockPatch patch,
             String roofIdentity,
@@ -1145,9 +1150,7 @@ public final class ComponentPlanCompiler {
         var record = occupancy.placeAt(new BlockPos(patch.dx(), patch.dy(), patch.dz()));
         if (record == null || record.owner() == null) return true;
         String ownerId = getParamString(record.owner().params(), "component_id");
-        if (roofIdentity.equals(ownerId)) return true;
-        String writerType = record.writerType() == null ? "" : record.writerType();
-        return writerType.startsWith("ROOF");
+        return roofIdentity.equals(ownerId);
     }
 
     /** Parse continuity gap column=x, y, z and test seam proximity (Task A5). */
