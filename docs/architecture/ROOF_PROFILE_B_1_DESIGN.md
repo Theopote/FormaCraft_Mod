@@ -1,6 +1,7 @@
 # Phase 02.4.3-B.1 profile geometry entry design
 
-Status: design only, 2026-12-04. B.0 adds no new surface implementation.
+Status: B.1 implementation, 2026-12-05; see PHASE_02_4_3_B_1_DELIVERY_REPORT.md.
+B.0 added no new surface implementation.
 User/LLM decisions remain in the existing CanonicalBuildingPlan / LlmPlan fields
 and their design_sources. This document defines execution interfaces, not a second
 roof plan, culture preset, keyword router or authorization to place blocks.
@@ -15,7 +16,10 @@ once, with the existing patch ownership/protection/preview pipeline.
 The minimal mathematical interface is `evaluate(t) -> normalizedHeight`, plus
 validation of domain, endpoints and finite values. A piecewise profile is an
 ordered sequence of `(progress, normalizedHeight)` knots in the same interface.
-No new production Java class or JSON schema is introduced by B.0.
+`RoofProfile` now implements that immutable mathematical interface. Canonical
+params select linear, power (explicit exponent in (0,32]), or piecewise_linear
+(2..64 explicit [progress, normalizedHeight] pairs). Existing fixed power aliases
+retain their historic results. No new production class or schema was added by B.0.
 
 ## Continuous profile and segmented juzhe
 
@@ -74,7 +78,7 @@ sampler; B.0 production tests verify that capability without adding a new curve.
 Independent layers, per-face pitch, corner lift and three-dimensional eave curves
 still need their own executable contracts and tests.
 
-B.1 must retain all 31 entry samples and the 18 frozen composites, add actual
+B.1 must retain all 35 B.0 entry samples and the 18 frozen composites, add actual
 production voxel evidence for each new profile capability, and run the same gates.
 Do not refresh Golden or alter captured plans to hide a change. Physical stair/slab
-model quality still needs Minecraft acceptance. B.0 stops before implementing B.1.
+model quality still needs Minecraft acceptance. B.1 stops before B.2 corner fields.

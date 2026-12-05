@@ -6,6 +6,16 @@ import java.util.Locale;
 /** Roof cross sections, independent of palette. Authored height and pitch remain authoritative. */
 public final class StyleRoofGeometry {
     private StyleRoofGeometry() {}
+    private static final ThreadLocal<RoofProfile> ACTIVE = new ThreadLocal<>();
+    public static final class Scope implements AutoCloseable {
+        private final RoofProfile previous=ACTIVE.get();
+        private Scope(RoofProfile profile){if(profile==null)ACTIVE.remove();else ACTIVE.set(profile);}
+        @Override public void close(){if(previous==null)ACTIVE.remove();else ACTIVE.set(previous);}
+    }
+    /** Execution-scoped parsed cache, restored on nested calls and every failure. */
+    public static Scope openProfile(SemanticComponent semantic) {
+        return new Scope(RoofProfile.parse(RoofGeometryContract.parameters(semantic.source().params())));
+    }
 
     private static String identity(SemanticComponent semantic) {
         String style = semantic.styleProfile();
@@ -22,7 +32,11 @@ public final class StyleRoofGeometry {
     public static double profile(SemanticComponent semantic, double progress) {
         double t = Math.clamp(progress, 0.0, 1.0);
         var params = semantic.source().params();
+        RoofProfile parsed=ACTIVE.get();
+        if(parsed!=null)return parsed.evaluate(t);
         Object authored = params == null ? null : params.getOrDefault("roof_slope_profile", params.get("roofSlopeProfile"));
+        if(authored!=null&&(authored.toString().trim().equalsIgnoreCase("power")||authored.toString().trim().equalsIgnoreCase("piecewise_linear")))
+            return RoofProfile.parse(RoofGeometryContract.parameters(params)).evaluate(t);
         if (authored != null) return switch (authored.toString().trim().toLowerCase(Locale.ROOT)) {
             case "linear", "none", "japanese", "日式", "hui", "徽" -> t;
             case "curved", "chinese", "中式" -> Math.pow(t,1.7);

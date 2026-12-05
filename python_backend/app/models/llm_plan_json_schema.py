@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+from .roof_profile import profile_json_properties
 from typing import Any, Dict, List, Tuple
 
 logger = logging.getLogger(__name__)
@@ -117,7 +118,8 @@ def _component_schema(*, strict: bool) -> Dict[str, Any]:
                 "type": "array",
                 "items": _feature_item_schema(strict=False),
             },
-            "params": {"type": "object", "additionalProperties": True},
+            "params": {"type": "object", "properties": profile_json_properties(),
+                "additionalProperties": True},
         },
         "required": ["component_type", "relative_position", "dimensions"],
         "additionalProperties": True,

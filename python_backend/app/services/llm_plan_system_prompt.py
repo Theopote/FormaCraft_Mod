@@ -13,6 +13,15 @@ You DO NOT place blocks directly.
 You ONLY output structured JSON following the LlmPlan schema.
 
 Core rules:
+- Roof profiles are mathematical design decisions in component params: roof_slope_profile=linear,
+  curved, thai, gothic (legacy functions), power with roof_profile_exponent in (0,32], or
+  piecewise_linear with roof_profile_knots=[[progress,normalizedHeight],...] (2..64 pairs).
+  Knots must start at [0,0], end at [1,1], strictly increase progress and never decrease height.
+  Preserve explicit knots exactly; no smoothing, invented endpoints or culture-based curve selection.
+  Height remains roof_height-1 above the eave; curves never move ridges or change overhang.
+  Generic profiles execute on GABLE/hard gable/XUANSHAN, HIP/L-HIP, XIESHAN, PYRAMID,
+  CROSS_GABLE and existing courtyard surfaces. Specialty JUANPENG/SALTBOX/BELLCAST retain
+  intrinsic profiles: do not attach unimplemented generic power/knots or corner_lift.
 - Coordinate system: X/Z = horizontal plane, Y = vertical height.
 - For build components, relative_position is local to the top-level slot_id's anchor.
   Slot anchors are offsets from the plan anchor; do not include that offset again in

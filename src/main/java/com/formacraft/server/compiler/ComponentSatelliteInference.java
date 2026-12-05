@@ -1100,12 +1100,6 @@ final class ComponentSatelliteInference {
         if (base.params() != null) {
             params.putAll(base.params());
         }
-        int roofHeight = com.formacraft.common.generation.component.util.RoofPitchGeometry.resolveRise(
-                width, depth, 0, params);
-        if (!com.formacraft.common.generation.component.util.RoofPitchGeometry.hasExplicitRiseIntent(params))
-            roofHeight = com.formacraft.common.generation.component.util.StyleRoofGeometry.defaultRise(
-                    com.formacraft.common.style.EffectiveBuildingStyleResolver.resolve(plan, base),
-                    width, depth, roofHeight);
         String roofType = ComponentPlanTypes.getParamString(params, "roof_type", "roofType");
         // An unroofed setback tier supports the next tier and its garden deck;
         // a default pitched roof would cut through that upper occupied body.
@@ -1157,12 +1151,23 @@ final class ComponentSatelliteInference {
                 }
             }
         }
+        // GEOMETRY: resolve the actual operation before choosing half/full face runs.
+        // No new default/design inference; retain the existing type resolver above.
+        var effectiveRoofParams=com.formacraft.common.generation.component.util.RoofGeometryContract.effectiveParameters(params,base.features());
+        params.clear();params.putAll(effectiveRoofParams);
+        roofType=ComponentPlanTypes.getParamString(params,"roof_type","roofType");
+        applyInferredOverhang(params, roofType, base);
+        int roofHeight = com.formacraft.common.generation.component.util.RoofPitchGeometry.resolveRise(
+                width, depth, 0, params);
+        if (!com.formacraft.common.generation.component.util.RoofPitchGeometry.hasExplicitRiseIntent(params))
+            roofHeight = com.formacraft.common.generation.component.util.StyleRoofGeometry.defaultRise(
+                    com.formacraft.common.style.EffectiveBuildingStyleResolver.resolve(plan, base),
+                    width, depth, roofHeight);
         if (params.get("component_id") != null) params.putIfAbsent("host_id", params.get("component_id"));
         bindDerived(params, base, "roof");
         // The inferred height lives in Dimensions. Do not inject a duplicate
         // default param that overrides the height of an explicit ROOF component.
         params.put("anchor_mode", "min_corner");
-        applyInferredOverhang(params, roofType, base);
 
         // Mirror RoofGenerator.generate: normalizeStairRoofRise runs on the CORE footprint
         // before overhang expansion. Without this, Dimensions under-count and building-mode
@@ -1962,6 +1967,8 @@ final class ComponentSatelliteInference {
     }
 
     private static void applyInferredOverhang(Map<String, Object> params, String roofType, Component base) {
+        // Same missing-overhang rule as the pitched executor; hints cannot change a solved pitch run.
+        if(params.containsKey("roof_pitch_degrees"))return;
         if (ComponentParamParsers.intParam(params, -1, "overhang", "overhang_blocks", "eave_overhang") >= 0) {
             return;
         }

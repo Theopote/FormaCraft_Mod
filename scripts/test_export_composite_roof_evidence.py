@@ -11,6 +11,15 @@ renderer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
 
 class EvidenceGuardTest(unittest.TestCase):
+    def test_b1_requires_frozen_35_and_all_profile_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"source";output=Path(tmp)/"output";source.mkdir();output.mkdir()
+            for name in renderer.B1_CASES:(source/(name+".json")).write_text("{}")
+            self.assertEqual(45,len(renderer.require_cases(source,output,renderer.B1_CASES)))
+            for missing in ("BG01_lhip_curved","PR08_courtyard_local"):
+                p=source/(missing+".json");p.unlink()
+                with self.assertRaisesRegex(ValueError,"missing=.*"+missing):renderer.require_cases(source,output,renderer.B1_CASES)
+                p.write_text("{}")
     def test_b0_requires_all_prior_cases_and_new_entry_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             source=Path(tmp)/"source";output=Path(tmp)/"output";source.mkdir();output.mkdir()

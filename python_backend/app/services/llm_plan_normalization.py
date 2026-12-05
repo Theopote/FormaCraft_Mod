@@ -1162,6 +1162,9 @@ def _normalize_llm_plan_output(
             if not isinstance(params, dict):
                 params = {}
             _tag_authored_stair_treads(ctype, comp["features"], params)
+            _tag_present_param_as_ai_planned(params, "roof_slope_profile", "roofSlopeProfile",
+                                            "roof_profile_exponent", "roofProfileExponent",
+                                            "roof_profile_knots", "roofProfileKnots")
             if ctype in _MASS_COMPONENT_TYPES:
                 _tag_present_param_as_ai_planned(params, "floor_height", "floorHeight")
                 authored_dims = comp.get("dimensions")

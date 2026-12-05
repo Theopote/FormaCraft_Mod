@@ -48,6 +48,10 @@ final class CompositeRoofEvidence {
         } catch(java.security.NoSuchAlgorithmException|IOException e) { throw new IllegalStateException(e); }
     }
     static List<BlockPatch> write(String name, List<BlockPatch> patches) {
+        return write(name,patches,Map.of());
+    }
+    /** Optional mathematical audit accompanies, never replaces, final production occupancy. */
+    static List<BlockPatch> write(String name,List<BlockPatch> patches,Map<String,?> profileEvidence) {
         assertFalse(AssemblyCompileDiagnostics.hasGap(), () -> String.valueOf(AssemblyCompileDiagnostics.get()));
         assertFalse(patches.isEmpty(), name);
         Map<Long, BlockPatch> folded = new TreeMap<>();
@@ -108,6 +112,7 @@ final class CompositeRoofEvidence {
         data.put("roofOpeningEvidence",terminal.roofOpenings());
         data.put("protectedSpaces",terminal.protection().spaces());
         data.put("executedInput",terminal.executedInput());
+        if(!profileEvidence.isEmpty())data.put("profileEvidence",profileEvidence);
         data.put("evidenceSchemaVersion",2);
         data.put("sourceFingerprint",fingerprintSources());
         data.put("evidenceInputFingerprint",fingerprintEvidenceInputs());

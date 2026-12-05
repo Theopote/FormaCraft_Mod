@@ -11,6 +11,9 @@ public final class DesignParameterRegistry {
     private DesignParameterRegistry() {}
 
     private static final Map<String, String> ALIAS_TO_CANONICAL = Map.ofEntries(
+            Map.entry("roof_slope_profile","roof_slope_profile"),Map.entry("roofslopeprofile","roof_slope_profile"),
+            Map.entry("roof_profile_exponent","roof_profile_exponent"),Map.entry("roofprofileexponent","roof_profile_exponent"),
+            Map.entry("roof_profile_knots","roof_profile_knots"),Map.entry("roofprofileknots","roof_profile_knots"),
             Map.entry("window_ratio", "window_ratio"),
             Map.entry("windowratio", "window_ratio"),
             Map.entry("window_wall_ratio", "window_ratio"),
@@ -54,6 +57,9 @@ public final class DesignParameterRegistry {
     );
 
     private static final Map<String, Set<String>> CANONICAL_ALIASES = Map.ofEntries(
+            Map.entry("roof_slope_profile",Set.of("roof_slope_profile","roofSlopeProfile")),
+            Map.entry("roof_profile_exponent",Set.of("roof_profile_exponent","roofProfileExponent")),
+            Map.entry("roof_profile_knots",Set.of("roof_profile_knots","roofProfileKnots")),
             Map.entry("window_ratio", Set.of("window_ratio", "windowRatio", "window_wall_ratio")),
             Map.entry("void_ratio", Set.of("void_ratio", "voidRatio")),
             Map.entry("roof_pitch_degrees", Set.of("roof_pitch_degrees", "roofPitchDegrees", "pitch_degrees")),

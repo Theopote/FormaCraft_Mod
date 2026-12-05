@@ -1,0 +1,362 @@
+[
+  {
+    "case": "BG01_lhip_curved",
+    "finalVoxels": 1248,
+    "roofVoxels": 534,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 9
+  },
+  {
+    "case": "BG02_explicit_single_layer",
+    "finalVoxels": 1472,
+    "roofVoxels": 676,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 13
+  },
+  {
+    "case": "BG03_roof_type_synonyms",
+    "finalVoxels": 1380,
+    "roofVoxels": 760,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 9
+  },
+  {
+    "case": "BG04_inherited_authority",
+    "finalVoxels": 1380,
+    "roofVoxels": 760,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 9
+  },
+  {
+    "case": "FB01_courtyard_lower_wing",
+    "finalVoxels": 1818,
+    "roofVoxels": 738,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 11
+  },
+  {
+    "case": "FB02_same_host_levels",
+    "finalVoxels": 1882,
+    "roofVoxels": 952,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 12
+  },
+  {
+    "case": "FB03_setback_skywell",
+    "finalVoxels": 1908,
+    "roofVoxels": 884,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 11
+  },
+  {
+    "case": "FB04_thickness_1",
+    "finalVoxels": 972,
+    "roofVoxels": 308,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FB04_thickness_2",
+    "finalVoxels": 1116,
+    "roofVoxels": 616,
+    "writerCount": 1,
+    "minY": 3,
+    "maxY": 6
+  },
+  {
+    "case": "FB04_thickness_3",
+    "finalVoxels": 1312,
+    "roofVoxels": 924,
+    "writerCount": 1,
+    "minY": 2,
+    "maxY": 6
+  },
+  {
+    "case": "FB05_gable_shell_and_closure",
+    "finalVoxels": 1232,
+    "roofVoxels": 660,
+    "writerCount": 1,
+    "minY": 3,
+    "maxY": 6
+  },
+  {
+    "case": "FR01_rect_gable",
+    "finalVoxels": 1294,
+    "roofVoxels": 732,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR01_rect_hip",
+    "finalVoxels": 1160,
+    "roofVoxels": 624,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR02_CROSS",
+    "finalVoxels": 656,
+    "roofVoxels": 272,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR02_L",
+    "finalVoxels": 612,
+    "roofVoxels": 279,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR02_T",
+    "finalVoxels": 632,
+    "roofVoxels": 274,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 6
+  },
+  {
+    "case": "FR03_different_eave",
+    "finalVoxels": 728,
+    "roofVoxels": 337,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 8
+  },
+  {
+    "case": "FR04_wall_gable",
+    "finalVoxels": 1206,
+    "roofVoxels": 483,
+    "writerCount": 2,
+    "minY": 4,
+    "maxY": 12
+  },
+  {
+    "case": "FR04_wall_shed",
+    "finalVoxels": 618,
+    "roofVoxels": 35,
+    "writerCount": 1,
+    "minY": 3,
+    "maxY": 6
+  },
+  {
+    "case": "FR05_courtyard_gable",
+    "finalVoxels": 1100,
+    "roofVoxels": 520,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR05_courtyard_hip",
+    "finalVoxels": 1100,
+    "roofVoxels": 520,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "FR06_stepped",
+    "finalVoxels": 16642,
+    "roofVoxels": 4318,
+    "writerCount": 5,
+    "minY": 14,
+    "maxY": 34
+  },
+  {
+    "case": "PC01_gable_pitch",
+    "finalVoxels": 1502,
+    "roofVoxels": 864,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 15
+  },
+  {
+    "case": "PC02_shed_pitch",
+    "finalVoxels": 1187,
+    "roofVoxels": 516,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 25
+  },
+  {
+    "case": "PC03_double_gable_axis",
+    "finalVoxels": 2084,
+    "roofVoxels": 1484,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 11
+  },
+  {
+    "case": "PC04_pyramid_apex_plateau",
+    "finalVoxels": 2696,
+    "roofVoxels": 1554,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 9
+  },
+  {
+    "case": "PR01_linear",
+    "finalVoxels": 3524,
+    "roofVoxels": 2566,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 13
+  },
+  {
+    "case": "PR01_piecewise_linear",
+    "finalVoxels": 2954,
+    "roofVoxels": 1996,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 13
+  },
+  {
+    "case": "PR01_power",
+    "finalVoxels": 2654,
+    "roofVoxels": 1696,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 13
+  },
+  {
+    "case": "PR02_segmented_juzhe",
+    "finalVoxels": 5976,
+    "roofVoxels": 4246,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 13
+  },
+  {
+    "case": "PR03_asymmetric_lhip",
+    "finalVoxels": 1418,
+    "roofVoxels": 611,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 10
+  },
+  {
+    "case": "PR04_cross_unequal",
+    "finalVoxels": 1562,
+    "roofVoxels": 662,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 11
+  },
+  {
+    "case": "PR05_xieshan_faces",
+    "finalVoxels": 1608,
+    "roofVoxels": 974,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 10
+  },
+  {
+    "case": "PR06_pyramid_platform",
+    "finalVoxels": 1454,
+    "roofVoxels": 832,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 10
+  },
+  {
+    "case": "PR07_low_wide",
+    "finalVoxels": 3187,
+    "roofVoxels": 1457,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 5
+  },
+  {
+    "case": "PR08_courtyard_local",
+    "finalVoxels": 1060,
+    "roofVoxels": 480,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "TR01_xuanshan",
+    "finalVoxels": 1294,
+    "roofVoxels": 732,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "TR01_yingshan",
+    "finalVoxels": 1228,
+    "roofVoxels": 652,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "TR02_wudian",
+    "finalVoxels": 1424,
+    "roofVoxels": 784,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "TR03_xieshan",
+    "finalVoxels": 1468,
+    "roofVoxels": 816,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "TR04_pyramid",
+    "finalVoxels": 1148,
+    "roofVoxels": 600,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "TR04_rectangular_pyramid",
+    "finalVoxels": 1006,
+    "roofVoxels": 510,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 9
+  },
+  {
+    "case": "TR05_hexagon",
+    "finalVoxels": 823,
+    "roofVoxels": 471,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "TR06_juanpeng",
+    "finalVoxels": 1226,
+    "roofVoxels": 488,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 7
+  },
+  {
+    "case": "TR07_double_eave",
+    "finalVoxels": 1476,
+    "roofVoxels": 924,
+    "writerCount": 1,
+    "minY": 4,
+    "maxY": 9
+  }
+]

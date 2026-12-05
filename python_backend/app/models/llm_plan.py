@@ -234,6 +234,12 @@ class ComponentModel(BaseModel):
     params: Dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
+    def validate_roof_profile(self) -> "ComponentModel":
+        from .roof_profile import validate_roof_profile
+        validate_roof_profile(self.params)
+        return self
+
+    @model_validator(mode="after")
     def validate_fbd_authority(self) -> "ComponentModel":
         if '_server_fbd_compilation' in self.params:
             raise ValueError('FBD server compilation metadata is reserved')

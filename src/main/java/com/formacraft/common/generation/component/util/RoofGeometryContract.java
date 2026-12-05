@@ -74,13 +74,9 @@ public final class RoofGeometryContract {
         int depth = roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().depth());
         int dimH = roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().height());
         int rise;
-        try {
             rise = kind == RoofTypeKind.FLAT ? Math.max(1, ComponentParamParsers.intParam(
                     params, 1, "roof_thickness", "thickness", "roof_height"))
                     : RoofPitchGeometry.resolveRise(width, depth, dimH, params);
-        } catch (IllegalArgumentException ex) {
-            return Optional.empty();
-        }
         boolean alongDepth = resolveRidgeAlongDepth(params, width, depth);
         int overhang = Math.max(0, ComponentParamParsers.intParam(
                 params, 0, "eave_overhang", "overhang", "eaveOverhang"));
@@ -142,16 +138,17 @@ public final class RoofGeometryContract {
     /** Parameter execution capability, not a catalog of buildings. */
     public enum ParameterSupport { SUPPORTED, CONDITIONAL, NOT_APPLICABLE, UNSUPPORTED }
     public static final List<String> DESIGN_PARAMETERS = List.of("roof_height","roof_pitch_degrees","ridge_axis",
-            "overhang","roof_thickness","roof_slope_profile","double_eave","eave_tiers","roof_curve","corner_lift");
+            "overhang","roof_thickness","roof_slope_profile","double_eave","eave_tiers","roof_curve","corner_lift",
+            "roof_profile_exponent","roof_profile_knots");
 
     public static final class ParameterFault extends IllegalArgumentException {
         private final String parameter;
         private final ParameterSupport support;
+        private final String code;
         ParameterFault(String code,String parameter,ParameterSupport support,String reason) {
-            super(code+": "+parameter+": "+reason);this.parameter=parameter;this.support=support;
+            super(code+": "+parameter+": "+reason);this.code=code;this.parameter=parameter;this.support=support;
         }
         public CapabilityGap gap() {
-            String code=getMessage().substring(0,getMessage().indexOf(':'));
             return new CapabilityGap(code,getMessage(),parameter.equals("dimensions")?"components[].dimensions":"components[].params."+parameter,
                     List.of("Preserve the design and repair the invalid/conflicting parameter or request a supported operation"),
                     Map.of("parameter",parameter,"parameter_support",support.name()));
@@ -198,6 +195,8 @@ public final class RoofGeometryContract {
         if(raw==null)throw invalid(key,"explicit null is not absence");
         if(List.of("roof_height","overhang","roof_thickness","eave_tiers").contains(key))return integer(raw,key);
         if(key.equals("roof_pitch_degrees"))return number(raw,key);
+        if(key.equals("roof_profile_exponent"))return RoofProfile.number(raw,key);
+        if(key.equals("roof_profile_knots"))return RoofProfile.canonicalKnots(raw);
         String v=raw.toString().trim().toLowerCase(Locale.ROOT);
         if(key.equals("double_eave")) {
             if(v.equals("true"))return true;if(v.equals("false"))return false;
@@ -217,6 +216,7 @@ public final class RoofGeometryContract {
         if(key.equals("roof_slope_profile"))return switch(v) {
             case "linear","none","japanese","日式","hui","徽"->"linear";
             case "curved","chinese","中式"->"curved";case "thai","泰式"->"thai";case "gothic","哥特"->"gothic";
+            case "power","piecewise_linear" -> v;
             default->throw invalid(key,"unknown slope profile: "+v);
         };
         return key.equals("roof_type")?v:raw;
@@ -257,6 +257,8 @@ public final class RoofGeometryContract {
         group(p,"roof_thickness","thickness");
         group(p,"ridge_axis","ridgeAxis","ridge_direction","ridge_dir","gable_axis");
         group(p,"roof_slope_profile","roofSlopeProfile");
+        group(p,"roof_profile_exponent","roofProfileExponent");
+        group(p,"roof_profile_knots","roofProfileKnots");
         group(p,"double_eave","doubleEave","double_eaved","double_eave_roof");
         group(p,"eave_tiers","eaveTiers");
         group(p,"shed_rise_direction","shed_direction","rise_direction","shed_rise");
@@ -280,6 +282,7 @@ public final class RoofGeometryContract {
         // A technical/derived companion cannot constrain an authored height or pitch.
         if(authored(p,"roof_height")&&p.containsKey("roof_pitch_degrees")&&!authored(p,"roof_pitch_degrees"))discard(p,"roof_pitch_degrees");
         if(authored(p,"roof_pitch_degrees")&&p.containsKey("roof_height")&&!authored(p,"roof_height"))discard(p,"roof_height");
+        RoofProfile.parse(p);
         return p;
     }
     private static void discard(Map<String,Object> p,String key) {
@@ -357,6 +360,10 @@ public final class RoofGeometryContract {
                 case HIP->ParameterSupport.CONDITIONAL;default->ParameterSupport.NOT_APPLICABLE;
             };
             case "roof_thickness"->switch(type) {case GABLE,HIP,FLAT->ParameterSupport.CONDITIONAL;default->ParameterSupport.UNSUPPORTED;};
+            case "roof_profile_exponent","roof_profile_knots"->switch(type) {
+                case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID,CROSS_GABLE->ParameterSupport.CONDITIONAL;
+                default->ParameterSupport.NOT_APPLICABLE;
+            };
             case "roof_slope_profile"->switch(type) {
                 case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID->ParameterSupport.CONDITIONAL;
                 default->ParameterSupport.CONDITIONAL;
@@ -370,7 +377,7 @@ public final class RoofGeometryContract {
         if(p.containsKey("roof_type")&&p.get("roof_type")==null)throw invalid("roof_type","explicit null is not absence");
         for(String key:List.of("roof_curve","corner_lift"))if(authored(p,key))throw unsupported(key,ParameterSupport.UNSUPPORTED,"no component executor for this parameter");
         if(authored(p,"roof_slope_profile")&&!p.get("roof_slope_profile").equals("linear")) {
-            boolean nativeProfile=switch(type){case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID->true;default->false;};
+            boolean nativeProfile=switch(type){case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID,CROSS_GABLE->true;default->false;};
             if(!nativeProfile)
                 throw unsupported("roof_slope_profile",ParameterSupport.NOT_APPLICABLE,"specialty surface keeps its intrinsic profile; only identity additional profile is executable");
         }

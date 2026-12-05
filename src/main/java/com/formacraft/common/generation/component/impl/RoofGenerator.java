@@ -38,6 +38,10 @@ public class RoofGenerator implements ComponentGenerator {
 
     @Override
     public List<BlockPatch> generate(SemanticComponent semantic) {
+        if(semantic==null||semantic.source()==null||com.formacraft.common.style.ExplicitDesignPolicy.roofDisabled(semantic.source()))return List.of();
+        try(var profile=StyleRoofGeometry.openProfile(semantic)) {return generateResolved(semantic);}
+    }
+    private List<BlockPatch> generateResolved(SemanticComponent semantic) {
         if (com.formacraft.common.style.ExplicitDesignPolicy.roofDisabled(semantic.source())) return List.of();
         List<BlockPatch> out = new ArrayList<>();
 
@@ -78,12 +82,8 @@ public class RoofGenerator implements ComponentGenerator {
                 ? roofCardinalDirection(params, "saltbox_long_slope") : null;
         double saltboxRidgeFraction = roofType == RoofTypeKind.SALTBOX ? saltboxRidgeFraction(params) : 1.0 / 3;
         // Prefer explicit roof_height / roof_pitch_degrees over span/3 technical default (cap 8).
-        try {
             height = com.formacraft.common.generation.component.util.RoofPitchGeometry.resolveRise(
                     roofType, width, depth, d.height(), params);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: " + e.getMessage(), e);
-        }
         boolean alongDepthHint = saltboxLongSlope == null ? resolveGableAlongDepth(params, width, depth)
                 : saltboxLongSlope.getAxis() == Direction.Axis.X;
         boolean authoredMansardFold = roofType == RoofTypeKind.MANSARD
@@ -598,7 +598,7 @@ public class RoofGenerator implements ComponentGenerator {
                 }
                 int axis = alongDepth ? x : z;
                 int edgeDistance = Math.min(axis, across - 1 - axis);
-                int rise = (int) Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                int rise = com.formacraft.common.generation.component.util.RoofProfile.quantize(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                         semantic, edgeDistance / (double) maxSpan) * (height - 1));
                 SemanticPart part = (edgeDistance >= maxSpan) ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
                 String block = getBlockForPart(semantic, palette, part);
@@ -635,7 +635,7 @@ public class RoofGenerator implements ComponentGenerator {
             if (run <= 0) return 0;
             int cap = Math.max(1, com.formacraft.common.generation.component.util
                     .CourtyardRectangularRoofGeometry.localRunCap(spec, fx, fz));
-            return (int) Math.round(StyleRoofGeometry.profile(semantic, run / (double) cap) * (height - 1));
+            return com.formacraft.common.generation.component.util.RoofProfile.quantize(StyleRoofGeometry.profile(semantic, run / (double) cap) * (height - 1));
         };
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
@@ -722,7 +722,7 @@ public class RoofGenerator implements ComponentGenerator {
                 int distance = slopeX ? distanceX : distanceZ;
                 double[] profile = slopeX ? risesX : risesZ;
                 double rise = slopeX ? riseX : riseZ;
-                int blockRise = (int) Math.round(rise);
+                int blockRise = com.formacraft.common.generation.component.util.RoofProfile.quantize(rise);
                 String surface = fullBlock;
                 int maxRise = slopeX ? maxRiseX : maxRiseZ;
                 if (blockRise < maxRise && !valley) {
@@ -785,7 +785,7 @@ public class RoofGenerator implements ComponentGenerator {
         String lowerSlab = slab == null ? fullBlock : BlockStateStringUtil.withProperty(slab, "type", "bottom");
         for (int across = 0; across < span; across++) {
             double rise = profiledGableRise(across, last, ridgeStart, kind, maxRise, bellcast);
-            int blockRise = (int) Math.round(rise);
+            int blockRise = com.formacraft.common.generation.component.util.RoofProfile.quantize(rise);
             String surface = fullBlock;
             boolean butterfly = kind == RoofTypeKind.BUTTERFLY;
             boolean valley = butterfly && Math.min(across, last - across) == ridgeStart;
@@ -846,7 +846,7 @@ public class RoofGenerator implements ComponentGenerator {
             int fromZ = Math.min(z, depth - 1 - z);
             int distance = Math.min(fromX, fromZ);
             double rise = run == 0 ? 0 : profile.fractionAt(distance / (double) run) * maxRise;
-            int blockRise = (int) Math.round(rise);
+            int blockRise = com.formacraft.common.generation.component.util.RoofProfile.quantize(rise);
             String surface = fullBlock;
             // Equal distances are hip junctions. Keep those and the ridge solid.
             if (distance < run && blockRise < maxRise && fromX != fromZ) {
@@ -983,7 +983,7 @@ public class RoofGenerator implements ComponentGenerator {
                 int fromCornerX = cutOnEast ? width - 1 - x : x;
                 int fromCornerZ = cutOnSouth ? depth - 1 - z : z;
                 int run = Math.clamp(lHipRun(fromCornerX, fromCornerZ, width, depth, cut), 0, maxRun);
-                int rise = (int) Math.round(rises[run]);
+                int rise = com.formacraft.common.generation.component.util.RoofProfile.quantize(rises[run]);
                 String surface = fullBlock;
                 if (run < maxRun && rise < height - 1) {
                     Direction uphill = null;
@@ -1032,7 +1032,7 @@ public class RoofGenerator implements ComponentGenerator {
                     continue;
                 }
                 int edgeDistance = Math.min(Math.min(x, width - 1 - x), Math.min(z, depth - 1 - z));
-                int rise = (int) Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                int rise = com.formacraft.common.generation.component.util.RoofProfile.quantize(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                         semantic, edgeDistance / (double) maxSpan) * (height - 1));
                 SemanticPart part = (edgeDistance >= maxSpan) ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
                 String block = getBlockForPart(semantic, palette, part);
@@ -1074,7 +1074,7 @@ public class RoofGenerator implements ComponentGenerator {
                 int axis = ridgeAlongDepth ? x : z;
                 int edgeDistance = Math.min(axis, across - 1 - axis);
                 int distAcross = Math.max(0, spanAcross - edgeDistance);
-                int riseAcross = (int) Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                int riseAcross = com.formacraft.common.generation.component.util.RoofProfile.quantize(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                         semantic, 1.0 - distAcross / (double) spanAcross) * maxRise);
                 if (riseAcross < 0) continue;
 
@@ -1083,7 +1083,7 @@ public class RoofGenerator implements ComponentGenerator {
                 if (distAlong >= ridgeInset) {
                     riseAlong = maxRise;
                 } else {
-                    riseAlong = (int) Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                    riseAlong = com.formacraft.common.generation.component.util.RoofProfile.quantize(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                             semantic, distAlong / (double) ridgeInset) * maxRise);
                 }
 
@@ -1319,7 +1319,7 @@ public class RoofGenerator implements ComponentGenerator {
             if (!allowsRoofCell(footprint,overhang,x-overhang,z-overhang,0,0)) continue;
             double tx=Math.min(x,width-1-x)/(double)RoofPitchGeometry.halfRun(width);
             double tz=Math.min(z,depth-1-z)/(double)RoofPitchGeometry.halfRun(depth);
-            int rise=(int)Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+            int rise=com.formacraft.common.generation.component.util.RoofProfile.quantize(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                     semantic,Math.min(tx,tz))*(height-1));
             boolean topBand=rise==height-1;
             String block=getBlockForPart(semantic,palette,topBand?SemanticPart.ROOF_SURFACE:SemanticPart.ROOF);
@@ -1352,7 +1352,7 @@ public class RoofGenerator implements ComponentGenerator {
                 // Six facets: distance to hex perimeter (not AABB Chebyshev).
                 double apex = com.formacraft.common.generation.component.util.ResolvedFootprint
                         .hexagonApexFactor(x, z, width, depth);
-                int rise = (int) Math.round(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                int rise = com.formacraft.common.generation.component.util.RoofProfile.quantize(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                         semantic, apex) * (height - 1));
                 boolean nearApex = apex >= 0.85;
                 SemanticPart part = nearApex ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
@@ -1660,7 +1660,7 @@ public class RoofGenerator implements ComponentGenerator {
                 int fromZ = Math.min(z, depth - 1 - z);
                 int dist = Math.min(fromX, fromZ);
                 double rise = profile.continuousRiseAt(dist);
-                int blockRise = (int) Math.round(rise);
+                int blockRise = com.formacraft.common.generation.component.util.RoofProfile.quantize(rise);
                 String surface = fullBlock;
                 if (dist < maxSpan && blockRise < height - 1 && fromX != fromZ) {
                     String facing = fromX < fromZ ? (x < width / 2 ? "east" : "west")

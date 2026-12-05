@@ -168,6 +168,8 @@ final class ComponentEmitPass {
                 RoofFoundationEmitSupport.BindResult bind;
                 try {
                     bind = RoofFoundationEmitSupport.bindBeforeGenerate(baseSemantic, components, slotMap);
+                } catch (com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault fault) {
+                    AssemblyCompileDiagnostics.set(fault.gap(baseComponent));return patchOccupancy;
                 } catch (IllegalArgumentException ex) {
                     if (ex.getMessage() == null || !ex.getMessage().startsWith("E_ROOF_PROTECTION_COORDINATE")) throw ex;
                     AssemblyCompileDiagnostics.set(new CapabilityGap("E_ROOF_PROTECTION_COORDINATE",ex.getMessage(),
@@ -228,6 +230,11 @@ final class ComponentEmitPass {
                         }
                     }
                     var routed = GenerationHub.generateComponentResult(semantic, world, globalAnchor);
+                    if(routed!=null&&!routed.commitAllowed()) {
+                        var structured=routed.diagnostics().stream().map(com.formacraft.common.component.GenerationDiagnostic::capabilityGap)
+                                .filter(java.util.Objects::nonNull).findFirst();
+                        if(structured.isPresent()){AssemblyCompileDiagnostics.set(structured.get());return patchOccupancy;}
+                    }
                     if (routed != null && !routed.commitAllowed() && routed.isHardFail()
                             && !isSoftGenerationFailure(c)) {
                         String detail = routed.diagnostics().isEmpty()

@@ -243,6 +243,13 @@ public final class UnifiedGeneratorRouter {
                         componentType, "component_router");
                 return new ComponentGeneratorAttempt(new ArrayList<>(patches), null);
             }
+        } catch (com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault fault) {
+            var gap=fault.gap(semantic.source());
+            return new ComponentGeneratorAttempt(List.of(),new RoutedGenerationResult(
+                    ComponentGenerationOutcome.Status.GEOMETRY_INVALID,List.of(),
+                    // Preserve the established route-envelope code; precise classification lives in the typed gap.
+                    List.of(new GenerationDiagnostic("generator_exception",gap.message(),gap)),ComponentExecutorId.COMPONENT_PIPELINE,
+                    ComponentPipelineStepId.COMPONENT_REGISTRY,null,"COMPONENT_REGISTRY"));
         } catch (Exception e) {
             if (isRequiredComponentType(componentType)
                     || (e.getMessage() != null && (e.getMessage().startsWith("E_PRIMITIVE_SHAPE_UNSUPPORTED:")

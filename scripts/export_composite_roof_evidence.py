@@ -47,10 +47,13 @@ def evidence_input_fingerprint() -> str:
 
 A1_CASES = EXPECTED_CASES | {"PC01_gable_pitch", "PC02_shed_pitch", "PC03_double_gable_axis", "PC04_pyramid_apex_plateau"}
 B0_CASES = A1_CASES | {"BG01_lhip_curved", "BG02_explicit_single_layer", "BG03_roof_type_synonyms", "BG04_inherited_authority"}
+B1_CASES = B0_CASES | {"PR01_linear", "PR01_power", "PR01_piecewise_linear", "PR02_segmented_juzhe",
+                      "PR03_asymmetric_lhip", "PR04_cross_unequal", "PR05_xieshan_faces", "PR06_pyramid_platform",
+                      "PR07_low_wide", "PR08_courtyard_local"}
 
 
 def require_cases(source: Path, output: Path, expected=EXPECTED_CASES) -> list[Path]:
-    prefixes = ("FR", "FB0", "TR", "PC", "BG") if expected == B0_CASES else ("FR", "FB0", "TR", "PC")
+    prefixes = ("FR", "FB0", "TR", "PC", "BG", "PR") if expected == B1_CASES else ("FR", "FB0", "TR", "PC", "BG") if expected == B0_CASES else ("FR", "FB0", "TR", "PC")
     paths = {p.stem:p for p in source.glob("*.json") if p.stem.startswith(prefixes)}
     if set(paths) != expected:
         raise ValueError(f"production cases mismatch: missing={sorted(expected-set(paths))}, extra={sorted(set(paths)-expected)}")
@@ -132,13 +135,25 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
         section = coords[coords[:, other] == cut]
         ax.scatter(section[:, axis], section[:, 1], marker="s", s=45, edgecolor="black", linewidth=.25)
         ax.set(xlabel=f"plan {label}", ylabel="plan Y", title=f"Full voxel section at {'Z' if axis==0 else 'X'}={cut}")
+        profile_evidence = data.get("profileEvidence", {})
+        samples = profile_evidence.get("sampledFieldAndFinalOccupancy", [])
+        if axis == 0 and samples and all(p["z"] == cut for p in samples):
+            continuous = profile_evidence["continuousProfile"]
+            run, base, rise = profile_evidence["halfRun"], profile_evidence["baseY"], profile_evidence["heightSpan"]-1
+            line_x = [p["progress"]*run for p in continuous]
+            line_y = [base + p["normalizedHeight"]*rise for p in continuous]
+            ax.plot(line_x, line_y, color="orange", linewidth=1.4, label="continuous design")
+            ax.plot([max(p["x"] for p in samples)-x for x in line_x], line_y, color="orange", linewidth=1.4)
+            ax.scatter([p["x"] for p in samples], [p["quantizedY"] for p in samples],
+                       marker="x", color="red", s=18, label="quantized samples")
+            ax.legend(fontsize=7)
         ax.set_aspect("equal", adjustable="datalim")
         ax.grid(alpha=.2)
     fig.suptitle(f"{path.stem}: {len(rows)} final roof voxels, {len(writers)} production writers")
     fig.savefig(OUTPUT / f"{path.stem}.png", dpi=150)
     plt.close(fig)
 
-    if path.stem.startswith(("TR", "PC", "BG")):
+    if path.stem.startswith(("TR", "PC", "BG", "PR")):
         fig, axes = plt.subplots(1,3,figsize=(15,4.5),constrained_layout=True)
         selections = [(xs-minx == zs-minz, xs-minx, "Min-X / min-Z corner diagonal"),
                       (xs == minx+1, zs, f"Corner section X={minx+1}"),
@@ -150,7 +165,7 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
         fig.suptitle(f"{path.stem}: complete occupied corner sections")
         fig.savefig(OUTPUT/f"{path.stem}_corners.png",dpi=150);plt.close(fig)
 
-    if path.stem.startswith(("TR", "PC", "BG")) or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
+    if path.stem.startswith(("TR", "PC", "BG", "PR")) or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
         fig = plt.figure(figsize=(9, 7), layout="constrained")
         ax = fig.add_subplot(projection="3d")
         colors = plt.get_cmap("viridis")((ys-ys.min())/max(1,ys.max()-ys.min()))
@@ -178,17 +193,23 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("a", "a1", "b0"), default="a")
+    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1"), default="a")
     args = parser.parse_args()
-    expected = B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
+    expected = B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
     if args.phase == "a1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a_1"
     if args.phase == "b0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
+    if args.phase == "b1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
     OUTPUT.mkdir(parents=True, exist_ok=True)
     paths = require_cases(SOURCE, OUTPUT, expected)
-    if args.phase in ("a1", "b0"):
+    if args.phase in ("a1", "b0", "b1"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
         if len(list(baseline.glob("*.json.gz"))) != 18:
             raise ValueError("frozen baseline must contain all 18 original samples")
+        require_frozen_geometry(paths, baseline)
+    if args.phase == "b1":
+        baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
+        if len(list(baseline.glob("*.json.gz"))) != 35:
+            raise ValueError("B.1 requires all 35 frozen B.0 samples")
         require_frozen_geometry(paths, baseline)
     # Hash the full fixture/resource tree at both batch boundaries, rather than
     # rescanning it for every image. Never publish a manifest across input changes.

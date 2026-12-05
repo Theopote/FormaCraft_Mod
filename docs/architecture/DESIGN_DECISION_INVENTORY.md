@@ -905,3 +905,18 @@ inventory entry is deleted; the missing-field style risks remain open.
 No existing inventory entry is deleted. Missing-field style inference and general
 roof-parameter AI replan integration remain disclosed limitations. See the
 [B.0 report](PHASE_02_4_3_B_0_DELIVERY_REPORT.md) and [B.1 design](ROOF_PROFILE_B_1_DESIGN.md).
+
+## Phase 02.4.3-B.1 — generic profiles and segmented juzhe
+
+| Decision | Previous risk | Ownership / remedy / evidence |
+|---|---|---|
+| Explicit profile mathematics | Only fixed style-labelled powers were expressible | GEOMETRY: immutable RoofProfile executes existing canonical params; explicit exponent or ordered knots belong to user/LLM. No new style/template, inferred knot, smoothing or height repair. Limits 64 knots / exponent 32 are HARD_CONSTRAINT resource budgets. |
+| Profile parsing and provenance | Per-voxel JSON parsing and alias divergence | FORMAT_REPAIR: source-ranked aliases, Java/Python validation, registry locking, execution-scoped immutable cache with finally restoration; original plans remain unchanged. Explicit values beat cultural hints. |
+| CROSS_GABLE curves | Existing sampler was rejected before execution | GEOMETRY: verify equal/unequal ridges, axes, parity, plateaus, mirror heights and exact translated BlockStates in production. Keep native intersection and protection pipeline. |
+| Inferred roof height order | Missing type was solved as GABLE before SHED/full-run resolution | GEOMETRY: effective type/layers/eaves precede shared pitch solve; keep existing type inference rules. Production factory regression and final compilation. |
+| Structured late faults | ParameterFault wrapped as plain exception or swallowed as missing contract | HARD_CONSTRAINT: carry original CapabilityGap through GenerationDiagnostic and GenerationHub to compiler; preserve field, IDs, sources and raw values. No string-based reconstruction for new profile faults. |
+| Quantization and apex | A curve could be altered to avoid a rounded platform | GEOMETRY: preserve Math.round, height and endpoints; apex remains read-only, no spike. PR01 continuous/sample/final evidence and PR06/PR07 production outputs. |
+
+No prior entry is deleted. Legacy missing-field culture inference remains WARN;
+general roof parameter AI repair remains pending under
+[the bounded repair follow-up](ROOF_PARAMETER_AI_REPAIR_FOLLOWUP.md).
