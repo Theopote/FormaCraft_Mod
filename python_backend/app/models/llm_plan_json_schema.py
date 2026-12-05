@@ -297,9 +297,19 @@ def resolve_llmplan_json_schema_mode() -> str:
 
 
 def resolve_llmplan_json_schema_strict() -> bool:
-    """Use strict json_schema when true; loose schema when false."""
-    value = (os.getenv("LLMPLAN_JSON_SCHEMA_STRICT") or "true").strip().lower()
-    return value not in ("0", "false", "no", "off")
+    """Use strict json_schema when true; loose schema when false (default false so open component params are expressible)."""
+    value = (os.getenv("LLMPLAN_JSON_SCHEMA_STRICT") or "false").strip().lower()
+    return value in ("1", "true", "yes", "on")
+
+
+def schema_supports_open_component_params(schema: Dict[str, Any]) -> bool:
+    """Return True only when components[].params can express open architectural parameters."""
+    if not isinstance(schema, dict):
+        return False
+    components = (schema.get("properties") or {}).get("components") or {}
+    items = components.get("items") or {}
+    params = (items.get("properties") or {}).get("params") or {}
+    return params.get("additionalProperties") is True
 
 
 def iter_llm_plan_response_formats() -> List[Tuple[str, Dict[str, Any]]]:
@@ -308,14 +318,27 @@ def iter_llm_plan_response_formats() -> List[Tuple[str, Dict[str, Any]]]:
 
     - off: json_object only
     - on:  json_schema only (no fallback)
-    - auto (default): json_schema then json_object fallback
+    - auto (default): open-params-capable json_schema then json_object fallback
     """
     mode = resolve_llmplan_json_schema_mode()
     if mode in ("off", "false", "0", "no"):
         return [("json_object", JSON_OBJECT_RESPONSE_FORMAT)]
 
     strict = resolve_llmplan_json_schema_strict()
-    schema_entry = ("json_schema", build_llm_plan_response_format(strict=strict))
+    schema_format = build_llm_plan_response_format(strict=strict)
+    if strict and not schema_supports_open_component_params(schema_format["json_schema"]["schema"]):
+        if mode in ("on", "true", "1", "yes"):
+            logger.warning(
+                "LlmPlan: explicit LLMPLAN_JSON_SCHEMA=on with strict=True closes components[].params; "
+                "open architectural parameters cannot be expressed"
+            )
+            return [("json_schema", schema_format)]
+        logger.warning(
+            "LlmPlan: strict json_schema closes components[].params; using loose json_schema with json_object fallback in auto mode"
+        )
+        schema_format = build_llm_plan_response_format(strict=False)
+
+    schema_entry = ("json_schema", schema_format)
     if mode in ("on", "true", "1", "yes"):
         return [schema_entry]
     return [schema_entry, ("json_object", JSON_OBJECT_RESPONSE_FORMAT)]

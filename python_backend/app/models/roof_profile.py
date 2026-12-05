@@ -3,8 +3,17 @@ import math
 
 MAX_KNOTS = 64
 MAX_EXPONENT = 32.0
-PROFILE_FIELDS = ("roof_slope_profile", "roof_profile_exponent", "roof_profile_knots")
-PROFILE_ALIASES = dict(zip(PROFILE_FIELDS, ("roofSlopeProfile", "roofProfileExponent", "roofProfileKnots")))
+MAX_CORNER_LIFT = 16.0
+MAX_CORNER_LIFT_EXTENT = 0.95
+MAX_CORNER_LIFT_EXPONENT = 16.0
+PROFILE_FIELDS = (
+    "roof_slope_profile", "roof_profile_exponent", "roof_profile_knots",
+    "corner_lift", "corner_lift_extent", "corner_lift_exponent",
+)
+PROFILE_ALIASES = dict(zip(PROFILE_FIELDS, (
+    "roofSlopeProfile", "roofProfileExponent", "roofProfileKnots",
+    "cornerLift", "cornerLiftExtent", "cornerLiftExponent",
+)))
 
 
 def _number(value, path):
@@ -17,6 +26,47 @@ def _number(value, path):
     return float(value)
 
 
+_SLOPE_PROFILE_ALIASES = {
+    "linear": "linear", "none": "linear", "japanese": "linear", "日式": "linear", "hui": "linear", "徽": "linear",
+    "curved": "curved", "chinese": "curved", "中式": "curved",
+    "thai": "thai", "泰式": "thai",
+    "gothic": "gothic", "哥特": "gothic",
+    "power": "power",
+    "piecewise_linear": "piecewise_linear",
+}
+
+
+def _normalize_profile_mode(value):
+    if value is None or isinstance(value, bool) or not isinstance(value, str):
+        raise ValueError("params.roof_slope_profile: must be a profile mode string")
+    v = value.strip().lower()
+    if v not in _SLOPE_PROFILE_ALIASES:
+        raise ValueError(f"params.roof_slope_profile: unknown slope profile: {v}")
+    return _SLOPE_PROFILE_ALIASES[v]
+
+
+def _canonical_knots(value):
+    if not isinstance(value, list) or not 2 <= len(value) <= MAX_KNOTS:
+        raise ValueError("params.roof_profile_knots: must contain 2..64 pairs")
+    result = []
+    for i, pair in enumerate(value):
+        path = f"roof_profile_knots[{i}]"
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError(f"params.{path}: must be a pair")
+        result.append([_number(pair[0], f"{path}[0]"), _number(pair[1], f"{path}[1]")])
+    return result
+
+
+def _normalize_field(key, value):
+    if key == "roof_slope_profile":
+        return _normalize_profile_mode(value)
+    if key in ("roof_profile_exponent", "corner_lift", "corner_lift_extent", "corner_lift_exponent"):
+        return _number(value, key)
+    if key == "roof_profile_knots":
+        return _canonical_knots(value)
+    return value
+
+
 def _selected(params, key):
     sources = params.get("design_sources") or {}
     if not isinstance(sources, dict):
@@ -25,22 +75,48 @@ def _selected(params, key):
     candidates = [(ranks.get(str(sources.get(k, "")).upper(), 3), k, params[k])
                   for k in (key, PROFILE_ALIASES[key]) if k in params]
     if not candidates:
-        return False, None
+        return False, None, -1
     rank = max(r for r, _, _ in candidates)
-    values = [v for r, _, v in candidates if r == rank]
-    if any(v != values[0] for v in values[1:]):
+    normalized = [_normalize_field(key, v) for r, _, v in candidates if r == rank]
+    if any(v != normalized[0] for v in normalized[1:]):
         raise ValueError(f"params.{key}: conflicting aliases")
-    return True, values[0]
+    return True, normalized[0], rank
+
+
+def validate_roof_corner_lift(params):
+    if not any(k in params for k in ("corner_lift", "cornerLift", "corner_lift_extent", "cornerLiftExtent",
+                                     "corner_lift_exponent", "cornerLiftExponent")):
+        return
+    has_lift, lift, _ = _selected(params, "corner_lift")
+    has_extent, extent, _ = _selected(params, "corner_lift_extent")
+    has_exp, exp, _ = _selected(params, "corner_lift_exponent")
+    if not has_lift:
+        if has_extent:
+            raise ValueError("params.corner_lift_extent: requires corner_lift")
+        if has_exp:
+            raise ValueError("params.corner_lift_exponent: requires corner_lift")
+        return
+    if not 0.0 <= lift <= MAX_CORNER_LIFT:
+        raise ValueError("params.corner_lift: must be in [0, 16]")
+    if has_extent and not 0.0 < extent <= MAX_CORNER_LIFT_EXTENT:
+        raise ValueError("params.corner_lift_extent: must be in (0, 0.95]")
+    if has_exp and not 0.0 < exp <= MAX_CORNER_LIFT_EXPONENT:
+        raise ValueError("params.corner_lift_exponent: must be in (0, 16]")
 
 
 def validate_roof_profile(params):
-    if not any(k in params for k in ("roof_profile_exponent", "roofProfileExponent", "roof_profile_knots", "roofProfileKnots")) and not any(
-            str(params.get(k, "")).strip().lower() in ("power", "piecewise_linear") for k in ("roof_slope_profile", "roofSlopeProfile")):
-        return  # Existing legacy fields keep their established Java validation path.
-    present, mode = _selected(params, "roof_slope_profile")
-    has_exp, exponent = _selected(params, "roof_profile_exponent")
-    has_knots, knots = _selected(params, "roof_profile_knots")
-    mode = str(mode).strip().lower() if present else ""
+    validate_roof_corner_lift(params)
+    if not any(k in params for k in ("roof_profile_exponent", "roofProfileExponent", "roof_profile_knots", "roofProfileKnots",
+                                     "roof_slope_profile", "roofSlopeProfile")):
+        return
+    present, mode, mode_rank = _selected(params, "roof_slope_profile")
+    has_exp, exponent, exp_rank = _selected(params, "roof_profile_exponent")
+    has_knots, knots, knots_rank = _selected(params, "roof_profile_knots")
+    if present and has_exp and mode != "power" and mode_rank > exp_rank and exp_rank < 3:
+        has_exp, exponent, exp_rank = False, None, -1
+    if present and has_knots and mode != "piecewise_linear" and mode_rank > knots_rank and knots_rank < 3:
+        has_knots, knots, knots_rank = False, None, -1
+    mode = mode if present else ""
     if not (has_exp or has_knots or mode in ("power", "piecewise_linear")):
         return
     if has_exp and mode != "power":
@@ -48,24 +124,23 @@ def validate_roof_profile(params):
     if has_knots and mode != "piecewise_linear":
         raise ValueError("params.roof_profile_knots: requires roof_slope_profile=piecewise_linear")
     if mode == "power":
-        exponent = _number(exponent, "roof_profile_exponent")
+        if not has_exp:
+            raise ValueError("params.roof_profile_exponent: must be a finite JSON number")
         if not 0 < exponent <= MAX_EXPONENT:
             raise ValueError("params.roof_profile_exponent: must be in (0,32]")
         return
-    if not isinstance(knots, list) or not 2 <= len(knots) <= MAX_KNOTS:
+    if not has_knots:
         raise ValueError("params.roof_profile_knots: must contain 2..64 pairs")
     previous = None
     for i, pair in enumerate(knots):
         path = f"roof_profile_knots[{i}]"
-        if not isinstance(pair, list) or len(pair) != 2:
-            raise ValueError(f"params.{path}: must be a pair")
-        t, h = (_number(v, path + f"[{j}]") for j, v in enumerate(pair))
+        t, h = pair[0], pair[1]
         if not (0 <= t <= 1 and 0 <= h <= 1):
             raise ValueError(f"params.{path}: coordinates must be in [0,1]")
         if previous is not None and (t <= previous[0] or h < previous[1]):
             raise ValueError(f"params.{path}: progress must strictly increase; height must not decrease")
         previous = t, h
-    if knots[0] != [0, 0] or knots[-1] != [1, 1]:
+    if knots[0] != [0.0, 0.0] or knots[-1] != [1.0, 1.0]:
         raise ValueError("params.roof_profile_knots: endpoints must be (0,0) and (1,1); no repair/smoothing")
 
 
@@ -78,4 +153,10 @@ def profile_json_properties():
             "items": {"type": "array", "minItems": 2, "maxItems": 2,
                       "items": {"type": "number", "minimum": 0, "maximum": 1}},
             "description": "Strictly increasing progress, nondecreasing height; exact (0,0)/(1,1) endpoints"},
+        "corner_lift": {"type": "number", "minimum": 0, "maximum": MAX_CORNER_LIFT,
+            "description": "Local upturned corner lift in blocks on single-layer rectangular HIP/PYRAMID roofs; 0 preserves base surface"},
+        "corner_lift_extent": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_CORNER_LIFT_EXTENT,
+            "description": "Fraction of roof half-span affected by corner lift (default 0.35; requires corner_lift)"},
+        "corner_lift_exponent": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_CORNER_LIFT_EXPONENT,
+            "description": "Decay curvature from outer convex corner inward (default 2.0; requires corner_lift)"},
     }

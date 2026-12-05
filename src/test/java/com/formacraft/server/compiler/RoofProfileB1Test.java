@@ -186,4 +186,46 @@ class RoofProfileB1Test {
         }
         assertEquals("ignored stale default",r.params().get("roofProfileKnots"));
     }
+    @Test void coupledProfileInheritanceRetiresStaleTechnicalCompanionsButPreservesUserLocks() {
+        // Host has TECHNICAL_DEFAULT power + exponent=1.7; local roof switches to AI_PLANNED linear.
+        var hostDefault = Map.<String, Object>of(
+                "roof_slope_profile", "power", "roof_profile_exponent", 1.7,
+                "design_sources", Map.of("roof_slope_profile", "TECHNICAL_DEFAULT", "roof_profile_exponent", "TECHNICAL_DEFAULT"));
+        var localLinear = Map.<String, Object>of(
+                "roof_slope_profile", "linear",
+                "design_sources", Map.of("roof_slope_profile", "AI_PLANNED"));
+        var mergedLinear = RoofGeometryContract.mergeParameters(hostDefault, localLinear);
+        assertEquals("linear", mergedLinear.get("roof_slope_profile"));
+        assertFalse(mergedLinear.containsKey("roof_profile_exponent"));
+
+        // Local roof switches to AI_PLANNED piecewise_linear + knots; inherited exponent retired.
+        var localPiecewise = Map.<String, Object>of(
+                "roof_slope_profile", "piecewise_linear", "roof_profile_knots", FOLDS,
+                "design_sources", Map.of("roof_slope_profile", "AI_PLANNED", "roof_profile_knots", "AI_PLANNED"));
+        var mergedPiecewise = RoofGeometryContract.mergeParameters(hostDefault, localPiecewise);
+        assertEquals("piecewise_linear", mergedPiecewise.get("roof_slope_profile"));
+        assertFalse(mergedPiecewise.containsKey("roof_profile_exponent"));
+        assertEquals(FOLDS, mergedPiecewise.get("roof_profile_knots"));
+
+        // Host has USER_EXPLICIT power + exponent=1.7; local USER_EXPLICIT linear MUST NOT silently delete user-locked exponent.
+        var hostUserLocked = Map.<String, Object>of(
+                "roof_slope_profile", "power", "roof_profile_exponent", 1.7,
+                "design_sources", Map.of("roof_slope_profile", "USER_EXPLICIT", "roof_profile_exponent", "USER_EXPLICIT"));
+        var localUserLinear = Map.<String, Object>of(
+                "roof_slope_profile", "linear",
+                "design_sources", Map.of("roof_slope_profile", "USER_EXPLICIT"));
+        var fault = assertThrows(RoofGeometryContract.ParameterFault.class,
+                () -> RoofGeometryContract.mergeParameters(hostUserLocked, localUserLinear));
+        assertEquals("E_ROOF_GEOMETRY_CONFLICT", fault.gap().code());
+        assertEquals("components[].params.roof_profile_exponent", fault.gap().path());
+
+        // Full host-inheritance compile path: host default power 1.7 + local linear roof compiles cleanly.
+        var inheritedHost = body(21, 15, Map.of(
+                "roof_slope_profile", "power", "roof_profile_exponent", 1.7,
+                "design_sources", Map.of("roof_slope_profile", "TECHNICAL_DEFAULT", "roof_profile_exponent", "TECHNICAL_DEFAULT")));
+        var childRoof = designed("gable", 21, 15, Map.of(
+                "roof_slope_profile", "linear", "roof_height", 7,
+                "design_sources", Map.of("roof_slope_profile", "AI_PLANNED", "roof_height", "AI_PLANNED")), List.of());
+        assertFalse(compile(plan(new Vec3i(0, 0, 0), inheritedHost, childRoof)).isEmpty());
+    }
 }

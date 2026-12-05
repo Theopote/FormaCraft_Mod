@@ -920,3 +920,18 @@ roof-parameter AI replan integration remain disclosed limitations. See the
 No prior entry is deleted. Legacy missing-field culture inference remains WARN;
 general roof parameter AI repair remains pending under
 [the bounded repair follow-up](ROOF_PARAMETER_AI_REPAIR_FOLLOWUP.md).
+
+## Phase 02.4.3-B.2 — B.1 acceptance closure & corner lift / 3D eave geometry
+
+| Decision | Previous risk | Ownership / remedy / evidence |
+|---|---|---|
+| LLM response_format schema gating (0.1) | Default `auto` + `strict=true` sent closed empty `components[].params` (`additionalProperties: false`), silently stripping open roof/design params on OpenAI-compatible providers without triggering fallback | FORMAT_REPAIR / HARD_CONSTRAINT: `resolve_llmplan_json_schema_strict()` defaults to `false`; `schema_supports_open_component_params()` prevents `auto` mode from selecting a closed-params schema. Simulated provider tests verify open params preservation and 400 fallback to `json_object`. |
+| Coupled profile inheritance (0.2) | Field-by-field `mergeParameters` left stale lower-rank `roof_profile_exponent`/`roof_profile_knots` when local roof switched `roof_slope_profile` mode | FORMAT_REPAIR: retire incompatible lower-rank / inherited non-`USER_EXPLICIT` companion controls on mode switch; `USER_EXPLICIT` and same-component authored conflicts still emit `E_ROOF_GEOMETRY_CONFLICT`. |
+| Java/Python roof constraint parity (0.3) | Python compared raw strings before normalization and allowed `True == 1` in same-rank aliases | FORMAT_REPAIR / HARD_CONSTRAINT: `roof_profile.py` normalizes every highest-rank candidate before equality comparison; shared `src/test/resources/fixtures/roof_profile_parity_fixtures.json` verified by both `ConstraintParityTest` (`constraintParityTest`) and `pytest`. |
+| Profile & corner-lift capability matrix (0.4) | `parameterSupport(type, "roof_slope_profile")` returned `CONDITIONAL` for all 26 kinds | HARD_CONSTRAINT: native generic profile types (`GABLE`/`DOUBLE_GABLE`/`XUANSHAN`/`HIP`/`XIESHAN`/`PYRAMID`/`CROSS_GABLE`) report `SUPPORTED`; specialty types remain `CONDITIONAL` (identity `linear` only). `corner_lift*` reports `CONDITIONAL` on `HIP`/`PYRAMID`, `UNSUPPORTED` elsewhere. |
+| 2D corner-lift field `RoofCornerLift` (Task 1/3/6) | Corner upturn could only be faked via Hall structure generator or 1D slope curve | GEOMETRY / HARD_CONSTRAINT: immutable execution-scoped `RoofCornerLift.BoundField` (no new `ThreadLocal`); $Y(x,z) = Y_{\text{base}}(x,z) + L(x,z)$ with $L_c = A(1-u)^q(1-v)^q$, multi-corner `max` overlap, `extent <= 0.95` preserving ridge/apex, zero-lift identity, budgets `lift in [0,16]`, `exponent in (0,16]`. Never inferred from culture keywords. |
+| Real domain corner classification `RoofSurfaceCorners` (Task 2/4/5) | Naively lifting AABB corners would lift concave valleys on L-shaped/courtyard roofs | GEOMETRY / HARD_CONSTRAINT: classifies outer convex corners, inner concave corners, and pinch corners from bound `ComponentFootprintMask`. B.2 restricts active `corner_lift > 0` to verified single-layer simple rectangular `HIP` and `PYRAMID`; L-shape/courtyard/hexagon/double-eave/gable return structured `E_ROOF_PARAMETER_UNSUPPORTED`. Lifted heights participate in work budget, `sealSlopeRisers`, `roof_thickness`, `RoofSurfaceQuery`, `RoofCompositionAudit`, and `FinalSpatialValidator`. |
+
+No prior entry is deleted. Legacy missing-field culture inference remains WARN;
+XIESHAN/XUANSHAN corner lift, concave-domain corner lift, ridge networks, independent multi-tier roofs,
+and large-scale stair/slab voxelization remain outside B.2. See [B.2 delivery report](PHASE_02_4_3_B_2_DELIVERY_REPORT.md).

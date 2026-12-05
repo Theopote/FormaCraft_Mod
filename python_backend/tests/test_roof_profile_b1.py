@@ -61,3 +61,133 @@ def test_zero_slope_segments_are_design_and_not_smoothed():
     points = [[0, 0], [.25, 0], [.5, .5], [.75, .5], [1, 1]]
     validate_roof_profile({"roof_slope_profile": "piecewise_linear", "roof_profile_knots": points})
     assert points[1][1] == 0 and points[2][1] == points[3][1]
+
+
+def test_shared_parity_fixtures_match_java_contract():
+    import json
+    from pathlib import Path
+    fixture_path = Path(__file__).resolve().parents[2] / "src/test/resources/fixtures/roof_profile_parity_fixtures.json"
+    cases = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert len(cases) >= 15
+    for case in cases:
+        params = copy.deepcopy(case["params"])
+        if case["accept"]:
+            validate_roof_profile(params)
+        else:
+            with pytest.raises(ValueError, match=case["errorField"]):
+                validate_roof_profile(params)
+
+
+def test_default_response_format_strategy_preserves_open_roof_params(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from app.models.llm_plan_json_schema import (
+        call_chat_with_llm_plan_response_formats,
+        iter_llm_plan_response_formats,
+        resolve_llmplan_json_schema_strict,
+        schema_supports_open_component_params,
+    )
+
+    monkeypatch.delenv("LLMPLAN_JSON_SCHEMA", raising=False)
+    monkeypatch.delenv("LLMPLAN_JSON_SCHEMA_STRICT", raising=False)
+    assert resolve_llmplan_json_schema_strict() is False
+
+    # Even if strict=True is requested in auto mode, auto mode refuses a schema that closes params.
+    monkeypatch.setenv("LLMPLAN_JSON_SCHEMA", "auto")
+    monkeypatch.setenv("LLMPLAN_JSON_SCHEMA_STRICT", "true")
+    formats = iter_llm_plan_response_formats()
+    assert formats[0][0] == "json_schema"
+    assert formats[0][1]["json_schema"]["strict"] is False
+    assert schema_supports_open_component_params(formats[0][1]["json_schema"]["schema"]) is True
+    assert formats[1][0] == "json_object"
+
+    # Simulate a provider that enforces the sent response_format schema on components[].params.
+    captured_formats = []
+    plan_payload = {
+        "mode": "build",
+        "components": [{
+            "component_type": "ROOF",
+            "relative_position": {"x": 0, "y": 4, "z": 0},
+            "dimensions": {"width": 17, "depth": 17, "height": 8},
+            "params": {
+                "roof_type": "hip",
+                "roof_slope_profile": "power",
+                "roof_profile_exponent": 2.2,
+                "corner_lift": 3,
+                "corner_lift_extent": 0.4,
+                "corner_lift_exponent": 2.0,
+            },
+        }],
+    }
+
+    class FakeCompletions:
+        def create(self, *, model, messages, response_format, temperature, **kwargs):
+            captured_formats.append(response_format)
+            if response_format.get("type") == "json_schema":
+                schema = response_format["json_schema"]["schema"]
+                if not schema_supports_open_component_params(schema):
+                    # Closed strict schema strips params!
+                    stripped = copy.deepcopy(plan_payload)
+                    stripped["components"][0]["params"] = {}
+                    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(stripped)))])
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(plan_payload)))])
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    response, label = call_chat_with_llm_plan_response_formats(
+        fake_client,
+        model="gpt-test",
+        messages=[{"role": "user", "content": "hip roof with power profile and upturned corners"}],
+        temperature=0.3,
+        call_with_timeout=lambda fn, _t: fn(),
+        timeout_sec=10.0,
+        prefer_json_object=False,
+    )
+    assert label == "json_schema"
+    parsed = json.loads(response.choices[0].message.content)
+    roof_params = parsed["components"][0]["params"]
+    assert roof_params["roof_slope_profile"] == "power"
+    assert roof_params["roof_profile_exponent"] == 2.2
+    assert roof_params["corner_lift"] == 3
+    assert roof_params["corner_lift_extent"] == 0.4
+    assert roof_params["corner_lift_exponent"] == 2.0
+
+    # Also verify provider rejection of loose json_schema falls back to json_object cleanly.
+    class RejectingCompletions:
+        def create(self, *, model, messages, response_format, temperature, **kwargs):
+            if response_format.get("type") == "json_schema":
+                err = RuntimeError("json_schema not supported")
+                err.status_code = 400
+                raise err
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(plan_payload)))])
+
+    fallback_client = SimpleNamespace(chat=SimpleNamespace(completions=RejectingCompletions()))
+    resp2, label2 = call_chat_with_llm_plan_response_formats(
+        fallback_client,
+        model="gpt-test",
+        messages=[{"role": "user", "content": "hip roof"}],
+        temperature=0.3,
+        call_with_timeout=lambda fn, _t: fn(),
+        timeout_sec=10.0,
+        prefer_json_object=False,
+    )
+    assert label2 == "json_object"
+    assert json.loads(resp2.choices[0].message.content)["components"][0]["params"]["corner_lift"] == 3
+
+
+def test_corner_lift_model_and_normalization_preserve_design():
+    params = {
+        "component_id": "roof", "host_id": "body", "roof_type": "pyramid", "roof_height": 9,
+        "roof_slope_profile": "power", "roof_profile_exponent": 2.0,
+        "corner_lift": 3.5, "corner_lift_extent": 0.4, "corner_lift_exponent": 2.2,
+    }
+    raw = copy.deepcopy(params)
+    component = {"component_type": "ROOF", "relative_position": {"x": 0, "y": 4, "z": 0},
+                 "dimensions": {"width": 17, "depth": 17, "height": 9}, "params": params}
+    assert ComponentModel.model_validate(component).params == raw
+    plan = {"mode": "build", "style_profile": "novel_fictional_style", "components": [component]}
+    normalized = _normalize_llm_plan_output(copy.deepcopy(plan), req=None, building_profile=None)
+    result = next(c for c in normalized["components"] if c["component_type"] == "ROOF")["params"]
+    for key in ("corner_lift", "corner_lift_extent", "corner_lift_exponent"):
+        assert result[key] == raw[key]
+        assert result["design_sources"][key] == "AI_PLANNED"
+

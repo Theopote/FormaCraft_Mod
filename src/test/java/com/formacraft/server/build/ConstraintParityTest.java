@@ -818,4 +818,43 @@ class ConstraintParityTest {
         assertTrue(corridor.allow(ORIGIN.add(0, 3, 1)));
         assertFalse(corridor.allow(ORIGIN.add(0, 3, 2)));
     }
+
+    @Test void roofProfileAndCornerLiftParityFixturesMatchPythonContract() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var fixtures = mapper.readTree(java.nio.file.Path.of(
+                "src/test/resources/fixtures/roof_profile_parity_fixtures.json").toFile());
+        assertTrue(fixtures.isArray() && fixtures.size() >= 15);
+        for (var node : fixtures) {
+            String id = node.get("id").asText();
+            @SuppressWarnings("unchecked")
+            Map<String, Object> params = mapper.convertValue(node.get("params"), Map.class);
+            boolean accept = node.get("accept").asBoolean();
+            if (accept) {
+                Map<String, Object> resolved = com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(params);
+                var expected = node.get("expected");
+                if (expected != null && expected.isObject()) {
+                    expected.fields().forEachRemaining(e -> {
+                        Object actual = resolved.get(e.getKey());
+                        if (e.getValue().isNumber()) {
+                            assertInstanceOf(Number.class, actual, id + ":" + e.getKey());
+                            assertEquals(e.getValue().asDouble(), ((Number) actual).doubleValue(), 1e-9, id + ":" + e.getKey());
+                        } else {
+                            assertEquals(e.getValue().asText(), String.valueOf(actual), id + ":" + e.getKey());
+                        }
+                    });
+                }
+                var absent = node.get("absent");
+                if (absent != null && absent.isArray()) {
+                    for (var key : absent) assertFalse(resolved.containsKey(key.asText()), id + " should discard " + key.asText());
+                }
+            } else {
+                var fault = assertThrows(
+                        com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault.class,
+                        () -> com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(params),
+                        id);
+                assertTrue(fault.gap().path().contains(node.get("errorField").asText()),
+                        id + " expected field " + node.get("errorField").asText() + " got " + fault.gap().path());
+            }
+        }
+    }
 }

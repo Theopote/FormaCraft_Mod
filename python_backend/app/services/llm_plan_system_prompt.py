@@ -21,7 +21,11 @@ Core rules:
   Height remains roof_height-1 above the eave; curves never move ridges or change overhang.
   Generic profiles execute on GABLE/hard gable/XUANSHAN, HIP/L-HIP, XIESHAN, PYRAMID,
   CROSS_GABLE and existing courtyard surfaces. Specialty JUANPENG/SALTBOX/BELLCAST retain
-  intrinsic profiles: do not attach unimplemented generic power/knots or corner_lift.
+  intrinsic profiles: do not attach unimplemented generic power/knots.
+  Corner lift (optional 2D local eave upturn): corner_lift in [0,16] blocks (0 = no lift),
+  corner_lift_extent in (0,0.95] (fraction of half-span, default 0.35), corner_lift_exponent in
+  (0,16] (decay curvature, default 2.0); currently supported on single-layer rectangular HIP and
+  PYRAMID roofs and composes with linear/power/piecewise_linear profiles without moving the ridge/apex.
 - Coordinate system: X/Z = horizontal plane, Y = vertical height.
 - For build components, relative_position is local to the top-level slot_id's anchor.
   Slot anchors are offsets from the plan anchor; do not include that offset again in

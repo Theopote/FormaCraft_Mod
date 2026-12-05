@@ -139,7 +139,7 @@ public final class RoofGeometryContract {
     public enum ParameterSupport { SUPPORTED, CONDITIONAL, NOT_APPLICABLE, UNSUPPORTED }
     public static final List<String> DESIGN_PARAMETERS = List.of("roof_height","roof_pitch_degrees","ridge_axis",
             "overhang","roof_thickness","roof_slope_profile","double_eave","eave_tiers","roof_curve","corner_lift",
-            "roof_profile_exponent","roof_profile_knots");
+            "roof_profile_exponent","roof_profile_knots","corner_lift_extent","corner_lift_exponent");
 
     public static final class ParameterFault extends IllegalArgumentException {
         private final String parameter;
@@ -195,7 +195,7 @@ public final class RoofGeometryContract {
         if(raw==null)throw invalid(key,"explicit null is not absence");
         if(List.of("roof_height","overhang","roof_thickness","eave_tiers").contains(key))return integer(raw,key);
         if(key.equals("roof_pitch_degrees"))return number(raw,key);
-        if(key.equals("roof_profile_exponent"))return RoofProfile.number(raw,key);
+        if(key.equals("roof_profile_exponent")||key.equals("corner_lift")||key.equals("corner_lift_extent")||key.equals("corner_lift_exponent"))return RoofProfile.number(raw,key);
         if(key.equals("roof_profile_knots"))return RoofProfile.canonicalKnots(raw);
         String v=raw.toString().trim().toLowerCase(Locale.ROOT);
         if(key.equals("double_eave")) {
@@ -262,7 +262,10 @@ public final class RoofGeometryContract {
         group(p,"double_eave","doubleEave","double_eaved","double_eave_roof");
         group(p,"eave_tiers","eaveTiers");
         group(p,"shed_rise_direction","shed_direction","rise_direction","shed_rise");
-        group(p,"roof_curve","roofCurve");group(p,"corner_lift","cornerLift");
+        group(p,"roof_curve","roofCurve");
+        group(p,"corner_lift","cornerLift");
+        group(p,"corner_lift_extent","cornerLiftExtent");
+        group(p,"corner_lift_exponent","cornerLiftExponent");
         for(String key:List.of("roof_height","roof_thickness"))if(p.containsKey(key)&&(int)p.get(key)<1)throw invalid(key,"must be >= 1");
         if(p.containsKey("overhang")&&(int)p.get("overhang")<0)throw invalid("overhang","must be >= 0");
         if(p.containsKey("overhang") && 2L*(int)p.get("overhang")+1>Math.sqrt(RoofSurfaceQuery.MAX_MASK_CELLS))
@@ -282,7 +285,18 @@ public final class RoofGeometryContract {
         // A technical/derived companion cannot constrain an authored height or pitch.
         if(authored(p,"roof_height")&&p.containsKey("roof_pitch_degrees")&&!authored(p,"roof_pitch_degrees"))discard(p,"roof_pitch_degrees");
         if(authored(p,"roof_pitch_degrees")&&p.containsKey("roof_height")&&!authored(p,"roof_height"))discard(p,"roof_height");
+        // Coupled profile mode & control fields: a higher-authority mode discards stale technical/inferred companions,
+        // never deleting USER_EXPLICIT or same-component authored conflicts.
+        if(p.containsKey("roof_slope_profile")) {
+            String mode=String.valueOf(p.get("roof_slope_profile"));
+            int modeRank=priority(p,"roof_slope_profile");
+            if(p.containsKey("roof_profile_exponent")&&!mode.equals("power")&&modeRank>priority(p,"roof_profile_exponent")&&priority(p,"roof_profile_exponent")<3)
+                discard(p,"roof_profile_exponent");
+            if(p.containsKey("roof_profile_knots")&&!mode.equals("piecewise_linear")&&modeRank>priority(p,"roof_profile_knots")&&priority(p,"roof_profile_knots")<3)
+                discard(p,"roof_profile_knots");
+        }
         RoofProfile.parse(p);
+        RoofCornerLift.parse(p);
         return p;
     }
     private static void discard(Map<String,Object> p,String key) {
@@ -310,14 +324,30 @@ public final class RoofGeometryContract {
         Map<String,Object> sources=new java.util.HashMap<>();
         if(base.get("design_sources") instanceof Map<?,?> m)m.forEach((k,v)->sources.put(String.valueOf(k),v));
         var keys=new java.util.ArrayList<>(DESIGN_PARAMETERS);keys.add("roof_type");keys.add("shed_rise_direction");
+        boolean overlayReplacedProfile=false;
         for(var entry:overlay.entrySet()) {
             String key=entry.getKey();if(key.equals("design_sources"))continue;
             // Same-rank local fields specialize a host default. A lower-rank local
             // technical value may not replace an inherited explicit decision.
             if(keys.contains(key)&&base.containsKey(key)&&priority(base,key)>priority(overlay,key))continue;
+            if(key.equals("roof_slope_profile"))overlayReplacedProfile=true;
             base.put(key,entry.getValue());
             if(overlay.get("design_sources") instanceof Map<?,?> m&&m.containsKey(key))sources.put(key,m.get(key));
             else sources.remove(key);
+        }
+        // Coupled profile mode switch: local roof mode change retires incompatible inherited
+        // non-USER_EXPLICIT companion controls when the local roof did not re-author them.
+        if(overlayReplacedProfile) {
+            String mode=String.valueOf(base.get("roof_slope_profile"));
+            int modeRank=priority(overlay,"roof_slope_profile");
+            if(!overlay.containsKey("roof_profile_exponent")&&base.containsKey("roof_profile_exponent")&&!mode.equals("power")
+                    &&priority(base,"roof_profile_exponent")<4&&modeRank>=priority(base,"roof_profile_exponent")) {
+                base.remove("roof_profile_exponent");sources.remove("roof_profile_exponent");
+            }
+            if(!overlay.containsKey("roof_profile_knots")&&base.containsKey("roof_profile_knots")&&!mode.equals("piecewise_linear")
+                    &&priority(base,"roof_profile_knots")<4&&modeRank>=priority(base,"roof_profile_knots")) {
+                base.remove("roof_profile_knots");sources.remove("roof_profile_knots");
+            }
         }
         base.put("design_sources",sources);return parameters(base);
     }
@@ -365,8 +395,12 @@ public final class RoofGeometryContract {
                 default->ParameterSupport.NOT_APPLICABLE;
             };
             case "roof_slope_profile"->switch(type) {
-                case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID->ParameterSupport.CONDITIONAL;
+                case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID,CROSS_GABLE->ParameterSupport.SUPPORTED;
                 default->ParameterSupport.CONDITIONAL;
+            };
+            case "corner_lift","corner_lift_extent","corner_lift_exponent"->switch(type) {
+                case HIP,PYRAMID->ParameterSupport.CONDITIONAL;
+                default->ParameterSupport.UNSUPPORTED;
             };
             case "double_eave","eave_tiers"->ParameterSupport.CONDITIONAL;
             default->ParameterSupport.UNSUPPORTED;
@@ -375,7 +409,13 @@ public final class RoofGeometryContract {
     public static void validateParameters(RoofTypeKind type,Map<String,Object> p,int width,int depth) {
         if(width<1||depth<1)throw invalid("dimensions","must be positive");
         if(p.containsKey("roof_type")&&p.get("roof_type")==null)throw invalid("roof_type","explicit null is not absence");
-        for(String key:List.of("roof_curve","corner_lift"))if(authored(p,key))throw unsupported(key,ParameterSupport.UNSUPPORTED,"no component executor for this parameter");
+        if(authored(p,"roof_curve"))throw unsupported("roof_curve",ParameterSupport.UNSUPPORTED,"no component executor for this parameter");
+        RoofCornerLift cornerLift=RoofCornerLift.parse(p);
+        if(cornerLift.isActive()) {
+            if(doubleEave(p)||(type!=RoofTypeKind.HIP&&type!=RoofTypeKind.PYRAMID))
+                throw unsupported("corner_lift",parameterSupport(type,"corner_lift"),
+                        "corner_lift is currently supported only on single-layer rectangular HIP and PYRAMID roofs; type="+type);
+        }
         if(authored(p,"roof_slope_profile")&&!p.get("roof_slope_profile").equals("linear")) {
             boolean nativeProfile=switch(type){case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID,CROSS_GABLE->true;default->false;};
             if(!nativeProfile)
@@ -425,10 +465,26 @@ public final class RoofGeometryContract {
                 ||type==RoofTypeKind.PYRAMID&&footprint.footprint().shape()==ResolvedFootprint.FootprintShape.HEXAGON))
             throw unsupported("roof_pitch_degrees",ParameterSupport.CONDITIONAL,
                     "resolved nonrectangular roof needs bound per-face runs; outline="+classifyFromFootprint(footprint.footprint()));
+        RoofCornerLift cornerLift=RoofCornerLift.parse(p);
+        if(cornerLift.isActive()) {
+            int hang=p.containsKey("overhang")?(int)p.get("overhang"):0;
+            int w=RoofPitchGeometry.expandedSpan(footprint.footprint().width(),hang);
+            int d=RoofPitchGeometry.expandedSpan(footprint.footprint().depth(),hang);
+            if((long)w*d>RoofSurfaceQuery.MAX_MASK_CELLS)
+                throw invalid("dimensions","resolved corner_lift surface exceeds mask budget");
+            RoofSurfaceCorners corners=RoofSurfaceCorners.classify(footprint,w,d,hang);
+            if(!corners.isSimpleRectangle()
+                    ||(type==RoofTypeKind.PYRAMID&&footprint.footprint().shape()==ResolvedFootprint.FootprintShape.HEXAGON))
+                throw unsupported("corner_lift",ParameterSupport.CONDITIONAL,
+                        "corner_lift requires a simple rectangular roof domain without inner concave corners; convex="
+                                +corners.convexCorners().size()+", concave="+corners.concaveCorners().size()
+                                +", outline="+classifyFromFootprint(footprint.footprint()));
+        }
     }
     public static void validateDimensions(RoofTypeKind type,Map<String,Object> p,int width,int depth,int height) {
         int hang=(int)p.getOrDefault("overhang",0);
         int w=RoofPitchGeometry.expandedSpan(width,hang),d=RoofPitchGeometry.expandedSpan(depth,hang);
+        int liftCeiling=(int)Math.ceil(RoofCornerLift.parse(p).lift());
         boolean directional=type==RoofTypeKind.GABLE||type==RoofTypeKind.DOUBLE_GABLE||type==RoofTypeKind.XUANSHAN;
         boolean pitched=directional||type==RoofTypeKind.HIP||type==RoofTypeKind.XIESHAN||type==RoofTypeKind.PYRAMID;
         if(pitched && (height<2||w<2||d<2|| (directional?(ridgeAlongDepth(p,width,depth)?w:d)<3:Math.min(w,d)<3)))
@@ -443,7 +499,7 @@ public final class RoofGeometryContract {
         }
         if(type==RoofTypeKind.SHED&&(RoofPitchGeometry.shedAcrossWidth(w,d,p)?w:d)<2)
             throw invalid("dimensions","shed has no positive directional surface run");
-        if((long)w*d>250_000L||(long)w*d*Math.max(1,height)>2_000_000L)
+        if((long)w*d>250_000L||(long)w*d*Math.max(1,height+liftCeiling)>2_000_000L)
             throw invalid("dimensions","roof exceeds existing surface/work budgets");
     }
     /** TECHNICAL_DEFAULT, only when missing. Shared with the existing binding adapter;

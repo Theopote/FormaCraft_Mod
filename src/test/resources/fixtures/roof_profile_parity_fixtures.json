@@ -1,0 +1,195 @@
+[
+  {
+    "id": "case_whitespace_profile_alias_accept",
+    "params": {
+      "roof_slope_profile": "power",
+      "roofSlopeProfile": " POWER ",
+      "roof_profile_exponent": 2
+    },
+    "accept": true,
+    "expected": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": 2.0
+    }
+  },
+  {
+    "id": "int_float_exponent_alias_accept",
+    "params": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": 2,
+      "roofProfileExponent": 2.0
+    },
+    "accept": true,
+    "expected": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": 2.0
+    }
+  },
+  {
+    "id": "boolean_alias_same_rank_reject",
+    "params": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": 1,
+      "roofProfileExponent": true
+    },
+    "accept": false,
+    "errorField": "roof_profile_exponent"
+  },
+  {
+    "id": "boolean_exponent_reject",
+    "params": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": true
+    },
+    "accept": false,
+    "errorField": "roof_profile_exponent"
+  },
+  {
+    "id": "same_rank_alias_conflict_reject",
+    "params": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": 2.0,
+      "roofProfileExponent": 2.5
+    },
+    "accept": false,
+    "errorField": "roof_profile_exponent"
+  },
+  {
+    "id": "lower_rank_invalid_alias_ignored",
+    "params": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": 2.4,
+      "roofProfileExponent": "invalid_default",
+      "design_sources": {
+        "roof_profile_exponent": "USER_EXPLICIT",
+        "roofProfileExponent": "TECHNICAL_DEFAULT"
+      }
+    },
+    "accept": true,
+    "expected": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": 2.4
+    }
+  },
+  {
+    "id": "coupled_technical_exponent_discarded_on_linear_override",
+    "params": {
+      "roof_slope_profile": "linear",
+      "roof_profile_exponent": 1.7,
+      "design_sources": {
+        "roof_slope_profile": "AI_PLANNED",
+        "roof_profile_exponent": "TECHNICAL_DEFAULT"
+      }
+    },
+    "accept": true,
+    "expected": {
+      "roof_slope_profile": "linear"
+    },
+    "absent": ["roof_profile_exponent"]
+  },
+  {
+    "id": "coupled_user_explicit_exponent_conflicts_with_linear",
+    "params": {
+      "roof_slope_profile": "linear",
+      "roof_profile_exponent": 1.7,
+      "design_sources": {
+        "roof_slope_profile": "USER_EXPLICIT",
+        "roof_profile_exponent": "USER_EXPLICIT"
+      }
+    },
+    "accept": false,
+    "errorField": "roof_profile_exponent"
+  },
+  {
+    "id": "coupled_same_rank_ai_mode_conflict_reject",
+    "params": {
+      "roof_slope_profile": "linear",
+      "roof_profile_exponent": 2.0,
+      "design_sources": {
+        "roof_slope_profile": "AI_PLANNED",
+        "roof_profile_exponent": "AI_PLANNED"
+      }
+    },
+    "accept": false,
+    "errorField": "roof_profile_exponent"
+  },
+  {
+    "id": "coupled_knots_with_power_mode_reject",
+    "params": {
+      "roof_slope_profile": "power",
+      "roof_profile_exponent": 2.0,
+      "roof_profile_knots": [[0, 0], [0.5, 0.3], [1, 1]]
+    },
+    "accept": false,
+    "errorField": "roof_profile_knots"
+  },
+  {
+    "id": "unknown_profile_mode_reject",
+    "params": {
+      "roof_slope_profile": "wavy_unknown"
+    },
+    "accept": false,
+    "errorField": "roof_slope_profile"
+  },
+  {
+    "id": "corner_lift_valid_with_aliases",
+    "params": {
+      "corner_lift": 3,
+      "cornerLift": 3.0,
+      "corner_lift_extent": 0.4,
+      "corner_lift_exponent": 2.2
+    },
+    "accept": true,
+    "expected": {
+      "corner_lift": 3.0,
+      "corner_lift_extent": 0.4,
+      "corner_lift_exponent": 2.2
+    }
+  },
+  {
+    "id": "corner_lift_zero_valid",
+    "params": {
+      "corner_lift": 0,
+      "corner_lift_extent": 0.35,
+      "corner_lift_exponent": 2.0
+    },
+    "accept": true,
+    "expected": {
+      "corner_lift": 0.0
+    }
+  },
+  {
+    "id": "corner_lift_boolean_reject",
+    "params": {
+      "corner_lift": 1,
+      "cornerLift": true
+    },
+    "accept": false,
+    "errorField": "corner_lift"
+  },
+  {
+    "id": "corner_lift_extent_without_lift_reject",
+    "params": {
+      "corner_lift_extent": 0.4
+    },
+    "accept": false,
+    "errorField": "corner_lift_extent"
+  },
+  {
+    "id": "corner_lift_extent_above_max_reject",
+    "params": {
+      "corner_lift": 2,
+      "corner_lift_extent": 1.0
+    },
+    "accept": false,
+    "errorField": "corner_lift_extent"
+  },
+  {
+    "id": "corner_lift_negative_reject",
+    "params": {
+      "corner_lift": -1
+    },
+    "accept": false,
+    "errorField": "corner_lift"
+  }
+]
