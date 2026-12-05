@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-05",
+  "baselineRevision": "064fc2dbf7b9d9267a9af5fd81bc383c5541c535",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "872944b5c81634582790c6fa49d0537c5f92c64be4c282532eb1ae1090676484",
+  "evidenceInputFingerprint": "9c53a1dd8a592ff13b540fc05c9c16f2d5104f484e895e3e2b252ed3ed1a1ce6",
+  "rendererFingerprint": "f90d9b7271f3165c169ffa05ef1ea0046ce0412e46f863875c9acbee194ec51b",
+  "cases": 54,
+  "retainedCases": 45,
+  "newCases": 9,
+  "pngs": 172,
+  "manifestFingerprint": "a4827db9ab306ade9ca7dbb5fb31de98d4c7741e897087a51e967ddb7f27c860",
+  "frozenRegression": {
+    "phase_02_4_2_5_b": "18/18 identical",
+    "phase_02_4_3_b_0": "35/35 identical",
+    "phase_02_4_3_b_1": "45/45 identical"
+  },
+  "java": {
+    "targetedRoofBatch": {
+      "tests": 100,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "constraintParityTest": {
+      "tests": 201,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "userStylePackTest": {
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "python": {
+    "pytest": {
+      "passed": 1345,
+      "skipped": 1,
+      "failed": 0
+    },
+    "ciGate": "7/7 PASS (unittest, golden_scenarios 115/115, diversity_ci, diversity_negative, assembly_repair_negative, constraint_parity, shape_fixtures)",
+    "architectureChecks": "4/4 PASS (design_authority_invariants, generation_entrypoints, active_docs, banned_resurrect)"
+  }
+}

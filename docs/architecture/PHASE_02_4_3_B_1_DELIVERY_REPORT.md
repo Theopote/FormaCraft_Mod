@@ -149,7 +149,12 @@ PR02 验证明确平台和分段折线；PR07 验证 65×15、H=2 的量化平�
 
 ## 生产证据与完整验收
 
-验证记录将在全部检查完成后填入此节；未完成的测试不能视为通过。
+B.1 交付证据已补齐落盘：
+- [样本清单](samples/phase_02_4_3_b_1/manifest.json)：45 个生产样本（35 个历史保留 + 10 个新增 PR01–PR08），总计 85,427 个最终体素、42,121 个屋顶归属体素。
+- [指纹与门禁核验](samples/phase_02_4_3_b_1/verification.json)：记录源码指纹、输入指纹、渲染指纹、清单指纹及远程 CI（Actions Run #47522151103，Architecture / Java / Python / Quality Gate 4/4 PASS）。
+- [逐体素历史回归比较](samples/phase_02_4_3_b_1/regression-comparison.json)：全部 18/18 `phase_02_4_2_5_b` 与 35/35 `phase_02_4_3_b_0` 历史冻结样本的完整 `finalVoxels`（坐标、BlockState、writer、role）逐项比对 **100% 一致**。
+
+B.1 审查发现的入口收口项（Strict Schema 开放参数表达、关联剖面参数继承、Java/Python 共享校验夹具、能力矩阵细化）已在 [B.2 交付报告](PHASE_02_4_3_B_2_DELIVERY_REPORT.md) Task 0 中一并关闭并验证。
 
 ## 未支持能力与验收限制
 

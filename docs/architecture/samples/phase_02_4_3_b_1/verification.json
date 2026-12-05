@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-05",
+  "baselineRevision": "20a504b28566e97236111dd1171aaed85a6878fc",
+  "sourceFingerprint": "6d7ca67ba37e831f133e279fc0797d2055328ad47dabb06fd2ff4653ad7694f3",
+  "evidenceInputFingerprint": "efdb5e23fc4da72837ad346b82a5d31d90cbbab92ae4ca7b059fe01979a52a29",
+  "rendererFingerprint": "11971be1315e0f0563515a2628b38122706f45148646bdd1d0334433d0672b7b",
+  "cases": 45,
+  "retainedCases": 35,
+  "newCases": 10,
+  "pngs": 136,
+  "manifestFingerprint": "4591dfad9da58604ba98f8328fc1a0e00f55b5da7bf26ecb74aeb9d70c7ed61f",
+  "frozenRegression": {
+    "phase_02_4_2_5_b": "18/18 identical",
+    "phase_02_4_3_b_0": "35/35 identical"
+  },
+  "remoteCI": "Actions Run #47522151103 (Architecture/Java/Python/Quality Gate 4/4 PASS)"
+}
