@@ -597,6 +597,10 @@ public final class ComponentPlanCompiler {
             var finalPatches = finalOccupiedPatches(result);
             var roofOwnedPatches = finalPatches.stream().filter(p ->
                     belongsToRoofAudit(p, roofIdentity, roofHost, roofBaseY, auditOccupancy, false)).toList();
+            // Overhang continuity: ROOF writer / this roof id only — not POSTPROCESS cornice,
+            // foreign ENTRANCE, or host plate cells that falsely bridge eave columns.
+            var roofSurfacePatches = finalPatches.stream().filter(p ->
+                    belongsToRoofSurface(p, roofIdentity, roofBaseY, auditOccupancy)).toList();
             boolean domeShellContinuity = com.formacraft.common.generation.component.util.RoofTypeCatalog
                     .extractExplicitType(roof, roof.params())
                     .flatMap(com.formacraft.common.generation.component.util.RoofTypeCatalog::parseExplicit)
@@ -647,10 +651,10 @@ public final class ComponentPlanCompiler {
                 occludedColumns.add(new BlockPos(p.dx(),0,p.dz()));
             }
             var shapeAudit = RoofShapeAudit.inspect(semantic, roofOwnedPatches, offset, occludedColumns);
-            // Slope rows may include same-host physical joins; eave overhang audit stays roof-owned
-            // so foreign ENTRANCE/DECOR cells cannot invent disconnected_eave_rows.
+            // Slope rows may include same-host physical joins; eave overhang audit uses
+            // roof-surface voxels only (no POSTPROCESS/ENTRANCE/DECOR false bridges).
             var continuityGap = RoofSurfaceContinuityAudit.inspect(
-                    semantic, continuityPatches, roofOwnedPatches, offset, occludedColumns);
+                    semantic, continuityPatches, roofSurfacePatches, offset, occludedColumns);
             if (continuityGap.isPresent()) {
                 // A5: soft-omit only when failure column is near a composed seam band.
                 boolean nearSeam = continuityNearComposedSeam(roofIdentity, continuityGap.get().message());
@@ -1126,6 +1130,24 @@ public final class ComponentPlanCompiler {
                 || writerType.startsWith("STAIR")
                 || writerType.contains("CHIMNEY")
                 || writerType.startsWith("DECOR");
+    }
+
+    /** Strict roof shell voxels for overhang continuity (excludes POSTPROCESS / foreign joins). */
+    private static boolean belongsToRoofSurface(
+            BlockPatch patch,
+            String roofIdentity,
+            int roofBaseY,
+            PatchOccupancyIndex occupancy
+    ) {
+        if (patch == null || !GeneratedSurfaceCapture.occupied(patch)) return false;
+        if (patch.dy() < roofBaseY) return false;
+        if (occupancy == null || roofIdentity == null) return true;
+        var record = occupancy.placeAt(new BlockPos(patch.dx(), patch.dy(), patch.dz()));
+        if (record == null || record.owner() == null) return true;
+        String ownerId = getParamString(record.owner().params(), "component_id");
+        if (roofIdentity.equals(ownerId)) return true;
+        String writerType = record.writerType() == null ? "" : record.writerType();
+        return writerType.startsWith("ROOF");
     }
 
     /** Parse continuity gap column=x, y, z and test seam proximity (Task A5). */
