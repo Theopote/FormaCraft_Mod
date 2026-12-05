@@ -14,6 +14,17 @@ import java.util.*;
 final class RoofSurfaceContinuityAudit {
     static Optional<CapabilityGap> inspect(SemanticComponent semantic, List<BlockPatch> patches,
                                            BlockPos offset, Set<BlockPos> occluded) {
+        return inspect(semantic, patches, patches, offset, occluded);
+    }
+
+    /**
+     * @param slopePatches patches for in-footprint continuity (may include same-host physical joins)
+     * @param eavePatches  roof-owned patches only for overhang audit — foreign ENTRANCE/DECOR
+     *                     must not seed the eave graph ({@code disconnected_eave_rows} false positives)
+     */
+    static Optional<CapabilityGap> inspect(SemanticComponent semantic, List<BlockPatch> slopePatches,
+                                           List<BlockPatch> eavePatches,
+                                           BlockPos offset, Set<BlockPos> occluded) {
         var c = semantic.source();
         if (c == null || c.params() == null || c.dimensions() == null || c.relativePosition() == null) return Optional.empty();
         // Use RoofTypeCatalog so roof_type / roofType aliases share one audit path.
@@ -32,13 +43,7 @@ final class RoofSurfaceContinuityAudit {
         boolean coverage = requiresFullColumnCoverage(kind);
         var mask = ComponentFootprintMask.from(semantic,c.params(),width,depth);
         int base = c.relativePosition().y()+offset.getY();
-        var blocks = new HashMap<BlockPos,BlockPatch>();
-        for (var p : patches) if (p != null) blocks.put(new BlockPos(p.dx(),p.dy(),p.dz()),p);
-        var columns = new HashMap<BlockPos,Set<Integer>>();
-        for (var e : blocks.entrySet()) if (e.getKey().getY() >= base && GeneratedSurfaceCapture.occupied(e.getValue())) {
-            var pos = e.getKey();
-            columns.computeIfAbsent(new BlockPos(pos.getX(),0,pos.getZ()), k -> new HashSet<>()).add(pos.getY());
-        }
+        var columns = columnsFrom(slopePatches, base);
         for (int x=0;x<width;x++) for (int z=0;z<depth;z++) {
             if (!mask.contains(x,z)) continue;
             var pos = new BlockPos(c.relativePosition().x()+offset.getX()+x,0,c.relativePosition().z()+offset.getZ()+z);
@@ -64,16 +69,18 @@ final class RoofSurfaceContinuityAudit {
                     return gap(c.params().get("component_id"),"disconnected_slope_rows",pos);
             }
         }
-        // Task 6: Also audit emitted overhang / eave columns outside the core footprint
-        // for pitched/eave roofs (domes/onion domes have intentionally overhanging curved bulbs).
+        // Task 6: overhang / eave columns outside the core footprint.
+        // Use roof-owned voxels only — courtyard compounds place doors/horsehead decor in
+        // nearby XZ that must not invent false eave discontinuities (LoggedHuizhou).
         if (!kind.isDome() && kind != RoofTypeKind.ONION_DOME) {
-            for (var entry : columns.entrySet()) {
+            var eaveColumns = columnsFrom(eavePatches == null ? slopePatches : eavePatches, base);
+            for (var entry : eaveColumns.entrySet()) {
                 BlockPos col = entry.getKey();
                 if (occluded.contains(col)) continue;
                 for (int[] delta : new int[][]{{1,0},{0,1}}) {
                     BlockPos next = col.add(delta[0], 0, delta[1]);
                     if (occluded.contains(next)) continue;
-                    Set<Integer> other = columns.get(next);
+                    Set<Integer> other = eaveColumns.get(next);
                     if (other == null || other.isEmpty()) continue;
                     if (!slopeRowsTouch(entry.getValue(), other)) {
                         return gap(c.params().get("component_id"), "disconnected_eave_rows", col);
@@ -82,6 +89,16 @@ final class RoofSurfaceContinuityAudit {
             }
         }
         return Optional.empty();
+    }
+
+    private static Map<BlockPos, Set<Integer>> columnsFrom(List<BlockPatch> patches, int baseY) {
+        var columns = new HashMap<BlockPos, Set<Integer>>();
+        if (patches == null) return columns;
+        for (var p : patches) {
+            if (p == null || !GeneratedSurfaceCapture.occupied(p) || p.dy() < baseY) continue;
+            columns.computeIfAbsent(new BlockPos(p.dx(), 0, p.dz()), k -> new HashSet<>()).add(p.dy());
+        }
+        return columns;
     }
 
     /** Real Minecraft BlockState / VoxelShape audit for emitted roof patches (Task 6 / Task 9). */

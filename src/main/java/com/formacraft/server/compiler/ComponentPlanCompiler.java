@@ -647,7 +647,10 @@ public final class ComponentPlanCompiler {
                 occludedColumns.add(new BlockPos(p.dx(),0,p.dz()));
             }
             var shapeAudit = RoofShapeAudit.inspect(semantic, roofOwnedPatches, offset, occludedColumns);
-            var continuityGap = RoofSurfaceContinuityAudit.inspect(semantic, continuityPatches, offset, occludedColumns);
+            // Slope rows may include same-host physical joins; eave overhang audit stays roof-owned
+            // so foreign ENTRANCE/DECOR cells cannot invent disconnected_eave_rows.
+            var continuityGap = RoofSurfaceContinuityAudit.inspect(
+                    semantic, continuityPatches, roofOwnedPatches, offset, occludedColumns);
             if (continuityGap.isPresent()) {
                 // A5: soft-omit only when failure column is near a composed seam band.
                 boolean nearSeam = continuityNearComposedSeam(roofIdentity, continuityGap.get().message());
