@@ -191,5 +191,24 @@
     },
     "accept": false,
     "errorField": "corner_lift"
+  },
+  {
+    "id": "voxel_resolution_half_block_accept",
+    "params": {
+      "roof_voxel_resolution": "HALF_BLOCK",
+      "roofVoxelResolution": " slab "
+    },
+    "accept": true,
+    "expected": {
+      "roof_voxel_resolution": "half_block"
+    }
+  },
+  {
+    "id": "voxel_resolution_invalid_reject",
+    "params": {
+      "roof_voxel_resolution": "quarter_block"
+    },
+    "accept": false,
+    "errorField": "roof_voxel_resolution"
   }
 ]

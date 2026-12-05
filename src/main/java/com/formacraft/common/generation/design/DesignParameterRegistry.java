@@ -17,6 +17,8 @@ public final class DesignParameterRegistry {
             Map.entry("corner_lift","corner_lift"),Map.entry("cornerlift","corner_lift"),
             Map.entry("corner_lift_extent","corner_lift_extent"),Map.entry("cornerliftextent","corner_lift_extent"),
             Map.entry("corner_lift_exponent","corner_lift_exponent"),Map.entry("cornerliftexponent","corner_lift_exponent"),
+            Map.entry("roof_voxel_resolution","roof_voxel_resolution"),Map.entry("roofvoxelresolution","roof_voxel_resolution"),
+            Map.entry("roof_seam_fill","roof_seam_fill"),Map.entry("roofseamfill","roof_seam_fill"),
             Map.entry("window_ratio", "window_ratio"),
             Map.entry("windowratio", "window_ratio"),
             Map.entry("window_wall_ratio", "window_ratio"),

@@ -139,7 +139,7 @@ public final class RoofGeometryContract {
     public enum ParameterSupport { SUPPORTED, CONDITIONAL, NOT_APPLICABLE, UNSUPPORTED }
     public static final List<String> DESIGN_PARAMETERS = List.of("roof_height","roof_pitch_degrees","ridge_axis",
             "overhang","roof_thickness","roof_slope_profile","double_eave","eave_tiers","roof_curve","corner_lift",
-            "roof_profile_exponent","roof_profile_knots","corner_lift_extent","corner_lift_exponent");
+            "roof_profile_exponent","roof_profile_knots","corner_lift_extent","corner_lift_exponent","roof_voxel_resolution");
 
     public static final class ParameterFault extends IllegalArgumentException {
         private final String parameter;
@@ -198,10 +198,15 @@ public final class RoofGeometryContract {
         if(key.equals("roof_profile_exponent")||key.equals("corner_lift")||key.equals("corner_lift_extent")||key.equals("corner_lift_exponent"))return RoofProfile.number(raw,key);
         if(key.equals("roof_profile_knots"))return RoofProfile.canonicalKnots(raw);
         String v=raw.toString().trim().toLowerCase(Locale.ROOT);
-        if(key.equals("double_eave")) {
+        if(key.equals("double_eave")||key.equals("roof_seam_fill")) {
             if(v.equals("true"))return true;if(v.equals("false"))return false;
             throw invalid(key,"must be true or false");
         }
+        if(key.equals("roof_voxel_resolution"))return switch(v) {
+            case "integer","full"->"integer";
+            case "half_block","half","slab"->"half_block";
+            default->throw invalid(key,"must be 'integer' or 'half_block'");
+        };
         if(key.equals("ridge_axis"))return switch(v) {
             case "x","east_west","east-west","ew","width"->"x";
             case "z","north_south","north-south","ns","depth"->"z";
@@ -266,6 +271,8 @@ public final class RoofGeometryContract {
         group(p,"corner_lift","cornerLift");
         group(p,"corner_lift_extent","cornerLiftExtent");
         group(p,"corner_lift_exponent","cornerLiftExponent");
+        group(p,"roof_voxel_resolution","roofVoxelResolution");
+        group(p,"roof_seam_fill","roofSeamFill");
         for(String key:List.of("roof_height","roof_thickness"))if(p.containsKey(key)&&(int)p.get(key)<1)throw invalid(key,"must be >= 1");
         if(p.containsKey("overhang")&&(int)p.get("overhang")<0)throw invalid("overhang","must be >= 0");
         if(p.containsKey("overhang") && 2L*(int)p.get("overhang")+1>Math.sqrt(RoofSurfaceQuery.MAX_MASK_CELLS))
@@ -402,6 +409,10 @@ public final class RoofGeometryContract {
                 case HIP,PYRAMID->ParameterSupport.CONDITIONAL;
                 default->ParameterSupport.UNSUPPORTED;
             };
+            case "roof_voxel_resolution"->switch(type) {
+                case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,PYRAMID->ParameterSupport.CONDITIONAL;
+                default->ParameterSupport.UNSUPPORTED;
+            };
             case "double_eave","eave_tiers"->ParameterSupport.CONDITIONAL;
             default->ParameterSupport.UNSUPPORTED;
         };
@@ -415,6 +426,12 @@ public final class RoofGeometryContract {
             if(doubleEave(p)||(type!=RoofTypeKind.HIP&&type!=RoofTypeKind.PYRAMID))
                 throw unsupported("corner_lift",parameterSupport(type,"corner_lift"),
                         "corner_lift is currently supported only on single-layer rectangular HIP and PYRAMID roofs; type="+type);
+        }
+        if(authored(p,"roof_voxel_resolution")&&"half_block".equals(p.get("roof_voxel_resolution"))) {
+            boolean ok=!doubleEave(p)&&(type==RoofTypeKind.GABLE||type==RoofTypeKind.DOUBLE_GABLE
+                    ||type==RoofTypeKind.XUANSHAN||type==RoofTypeKind.HIP||type==RoofTypeKind.PYRAMID);
+            if(!ok)throw unsupported("roof_voxel_resolution",parameterSupport(type,"roof_voxel_resolution"),
+                    "half_block resolution is supported only on single-layer GABLE/HIP/PYRAMID roofs; type="+type);
         }
         if(authored(p,"roof_slope_profile")&&!p.get("roof_slope_profile").equals("linear")) {
             boolean nativeProfile=switch(type){case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,XIESHAN,PYRAMID,CROSS_GABLE->true;default->false;};

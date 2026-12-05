@@ -328,11 +328,11 @@ def iter_llm_plan_response_formats() -> List[Tuple[str, Dict[str, Any]]]:
     schema_format = build_llm_plan_response_format(strict=strict)
     if strict and not schema_supports_open_component_params(schema_format["json_schema"]["schema"]):
         if mode in ("on", "true", "1", "yes"):
-            logger.warning(
-                "LlmPlan: explicit LLMPLAN_JSON_SCHEMA=on with strict=True closes components[].params; "
-                "open architectural parameters cannot be expressed"
+            raise ValueError(
+                "LLMPLAN_JSON_SCHEMA=on with LLMPLAN_JSON_SCHEMA_STRICT=true closes components[].params "
+                "and cannot express open architectural parameters; set LLMPLAN_JSON_SCHEMA_STRICT=false "
+                "or LLMPLAN_JSON_SCHEMA=auto"
             )
-            return [("json_schema", schema_format)]
         logger.warning(
             "LlmPlan: strict json_schema closes components[].params; using loose json_schema with json_object fallback in auto mode"
         )
@@ -396,7 +396,7 @@ def call_chat_with_llm_plan_response_formats(
 
     Returns (response, format_label).
     """
-    if prefer_json_object:
+    if prefer_json_object and resolve_llmplan_json_schema_mode() == "auto":
         formats: List[Tuple[str, Dict[str, Any]]] = [("json_object", JSON_OBJECT_RESPONSE_FORMAT)]
     else:
         formats = iter_llm_plan_response_formats()
@@ -452,9 +452,10 @@ def call_chat_with_llm_plan_response_formats(
             raise
 
         if is_schema_attempt:
+            actual_strict = bool((response_format.get("json_schema") or {}).get("strict", False))
             logger.info(
                 "LlmPlan: response_format=json_schema strict=%s",
-                resolve_llmplan_json_schema_strict(),
+                actual_strict,
             )
         elif len(formats) > 1:
             logger.warning("LlmPlan: using json_object fallback response_format")

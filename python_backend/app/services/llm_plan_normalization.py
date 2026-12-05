@@ -1167,7 +1167,9 @@ def _normalize_llm_plan_output(
                                             "roof_profile_knots", "roofProfileKnots",
                                             "corner_lift", "cornerLift",
                                             "corner_lift_extent", "cornerLiftExtent",
-                                            "corner_lift_exponent", "cornerLiftExponent")
+                                            "corner_lift_exponent", "cornerLiftExponent",
+                                            "roof_voxel_resolution", "roofVoxelResolution",
+                                            "roof_seam_fill", "roofSeamFill")
             if ctype in _MASS_COMPONENT_TYPES:
                 _tag_present_param_as_ai_planned(params, "floor_height", "floorHeight")
                 authored_dims = comp.get("dimensions")

@@ -9,10 +9,12 @@ MAX_CORNER_LIFT_EXPONENT = 16.0
 PROFILE_FIELDS = (
     "roof_slope_profile", "roof_profile_exponent", "roof_profile_knots",
     "corner_lift", "corner_lift_extent", "corner_lift_exponent",
+    "roof_voxel_resolution", "roof_seam_fill",
 )
 PROFILE_ALIASES = dict(zip(PROFILE_FIELDS, (
     "roofSlopeProfile", "roofProfileExponent", "roofProfileKnots",
     "cornerLift", "cornerLiftExtent", "cornerLiftExponent",
+    "roofVoxelResolution", "roofSeamFill",
 )))
 
 
@@ -57,6 +59,33 @@ def _canonical_knots(value):
     return result
 
 
+_VOXEL_RESOLUTION_ALIASES = {
+    "integer": "integer", "full": "integer",
+    "half_block": "half_block", "half": "half_block", "slab": "half_block",
+}
+
+
+def _normalize_voxel_resolution(value):
+    if value is None or isinstance(value, bool) or not isinstance(value, str):
+        raise ValueError("params.roof_voxel_resolution: must be 'integer' or 'half_block'")
+    v = value.strip().lower()
+    if v not in _VOXEL_RESOLUTION_ALIASES:
+        raise ValueError("params.roof_voxel_resolution: must be 'integer' or 'half_block'")
+    return _VOXEL_RESOLUTION_ALIASES[v]
+
+
+def _normalize_bool(key, value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v == "true":
+            return True
+        if v == "false":
+            return False
+    raise ValueError(f"params.{key}: must be true or false")
+
+
 def _normalize_field(key, value):
     if key == "roof_slope_profile":
         return _normalize_profile_mode(value)
@@ -64,6 +93,10 @@ def _normalize_field(key, value):
         return _number(value, key)
     if key == "roof_profile_knots":
         return _canonical_knots(value)
+    if key == "roof_voxel_resolution":
+        return _normalize_voxel_resolution(value)
+    if key == "roof_seam_fill":
+        return _normalize_bool(key, value)
     return value
 
 
@@ -106,6 +139,10 @@ def validate_roof_corner_lift(params):
 
 def validate_roof_profile(params):
     validate_roof_corner_lift(params)
+    if any(k in params for k in ("roof_voxel_resolution", "roofVoxelResolution")):
+        _selected(params, "roof_voxel_resolution")
+    if any(k in params for k in ("roof_seam_fill", "roofSeamFill")):
+        _selected(params, "roof_seam_fill")
     if not any(k in params for k in ("roof_profile_exponent", "roofProfileExponent", "roof_profile_knots", "roofProfileKnots",
                                      "roof_slope_profile", "roofSlopeProfile")):
         return
@@ -159,4 +196,8 @@ def profile_json_properties():
             "description": "Fraction of roof half-span affected by corner lift (default 0.35; requires corner_lift)"},
         "corner_lift_exponent": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_CORNER_LIFT_EXPONENT,
             "description": "Decay curvature from outer convex corner inward (default 2.0; requires corner_lift)"},
+        "roof_voxel_resolution": {"type": "string", "enum": ["integer", "half_block"],
+            "description": "Surface quantization mode: integer (default) or half_block (slab/stair half-step surface on GABLE/HIP/PYRAMID)"},
+        "roof_seam_fill": {"type": "boolean",
+            "description": "Explicit opt-in to bridge steep vertical steps exceeding authored roof_thickness with minimal riser cells"},
     }

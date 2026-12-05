@@ -53,10 +53,14 @@ B1_CASES = B0_CASES | {"PR01_linear", "PR01_power", "PR01_piecewise_linear", "PR
 B2_CASES = B1_CASES | {"CL01_zero_lift_identity", "CL02_hip_four_corners", "CL03_pyramid_apex_preserved",
                       "CL04_extent_wide", "CL05_exponent_sharp", "CL06_power_plus_lift",
                       "CL06_piecewise_plus_lift", "CL07_even_elongated", "CL08_envelope_thickness"}
+B3_CASES = B2_CASES | {"VX01_even_hip_ridge", "VX02_even_pyramid_plateau", "VX03_micro_lift_continuity",
+                      "VX04_high_corner_envelope", "VX05_foreign_host_protection", "VX06_half_block_shallow",
+                      "VX07_juzhe_plateau_half_block", "VX08_corner_reverse_gradient", "VX09_corner_stairs_shapes",
+                      "VX10_thickness_seam_contract", "VX11_no_stair_slab_family", "VX12_full_continuity_pyramid"}
 
 
 def require_cases(source: Path, output: Path, expected=EXPECTED_CASES) -> list[Path]:
-    prefixes = ("FR", "FB0", "TR", "PC", "BG", "PR", "CL") if expected == B2_CASES else ("FR", "FB0", "TR", "PC", "BG", "PR") if expected == B1_CASES else ("FR", "FB0", "TR", "PC", "BG") if expected == B0_CASES else ("FR", "FB0", "TR", "PC")
+    prefixes = ("FR", "FB0", "TR", "PC", "BG", "PR", "CL", "VX") if expected == B3_CASES else ("FR", "FB0", "TR", "PC", "BG", "PR", "CL") if expected == B2_CASES else ("FR", "FB0", "TR", "PC", "BG", "PR") if expected == B1_CASES else ("FR", "FB0", "TR", "PC", "BG") if expected == B0_CASES else ("FR", "FB0", "TR", "PC")
     paths = {p.stem:p for p in source.glob("*.json") if p.stem.startswith(prefixes)}
     if set(paths) != expected:
         raise ValueError(f"production cases mismatch: missing={sorted(expected-set(paths))}, extra={sorted(set(paths)-expected)}")
@@ -156,7 +160,7 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
     fig.savefig(OUTPUT / f"{path.stem}.png", dpi=150)
     plt.close(fig)
 
-    if path.stem.startswith(("TR", "PC", "BG", "PR", "CL")):
+    if path.stem.startswith(("TR", "PC", "BG", "PR", "CL", "VX")):
         fig, axes = plt.subplots(1,3,figsize=(15,4.5),constrained_layout=True)
         selections = [(xs-minx == zs-minz, xs-minx, "Min-X / min-Z corner diagonal"),
                       (xs == minx+1, zs, f"Corner section X={minx+1}"),
@@ -168,7 +172,7 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
         fig.suptitle(f"{path.stem}: complete occupied corner sections")
         fig.savefig(OUTPUT/f"{path.stem}_corners.png",dpi=150);plt.close(fig)
 
-    if path.stem.startswith(("TR", "PC", "BG", "PR", "CL")) or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
+    if path.stem.startswith(("TR", "PC", "BG", "PR", "CL", "VX")) or path.stem in {"FR05_courtyard_hip", "FR03_different_eave", "FB01_courtyard_lower_wing", "FB02_same_host_levels", "FB03_setback_skywell"}:
         fig = plt.figure(figsize=(9, 7), layout="constrained")
         ax = fig.add_subplot(projection="3d")
         colors = plt.get_cmap("viridis")((ys-ys.min())/max(1,ys.max()-ys.min()))
@@ -196,29 +200,30 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2"), default="a")
+    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3"), default="a")
     args = parser.parse_args()
-    expected = B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
+    expected = B3_CASES if args.phase == "b3" else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
     if args.phase == "a1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a_1"
     if args.phase == "b0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
     if args.phase == "b1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
     if args.phase == "b2": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_2"
+    if args.phase == "b3": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_3"
     OUTPUT.mkdir(parents=True, exist_ok=True)
     paths = require_cases(SOURCE, OUTPUT, expected)
-    if args.phase in ("a1", "b0", "b1", "b2"):
+    if args.phase in ("a1", "b0", "b1", "b2", "b3"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
         if len(list(baseline.glob("*.json.gz"))) != 18:
             raise ValueError("frozen baseline must contain all 18 original samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b1", "b2"):
+    if args.phase in ("b1", "b2", "b3"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
         if len(list(baseline.glob("*.json.gz"))) != 35:
-            raise ValueError("B.1/B.2 requires all 35 frozen B.0 samples")
+            raise ValueError("B.1/B.2/B.3 requires all 35 frozen B.0 samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase == "b2":
+    if args.phase in ("b2", "b3"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
         if len(list(baseline.glob("*.json.gz"))) != 45:
-            raise ValueError("B.2 requires all 45 frozen B.1 samples")
+            raise ValueError("B.2/B.3 requires all 45 frozen B.1 samples")
         require_frozen_geometry(paths, baseline)
     # Hash the full fixture/resource tree at both batch boundaries, rather than
     # rescanning it for every image. Never publish a manifest across input changes.

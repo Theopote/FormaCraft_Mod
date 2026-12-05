@@ -78,13 +78,18 @@ public final class RoofCornerLift {
         return new RoofCornerLift(lift, extent, exponent, true);
     }
 
-    /** Bind this corner-lift contract to a concrete roof domain once per roof execution. */
+    /**
+     * Bind this corner-lift contract to a concrete roof domain once per roof execution.
+     * Uses {@link RoofPitchGeometry#halfRun(int)} (the discrete ridge/apex boundary) rather than
+     * continuous {@code (span - 1) / 2.0} so even-span ridge rows and 2x2 pyramid plateaus are
+     * guaranteed outside the corner influence domain for every valid extent in (0, 0.95].
+     */
     public BoundField bind(int width, int depth, RoofSurfaceCorners corners) {
         if (!isActive() || corners == null || corners.convexCorners().isEmpty()) {
             return BoundField.ZERO;
         }
-        double rx = extent * ((width - 1) / 2.0);
-        double rz = extent * ((depth - 1) / 2.0);
+        double rx = extent * RoofPitchGeometry.halfRun(width);
+        double rz = extent * RoofPitchGeometry.halfRun(depth);
         if (rx <= 0.0 || rz <= 0.0) {
             return BoundField.ZERO;
         }

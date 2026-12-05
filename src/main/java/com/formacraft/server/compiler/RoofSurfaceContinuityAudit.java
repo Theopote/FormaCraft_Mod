@@ -64,7 +64,81 @@ final class RoofSurfaceContinuityAudit {
                     return gap(c.params().get("component_id"),"disconnected_slope_rows",pos);
             }
         }
+        // Task 6: Also audit emitted overhang / eave columns outside the core footprint
+        // for pitched/eave roofs (domes/onion domes have intentionally overhanging curved bulbs).
+        if (!kind.isDome() && kind != RoofTypeKind.ONION_DOME) {
+            for (var entry : columns.entrySet()) {
+                BlockPos col = entry.getKey();
+                if (occluded.contains(col)) continue;
+                for (int[] delta : new int[][]{{1,0},{0,1}}) {
+                    BlockPos next = col.add(delta[0], 0, delta[1]);
+                    if (occluded.contains(next)) continue;
+                    Set<Integer> other = columns.get(next);
+                    if (other == null || other.isEmpty()) continue;
+                    if (!slopeRowsTouch(entry.getValue(), other)) {
+                        return gap(c.params().get("component_id"), "disconnected_eave_rows", col);
+                    }
+                }
+            }
+        }
         return Optional.empty();
+    }
+
+    /** Real Minecraft BlockState / VoxelShape audit for emitted roof patches (Task 6 / Task 9). */
+    public record VoxelShapeReport(
+            int totalOccupied,
+            int validBlockStates,
+            int fullBlocks,
+            int stairsBlocks,
+            int bottomSlabs,
+            int topSlabs,
+            int emptyShapes,
+            int sixNeighborComponents
+    ) {}
+
+    public static VoxelShapeReport inspectVoxelShapes(List<BlockPatch> roofPatches) {
+        int total = 0, valid = 0, full = 0, stairs = 0, bottomSlab = 0, topSlab = 0, empty = 0;
+        var occupied = new HashSet<BlockPos>();
+        for (var p : roofPatches) {
+            if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
+            total++;
+            occupied.add(new BlockPos(p.dx(), p.dy(), p.dz()));
+            var state = com.formacraft.common.patch.BlockPatchTargetResolver.resolve(p);
+            if (state == null) continue;
+            valid++;
+            var shape = state.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+            if (shape.isEmpty()) {
+                empty++;
+                continue;
+            }
+            var box = shape.getBoundingBox();
+            if (state.getBlock() instanceof net.minecraft.block.StairsBlock) {
+                stairs++;
+            } else if (state.getBlock() instanceof net.minecraft.block.SlabBlock) {
+                if (box.maxY <= 0.501) bottomSlab++;
+                else if (box.minY >= 0.499) topSlab++;
+                else full++;
+            } else if (box.minY <= 0.001 && box.maxY >= 0.999) {
+                full++;
+            }
+        }
+        int components = 0;
+        var remaining = new HashSet<>(occupied);
+        while (!remaining.isEmpty()) {
+            components++;
+            var q = new ArrayDeque<BlockPos>();
+            var start = remaining.iterator().next();
+            q.add(start);
+            remaining.remove(start);
+            while (!q.isEmpty()) {
+                var cur = q.remove();
+                for (var dir : net.minecraft.util.math.Direction.values()) {
+                    var nb = cur.offset(dir);
+                    if (remaining.remove(nb)) q.add(nb);
+                }
+            }
+        }
+        return new VoxelShapeReport(total, valid, full, stairs, bottomSlab, topSlab, empty, components);
     }
 
     /** True when any occupied Y in {@code a} is within 1 of any Y in {@code b}. */
@@ -88,6 +162,7 @@ final class RoofSurfaceContinuityAudit {
                 || kind.isProfiledGable()
                 || kind == RoofTypeKind.BELLCAST_HIP
                 || kind == RoofTypeKind.HIP
+                || kind == RoofTypeKind.PYRAMID
                 || kind == RoofTypeKind.MANSARD
                 || kind == RoofTypeKind.GAMBREL
                 || kind.isDome()

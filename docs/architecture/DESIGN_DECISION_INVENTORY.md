@@ -935,3 +935,19 @@ general roof parameter AI repair remains pending under
 No prior entry is deleted. Legacy missing-field culture inference remains WARN;
 XIESHAN/XUANSHAN corner lift, concave-domain corner lift, ridge networks, independent multi-tier roofs,
 and large-scale stair/slab voxelization remain outside B.2. See [B.2 delivery report](PHASE_02_4_3_B_2_DELIVERY_REPORT.md).
+
+## Phase 02.4.3-B.3 — roof surface voxelization & BlockState quality
+
+| Decision | Previous risk | Ownership / remedy / evidence |
+|---|---|---|
+| Even-span corner-lift run (0.1) | `RoofCornerLift.bind()` used continuous `(span-1)/2.0`, lifting discrete even-span ridge rows and 2×2 pyramid plateaus when `extent` approached `0.95` | GEOMETRY: bind `rx = extent * RoofPitchGeometry.halfRun(width)` and `rz = extent * RoofPitchGeometry.halfRun(depth)`. Exact counterexample `32×16` HIP (`extent=0.95`, `exponent=0.25`) and `16×16` PYRAMID keep zero lift on all ridge/plateau cells (`VX01`, `VX02`). |
+| Deformed height envelope metrics (0.2) | `designRise` could be conflated with lifted peak when `corner_lift` exceeded ridge height | GEOMETRY: `RoofSurfaceQuery.EnvelopeMetrics` separates `baseRoofHeight`, `designedRidgeY`, `designedApexY`, `continuousMaxY`, `voxelizedMaxY`, `finalOccupiedMinY`, `finalOccupiedMaxY` (`VX04`). |
+| Construction fill continuity (0.4) | Switching off downward fill on `lift > 0.0` caused an abrupt interior fill jump at `lift = 0.0001` despite identical integer heights | GEOMETRY: `RoofSurfaceField.isEffectivelyLifted()` suppresses downward fill only when quantized height rises above quantized base height; `lift=0.0001` is bit-for-bit identical to `lift=0.0` (`VX03`). |
+| Explicit `on` + `strict=true` config gate (0.5) | Explicit `LLMPLAN_JSON_SCHEMA=on` + `strict=true` logged a warning and still sent closed empty `params`; `prefer_json_object` bypassed `on` | HARD_CONSTRAINT / FORMAT_REPAIR: raises `ValueError` on closed-params strict `on`; `prefer_json_object` applies only in `auto` mode; logs actual `strict` boolean. |
+| Surface field & material-aware voxelizer (Tasks 1–4, 7) | Per-column stair emission ignored deformed neighborhood gradients, corner shapes, and half-block slab precision | GEOMETRY: immutable `RoofSurfaceField` + `RoofSurfaceVoxelizer` (no new `ThreadLocal`), neighborhood gradient orientation (`outer_*`/`inner_*` corner stairs, local peaks, reverse slopes, symmetric tie-breaking), opt-in `roof_voxel_resolution=half_block` with `MaterialBlockFamily` fallback (`VX06`–`VX09`, `VX11`). |
+| Shell thickness & vertical seam contract (Task 5) | `sealSlopeRisers` ran before `roof_thickness`, which then cleared and deleted vertical risers on steep steps | HARD_CONSTRAINT / GEOMETRY: skip pre-thickness `sealSlopeRisers`; reject `maxStep > roof_thickness` with `E_ROOF_THICKNESS_UNSUPPORTED` unless explicit `roof_seam_fill=true` authorizes minimal vertical riser cells only (`VX10`). |
+| Continuity & Minecraft VoxelShape audit (Task 6, 9) | `RoofSurfaceContinuityAudit` skipped `PYRAMID` and overhang columns, and checked only integer coordinates | HARD_CONSTRAINT: audited `PYRAMID` + emitted overhang columns; added `inspectVoxelShapes` verifying registered Minecraft `BlockState`, `VoxelShape` bounds (0.5 bottom slab, 1.0 full/stair), and 6-neighbor components (`VX12`). |
+
+No prior entry is deleted. Legacy missing-field culture inference remains WARN;
+traditional ridge networks, baoding finials, and independent multi-tier roofs remain outside B.3.
+See [B.3 delivery report](PHASE_02_4_3_B_3_DELIVERY_REPORT.md).

@@ -41,6 +41,17 @@ public final class RoofSurfaceQuery {
     public record ApexGeometry(double planX,double planZ,int designedPeakY,Set<Long> centralCells,String basis) {
         public ApexGeometry { centralCells=Set.copyOf(centralCells); }
     }
+
+    /** Explicit separation of base design height vs deformed continuous/voxelized/clipped envelope. */
+    public record EnvelopeMetrics(
+            int baseRoofHeight,
+            int designedRidgeY,
+            Integer designedApexY,
+            double continuousMaxY,
+            int voxelizedMaxY,
+            int finalOccupiedMinY,
+            int finalOccupiedMaxY
+    ) {}
     public static ApexGeometry apexGeometry(Component roof,BlockPos frameOffset) {
         if(roof==null||roof.dimensions()==null||roof.relativePosition()==null)return null;
         var p=RoofGeometryContract.parameters(roof.params());
@@ -205,6 +216,17 @@ public final class RoofSurfaceQuery {
         public Set<Integer> occupiedYsAt(long pack2) {
             Set<Integer> ys = occupiedYsByXz.get(pack2);
             return ys == null ? Set.of() : ys;
+        }
+
+        /** Compute distinct design vs deformed/occupied envelope metrics without conflating base height with lifted peaks. */
+        public EnvelopeMetrics envelopeMetrics(double continuousMaxY) {
+            int designedRidgeY = attachmentY + Math.max(0, designRise - 1);
+            Integer designedApexY = apex == null ? null : apex.designedPeakY();
+            int voxMax = surfaceHeightByXz.values().stream().mapToInt(Integer::intValue).max().orElse(designedRidgeY);
+            int occMin = surfaceMinYByXz.values().stream().mapToInt(Integer::intValue).min().orElse(attachmentY);
+            int occMax = occupiedYsByXz.values().stream().flatMap(Set::stream).mapToInt(Integer::intValue).max().orElse(voxMax);
+            double contMax = Double.isFinite(continuousMaxY) ? continuousMaxY : voxMax;
+            return new EnvelopeMetrics(designRise, designedRidgeY, designedApexY, contMax, voxMax, occMin, occMax);
         }
     }
 

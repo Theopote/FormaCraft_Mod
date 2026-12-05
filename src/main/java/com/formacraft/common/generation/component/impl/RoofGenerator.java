@@ -76,6 +76,8 @@ public class RoofGenerator implements ComponentGenerator {
                     "E_ROOF_GEOMETRY_INVALID: component roof does not implement "+key+"; use supported roof_slope_profile or replan");
         com.formacraft.common.generation.component.util.RoofCornerLift cornerLift =
                 com.formacraft.common.generation.component.util.RoofCornerLift.parse(params);
+        com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution voxelResolution =
+                com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.parse(params);
         com.formacraft.common.generation.component.util.RoofGeometryContract.validateParameters(roofType,params,coreWidth,coreDepth);
         com.formacraft.common.generation.component.util.RoofGeometryContract.validateSurfaceParameters(roofType,params,footprint);
         int domeDrumHeight = roofType.isDome()
@@ -167,18 +169,25 @@ public class RoofGenerator implements ComponentGenerator {
                         palette, footprint, appliedOverhang, params);
                 case SAWTOOTH -> generateSawtoothRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height,
                         palette, footprint, appliedOverhang);
-                case GABLE, DOUBLE_GABLE, XUANSHAN -> generateGableRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height, palette,
-                        footprint, appliedOverhang, alongDepthHint);
+                case GABLE, DOUBLE_GABLE, XUANSHAN -> {
+                    if (voxelResolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK) {
+                        generateHalfBlockGableRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height, palette,
+                                footprint, appliedOverhang, alongDepthHint);
+                    } else {
+                        generateGableRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height, palette,
+                                footprint, appliedOverhang, alongDepthHint);
+                    }
+                }
                 case CROSS_GABLE -> generateCrossGableRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height,
                         resolveFullRoofBlock(semantic, palette), footprint, appliedOverhang, alongDepthHint);
                 case BELLCAST_HIP -> generateBellcastHip(out, semantic, baseX, rp.y(), baseZ, width, depth, height,
                         palette, footprint, appliedOverhang, params);
                 case HIP -> generateHipRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height, palette,
-                        footprint, appliedOverhang, cornerField);
+                        footprint, appliedOverhang, cornerField, voxelResolution);
                 case XIESHAN -> generateXieshanRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height, palette,
                         footprint, appliedOverhang);
                 case PYRAMID -> generatePyramidRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height, palette,
-                        footprint, appliedOverhang, cornerField);
+                        footprint, appliedOverhang, cornerField, voxelResolution);
                 case CONE -> generateConeRoof(out, semantic, baseX, rp.y(), baseZ, width, depth, height, palette, false,
                         footprint, appliedOverhang, 0);
                 case DOME, HEMISPHERICAL_DOME, POINTED_DOME ->
@@ -191,15 +200,17 @@ public class RoofGenerator implements ComponentGenerator {
             }
         }
 
+        boolean hasAuthoredThickness = com.formacraft.common.generation.component.util.RoofGeometryContract.hasAuthoredThickness(params);
         // Specialty hollow shells keep authored full blocks — slope-riser fill is for pitched skins.
-        if (!doubleEave && roofType != RoofTypeKind.FLAT && roofType != RoofTypeKind.SAWTOOTH
+        // Do not seal risers before explicit roof_thickness only to delete them immediately after.
+        if (!hasAuthoredThickness && !doubleEave && roofType != RoofTypeKind.FLAT && roofType != RoofTypeKind.SAWTOOTH
                 && roofType != RoofTypeKind.ONION_DOME && roofType != RoofTypeKind.BARREL_VAULT
                 && roofType != RoofTypeKind.STEEP_THATCH) {
             sealSlopeRisers(out);
         }
         // Only an authored thickness opts into a bounded vertical shell. Technical
         // defaults retain legacy fill; gable closures are emitted separately below.
-        if (com.formacraft.common.generation.component.util.RoofGeometryContract.hasAuthoredThickness(params)) {
+        if (hasAuthoredThickness) {
             if (doubleEave || (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.HIP && roofType != RoofTypeKind.FLAT))
                 throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: explicit shell requires single-layer GABLE/HIP or a one-cell FLAT plate");
             Object raw = params.get("roof_thickness");
@@ -217,12 +228,37 @@ public class RoofGenerator implements ComponentGenerator {
                 var prior = tops.get(key);
                 if (prior == null || p.dy() > prior.dy()) tops.put(key,p);
             }
+            // Task 5 thickness/seam contract: check whether strict thickness can bridge adjacent vertical steps.
+            int maxStep = 0;
+            for (var p : tops.values()) {
+                for (int[] dxy : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
+                    var nb = tops.get(com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx()+dxy[0], p.dz()+dxy[1]));
+                    if (nb != null) maxStep = Math.max(maxStep, Math.abs(p.dy() - nb.dy()));
+                }
+            }
+            boolean allowSeamFill = Boolean.TRUE.equals(params.get("roof_seam_fill"));
+            if (maxStep > thickness && !allowSeamFill) {
+                throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: explicit roof_thickness=" + thickness
+                        + " cannot bridge adjacent slope step of " + maxStep
+                        + " blocks without vertical seam gaps; increase roof_thickness to >= " + maxStep
+                        + " or set roof_seam_fill=true");
+            }
             if ((long)tops.size()*thickness > 200_000)
                 throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof thickness exceeds voxel budget");
             out.clear();
             for (var p : tops.values()) {
-                for (int layer=thickness-1;layer>0;layer--) out.add(new BlockPatch(BlockPatch.PLACE,
-                        p.dx(),p.dy()-layer,p.dz(),slopeFillBlock(p.targetBlock())));
+                String fill = slopeFillBlock(p.targetBlock());
+                int minNeighborY = p.dy();
+                if (allowSeamFill && maxStep > thickness) {
+                    for (int[] dxy : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
+                        var nb = tops.get(com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx()+dxy[0], p.dz()+dxy[1]));
+                        if (nb != null) minNeighborY = Math.min(minNeighborY, nb.dy());
+                    }
+                }
+                int lowestLayer = Math.min(p.dy() - (thickness - 1), minNeighborY);
+                for (int y = lowestLayer; y < p.dy(); y++) {
+                    out.add(new BlockPatch(BlockPatch.PLACE, p.dx(), y, p.dz(), fill));
+                }
                 out.add(p);
             }
         }
@@ -939,17 +975,48 @@ public class RoofGenerator implements ComponentGenerator {
         return com.formacraft.common.generation.component.util.RoofGeometryContract.ridgeAlongDepth(params,width,depth);
     }
 
+    private void generateHalfBlockGableRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
+                                            int width, int depth, int height, Palette palette,
+                                            ComponentFootprintMask footprint, int overhang, boolean ridgeAlongDepth) {
+        int across = ridgeAlongDepth ? width : depth;
+        int halfSpan = RoofPitchGeometry.halfRun(across);
+        var field = com.formacraft.common.generation.component.util.RoofSurfaceField.sample(
+                width, depth, baseY, height,
+                (x, z) -> allowsRoofCell(footprint, overhang, x - overhang, z - overhang),
+                (x, z) -> {
+                    int pos = ridgeAlongDepth ? x : z;
+                    int ed = Math.min(pos, across - 1 - pos);
+                    return StyleRoofGeometry.profile(semantic, ed / (double) halfSpan) * (height - 1);
+                },
+                com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
+        var family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
+                getBlockForPart(semantic, palette, SemanticPart.ROOF),
+                getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
+                false);
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                if (!field.isOccupied(x, z)) continue;
+                var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
+                        field, x, z, family,
+                        com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK);
+                emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), false);
+            }
+        }
+    }
+
     private void generateHipRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
                                  int width, int depth, int height, Palette palette,
                                  ComponentFootprintMask footprint, int overhang) {
         generateHipRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
-                com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
+                com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO,
+                com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.INTEGER);
     }
 
     private void generateHipRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
                                  int width, int depth, int height, Palette palette,
                                  ComponentFootprintMask footprint, int overhang,
-                                 com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField) {
+                                 com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField,
+                                 com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution resolution) {
         if (isLShapedHipFootprint(footprint)) {
             generateLShapedHip(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang, null);
             return;
@@ -958,7 +1025,7 @@ public class RoofGenerator implements ComponentGenerator {
                 footprint, overhang, 0, 0)) {
             return;
         }
-        generateHipRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang, 0, 0, cornerField);
+        generateHipRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang, 0, 0, cornerField, resolution);
     }
 
     private static boolean isLShapedHipFootprint(ComponentFootprintMask footprint) {
@@ -1038,13 +1105,15 @@ public class RoofGenerator implements ComponentGenerator {
                                  int width, int depth, int height, Palette palette,
                                  ComponentFootprintMask footprint, int overhang, int fpOffsetX, int fpOffsetZ) {
         generateHipRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
-                fpOffsetX, fpOffsetZ, com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
+                fpOffsetX, fpOffsetZ, com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO,
+                com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.INTEGER);
     }
 
     private void generateHipRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
                                  int width, int depth, int height, Palette palette,
                                  ComponentFootprintMask footprint, int overhang, int fpOffsetX, int fpOffsetZ,
-                                 com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField) {
+                                 com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField,
+                                 com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution resolution) {
         if (width < 3 || depth < 3 || height < 2) {
             throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: generateHipRoof has no executable pitched surface");
         }
@@ -1056,64 +1125,58 @@ public class RoofGenerator implements ComponentGenerator {
         boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
                 || (height - 1) < maxSpan * 0.9;
         boolean hasLift = cornerField != null && cornerField.isActive();
-        double[][] contField = null;
-        if (hasLift) {
-            contField = new double[width][depth];
-            for (int cx = 0; cx < width; cx++) {
-                for (int cz = 0; cz < depth; cz++) {
-                    int ed = Math.min(Math.min(cx, width - 1 - cx), Math.min(cz, depth - 1 - cz));
-                    contField[cx][cz] = com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
-                            semantic, ed / (double) maxSpan) * (height - 1) + cornerField.liftAt(cx, cz);
-                }
-            }
+        boolean halfBlock = resolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK;
+        com.formacraft.common.generation.component.util.RoofSurfaceField field = null;
+        com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily family = null;
+        if (hasLift || halfBlock) {
+            field = com.formacraft.common.generation.component.util.RoofSurfaceField.sample(
+                    width, depth, baseY, height,
+                    (cx, cz) -> allowsRoofCell(footprint, overhang, cx - overhang, cz - overhang, fpOffsetX, fpOffsetZ),
+                    (cx, cz) -> {
+                        int ed = Math.min(Math.min(cx, width - 1 - cx), Math.min(cz, depth - 1 - cz));
+                        return com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                                semantic, ed / (double) maxSpan) * (height - 1);
+                    },
+                    cornerField);
+            family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
+                    getBlockForPart(semantic, palette, SemanticPart.ROOF),
+                    getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
+                    false);
         }
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
                 if (!allowsRoofCell(footprint, overhang, x - overhang, z - overhang, fpOffsetX, fpOffsetZ)) {
                     continue;
                 }
-                int edgeDistance = Math.min(Math.min(x, width - 1 - x), Math.min(z, depth - 1 - z));
-                double lift = hasLift ? cornerField.liftAt(x, z) : 0.0;
-                double contRise = hasLift ? contField[x][z]
-                        : com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
-                                semantic, edgeDistance / (double) maxSpan) * (height - 1);
-                int rise = com.formacraft.common.generation.component.util.RoofProfile.quantize(contRise);
-                SemanticPart part = (edgeDistance >= maxSpan) ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
-                String block;
-                if (lift > 0.0) {
-                    String ascending = steepestAscendingFacing(contField, x, z, width, depth);
-                    if (ascending == null || isPerimeterCorner(x, z, width, depth)) {
-                        part = SemanticPart.ROOF_SURFACE;
-                        block = getBlockForPart(semantic, palette, part);
-                    } else {
-                        block = withStairsFacing(getBlockForPart(semantic, palette, part), ascending, null);
-                    }
-                    emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, false);
-                } else {
-                    block = getBlockForPart(semantic, palette, part);
-                    if (part == SemanticPart.ROOF) {
-                        // Higher half toward ridge (inward), opposite of eave outward.
-                        String facing = inwardFacingFromEdges(x, z, width, depth);
-                        String shape = isPerimeterCorner(x, z, width, depth)
-                                ? cornerOuterShape(x, z, width, depth, facing) : null;
-                        block = withStairsFacing(block, facing, shape);
-                    }
-                    emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, fillUnder && part == SemanticPart.ROOF);
+                if (halfBlock) {
+                    var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
+                            field, x, z, family, resolution);
+                    emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), false);
+                    continue;
                 }
+                if (hasLift && field.touchesLiftedZone(x, z)) {
+                    var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
+                            field, x, z, family, resolution);
+                    boolean colFill = !dec.suppressDownwardFill() && fillUnder && !dec.surfaceRole().equals("peak_or_tip");
+                    emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), colFill);
+                    continue;
+                }
+                int edgeDistance = Math.min(Math.min(x, width - 1 - x), Math.min(z, depth - 1 - z));
+                int rise = com.formacraft.common.generation.component.util.RoofProfile.quantize(
+                        com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                                semantic, edgeDistance / (double) maxSpan) * (height - 1));
+                SemanticPart part = (edgeDistance >= maxSpan) ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
+                String block = getBlockForPart(semantic, palette, part);
+                if (part == SemanticPart.ROOF) {
+                    // Higher half toward ridge (inward), opposite of eave outward.
+                    String facing = inwardFacingFromEdges(x, z, width, depth);
+                    String shape = isPerimeterCorner(x, z, width, depth)
+                            ? cornerOuterShape(x, z, width, depth, facing) : null;
+                    block = withStairsFacing(block, facing, shape);
+                }
+                emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, fillUnder && part == SemanticPart.ROOF);
             }
         }
-    }
-
-    /** Ascending stair facing from the continuous height field, or null at a local maximum. */
-    private static String steepestAscendingFacing(double[][] field, int x, int z, int width, int depth) {
-        double center = field[x][z];
-        double best = 0.0;
-        String dir = null;
-        if (x + 1 < width && field[x + 1][z] - center > best) { best = field[x + 1][z] - center; dir = "east"; }
-        if (x - 1 >= 0 && field[x - 1][z] - center > best) { best = field[x - 1][z] - center; dir = "west"; }
-        if (z + 1 < depth && field[x][z + 1] - center > best) { best = field[x][z + 1] - center; dir = "south"; }
-        if (z - 1 >= 0 && field[x][z - 1] - center > best) { dir = "north"; }
-        return dir;
     }
 
     private void generateXieshanRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
@@ -1369,13 +1432,15 @@ public class RoofGenerator implements ComponentGenerator {
                                      int width, int depth, int height, Palette palette,
                                      ComponentFootprintMask footprint, int overhang) {
         generatePyramidRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang,
-                com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
+                com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO,
+                com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.INTEGER);
     }
 
     private void generatePyramidRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,
                                      int width, int depth, int height, Palette palette,
                                      ComponentFootprintMask footprint, int overhang,
-                                     com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField) {
+                                     com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField,
+                                     com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution resolution) {
         if (footprint != null && footprint.footprint() != null
                 && footprint.footprint().shape()
                 == com.formacraft.common.generation.component.util.ResolvedFootprint.FootprintShape.HEXAGON) {
@@ -1392,47 +1457,54 @@ public class RoofGenerator implements ComponentGenerator {
         boolean fillUnder = wantsStairSurface(semantic.source().params())
                 || height-1 < Math.max(1,(Math.min(width,depth)-1)/2)*.9;
         boolean hasLift = cornerField != null && cornerField.isActive();
-        double[][] contField = null;
-        if (hasLift) {
-            contField = new double[width][depth];
-            double halfW = RoofPitchGeometry.halfRun(width);
-            double halfD = RoofPitchGeometry.halfRun(depth);
-            for (int cx = 0; cx < width; cx++) {
-                double tx = Math.min(cx, width - 1 - cx) / halfW;
-                for (int cz = 0; cz < depth; cz++) {
-                    double tz = Math.min(cz, depth - 1 - cz) / halfD;
-                    contField[cx][cz] = com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
-                            semantic, Math.min(tx, tz)) * (height - 1) + cornerField.liftAt(cx, cz);
-                }
-            }
+        boolean halfBlock = resolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK;
+        double halfW = RoofPitchGeometry.halfRun(width);
+        double halfD = RoofPitchGeometry.halfRun(depth);
+        com.formacraft.common.generation.component.util.RoofSurfaceField field = null;
+        com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily family = null;
+        if (hasLift || halfBlock) {
+            field = com.formacraft.common.generation.component.util.RoofSurfaceField.sample(
+                    width, depth, baseY, height,
+                    (cx, cz) -> allowsRoofCell(footprint, overhang, cx - overhang, cz - overhang, 0, 0),
+                    (cx, cz) -> {
+                        double tx = Math.min(cx, width - 1 - cx) / halfW;
+                        double tz = Math.min(cz, depth - 1 - cz) / halfD;
+                        return com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                                semantic, Math.min(tx, tz)) * (height - 1);
+                    },
+                    cornerField);
+            family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
+                    getBlockForPart(semantic, palette, SemanticPart.ROOF),
+                    getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
+                    false);
         }
         for(int x=0;x<width;x++) for(int z=0;z<depth;z++) {
             if (!allowsRoofCell(footprint,overhang,x-overhang,z-overhang,0,0)) continue;
-            double tx=Math.min(x,width-1-x)/(double)RoofPitchGeometry.halfRun(width);
-            double tz=Math.min(z,depth-1-z)/(double)RoofPitchGeometry.halfRun(depth);
-            double lift = hasLift ? cornerField.liftAt(x, z) : 0.0;
-            double contRise = hasLift ? contField[x][z]
-                    : com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
-                            semantic, Math.min(tx, tz)) * (height - 1);
-            int rise=com.formacraft.common.generation.component.util.RoofProfile.quantize(contRise);
-            if (lift > 0.0) {
-                String ascending = steepestAscendingFacing(contField, x, z, width, depth);
-                String block;
-                if (ascending == null || isPerimeterCorner(x, z, width, depth)) {
-                    block = getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE);
-                } else {
-                    block = withStairsFacing(getBlockForPart(semantic, palette, SemanticPart.ROOF), ascending, null);
-                }
-                emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, false);
-            } else {
-                boolean topBand=rise==height-1;
-                String block=getBlockForPart(semantic,palette,topBand?SemanticPart.ROOF_SURFACE:SemanticPart.ROOF);
-                if(!topBand) {
-                    String facing=tx<tz?(x<width/2?"east":"west"):(z<depth/2?"south":"north");
-                    block=withStairsFacing(block,facing,isPerimeterCorner(x,z,width,depth)?cornerOuterShape(x,z,width,depth,facing):null);
-                }
-                emitSlopeColumn(out,baseX+x,baseY,baseZ+z,rise,block,fillUnder && !topBand);
+            if (halfBlock) {
+                var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
+                        field, x, z, family, resolution);
+                emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), false);
+                continue;
             }
+            if (hasLift && field.touchesLiftedZone(x, z)) {
+                var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
+                        field, x, z, family, resolution);
+                boolean colFill = !dec.suppressDownwardFill() && fillUnder && !dec.surfaceRole().equals("peak_or_tip");
+                emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), colFill);
+                continue;
+            }
+            double tx=Math.min(x,width-1-x)/halfW;
+            double tz=Math.min(z,depth-1-z)/halfD;
+            int rise=com.formacraft.common.generation.component.util.RoofProfile.quantize(
+                    com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                            semantic, Math.min(tx, tz)) * (height - 1));
+            boolean topBand=rise==height-1;
+            String block=getBlockForPart(semantic,palette,topBand?SemanticPart.ROOF_SURFACE:SemanticPart.ROOF);
+            if(!topBand) {
+                String facing=tx<tz?(x<width/2?"east":"west"):(z<depth/2?"south":"north");
+                block=withStairsFacing(block,facing,isPerimeterCorner(x,z,width,depth)?cornerOuterShape(x,z,width,depth,facing):null);
+            }
+            emitSlopeColumn(out,baseX+x,baseY,baseZ+z,rise,block,fillUnder && !topBand);
         }
     }
 

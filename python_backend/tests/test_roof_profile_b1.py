@@ -191,3 +191,39 @@ def test_corner_lift_model_and_normalization_preserve_design():
         assert result[key] == raw[key]
         assert result["design_sources"][key] == "AI_PLANNED"
 
+
+def test_explicit_on_strict_true_raises_config_error_and_prefer_json_object_respects_on(monkeypatch):
+    from types import SimpleNamespace
+    from app.models.llm_plan_json_schema import (
+        call_chat_with_llm_plan_response_formats,
+        iter_llm_plan_response_formats,
+    )
+
+    monkeypatch.setenv("LLMPLAN_JSON_SCHEMA", "on")
+    monkeypatch.setenv("LLMPLAN_JSON_SCHEMA_STRICT", "true")
+    with pytest.raises(ValueError, match="closes components\\[\\]\\.params"):
+        iter_llm_plan_response_formats()
+
+    # Explicit LLMPLAN_JSON_SCHEMA=on with strict=false forces json_schema even if prefer_json_object=True.
+    monkeypatch.setenv("LLMPLAN_JSON_SCHEMA_STRICT", "false")
+    seen = []
+
+    class RecordingCompletions:
+        def create(self, *, model, messages, response_format, temperature, **kwargs):
+            seen.append(response_format["type"])
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"mode":"build","components":[]}'))])
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=RecordingCompletions()))
+    _resp, label = call_chat_with_llm_plan_response_formats(
+        client,
+        model="gpt-test",
+        messages=[{"role": "user", "content": "roof"}],
+        temperature=0.2,
+        call_with_timeout=lambda fn, _t: fn(),
+        timeout_sec=10.0,
+        prefer_json_object=True,
+    )
+    assert label == "json_schema"
+    assert seen == ["json_schema"]
+
+
