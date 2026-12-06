@@ -47,8 +47,7 @@ public final class CompositeRoofTopologyExtractor {
         }
 
         // Task 5a: L-shaped HIP footprint.
-        if (footprint != null && footprint.footprint() != null
-                && footprint.footprint().pattern() == ResolvedFootprint.PlanPattern.L_SHAPE
+        if (ResolvedRoofSurface.isLShapedHipFootprint(footprint)
                 && (roofType == RoofTypeKind.HIP || roofType == RoofTypeKind.BELLCAST_HIP)) {
             return Optional.of(extractLHip(
                     roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height, overhang, prof, footprint));
@@ -119,8 +118,13 @@ public final class CompositeRoofTopologyExtractor {
         List<RoofTopology.RoofVertex> vertices = new ArrayList<>();
         RoofTopology.Vec3d ridgeTan = RoofTopology.Vec3d.between(rStart, rEnd);
         RoofTopology.Vec3d negTan = new RoofTopology.Vec3d(-ridgeTan.x(), -ridgeTan.y(), -ridgeTan.z());
-        vertices.add(vertex("ridge_start", RoofTopology.VertexKind.JUNCTION, rStart, negTan, List.of("face_slope_a", "face_slope_b", "gable_start")));
-        vertices.add(vertex("ridge_end", RoofTopology.VertexKind.JUNCTION, rEnd, ridgeTan, List.of("face_slope_a", "face_slope_b", "gable_end")));
+        List<String> mainSlopeFaces = alongDepth
+                ? List.of("face_west", "face_east")
+                : List.of("face_north", "face_south");
+        List<String> startRidgeFaces = List.of(mainSlopeFaces.get(0), mainSlopeFaces.get(1), "gable_start");
+        List<String> endRidgeFaces = List.of(mainSlopeFaces.get(0), mainSlopeFaces.get(1), "gable_end");
+        vertices.add(vertex("ridge_start", RoofTopology.VertexKind.JUNCTION, rStart, negTan, startRidgeFaces));
+        vertices.add(vertex("ridge_end", RoofTopology.VertexKind.JUNCTION, rEnd, ridgeTan, endRidgeFaces));
         vertices.add(vertex("eave_nw", RoofTopology.VertexKind.EAVE_CORNER, cNW, RoofTopology.Vec3d.ZERO, List.of("face_north", "face_west")));
         vertices.add(vertex("eave_ne", RoofTopology.VertexKind.EAVE_CORNER, cNE, RoofTopology.Vec3d.ZERO, List.of("face_north", "face_east")));
         vertices.add(vertex("eave_sw", RoofTopology.VertexKind.EAVE_CORNER, cSW, RoofTopology.Vec3d.ZERO, List.of("face_south", "face_west")));
@@ -132,7 +136,9 @@ public final class CompositeRoofTopologyExtractor {
 
         List<RoofTopology.RoofEdge> edges = new ArrayList<>();
         int mainSteps = Math.max(2, along - 2 * ridgeInset + 1);
-        edges.add(sampleLine("main_ridge", RoofTopology.EdgeKind.MAIN_RIDGE, "ridge_start", "ridge_end", rStart, rEnd, mainSteps, List.of("face_slope_a", "face_slope_b"), evalY));
+        if (dist3(rStart, rEnd) > 1e-4) {
+            edges.add(sampleLine("main_ridge", RoofTopology.EdgeKind.MAIN_RIDGE, "ridge_start", "ridge_end", rStart, rEnd, mainSteps, mainSlopeFaces, evalY));
+        }
 
         int hipSteps = Math.max(3, ridgeInset + 2);
         if (alongDepth) {
@@ -230,12 +236,13 @@ public final class CompositeRoofTopologyExtractor {
             edges.add(sampleLine("valley_sw", RoofTopology.EdgeKind.VALLEY, "eave_sw", "junction_center", cSW, center, vSteps, List.of("face_south", "face_west"), evalY));
             edges.add(sampleLine("valley_se", RoofTopology.EdgeKind.VALLEY, "eave_se", "junction_center", cSE, center, vSteps, List.of("face_south", "face_east"), evalY));
         } else {
-            // Unequal-height CROSS_GABLE: unbroken primary MAIN_RIDGE + 2 truncated secondary ridges + 4 valleys meeting slope junctions!
-            double runPrimary = Math.max(1, ((alongDepth ? width : depth) - 1) / 2.0);
+            // Unequal-height CROSS_GABLE: unified RoofPitchGeometry.halfRun + exact nonlinear valley curve fX == fZ!
+            double runPrimary = RoofPitchGeometry.halfRun(alongDepth ? width : depth);
+            double runSecondary = RoofPitchGeometry.halfRun(alongDepth ? depth : width);
             double ratio = maxRise > 1e-6 ? secRise / maxRise : 1.0;
-            // Invert profile.evaluate(t) == ratio via bisection to find exact truncation distance from eave!
+            // Invert profile.evaluate(t) == ratio via bisection to find exact truncation distance from eave.
             double tTrunc = invertProfile(prof, ratio);
-            double distFromEave = tTrunc * runPrimary;
+            double distFromEave = Math.min(runPrimary, tTrunc * runPrimary);
 
             if (alongDepth) {
                 edges.add(sampleLine("main_ridge_primary", RoofTopology.EdgeKind.MAIN_RIDGE, "ridge_north", "ridge_south", rN, rS, Math.max(3, depth), List.of("face_west", "face_east"), evalY));
@@ -246,11 +253,11 @@ public final class CompositeRoofTopologyExtractor {
                 int sSteps = Math.max(2, (int) Math.ceil(distFromEave) + 1);
                 edges.add(sampleLine("main_ridge_sec_west", RoofTopology.EdgeKind.MAIN_RIDGE, "ridge_west", "junction_west", rW, jW, sSteps, List.of("face_north", "face_south"), evalY));
                 edges.add(sampleLine("main_ridge_sec_east", RoofTopology.EdgeKind.MAIN_RIDGE, "junction_east", "ridge_east", jE, rE, sSteps, List.of("face_north", "face_south"), evalY));
-                int vSteps = Math.max(3, Math.max(sSteps, depth / 2));
-                edges.add(sampleLine("valley_nw", RoofTopology.EdgeKind.VALLEY, "eave_nw", "junction_west", cNW, jW, vSteps, List.of("face_north", "face_west"), evalY));
-                edges.add(sampleLine("valley_sw", RoofTopology.EdgeKind.VALLEY, "eave_sw", "junction_west", cSW, jW, vSteps, List.of("face_south", "face_west"), evalY));
-                edges.add(sampleLine("valley_ne", RoofTopology.EdgeKind.VALLEY, "eave_ne", "junction_east", cNE, jE, vSteps, List.of("face_north", "face_east"), evalY));
-                edges.add(sampleLine("valley_se", RoofTopology.EdgeKind.VALLEY, "eave_se", "junction_east", cSE, jE, vSteps, List.of("face_south", "face_east"), evalY));
+                int vSteps = Math.max(5, Math.max(sSteps, depth / 2 + 1));
+                edges.add(sampleCrossGableValley("valley_nw", "eave_nw", "junction_west", cNW, jW, true, true, true, runPrimary, runSecondary, maxRise, secRise, prof, baseY, vSteps, List.of("face_north", "face_west")));
+                edges.add(sampleCrossGableValley("valley_sw", "eave_sw", "junction_west", cSW, jW, true, true, false, runPrimary, runSecondary, maxRise, secRise, prof, baseY, vSteps, List.of("face_south", "face_west")));
+                edges.add(sampleCrossGableValley("valley_ne", "eave_ne", "junction_east", cNE, jE, true, false, true, runPrimary, runSecondary, maxRise, secRise, prof, baseY, vSteps, List.of("face_north", "face_east")));
+                edges.add(sampleCrossGableValley("valley_se", "eave_se", "junction_east", cSE, jE, true, false, false, runPrimary, runSecondary, maxRise, secRise, prof, baseY, vSteps, List.of("face_south", "face_east")));
             } else {
                 edges.add(sampleLine("main_ridge_primary", RoofTopology.EdgeKind.MAIN_RIDGE, "ridge_west", "ridge_east", rW, rE, Math.max(3, width), List.of("face_north", "face_south"), evalY));
                 RoofTopology.Point3d jN = new RoofTopology.Point3d(midX, secPeakY, z0 + distFromEave);
@@ -260,11 +267,11 @@ public final class CompositeRoofTopologyExtractor {
                 int sSteps = Math.max(2, (int) Math.ceil(distFromEave) + 1);
                 edges.add(sampleLine("main_ridge_sec_north", RoofTopology.EdgeKind.MAIN_RIDGE, "ridge_north", "junction_north", rN, jN, sSteps, List.of("face_west", "face_east"), evalY));
                 edges.add(sampleLine("main_ridge_sec_south", RoofTopology.EdgeKind.MAIN_RIDGE, "junction_south", "ridge_south", jS, rS, sSteps, List.of("face_west", "face_east"), evalY));
-                int vSteps = Math.max(3, Math.max(sSteps, width / 2));
-                edges.add(sampleLine("valley_nw", RoofTopology.EdgeKind.VALLEY, "eave_nw", "junction_north", cNW, jN, vSteps, List.of("face_north", "face_west"), evalY));
-                edges.add(sampleLine("valley_ne", RoofTopology.EdgeKind.VALLEY, "eave_ne", "junction_north", cNE, jN, vSteps, List.of("face_north", "face_east"), evalY));
-                edges.add(sampleLine("valley_sw", RoofTopology.EdgeKind.VALLEY, "eave_sw", "junction_south", cSW, jS, vSteps, List.of("face_south", "face_west"), evalY));
-                edges.add(sampleLine("valley_se", RoofTopology.EdgeKind.VALLEY, "eave_se", "junction_south", cSE, jS, vSteps, List.of("face_south", "face_east"), evalY));
+                int vSteps = Math.max(5, Math.max(sSteps, width / 2 + 1));
+                edges.add(sampleCrossGableValley("valley_nw", "eave_nw", "junction_north", cNW, jN, false, true, true, runPrimary, runSecondary, maxRise, secRise, prof, baseY, vSteps, List.of("face_north", "face_west")));
+                edges.add(sampleCrossGableValley("valley_ne", "eave_ne", "junction_north", cNE, jN, false, false, true, runPrimary, runSecondary, maxRise, secRise, prof, baseY, vSteps, List.of("face_north", "face_east")));
+                edges.add(sampleCrossGableValley("valley_sw", "eave_sw", "junction_south", cSW, jS, false, true, false, runPrimary, runSecondary, maxRise, secRise, prof, baseY, vSteps, List.of("face_south", "face_west")));
+                edges.add(sampleCrossGableValley("valley_se", "eave_se", "junction_south", cSE, jS, false, false, false, runPrimary, runSecondary, maxRise, secRise, prof, baseY, vSteps, List.of("face_south", "face_east")));
             }
         }
 
@@ -282,40 +289,26 @@ public final class CompositeRoofTopologyExtractor {
                 roofId, hostId, RoofTypeKind.CROSS_GABLE, baseY, peakY, false, vertices, edges, faces);
     }
 
-    /** Task 5a — L-HIP topology: 2 orthogonal MAIN_RIDGE arms + 5 convex HIP_RIDGE + 1 concave VALLEY + 6 EAVE. */
+    /** Task 5a — L-HIP topology: unified with RoofGenerator.lHipRun / lHipMaxRun across all 4 cutout orientations. */
     private static RoofTopology.RoofTopologyNetwork extractLHip(
             String roofId, String hostId, RoofTypeKind roofType,
             int baseX, int baseY, int baseZ, int width, int depth, int height,
             int overhang, RoofProfile prof, ComponentFootprintMask footprint
     ) {
         var plan = footprint.footprint();
-        int cut = Math.min(plan.patternSize(), Math.min(plan.width(), plan.depth()) - 1);
+        int cut = ResolvedRoofSurface.lHipCut(plan);
         String corner = plan.lCorner() == null ? "NE" : plan.lCorner();
         boolean cutOnEast = corner.endsWith("E");
         boolean cutOnSouth = corner.startsWith("S");
         int wingW = Math.max(2, width - cut);
         int wingD = Math.max(2, depth - cut);
-        double maxRun = Math.max(1.0, Math.min((wingW - 1) / 2.0, (wingD - 1) / 2.0));
+        int maxRun = ResolvedRoofSurface.lHipMaxRun(width, depth, footprint);
+        ResolvedRoofSurface surf = ResolvedRoofSurface.fromRoof(
+                roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height,
+                overhang, true, height, prof, RoofCornerLift.BoundField.ZERO, footprint);
+        DoubleBinaryOperator evalY = surf::evaluateHeight;
         double maxRise = Math.max(0, height - 1);
         double peakY = baseY + maxRise;
-
-        // Work in canonical coordinates where cut is at NE (fromCornerX = width-1-x, fromCornerZ = z),
-        // then map back to actual world coordinates via toWorld(cx, cz).
-        DoubleBinaryOperator evalY = (wx, wz) -> {
-            double lx = wx - baseX;
-            double lz = wz - baseZ;
-            double fcx = cutOnEast ? (width - 1.0 - lx) : lx;
-            double fcz = cutOnSouth ? (depth - 1.0 - lz) : lz;
-            double dOuterW = (width - 1.0) - fcx;
-            double dOuterS = (depth - 1.0) - fcz;
-            double dInner = (fcx < cut && fcz < cut) ? 0.0 : Math.min(
-                    fcx < cut ? (fcz - cut) : Double.POSITIVE_INFINITY,
-                    fcz < cut ? (fcx - cut) : Double.POSITIVE_INFINITY);
-            double dEdge = Math.min(Math.min(fcx, dOuterW), Math.min(fcz, dOuterS));
-            double run = Math.min(dEdge, dInner);
-            double t = Math.max(0.0, Math.min(1.0, run / maxRun));
-            return baseY + prof.evaluate(t) * maxRise;
-        };
 
         // Helper mapping canonical (cut at [0..cut-1, 0..cut-1]) -> world (x, z).
         java.util.function.BiFunction<Double, Double, RoofTopology.Point3d> pt = (fcx, fcz) -> {
@@ -332,20 +325,14 @@ public final class CompositeRoofTopologyExtractor {
         RoofTopology.Point3d cArm2Inner = pt.apply(0.0, (double) cut);
         RoofTopology.Point3d cArm2Outer = pt.apply(0.0, depth - 1.0);
 
-        // Ridge junctions: L-bend junction + 2 wing ridge ends.
-        double rArm1X = cut + (wingW - 1.0) / 2.0;
-        double rArm2Z = cut + (wingD - 1.0) / 2.0;
-        RoofTopology.Point3d jCorner = new RoofTopology.Point3d(
-                baseX + (cutOnEast ? (width - 1.0 - rArm1X) : rArm1X), peakY,
-                baseZ + (cutOnSouth ? (depth - 1.0 - rArm2Z) : rArm2Z));
-        double arm1EndZ = Math.min(rArm2Z, maxRun);
-        double arm2EndX = Math.min(rArm1X, maxRun);
-        RoofTopology.Point3d jArm1 = new RoofTopology.Point3d(
-                baseX + (cutOnEast ? (width - 1.0 - rArm1X) : rArm1X), peakY,
-                baseZ + (cutOnSouth ? (depth - 1.0 - arm1EndZ) : arm1EndZ));
-        RoofTopology.Point3d jArm2 = new RoofTopology.Point3d(
-                baseX + (cutOnEast ? (width - 1.0 - arm2EndX) : arm2EndX), peakY,
-                baseZ + (cutOnSouth ? (depth - 1.0 - rArm2Z) : rArm2Z));
+        // Ridge junctions aligned with lHipRun == maxRun along both wings.
+        double rArm1X = Math.min(width - 1.0 - maxRun, Math.max(cut, (cut + width - 1.0) / 2.0));
+        double rArm2Z = Math.min(depth - 1.0 - maxRun, Math.max(cut, (cut + depth - 1.0) / 2.0));
+        RoofTopology.Point3d jCorner = pt.apply(rArm1X, rArm2Z);
+        double arm1EndZ = Math.min(rArm2Z, (double) maxRun);
+        double arm2EndX = Math.min(rArm1X, (double) maxRun);
+        RoofTopology.Point3d jArm1 = pt.apply(rArm1X, arm1EndZ);
+        RoofTopology.Point3d jArm2 = pt.apply(arm2EndX, rArm2Z);
 
         List<RoofTopology.RoofVertex> vertices = List.of(
                 vertex("junction_l_corner", RoofTopology.VertexKind.JUNCTION, jCorner, RoofTopology.Vec3d.ZERO, List.of("wing_a", "wing_b")),
@@ -359,15 +346,19 @@ public final class CompositeRoofTopologyExtractor {
                 vertex("eave_arm2_outer", RoofTopology.VertexKind.EAVE_CORNER, cArm2Outer, RoofTopology.Vec3d.ZERO, List.of("wing_b")));
 
         List<RoofTopology.RoofEdge> edges = new ArrayList<>();
-        edges.add(sampleLine("main_ridge_arm1", RoofTopology.EdgeKind.MAIN_RIDGE, "junction_l_corner", "junction_arm1", jCorner, jArm1, Math.max(2, depth / 2), List.of("wing_a"), evalY));
-        edges.add(sampleLine("main_ridge_arm2", RoofTopology.EdgeKind.MAIN_RIDGE, "junction_l_corner", "junction_arm2", jCorner, jArm2, Math.max(2, width / 2), List.of("wing_b"), evalY));
-        int hSteps = Math.max(3, (int) Math.ceil(maxRun) + 2);
+        if (dist3(jCorner, jArm1) > 1e-4) {
+            edges.add(sampleLine("main_ridge_arm1", RoofTopology.EdgeKind.MAIN_RIDGE, "junction_l_corner", "junction_arm1", jCorner, jArm1, Math.max(2, depth / 2), List.of("wing_a"), evalY));
+        }
+        if (dist3(jCorner, jArm2) > 1e-4) {
+            edges.add(sampleLine("main_ridge_arm2", RoofTopology.EdgeKind.MAIN_RIDGE, "junction_l_corner", "junction_arm2", jCorner, jArm2, Math.max(2, width / 2), List.of("wing_b"), evalY));
+        }
+        int hSteps = Math.max(3, maxRun + 2);
         edges.add(sampleLine("hip_outer_opp", RoofTopology.EdgeKind.HIP_RIDGE, "eave_outer_opp", "junction_l_corner", cOuterOpp, jCorner, hSteps, List.of("wing_a", "wing_b"), evalY));
         edges.add(sampleLine("hip_arm1_outer", RoofTopology.EdgeKind.HIP_RIDGE, "eave_arm1_outer", "junction_arm1", cArm1Outer, jArm1, hSteps, List.of("wing_a"), evalY));
         edges.add(sampleLine("hip_arm1_inner", RoofTopology.EdgeKind.HIP_RIDGE, "eave_arm1_inner", "junction_arm1", cArm1Inner, jArm1, hSteps, List.of("wing_a"), evalY));
         edges.add(sampleLine("hip_arm2_inner", RoofTopology.EdgeKind.HIP_RIDGE, "eave_arm2_inner", "junction_arm2", cArm2Inner, jArm2, hSteps, List.of("wing_b"), evalY));
         edges.add(sampleLine("hip_arm2_outer", RoofTopology.EdgeKind.HIP_RIDGE, "eave_arm2_outer", "junction_arm2", cArm2Outer, jArm2, hSteps, List.of("wing_b"), evalY));
-        // Concave valley from inner L-cutout corner to L-ridge junction!
+        // Concave valley from inner L-cutout corner to L-ridge junction.
         edges.add(sampleLine("valley_concave", RoofTopology.EdgeKind.VALLEY, "concave_corner", "junction_l_corner", cConcave, jCorner, hSteps, List.of("wing_a", "wing_b"), evalY));
         // 6 eave edges (4 outer + 2 inner cut eaves).
         edges.add(sampleLine("eave_outer_1", RoofTopology.EdgeKind.EAVE, "eave_outer_opp", "eave_arm1_outer", cOuterOpp, cArm1Outer, Math.max(3, depth), List.of("wing_a"), evalY));
@@ -384,7 +375,7 @@ public final class CompositeRoofTopologyExtractor {
                 roofId, hostId, roofType, baseY, peakY, false, vertices, edges, faces);
     }
 
-    /** Task 5b — Annular rectangular COURTYARD topology: 4 ring MAIN_RIDGE + 4 outer HIP + 4 inner VALLEY + 4 outer EAVE + 4 INNER_EAVE. */
+    /** Task 5b — Annular rectangular COURTYARD topology unified with continuous CourtyardRectangularRoofGeometry. */
     private static RoofTopology.RoofTopologyNetwork extractCourtyard(
             String roofId, String hostId, RoofTypeKind roofType,
             int baseX, int baseY, int baseZ, int width, int depth, int height,
@@ -395,41 +386,51 @@ public final class CompositeRoofTopologyExtractor {
         double x0 = baseX, x1 = baseX + width - 1.0;
         double z0 = baseZ, z1 = baseZ + depth - 1.0;
 
-        // Inner courtyard opening boundary in roof coordinates.
-        double ix0 = baseX + overhang + spec.holeMinX();
-        double ix1 = baseX + overhang + spec.holeMaxX();
-        double iz0 = baseZ + overhang + spec.holeMinZ();
-        double iz1 = baseZ + overhang + spec.holeMaxZ();
+        // Inner solid eave ring around courtyard opening (first solid row adjacent to hole).
+        double ix0 = Math.max(x0, baseX + overhang + spec.holeMinX() - 1.0);
+        double ix1 = Math.min(x1, baseX + overhang + spec.holeMaxX() + 1.0);
+        double iz0 = Math.max(z0, baseZ + overhang + spec.holeMinZ() - 1.0);
+        double iz1 = Math.min(z1, baseZ + overhang + spec.holeMaxZ() + 1.0);
 
-        // Annular ridge loop sits halfway between outer eave and inner courtyard eave on all 4 wings.
-        double rxW = 0.5 * (x0 + ix0);
-        double rxE = 0.5 * (ix1 + x1);
-        double rzN = 0.5 * (z0 + iz0);
-        double rzS = 0.5 * (iz1 + z1);
+        // Annular ridge loop sits at each wing's true midline (supports off-center & unequal wings).
+        double outerFootprintX0 = baseX + overhang;
+        double outerFootprintX1 = baseX + overhang + spec.width() - 1.0;
+        double outerFootprintZ0 = baseZ + overhang;
+        double outerFootprintZ1 = baseZ + overhang + spec.depth() - 1.0;
+        double rxW = 0.5 * (outerFootprintX0 + ix0);
+        double rxE = 0.5 * (ix1 + outerFootprintX1);
+        double rzN = 0.5 * (outerFootprintZ0 + iz0);
+        double rzS = 0.5 * (iz1 + outerFootprintZ1);
 
         DoubleBinaryOperator evalY = (wx, wz) -> {
-            int fx = (int) Math.round(wx - baseX - overhang);
-            int fz = (int) Math.round(wz - baseZ - overhang);
-            int run = Math.max(0, CourtyardRectangularRoofGeometry.annularRun(spec, fx, fz));
-            int cap = Math.max(1, CourtyardRectangularRoofGeometry.localRunCap(spec, fx, fz));
+            double fx = wx - baseX - overhang;
+            double fz = wz - baseZ - overhang;
+            int rfx = (int) Math.round(fx);
+            int rfz = (int) Math.round(fz);
+            if (fx < 0.0 || fz < 0.0 || fx > spec.width() - 1.0 || fz > spec.depth() - 1.0
+                    || spec.containsHole(rfx, rfz)) {
+                return baseY;
+            }
+            double run = ResolvedRoofSurface.courtyardAnnularRunContinuous(spec, fx, fz);
+            int cap = Math.max(1, CourtyardRectangularRoofGeometry.localRunCap(spec, rfx, rfz));
             double t = Math.max(0.0, Math.min(1.0, run / (double) cap));
             return baseY + prof.evaluate(t) * maxRise;
         };
 
-        RoofTopology.Point3d oNW = new RoofTopology.Point3d(x0, baseY, z0);
-        RoofTopology.Point3d oNE = new RoofTopology.Point3d(x1, baseY, z0);
-        RoofTopology.Point3d oSW = new RoofTopology.Point3d(x0, baseY, z1);
-        RoofTopology.Point3d oSE = new RoofTopology.Point3d(x1, baseY, z1);
+        RoofTopology.Point3d oNW = new RoofTopology.Point3d(x0, evalY.applyAsDouble(x0, z0), z0);
+        RoofTopology.Point3d oNE = new RoofTopology.Point3d(x1, evalY.applyAsDouble(x1, z0), z0);
+        RoofTopology.Point3d oSW = new RoofTopology.Point3d(x0, evalY.applyAsDouble(x0, z1), z1);
+        RoofTopology.Point3d oSE = new RoofTopology.Point3d(x1, evalY.applyAsDouble(x1, z1), z1);
 
-        RoofTopology.Point3d iNW = new RoofTopology.Point3d(ix0, baseY, iz0);
-        RoofTopology.Point3d iNE = new RoofTopology.Point3d(ix1, baseY, iz0);
-        RoofTopology.Point3d iSW = new RoofTopology.Point3d(ix0, baseY, iz1);
-        RoofTopology.Point3d iSE = new RoofTopology.Point3d(ix1, baseY, iz1);
+        RoofTopology.Point3d iNW = new RoofTopology.Point3d(ix0, evalY.applyAsDouble(ix0, iz0), iz0);
+        RoofTopology.Point3d iNE = new RoofTopology.Point3d(ix1, evalY.applyAsDouble(ix1, iz0), iz0);
+        RoofTopology.Point3d iSW = new RoofTopology.Point3d(ix0, evalY.applyAsDouble(ix0, iz1), iz1);
+        RoofTopology.Point3d iSE = new RoofTopology.Point3d(ix1, evalY.applyAsDouble(ix1, iz1), iz1);
 
-        RoofTopology.Point3d rNW = new RoofTopology.Point3d(rxW, peakY, rzN);
-        RoofTopology.Point3d rNE = new RoofTopology.Point3d(rxE, peakY, rzN);
-        RoofTopology.Point3d rSW = new RoofTopology.Point3d(rxW, peakY, rzS);
-        RoofTopology.Point3d rSE = new RoofTopology.Point3d(rxE, peakY, rzS);
+        RoofTopology.Point3d rNW = new RoofTopology.Point3d(rxW, evalY.applyAsDouble(rxW, rzN), rzN);
+        RoofTopology.Point3d rNE = new RoofTopology.Point3d(rxE, evalY.applyAsDouble(rxE, rzN), rzN);
+        RoofTopology.Point3d rSW = new RoofTopology.Point3d(rxW, evalY.applyAsDouble(rxW, rzS), rzS);
+        RoofTopology.Point3d rSE = new RoofTopology.Point3d(rxE, evalY.applyAsDouble(rxE, rzS), rzS);
 
         List<RoofTopology.RoofVertex> vertices = List.of(
                 vertex("ring_nw", RoofTopology.VertexKind.JUNCTION, rNW, RoofTopology.Vec3d.ZERO, List.of("wing_north", "wing_west")),
@@ -506,6 +507,59 @@ public final class CompositeRoofTopologyExtractor {
         return new RoofTopology.RoofVertex(id, kind, pos, tan, faces, RoofTopology.SurfaceBinding.UNBOUND);
     }
 
+    /**
+     * Exact curved valley solver for unequal-height CROSS_GABLE with linear, power, or piecewise profiles:
+     * solves {@code prof(dPrim / runPrimary) * maxRise == prof(dSec / runSecondary) * secRise} at each sample.
+     */
+    private static RoofTopology.RoofEdge sampleCrossGableValley(
+            String id, String startId, String endId,
+            RoofTopology.Point3d eaveCorner, RoofTopology.Point3d junction,
+            boolean primaryAlongDepth, boolean startLowX, boolean startLowZ,
+            double runPrimary, double runSecondary,
+            double maxRise, double secRise, RoofProfile prof, double baseY,
+            int steps, List<String> faces
+    ) {
+        int n = Math.max(3, steps);
+        List<RoofTopology.Point3d> curve = new ArrayList<>(n);
+        List<RoofTopology.SurfaceBinding> binds = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            double u = i / (double) (n - 1);
+            if (i == 0) {
+                curve.add(eaveCorner);
+            } else if (i == n - 1) {
+                curve.add(junction);
+            } else {
+                double dSec = u * Math.abs(primaryAlongDepth
+                        ? (junction.z() - eaveCorner.z())
+                        : (junction.x() - eaveCorner.x()));
+                double tSec = Math.max(0.0, Math.min(1.0, dSec / Math.max(1e-6, runSecondary)));
+                double rSec = prof.evaluate(tSec) * secRise;
+                double tPrim = maxRise > 1e-6 ? invertProfile(prof, rSec / maxRise) : 0.0;
+                double dPrim = Math.min(runPrimary, tPrim * runPrimary);
+                double x, z;
+                if (primaryAlongDepth) {
+                    x = startLowX ? eaveCorner.x() + dPrim : eaveCorner.x() - dPrim;
+                    z = startLowZ ? eaveCorner.z() + dSec : eaveCorner.z() - dSec;
+                } else {
+                    x = startLowX ? eaveCorner.x() + dSec : eaveCorner.x() - dSec;
+                    z = startLowZ ? eaveCorner.z() + dPrim : eaveCorner.z() - dPrim;
+                }
+                curve.add(new RoofTopology.Point3d(x, baseY + rSec, z));
+            }
+            binds.add(RoofTopology.SurfaceBinding.UNBOUND);
+        }
+        List<RoofTopology.Vec3d> tans = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            tans.add(RoofTopology.Vec3d.between(curve.get(Math.max(0, i - 1)), curve.get(Math.min(n - 1, i + 1))));
+        }
+        return new RoofTopology.RoofEdge(id, RoofTopology.EdgeKind.VALLEY, startId, endId, curve, tans, faces, binds);
+    }
+
+    private static double dist3(RoofTopology.Point3d a, RoofTopology.Point3d b) {
+        double dx = a.x() - b.x(), dy = a.y() - b.y(), dz = a.z() - b.z();
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
     private static RoofTopology.RoofEdge sampleLine(
             String id, RoofTopology.EdgeKind kind, String startId, String endId,
             RoofTopology.Point3d a, RoofTopology.Point3d b, int steps,
@@ -513,17 +567,24 @@ public final class CompositeRoofTopologyExtractor {
     ) {
         int n = Math.max(2, steps);
         List<RoofTopology.Point3d> curve = new ArrayList<>(n);
-        List<RoofTopology.Vec3d> tans = new ArrayList<>(n);
         List<RoofTopology.SurfaceBinding> binds = new ArrayList<>(n);
-        RoofTopology.Vec3d tan = RoofTopology.Vec3d.between(a, b);
         for (int i = 0; i < n; i++) {
-            double u = i / (double) (n - 1);
-            double x = a.x() + (b.x() - a.x()) * u;
-            double z = a.z() + (b.z() - a.z()) * u;
-            double y = evalY.applyAsDouble(x, z);
-            curve.add(new RoofTopology.Point3d(x, y, z));
-            tans.add(tan);
+            if (i == 0) {
+                curve.add(a);
+            } else if (i == n - 1) {
+                curve.add(b);
+            } else {
+                double u = i / (double) (n - 1);
+                double x = a.x() + (b.x() - a.x()) * u;
+                double z = a.z() + (b.z() - a.z()) * u;
+                double y = evalY.applyAsDouble(x, z);
+                curve.add(new RoofTopology.Point3d(x, y, z));
+            }
             binds.add(RoofTopology.SurfaceBinding.UNBOUND);
+        }
+        List<RoofTopology.Vec3d> tans = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            tans.add(RoofTopology.Vec3d.between(curve.get(Math.max(0, i - 1)), curve.get(Math.min(n - 1, i + 1))));
         }
         return new RoofTopology.RoofEdge(id, kind, startId, endId, curve, tans, faces, binds);
     }

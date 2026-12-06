@@ -1,0 +1,35 @@
+{
+  "phase": "02.4.3-C.3.1",
+  "historicalSamples": 66,
+  "identicalToC3": 66,
+  "identicalToC21": 66,
+  "c31CaseCount": 12,
+  "allValidatorPassed": true,
+  "task7Benchmarks": {
+    "32x32": {
+      "gridSamples": 3969,
+      "rawSegments": 128,
+      "coincidentCells": 4,
+      "budgetAdapted": false,
+      "elapsedMs": 8.06
+    },
+    "128x128": {
+      "gridSamples": 16641,
+      "rawSegments": 256,
+      "coincidentCells": 0,
+      "budgetAdapted": true,
+      "elapsedMs": 13.54
+    },
+    "256x256": {
+      "gridSamples": 16641,
+      "rawSegments": 256,
+      "coincidentCells": 0,
+      "budgetAdapted": true,
+      "elapsedMs": 8.41
+    }
+  },
+  "architectureGates": "7/7 PASS",
+  "qualityGate": "7/7 PASS",
+  "javaRoofTests": "151/151 PASS",
+  "pythonRoofTests": "31/31 PASS"
+}

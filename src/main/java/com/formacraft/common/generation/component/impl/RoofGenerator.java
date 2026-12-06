@@ -437,6 +437,13 @@ public class RoofGenerator implements ComponentGenerator {
                         roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height,
                         overhang, ridgeAlongDepth, secH, profile, footprint, false);
                 if (compositeOpt.isPresent()) {
+                    var surface = com.formacraft.common.generation.component.util.ResolvedRoofSurface.fromRoof(
+                            roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height,
+                            overhang, ridgeAlongDepth, secH, profile,
+                            cornerField != null ? cornerField
+                                    : com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO,
+                            footprint);
+                    com.formacraft.common.generation.component.util.RoofCompositionAudit.recordResolvedSurface(surface);
                     com.formacraft.common.generation.component.util.RoofCompositionAudit.recordUnboundTopology(compositeOpt.get());
                     return;
                 }
@@ -470,11 +477,15 @@ public class RoofGenerator implements ComponentGenerator {
         try {
             var profile = com.formacraft.common.generation.component.util.RoofProfile.parse(
                     com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(rawParams));
+            var effectiveCorner = cornerField != null ? cornerField
+                    : com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO;
             var unbound = com.formacraft.common.generation.component.util.RoofTopologyExtractor.extract(
                     roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height,
-                    ridgeAlongDepth, profile,
-                    cornerField != null ? cornerField
-                            : com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
+                    ridgeAlongDepth, profile, effectiveCorner);
+            var surface = com.formacraft.common.generation.component.util.ResolvedRoofSurface.fromRoof(
+                    roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height,
+                    overhang, ridgeAlongDepth, height, profile, effectiveCorner, footprint);
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordResolvedSurface(surface);
             com.formacraft.common.generation.component.util.RoofCompositionAudit.recordUnboundTopology(unbound);
         } catch (IllegalArgumentException | IllegalStateException e) {
             com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopologyStatus(
@@ -1258,10 +1269,7 @@ public class RoofGenerator implements ComponentGenerator {
     }
 
     private static int lHipMaxRun(int width, int depth, ComponentFootprintMask footprint) {
-        var plan = footprint.footprint();
-        int cut = Math.min(plan.patternSize(), Math.min(plan.width(), plan.depth()) - 1);
-        int span = Math.max(Math.min(width - cut, depth), Math.min(width, depth - cut));
-        return Math.max(1, (span - 1) / 2);
+        return com.formacraft.common.generation.component.util.ResolvedRoofSurface.lHipMaxRun(width, depth, footprint);
     }
 
     private static void generateLShapedHip(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY,
@@ -1318,9 +1326,7 @@ public class RoofGenerator implements ComponentGenerator {
     }
 
     private static int lHipRun(int x, int z, int width, int depth, int cut) {
-        int outerRun = Math.min(Math.min(x, width - 1 - x), Math.min(z, depth - 1 - z));
-        // The two inner-eave wavefronts meet where their runs to the cutout are equal.
-        return Math.min(outerRun, Math.max(x, z) - cut);
+        return com.formacraft.common.generation.component.util.ResolvedRoofSurface.lHipRun(x, z, width, depth, cut);
     }
 
     private void generateHipRoof(List<BlockPatch> out, SemanticComponent semantic, int baseX, int baseY, int baseZ,

@@ -189,6 +189,12 @@ public final class RoofCompositionAudit {
             ThreadLocal.withInitial(java.util.LinkedHashMap::new);
     private static final ThreadLocal<Map<String, RoofTopology.TopologyStatus>> TOPOLOGY_STATUSES =
             ThreadLocal.withInitial(java.util.LinkedHashMap::new);
+    /** Phase 02.4.3-C.3.1 Task 1: authoritative continuous ResolvedRoofSurface recorded during RoofGenerator solving. */
+    private static final ThreadLocal<Map<String, ResolvedRoofSurface>> RESOLVED_SURFACES =
+            ThreadLocal.withInitial(java.util.LinkedHashMap::new);
+    /** Phase 02.4.3-C.3.1 Task 2: last production multi-roof group intersection result (diagnostic). */
+    private static final ThreadLocal<CompositeRoofIntersectionSolver.GroupIntersectionResult> LAST_GROUP_INTERSECTION =
+            new ThreadLocal<>();
 
     public static void clear() {
         FINAL_STATE.remove();
@@ -201,6 +207,26 @@ public final class RoofCompositionAudit {
         UNBOUND_TOPOLOGIES.get().clear();
         TOPOLOGIES.get().clear();
         TOPOLOGY_STATUSES.get().clear();
+        RESOLVED_SURFACES.get().clear();
+        LAST_GROUP_INTERSECTION.remove();
+    }
+
+    public static void recordGroupIntersection(CompositeRoofIntersectionSolver.GroupIntersectionResult result) {
+        LAST_GROUP_INTERSECTION.set(result);
+    }
+
+    public static CompositeRoofIntersectionSolver.GroupIntersectionResult lastGroupIntersection() {
+        return LAST_GROUP_INTERSECTION.get();
+    }
+
+    /** Phase 02.4.3-C.3.1 Task 1: record authoritative ResolvedRoofSurface from RoofGenerator (emit space). */
+    public static void recordResolvedSurface(ResolvedRoofSurface surface) {
+        if (surface == null || surface.roofId() == null || surface.roofId().isBlank()) return;
+        RESOLVED_SURFACES.get().put(surface.roofId(), surface);
+    }
+
+    public static ResolvedRoofSurface lastResolvedSurface(String roofId) {
+        return roofId == null ? null : RESOLVED_SURFACES.get().get(roofId);
     }
 
     /** Stage 1 (C.2 Task 0.1): record unbound design topology from RoofGenerator. */

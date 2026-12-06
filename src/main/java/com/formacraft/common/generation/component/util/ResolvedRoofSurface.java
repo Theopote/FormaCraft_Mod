@@ -182,6 +182,57 @@ public final class ResolvedRoofSurface {
             return allowsMaskCell(footprint, overhang, lx - overhang, lz - overhang);
         };
 
+        // Courtyard annular rectangular roof (GABLE or HIP on a ring footprint).
+        Optional<CourtyardRectangularRoofGeometry.Spec> courtyardOpt =
+                (footprint != null && (roofType == RoofTypeKind.GABLE || roofType == RoofTypeKind.HIP))
+                        ? CourtyardRectangularRoofGeometry.detect(footprint)
+                        : Optional.empty();
+        if (courtyardOpt.isPresent()) {
+            CourtyardRectangularRoofGeometry.Spec spec = courtyardOpt.get();
+            DoubleBinaryOperator evalCourtyard = (wx, wz) -> {
+                double fx = wx - baseX - overhang;
+                double fz = wz - baseZ - overhang;
+                int rfx = (int) Math.round(fx);
+                int rfz = (int) Math.round(fz);
+                if (fx < 0.0 || fz < 0.0 || fx > spec.width() - 1.0 || fz > spec.depth() - 1.0
+                        || spec.containsHole(rfx, rfz)) {
+                    return baseY;
+                }
+                double run = courtyardAnnularRunContinuous(spec, fx, fz);
+                int cap = Math.max(1, CourtyardRectangularRoofGeometry.localRunCap(spec, rfx, rfz));
+                double t = clamp01(run / (double) cap);
+                return baseY + prof.evaluate(t) * maxRise;
+            };
+            return new ResolvedRoofSurface(
+                    roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height, overhang,
+                    alongDepth, secH, prof, lift, footprint, evalCourtyard, domain,
+                    List.of("wing_north", "wing_south", "wing_west", "wing_east"), RetentionStatus.RETAINED);
+        }
+
+        // L-shaped HIP roof using the exact same lHipRun / lHipMaxRun contract as RoofGenerator.
+        if (footprint != null && isLShapedHipFootprint(footprint)
+                && (roofType == RoofTypeKind.HIP || roofType == RoofTypeKind.BELLCAST_HIP)) {
+            var plan = footprint.footprint();
+            int cut = lHipCut(plan);
+            String corner = plan.lCorner() == null ? "NE" : plan.lCorner();
+            boolean cutOnEast = corner.endsWith("E");
+            boolean cutOnSouth = corner.startsWith("S");
+            int maxRun = lHipMaxRun(width, depth, footprint);
+            DoubleBinaryOperator evalLHip = (wx, wz) -> {
+                double lx = wx - baseX;
+                double lz = wz - baseZ;
+                double fcx = cutOnEast ? (width - 1.0 - lx) : lx;
+                double fcz = cutOnSouth ? (depth - 1.0 - lz) : lz;
+                double run = Math.max(0.0, Math.min(maxRun, lHipRunContinuous(fcx, fcz, width, depth, cut)));
+                double t = clamp01(run / Math.max(1.0, maxRun));
+                return baseY + prof.evaluate(t) * maxRise;
+            };
+            return new ResolvedRoofSurface(
+                    roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height, overhang,
+                    alongDepth, secH, prof, lift, footprint, evalLHip, domain,
+                    List.of("wing_a", "wing_b"), RetentionStatus.RETAINED);
+        }
+
         DoubleBinaryOperator eval = switch (roofType) {
             case GABLE, DOUBLE_GABLE, XUANSHAN -> (wx, wz) -> {
                 double localAxis = alongDepth ? (wx - baseX) : (wz - baseZ);
@@ -232,8 +283,8 @@ public final class ResolvedRoofSurface {
                 };
             }
             case CROSS_GABLE -> {
-                double runX = Math.max(1, (width - 1) / 2);
-                double runZ = Math.max(1, (depth - 1) / 2);
+                double runX = RoofPitchGeometry.halfRun(width);
+                double runZ = RoofPitchGeometry.halfRun(depth);
                 double maxRiseX = (alongDepth ? height : secH) - 1;
                 double maxRiseZ = (alongDepth ? secH : height) - 1;
                 yield (wx, wz) -> {
@@ -253,6 +304,62 @@ public final class ResolvedRoofSurface {
                 roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height, overhang,
                 alongDepth, secH, prof, lift, footprint, eval, domain,
                 List.of("face_north", "face_south", "face_west", "face_east"), RetentionStatus.RETAINED);
+    }
+
+    /** Shared L-HIP footprint predicate (single source of truth for RoofGenerator & topology). */
+    public static boolean isLShapedHipFootprint(ComponentFootprintMask footprint) {
+        if (footprint == null) return false;
+        var plan = footprint.footprint();
+        return plan != null && plan.shape() == ResolvedFootprint.FootprintShape.RECTANGLE
+                && plan.pattern() == ResolvedFootprint.PlanPattern.L_SHAPE && plan.patternSize() > 0
+                && Math.min(plan.width(), plan.depth()) > 1;
+    }
+
+    /** Shared L-HIP cutout size. */
+    public static int lHipCut(ResolvedFootprint plan) {
+        return Math.min(plan.patternSize(), Math.min(plan.width(), plan.depth()) - 1);
+    }
+
+    /** Shared L-HIP maxRun (exact same formula used by RoofGenerator.generateLShapedHip). */
+    public static int lHipMaxRun(int width, int depth, ComponentFootprintMask footprint) {
+        var plan = footprint.footprint();
+        int cut = lHipCut(plan);
+        int span = Math.max(Math.min(width - cut, depth), Math.min(width, depth - cut));
+        return Math.max(1, (span - 1) / 2);
+    }
+
+    /** Shared integer L-HIP run distance (exact same formula used by RoofGenerator.generateLShapedHip). */
+    public static int lHipRun(int x, int z, int width, int depth, int cut) {
+        int outerRun = Math.min(Math.min(x, width - 1 - x), Math.min(z, depth - 1 - z));
+        return Math.min(outerRun, Math.max(x, z) - cut);
+    }
+
+    /** Continuous extension of {@link #lHipRun(int, int, int, int, int)}. */
+    public static double lHipRunContinuous(double x, double z, int width, int depth, int cut) {
+        double outerRun = Math.min(Math.min(x, (width - 1.0) - x), Math.min(z, (depth - 1.0) - z));
+        return Math.min(outerRun, Math.max(x, z) - cut);
+    }
+
+    /** Continuous extension of {@link CourtyardRectangularRoofGeometry#annularRun}. */
+    public static double courtyardAnnularRunContinuous(CourtyardRectangularRoofGeometry.Spec spec, double fx, double fz) {
+        if (spec == null) return 0.0;
+        if (fx < 0.0 || fz < 0.0 || fx > spec.width() - 1.0 || fz > spec.depth() - 1.0) return 0.0;
+        double dOuter = Math.min(Math.min(fx, (spec.width() - 1.0) - fx),
+                Math.min(fz, (spec.depth() - 1.0) - fz));
+        double dx = 0.0;
+        if (fx < spec.holeMinX()) {
+            dx = (spec.holeMinX() - 1.0) - fx;
+        } else if (fx > spec.holeMaxX()) {
+            dx = fx - (spec.holeMaxX() + 1.0);
+        }
+        double dz = 0.0;
+        if (fz < spec.holeMinZ()) {
+            dz = (spec.holeMinZ() - 1.0) - fz;
+        } else if (fz > spec.holeMaxZ()) {
+            dz = fz - (spec.holeMaxZ() + 1.0);
+        }
+        double dInner = Math.max(dx, dz);
+        return Math.max(0.0, Math.min(dOuter, dInner));
     }
 
     private static boolean allowsMaskCell(ComponentFootprintMask fp, int overhang, int fx, int fz) {

@@ -72,16 +72,30 @@ public final class RoofRidgeComponentExecutor {
     public record ConnectivityReport(
             int voxelCount,
             int connectedComponents,
+            int physicalConnectedComponents,
+            int visualConnectedComponents,
             int faceConnectedEdges,
             int diagonalSameYEdges
     ) {
-        public boolean isSingleConnectedNetwork() {
-            return voxelCount <= 1 || connectedComponents == 1;
+        /** Compat 4-arg constructor. */
+        public ConnectivityReport(int voxelCount, int connectedComponents, int faceConnectedEdges, int diagonalSameYEdges) {
+            this(voxelCount, connectedComponents, connectedComponents, connectedComponents, faceConnectedEdges, diagonalSameYEdges);
         }
+
+        public boolean isSingleConnectedNetwork() {
+            return voxelCount <= 1 || visualConnectedComponents == 1;
+        }
+
+        public boolean isSinglePhysicalNetwork() {
+            return voxelCount <= 1 || physicalConnectedComponents == 1;
+        }
+
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("voxelCount", voxelCount);
             m.put("connectedComponents", connectedComponents);
+            m.put("physicalConnectedComponents", physicalConnectedComponents);
+            m.put("visualConnectedComponents", visualConnectedComponents);
             m.put("faceConnectedEdges", faceConnectedEdges);
             m.put("diagonalSameYEdges", diagonalSameYEdges);
             return m;
@@ -150,14 +164,18 @@ public final class RoofRidgeComponentExecutor {
         }
         if (boxesByPos.isEmpty()) return new ConnectivityReport(0, 0, 0, 0);
 
-        Map<BlockPos, List<BlockPos>> adj = new HashMap<>();
-        for (BlockPos p : boxesByPos.keySet()) adj.put(p, new ArrayList<>());
+        Map<BlockPos, List<BlockPos>> physicalAdj = new HashMap<>();
+        Map<BlockPos, List<BlockPos>> visualAdj = new HashMap<>();
+        for (BlockPos p : boxesByPos.keySet()) {
+            physicalAdj.put(p, new ArrayList<>());
+            visualAdj.put(p, new ArrayList<>());
+        }
         int faceEdges = 0, diagEdges = 0;
 
         for (var e : boxesByPos.entrySet()) {
             BlockPos p = e.getKey();
             List<Box> boxesA = e.getValue();
-            // 6-neighbor positive-area face contacts (count each undirected edge once using positive dirs).
+            // 6-neighbor positive-area face contacts (strict physical adjacency).
             for (Direction dir : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.UP}) {
                 BlockPos nb = p.offset(dir);
                 List<Box> boxesB = boxesByPos.get(nb);
@@ -166,27 +184,35 @@ public final class RoofRidgeComponentExecutor {
                         ? verticalContactArea(boxesA, p.getY(), boxesB, nb.getY())
                         : RoofSurfaceVoxelizer.sharedFaceArea(boxesA, boxesB, dir);
                 if (area > EPS) {
-                    adj.get(p).add(nb);
-                    adj.get(nb).add(p);
+                    physicalAdj.get(p).add(nb);
+                    physicalAdj.get(nb).add(p);
+                    visualAdj.get(p).add(nb);
+                    visualAdj.get(nb).add(p);
                     faceEdges++;
                 }
             }
-            // Same-Y diagonal hip step (only check positive dx=1 to count each undirected edge once).
+            // Same-Y diagonal hip step (visual adjacency only — separated from strict physical face connectivity).
             for (int dz : new int[]{-1, 1}) {
                 BlockPos nb = p.add(1, 0, dz);
                 List<Box> boxesB = boxesByPos.get(nb);
                 if (boxesB == null) continue;
                 if (verticalIntervalOverlap(boxesA, boxesB) > EPS) {
-                    adj.get(p).add(nb);
-                    adj.get(nb).add(p);
+                    visualAdj.get(p).add(nb);
+                    visualAdj.get(nb).add(p);
                     diagEdges++;
                 }
             }
         }
 
+        int physicalComps = countConnectedComponents(boxesByPos.keySet(), physicalAdj);
+        int visualComps = countConnectedComponents(boxesByPos.keySet(), visualAdj);
+        return new ConnectivityReport(boxesByPos.size(), visualComps, physicalComps, visualComps, faceEdges, diagEdges);
+    }
+
+    private static int countConnectedComponents(Set<BlockPos> nodes, Map<BlockPos, List<BlockPos>> adj) {
         Set<BlockPos> visited = new HashSet<>();
         int comps = 0;
-        for (BlockPos start : boxesByPos.keySet()) {
+        for (BlockPos start : nodes) {
             if (!visited.add(start)) continue;
             comps++;
             Deque<BlockPos> q = new ArrayDeque<>();
@@ -198,7 +224,7 @@ public final class RoofRidgeComponentExecutor {
                 }
             }
         }
-        return new ConnectivityReport(boxesByPos.size(), comps, faceEdges, diagEdges);
+        return comps;
     }
 
     public static ExecutionResult execute(
@@ -282,25 +308,41 @@ public final class RoofRidgeComponentExecutor {
         };
     }
 
-    /** Task 6: Select target edges by explicit target_edges / target_edge_kinds or role default. */
-    private static List<RoofTopology.RoofEdge> selectTargetEdges(
+    private record TargetEdgeSelection(List<RoofTopology.RoofEdge> edges, List<String> missingExplicitIds) {}
+
+    /**
+     * Task 6 (C.3.1): Select target edges with clear semantics:
+     * - Both {@code target_edges} and {@code target_edge_kinds} specified -> intersection (AND).
+     * - Explicit {@code target_edges} IDs that do not exist in {@code topo.edges()} are reported in
+     *   {@code missingExplicitIds} so callers fail transparently rather than silently ignoring them.
+     */
+    private static TargetEdgeSelection selectTargetEdges(
             RoofTopology.RoofTopologyNetwork topo,
             RoofRidgeComponentContract.Spec spec,
             RoofTopology.EdgeKind defaultKind
     ) {
-        if (!spec.targetEdges().isEmpty() || !spec.targetEdgeKinds().isEmpty()) {
-            Set<String> idFilter = new HashSet<>(spec.targetEdges());
+        boolean hasIds = !spec.targetEdges().isEmpty();
+        boolean hasKinds = !spec.targetEdgeKinds().isEmpty();
+        if (hasIds || hasKinds) {
+            Set<String> allIds = new HashSet<>();
+            for (RoofTopology.RoofEdge e : topo.edges()) allIds.add(e.id());
+            List<String> missing = new ArrayList<>();
+            Set<String> idFilter = new LinkedHashSet<>();
+            for (String reqId : spec.targetEdges()) {
+                idFilter.add(reqId);
+                if (!allIds.contains(reqId)) missing.add(reqId);
+            }
             Set<String> kindFilter = new HashSet<>();
             for (String k : spec.targetEdgeKinds()) kindFilter.add(k.trim().toUpperCase(Locale.ROOT));
             List<RoofTopology.RoofEdge> selected = new ArrayList<>();
             for (RoofTopology.RoofEdge e : topo.edges()) {
-                boolean idMatch = !idFilter.isEmpty() && idFilter.contains(e.id());
-                boolean kindMatch = !kindFilter.isEmpty() && kindFilter.contains(e.kind().name());
-                if (idMatch || kindMatch) selected.add(e);
+                boolean idOk = !hasIds || idFilter.contains(e.id());
+                boolean kindOk = !hasKinds || kindFilter.contains(e.kind().name());
+                if (idOk && kindOk) selected.add(e);
             }
-            return selected;
+            return new TargetEdgeSelection(selected, missing);
         }
-        return topo.edgesOfKind(defaultKind);
+        return new TargetEdgeSelection(topo.edgesOfKind(defaultKind), List.of());
     }
 
     // ── Unified Linear Edge Executor (RIDGE_CREST & HIP_RIDGE) ────────────────────────────────────
@@ -319,11 +361,21 @@ public final class RoofRidgeComponentExecutor {
             List<String> warnings
     ) {
         String roleId = spec.role().name().toLowerCase(Locale.ROOT);
-        List<RoofTopology.RoofEdge> edges = selectTargetEdges(topo, spec, defaultKind);
+        TargetEdgeSelection selection = selectTargetEdges(topo, spec, defaultKind);
+        if (!selection.missingExplicitIds().isEmpty()) {
+            String reason = "missing_target_edges:" + String.join(",", selection.missingExplicitIds());
+            if (spec.strictAttachment()) {
+                return new RoleOutcome(unattachableGap(roofId, roleId, String.join(",", selection.missingExplicitIds()), reason),
+                        new RoleTrace(roleId, "FAILED", 0, selection.missingExplicitIds().size(), reason, List.of(), List.of()));
+            }
+            warnings.add("roof " + roofId + " unknown target_edges for " + roleId + ": " + selection.missingExplicitIds());
+        }
+        List<RoofTopology.RoofEdge> edges = selection.edges();
         if (edges.isEmpty() || (defaultKind == RoofTopology.EdgeKind.MAIN_RIDGE && spec.targetEdges().isEmpty()
                 && spec.targetEdgeKinds().isEmpty() && topo.degenerateApex())) {
-            String reason = defaultKind == RoofTopology.EdgeKind.MAIN_RIDGE
-                    ? "no_main_ridge_degenerate_apex" : "no_matching_edges";
+            String reason = !selection.missingExplicitIds().isEmpty()
+                    ? "missing_target_edges"
+                    : (defaultKind == RoofTopology.EdgeKind.MAIN_RIDGE ? "no_main_ridge_degenerate_apex" : "no_matching_edges");
             warnings.add("roof " + roofId + " has no target edges for " + roleId + " (" + reason + "); skipped");
             return new RoleOutcome(null, new RoleTrace(roleId, "SKIPPED", 0, 0, reason, List.of(), List.of()));
         }
@@ -514,7 +566,16 @@ public final class RoofRidgeComponentExecutor {
             List<String> warnings
     ) {
         String roleId = spec.role().name().toLowerCase(Locale.ROOT);
-        List<RoofTopology.RoofEdge> mainRidges = selectTargetEdges(topo, spec, RoofTopology.EdgeKind.MAIN_RIDGE);
+        TargetEdgeSelection selection = selectTargetEdges(topo, spec, RoofTopology.EdgeKind.MAIN_RIDGE);
+        if (!selection.missingExplicitIds().isEmpty()) {
+            String reason = "missing_target_edges:" + String.join(",", selection.missingExplicitIds());
+            if (spec.strictAttachment()) {
+                return new RoleOutcome(unattachableGap(roofId, roleId, String.join(",", selection.missingExplicitIds()), reason),
+                        new RoleTrace(roleId, "FAILED", 0, selection.missingExplicitIds().size(), reason, List.of(), List.of()));
+            }
+            warnings.add("roof " + roofId + " unknown target_edges for " + roleId + ": " + selection.missingExplicitIds());
+        }
+        List<RoofTopology.RoofEdge> mainRidges = selection.edges();
         if (mainRidges.isEmpty() || (spec.targetEdges().isEmpty() && topo.degenerateApex())) {
             if (spec.strictAttachment()) {
                 return new RoleOutcome(unattachableGap(roofId, roleId, "main_ridge", "no_main_ridge_terminals"),
@@ -526,23 +587,36 @@ public final class RoofRidgeComponentExecutor {
         Map<String, RoofTopology.RoofVertex> vertexById = new HashMap<>();
         for (var v : topo.vertices()) vertexById.put(v.id(), v);
 
+        // Task 6 (C.3.1): Count vertex degree across selected main ridges so closed rings (degree >= 2
+        // everywhere) and interior multi-way JUNCTIONs are NEVER mistaken for open ridge terminals.
+        Map<String, Integer> ridgeDegree = new HashMap<>();
+        for (var edge : mainRidges) {
+            if (edge.startVertexId() != null) ridgeDegree.merge(edge.startVertexId(), 1, Integer::sum);
+            if (edge.endVertexId() != null) ridgeDegree.merge(edge.endVertexId(), 1, Integer::sum);
+        }
+
         Set<String> terminalIds = new LinkedHashSet<>();
         for (var edge : mainRidges) {
-            if (edge.startVertexId() != null) {
-                RoofTopology.RoofVertex v = vertexById.get(edge.startVertexId());
-                if (v != null && v.kind() != RoofTopology.VertexKind.JUNCTION) terminalIds.add(edge.startVertexId());
-            }
-            if (edge.endVertexId() != null) {
-                RoofTopology.RoofVertex v = vertexById.get(edge.endVertexId());
-                if (v != null && v.kind() != RoofTopology.VertexKind.JUNCTION) terminalIds.add(edge.endVertexId());
+            for (String vid : new String[]{edge.startVertexId(), edge.endVertexId()}) {
+                if (vid == null) continue;
+                RoofTopology.RoofVertex v = vertexById.get(vid);
+                if (v == null) continue;
+                boolean explicitTerminalKind = v.kind() == RoofTopology.VertexKind.RIDGE_END
+                        || v.kind() == RoofTopology.VertexKind.TRUNCATED_END;
+                boolean openDegreeOneEnd = ridgeDegree.getOrDefault(vid, 0) == 1;
+                if (explicitTerminalKind || openDegreeOneEnd) {
+                    terminalIds.add(vid);
+                }
             }
         }
         if (terminalIds.isEmpty()) {
-            // Fallback to all endpoints of selected edges if all endpoints are junctions (e.g. XIESHAN hip-meets-ridge).
-            for (var edge : mainRidges) {
-                if (edge.startVertexId() != null) terminalIds.add(edge.startVertexId());
-                if (edge.endVertexId() != null) terminalIds.add(edge.endVertexId());
+            String reason = "no_open_ridge_terminals_closed_or_junction_only";
+            if (spec.strictAttachment()) {
+                return new RoleOutcome(unattachableGap(roofId, roleId, "main_ridge", reason),
+                        new RoleTrace(roleId, "FAILED", 0, 1, reason, List.of(), List.of()));
             }
+            warnings.add("roof " + roofId + " has no open ridge terminals (closed ring or junctions only); skipped");
+            return new RoleOutcome(null, new RoleTrace(roleId, "SKIPPED", 0, 1, reason, List.of(), List.of()));
         }
 
         List<Map<String, Object>> supportEvidence = new ArrayList<>();
