@@ -177,6 +177,12 @@ public final class RoofCompositionAudit {
      */
     private static final ThreadLocal<Map<String, Map<Long, String>>> ACCEPTED_BY_WRITER =
             ThreadLocal.withInitial(HashMap::new);
+    /**
+     * C.1 read-only derived topology per roof id. Diagnostic / future C.2 anchor evidence only —
+     * never feeds routing, write authorization, or design substitution.
+     */
+    private static final ThreadLocal<Map<String, RoofTopology.RoofTopologyNetwork>> TOPOLOGIES =
+            ThreadLocal.withInitial(java.util.LinkedHashMap::new);
 
     public static void clear() {
         FINAL_STATE.remove();
@@ -186,6 +192,21 @@ public final class RoofCompositionAudit {
         STRATEGIES.get().clear();
         SEAM_XZ.get().clear();
         ACCEPTED_BY_WRITER.get().clear();
+        TOPOLOGIES.get().clear();
+    }
+
+    /** Record C.1 derived topology for one roof execution (GEOMETRY diagnostic). */
+    public static void recordTopology(RoofTopology.RoofTopologyNetwork network) {
+        if (network == null || network.roofId() == null || network.roofId().isBlank()) return;
+        TOPOLOGIES.get().put(network.roofId(), network);
+    }
+
+    public static RoofTopology.RoofTopologyNetwork lastTopology(String roofId) {
+        return roofId == null ? null : TOPOLOGIES.get().get(roofId);
+    }
+
+    public static Map<String, RoofTopology.RoofTopologyNetwork> lastTopologies() {
+        return Map.copyOf(TOPOLOGIES.get());
     }
 
     public static void record(FlushRecord record) {

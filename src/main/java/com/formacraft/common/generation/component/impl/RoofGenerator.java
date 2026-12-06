@@ -26,6 +26,7 @@ import net.minecraft.util.math.Direction;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * RoofGenerator（屋顶生成器）
@@ -349,7 +350,62 @@ public class RoofGenerator implements ComponentGenerator {
                     && !com.formacraft.common.style.ExplicitDesignPolicy.noComplexDecor(null, params))
                 emitHorseHeadWalls(out, roofShell, semantic, footprint, rp, coreWidth, coreDepth, palette, ridgeAlongDepth);
         }
+        // C.1: derive read-only rectangular topology after final occupancy is known.
+        // Never mutates patches; never substitutes design; unsupported shapes are skipped.
+        recordDerivedTopology(out, semantic, roofType, baseX, rp.y(), baseZ, width, depth, height,
+                alongDepthHint, cornerField, footprint, appliedOverhang);
         return out;
+    }
+
+    /**
+     * Phase 02.4.3-C.1 production hook: extract+bind rectangular GABLE/HIP/PYRAMID topology
+     * into {@link com.formacraft.common.generation.component.util.RoofCompositionAudit}.
+     * Classification: GEOMETRY diagnostic — does not alter BlockPatch output.
+     */
+    private static void recordDerivedTopology(
+            List<BlockPatch> finalPatches,
+            SemanticComponent semantic,
+            RoofTypeKind roofType,
+            int baseX, int baseY, int baseZ,
+            int width, int depth, int height,
+            boolean ridgeAlongDepth,
+            com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField,
+            ComponentFootprintMask footprint,
+            int overhang) {
+        if (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.DOUBLE_GABLE
+                && roofType != RoofTypeKind.XUANSHAN && roofType != RoofTypeKind.HIP
+                && roofType != RoofTypeKind.PYRAMID) {
+            return;
+        }
+        if (width < 2 || depth < 2 || height < 1 || finalPatches == null || finalPatches.isEmpty()) return;
+        // C.1 rectangular foundation only — annular / L / irregular footprints wait for C.3.
+        if (footprint != null) {
+            var corners = com.formacraft.common.generation.component.util.RoofSurfaceCorners
+                    .classify(footprint, width, depth, overhang);
+            if (!corners.isSimpleRectangle()) return;
+        }
+        Map<String, Object> rawParams = semantic != null && semantic.source() != null
+                ? semantic.source().params() : null;
+        if (rawParams == null || rawParams.get("component_id") == null) return;
+        String roofId = String.valueOf(rawParams.get("component_id")).trim();
+        if (roofId.isEmpty()) return;
+        String hostId = com.formacraft.common.generation.component.util.ComponentParamParsers
+                .stringOrNull(rawParams, "host_id", "hostId");
+        if (hostId == null) hostId = "";
+        try {
+            var profile = com.formacraft.common.generation.component.util.RoofProfile.parse(
+                    com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(rawParams));
+            var unbound = com.formacraft.common.generation.component.util.RoofTopologyExtractor.extract(
+                    roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height,
+                    ridgeAlongDepth, profile,
+                    cornerField != null ? cornerField
+                            : com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
+            var bound = com.formacraft.common.generation.component.util.RoofTopologyExtractor.bind(
+                    unbound, finalPatches, Set.of());
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopology(bound);
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+            // Unsupported geometry / parse edge — leave audit empty; never fail generation.
+        }
     }
 
     /**
