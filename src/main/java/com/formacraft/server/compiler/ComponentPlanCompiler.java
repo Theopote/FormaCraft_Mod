@@ -665,14 +665,23 @@ public final class ComponentPlanCompiler {
                 boolean composedConnected = nearSeam && seamReason
                         && RoofSurfaceContinuityAudit.composedColumnConnected(
                                 result, finding.column(), finding.neighbor(), auditBaseY);
-                if (composedConnected) {
+                // Irregular / COMPOSITE_REQUIRED hosts soft-degrade to masked emit; the continuity
+                // pass still sees the roof AABB as a filled rect, so empty L-notch columns are not
+                // hard gaps (a2 / live oct18). Rectangular PYRAMID core holes still hard-fail.
+                boolean compositeMaskedMissing = "missing_column".equals(finding.reason())
+                        && hasSoftWarningFor("ROOF_COMPOSITE_MASKED", roofIdentity);
+                if (composedConnected || compositeMaskedMissing) {
                     diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
                             result, continuityPatches, auditOccupancy, finding.gap());
                     FormacraftMod.LOGGER.warn(
-                            "[RoofContinuityAudit] seam-scoped composed soft omit (verified composed bridge): {}", finding.gap());
+                            "[RoofContinuityAudit] soft omit: {}", finding.gap());
                     AssemblyCompileDiagnostics.addSoftWarning(
-                            "E_ROOF_CONTINUITY_COMPOSED_SOFT",
-                            "composed seam altered solo slope continuity near junction",
+                            compositeMaskedMissing
+                                    ? "E_ROOF_CONTINUITY_MASKED_SOFT"
+                                    : "E_ROOF_CONTINUITY_COMPOSED_SOFT",
+                            compositeMaskedMissing
+                                    ? "composite-masked irregular footprint: missing_column outside host solid"
+                                    : "composed seam altered solo slope continuity near junction",
                             "ROOF",
                             roofIdentity);
                 } else {
@@ -1156,6 +1165,16 @@ public final class ComponentPlanCompiler {
         if (record == null || record.owner() == null) return true;
         String ownerId = getParamString(record.owner().params(), "component_id");
         return roofIdentity.equals(ownerId);
+    }
+
+    private static boolean hasSoftWarningFor(String code, String componentId) {
+        if (code == null || code.isBlank()) return false;
+        for (var w : AssemblyCompileDiagnostics.softWarnings()) {
+            if (w == null || !code.equals(w.code())) continue;
+            if (componentId == null || componentId.isBlank()) return true;
+            if (componentId.equals(w.componentId())) return true;
+        }
+        return false;
     }
 
     /** Parse continuity gap column=x, y, z and test seam proximity (Task A5). */
