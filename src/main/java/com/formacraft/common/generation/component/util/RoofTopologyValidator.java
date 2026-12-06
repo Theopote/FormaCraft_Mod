@@ -120,10 +120,13 @@ public final class RoofTopologyValidator {
             if (!isFinite(v.designPosition())) {
                 violations.add(new Violation("NON_FINITE_VERTEX", v.id(), "vertex position has NaN/Infinite coordinate"));
             } else if (hasGeo) {
-                if (!inAnySurfaceRealDomain(v.designPosition(), surfaces)) {
+                boolean legallyClipped = v.binding() != null
+                        && (v.binding().status() == RoofTopology.SurfaceBindingStatus.OCCLUDED_BY_HOST
+                        || v.binding().status() == RoofTopology.SurfaceBindingStatus.CLIPPED_OUT);
+                if (!legallyClipped && !inAnySurfaceRealDomain(v.designPosition(), surfaces)) {
                     violations.add(new Violation("VERTEX_OUT_OF_DOMAIN", v.id(),
                             "vertex " + fmt(v.designPosition()) + " lies outside real roof footprint domain"));
-                } else {
+                } else if (!legallyClipped) {
                     double res = minSurfaceHeightResidual(v.designPosition(), surfaces);
                     if (Double.isFinite(res)) {
                         maxResidual = Math.max(maxResidual, res);
@@ -185,13 +188,16 @@ public final class RoofTopologyValidator {
                         break;
                     }
                     if (hasGeo) {
-                        if (!inAnySurfaceRealDomain(p, surfaces)) {
+                        boolean sampleLegallyClipped = i < e.sampleBindings().size()
+                                && (e.sampleBindings().get(i).status() == RoofTopology.SurfaceBindingStatus.OCCLUDED_BY_HOST
+                                || e.sampleBindings().get(i).status() == RoofTopology.SurfaceBindingStatus.CLIPPED_OUT);
+                        if (!sampleLegallyClipped && !inAnySurfaceRealDomain(p, surfaces)) {
                             if (!reportedDomain) {
                                 violations.add(new Violation("CURVE_POINT_OUT_OF_DOMAIN", e.id(),
                                         "curve point[" + i + "] " + fmt(p) + " outside real roof footprint domain"));
                                 reportedDomain = true;
                             }
-                        } else {
+                        } else if (!sampleLegallyClipped) {
                             double res = minSurfaceHeightResidual(p, surfaces);
                             if (Double.isFinite(res)) {
                                 maxResidual = Math.max(maxResidual, res);
