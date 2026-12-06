@@ -834,6 +834,9 @@ class ConstraintParityTest {
                 if (params.containsKey("roof_ridge_components") || params.containsKey("roofRidgeComponents")) {
                     com.formacraft.common.generation.component.util.RoofRidgeComponentContract.parse(params, "minecraft:stone_bricks");
                 }
+                if (params.containsKey("roof_topology_components") || params.containsKey("roofTopologyComponents")) {
+                    com.formacraft.common.generation.component.util.RoofTopologyComponentContract.parse(params, "minecraft:stone_bricks");
+                }
                 var expected = node.get("expected");
                 if (expected != null && expected.isObject()) {
                     expected.fields().forEachRemaining(e -> {
@@ -857,6 +860,9 @@ class ConstraintParityTest {
                             com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(params);
                             if (params.containsKey("roof_ridge_components") || params.containsKey("roofRidgeComponents")) {
                                 com.formacraft.common.generation.component.util.RoofRidgeComponentContract.parse(params, "minecraft:stone_bricks");
+                            }
+                            if (params.containsKey("roof_topology_components") || params.containsKey("roofTopologyComponents")) {
+                                com.formacraft.common.generation.component.util.RoofTopologyComponentContract.parse(params, "minecraft:stone_bricks");
                             }
                         },
                         id);
