@@ -103,6 +103,32 @@ final class ComponentEmitPass {
             Set<BlockPos> authorizedRoofOpenings,
             Map<String, Set<BlockPos>> authorizedRoofOpeningsByOwner
     ) {
+        return compileComponents(plan, world, globalAnchor, allowAssemblyFacade, components, assemblyFacadeSlots,
+                slotMap, result, buildingVolumes, circulation, generatedSurfaces, flatRoofs,
+                protectedMaterials, decorationRestrictions, openingExpectations, authorizedRoofOpenings,
+                authorizedRoofOpeningsByOwner, null);
+    }
+
+    static PatchOccupancyIndex compileComponents(
+            LlmPlan plan,
+            ServerWorld world,
+            BlockPos globalAnchor,
+            boolean allowAssemblyFacade,
+            List<Component> components,
+            Set<String> assemblyFacadeSlots,
+            Map<String, Slot> slotMap,
+            List<BlockPatch> result,
+            List<PostProcessContext.BuildingVolume> buildingVolumes,
+            List<AssemblyCirculationConstraints.Flight> circulation,
+            Set<BlockPos> generatedSurfaces,
+            List<FlatRoofCoverageValidator.Roof> flatRoofs,
+            Set<BlockPos> protectedMaterials,
+            Set<BlockPos> decorationRestrictions,
+            Map<BlockPos, OpeningMaterialAudit.Expectation> openingExpectations,
+            Set<BlockPos> authorizedRoofOpenings,
+            Map<String, Set<BlockPos>> authorizedRoofOpeningsByOwner,
+            Map<String, Set<Long>> expectedRoofColumnsByOwner
+    ) {
         try (var roofTops = RoofFoundationEmitSupport.openHostTops()) {
         // Shells and floor slabs must be emitted before stair clearance carves.
         // RoofSurfaceRegistry is opened by ComponentPlanCompiler around emit+audit.
@@ -489,6 +515,12 @@ final class ComponentEmitPass {
                         Set<Long> expectedPlan = roofExpectedPack2 == null ? null
                                 : com.formacraft.common.generation.component.util.RoofCoordinateContract
                                 .translatePack2(roofExpectedPack2, flightOffset.getX(), flightOffset.getZ());
+                        if (expectedRoofColumnsByOwner != null && expectedPlan != null) {
+                            String rid = ComponentPlanTypes.paramIdentity(c);
+                            if (rid != null && !rid.isBlank()) {
+                                expectedRoofColumnsByOwner.put(rid, Set.copyOf(expectedPlan));
+                            }
+                        }
                         Set<Long> supportPlan = roofHostSupportPack2 == null ? null
                                 : com.formacraft.common.generation.component.util.RoofCoordinateContract
                                 .translatePack2(roofHostSupportPack2, flightOffset.getX(), flightOffset.getZ());

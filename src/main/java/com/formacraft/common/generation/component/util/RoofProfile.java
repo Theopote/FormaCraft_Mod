@@ -6,6 +6,7 @@ import java.util.*;
 public final class RoofProfile {
     public static final int MAX_KNOTS = 64;
     public static final double MAX_EXPONENT = 32.0;
+    public static final RoofProfile LINEAR = new RoofProfile(1.0, List.of());
     public record Knot(double progress,double normalizedHeight) {}
     private final double exponent;
     private final List<Knot> knots;

@@ -111,18 +111,28 @@ public final class RoofSurfaceVoxelizer {
             String text = String.valueOf(raw).trim();
             if (text.contains("[")) return FormAuthority.LOCKED_BLOCKSTATE;
             String lower = text.toLowerCase(Locale.ROOT);
-            if (lower.endsWith("_stairs")) return FormAuthority.EXPLICIT_STAIRS;
             if (lower.endsWith("_slab")) return FormAuthority.EXPLICIT_SLAB;
+            boolean userExplicit = isUserExplicit(params, key);
+            if (lower.endsWith("_stairs")) {
+                // Legacy fixtures pass palette slope stairs (e.g. spruce_stairs) without USER_EXPLICIT
+                // while expecting family ridge caps (spruce_slab); USER_EXPLICIT locks stairs form on 100% of surface cells.
+                return userExplicit ? FormAuthority.EXPLICIT_STAIRS : FormAuthority.FAMILY_FLEXIBLE;
+            }
             // Full block authored as USER_EXPLICIT locks full-block form; unlabelled/palette stays family-flexible.
+            if (userExplicit) {
+                return FormAuthority.EXPLICIT_FULL;
+            }
+            return FormAuthority.FAMILY_FLEXIBLE;
+        }
+
+        private static boolean isUserExplicit(Map<String, Object> params, String key) {
             Object ds = params.get("design_sources");
             if (ds instanceof Map<?, ?> m) {
                 Object src = m.get(key);
                 if (src == null) src = m.get("roof_block");
-                if (src != null && "USER_EXPLICIT".equalsIgnoreCase(String.valueOf(src))) {
-                    return FormAuthority.EXPLICIT_FULL;
-                }
+                return src != null && "USER_EXPLICIT".equalsIgnoreCase(String.valueOf(src));
             }
-            return FormAuthority.FAMILY_FLEXIBLE;
+            return false;
         }
 
         public static String rawAuthoredRoofBlock(Map<String, Object> params) {
@@ -154,12 +164,41 @@ public final class RoofSurfaceVoxelizer {
     private RoofSurfaceVoxelizer() {}
 
     /**
+     * Validate that explicit block form authority does not conflict with {@code half_block} resolution (C.0 Task 0.1).
+     * Never silently drop either an explicit block form or an explicit half_block resolution.
+     */
+    public static void validateFormAndResolution(MaterialFamily family, Resolution resolution) {
+        if (family == null || resolution != Resolution.HALF_BLOCK) return;
+        if (family.authority() == FormAuthority.EXPLICIT_FULL
+                || family.authority() == FormAuthority.EXPLICIT_STAIRS
+                || family.authority() == FormAuthority.LOCKED_BLOCKSTATE) {
+            throw RoofGeometryContract.unsupported(
+                    "roof_voxel_resolution",
+                    RoofGeometryContract.ParameterSupport.CONDITIONAL,
+                    "half_block resolution conflicts with explicit block form authority ("
+                            + family.authority()
+                            + "); use a flexible material family or explicit slab, or set roof_voxel_resolution=integer");
+        }
+    }
+
+    /** Physical top-surface offset above integer BlockPos.y for a resolved surface BlockState (C.0 Task 0.5). */
+    public static double physicalTopOffset(String blockState) {
+        if (blockState == null) return 1.0;
+        String lower = blockState.toLowerCase(Locale.ROOT);
+        if (lower.contains("_slab") && lower.contains("type=bottom")) {
+            return 0.5;
+        }
+        return 1.0;
+    }
+
+    /**
      * Decide the exact BlockState and vertical placement for cell (x, z) using the
      * full deformed local neighborhood in {@code field}.
      */
     public static CellDecision decide(
             RoofSurfaceField field, int x, int z,
             MaterialFamily family, Resolution resolution) {
+        validateFormAndResolution(family, resolution);
         boolean lifted = field.isEffectivelyLifted(x, z);
         if (family.authority() == FormAuthority.LOCKED_BLOCKSTATE && family.rawAuthoredBlock() != null) {
             int rise = field.quantizedRiseAt(x, z);
@@ -187,16 +226,36 @@ public final class RoofSurfaceVoxelizer {
         Gradient grad = analyzeGradient(field, x, z);
         if (grad.isLocalMaximum() || grad.isFlatPlateau()) {
             if (family.authority() == FormAuthority.EXPLICIT_STAIRS) {
-                // Keep stairs type even on flat/ridge when user explicitly authored stairs.
-                return new CellDecision(rise, family.surfaceFullBlock(), lifted, "explicit_stairs_peak");
+                // C.0 Task 0.1: Keep authored stairs type even on ridge/peak/plateau — never silently swap to full block.
+                String peakFacing = symmetricFallbackFacing(field, x, z);
+                return new CellDecision(rise, formatStairs(family.stairsBlock(), peakFacing, null), lifted, "explicit_stairs_peak");
             }
             return new CellDecision(rise, family.surfaceFullBlock(), lifted, grad.isLocalMaximum() ? "peak_or_tip" : "flat_plateau");
         }
         if (grad.facing() == null) {
+            if (family.authority() == FormAuthority.EXPLICIT_STAIRS) {
+                String fallback = symmetricFallbackFacing(field, x, z);
+                return new CellDecision(rise, formatStairs(family.stairsBlock(), fallback, null), lifted, "explicit_stairs_zero_grad");
+            }
             return new CellDecision(rise, family.surfaceFullBlock(), lifted, "zero_gradient");
         }
         String stairs = formatStairs(family.stairsBlock(), grad.facing(), grad.shape());
         return new CellDecision(rise, stairs, lifted, grad.shape() != null ? "corner_stairs" : "slope_stairs");
+    }
+
+    /** Deterministic inward/downslope-symmetric facing when EXPLICIT_STAIRS sits on a flat plateau or peak. */
+    private static String symmetricFallbackFacing(RoofSurfaceField field, int x, int z) {
+        double cx = (field.width() - 1) / 2.0;
+        double cz = (field.depth() - 1) / 2.0;
+        double dx = cx - x;
+        double dz = cz - z;
+        if (Math.abs(dx) > Math.abs(dz) + FLAT_EPS) {
+            return dx >= 0 ? "east" : "west";
+        }
+        if (Math.abs(dz) > Math.abs(dx) + FLAT_EPS) {
+            return dz >= 0 ? "south" : "north";
+        }
+        return field.width() >= field.depth() ? "south" : "east";
     }
 
     /**

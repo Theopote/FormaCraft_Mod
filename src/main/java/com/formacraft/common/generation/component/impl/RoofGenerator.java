@@ -228,21 +228,35 @@ public class RoofGenerator implements ComponentGenerator {
                 var prior = tops.get(key);
                 if (prior == null || p.dy() > prior.dy()) tops.put(key,p);
             }
-            // Task 5 thickness/seam contract: check whether strict thickness can bridge adjacent vertical steps.
+            // Task 5 + C.0 Task 0.2 thickness/seam contract: check both integer step and half_block physical face contact.
             int maxStep = 0;
+            boolean halfBlockZeroAreaGap = false;
+            boolean isHalfBlockMode = voxelResolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK;
             for (var p : tops.values()) {
                 for (int[] dxy : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
                     var nb = tops.get(com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx()+dxy[0], p.dz()+dxy[1]));
-                    if (nb != null) maxStep = Math.max(maxStep, Math.abs(p.dy() - nb.dy()));
+                    if (nb != null) {
+                        int step = Math.abs(p.dy() - nb.dy());
+                        maxStep = Math.max(maxStep, step);
+                        if (isHalfBlockMode && p.dy() > nb.dy() && (p.dy() - (thickness - 1)) > nb.dy()) {
+                            // E.g. full block at Y=4 adjacent to bottom slab at Y=5 with thickness=1:
+                            // integer step=1 <= thickness, yet sharedFaceArea == 0 (edge-only contact).
+                            halfBlockZeroAreaGap = true;
+                        }
+                    }
                 }
             }
             boolean allowSeamFill = Boolean.TRUE.equals(params.get("roof_seam_fill"));
-            if (maxStep > thickness && !allowSeamFill) {
-                throw com.formacraft.common.generation.component.util.RoofGeometryContract.thicknessUnsupported(
-                        "explicit roof_thickness=" + thickness
+            if ((maxStep > thickness || halfBlockZeroAreaGap) && !allowSeamFill) {
+                String detail = halfBlockZeroAreaGap && maxStep <= thickness
+                        ? "explicit roof_thickness=" + thickness
+                                + " with roof_voxel_resolution=half_block leaves zero-area physical seam gap between adjacent surface blocks"
+                                + "; increase roof_thickness to >= 2 or set roof_seam_fill=true"
+                        : "explicit roof_thickness=" + thickness
                                 + " cannot bridge adjacent slope step of " + maxStep
                                 + " blocks without vertical seam gaps; increase roof_thickness to >= " + maxStep
-                                + " or set roof_seam_fill=true");
+                                + " or set roof_seam_fill=true";
+                throw com.formacraft.common.generation.component.util.RoofGeometryContract.thicknessUnsupported(detail);
             }
             if ((long)tops.size()*thickness > 200_000)
                 throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof thickness exceeds voxel budget");
@@ -250,14 +264,14 @@ public class RoofGenerator implements ComponentGenerator {
             for (var p : tops.values()) {
                 String fill = slopeFillBlock(p.targetBlock());
                 int lowestLayer = p.dy() - (thickness - 1);
-                if (allowSeamFill && maxStep > thickness) {
+                if (allowSeamFill && (maxStep > thickness || halfBlockZeroAreaGap)) {
                     int minNeighborY = p.dy();
                     for (int[] dxy : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
                         var nb = tops.get(com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx()+dxy[0], p.dz()+dxy[1]));
                         if (nb != null) minNeighborY = Math.min(minNeighborY, nb.dy());
                     }
-                    // Only bridge actual gaps where step exceeds authored thickness; keep normal 1-step slopes thin.
-                    if (p.dy() - minNeighborY > thickness) {
+                    // Bridge gaps where step exceeds thickness or where half_block leaves a zero-area seam.
+                    if (p.dy() - minNeighborY > thickness || (halfBlockZeroAreaGap && p.dy() > minNeighborY)) {
                         lowestLayer = Math.min(lowestLayer, minNeighborY);
                     }
                 }
@@ -643,8 +657,52 @@ public class RoofGenerator implements ComponentGenerator {
         }
         int across = alongDepth ? width : depth;
         int maxSpan = RoofPitchGeometry.halfRun(across);
-        boolean fillUnder = wantsStairSurface(semantic.source() != null ? semantic.source().params() : null)
+        Map<String, Object> rawParams = semantic.source() != null ? semantic.source().params() : null;
+        var formAuthority = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams);
+        boolean fillUnder = wantsStairSurface(rawParams)
                 || (height - 1) < maxSpan * 0.9;
+        if (formAuthority != com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.FormAuthority.FAMILY_FLEXIBLE) {
+            var field = com.formacraft.common.generation.component.util.RoofSurfaceField.sample(
+                    width, depth, baseY, height,
+                    (cx, cz) -> allowsRoofCell(footprint, overhang, cx - overhang, cz - overhang, fpOffsetX, fpOffsetZ),
+                    (cx, cz) -> {
+                        int axis = alongDepth ? cx : cz;
+                        int ed = Math.min(axis, across - 1 - axis);
+                        return com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                                semantic, ed / (double) maxSpan) * (height - 1);
+                    },
+                    com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
+            var family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
+                    getBlockForPart(semantic, palette, SemanticPart.ROOF),
+                    getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
+                    formAuthority,
+                    com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(rawParams));
+            int preClipBlockMaxY = baseY;
+            double preClipPhysicalTopMaxY = baseY + 1.0;
+            for (int x = 0; x < width; x++) {
+                for (int z = 0; z < depth; z++) {
+                    if (!field.isOccupied(x, z)) continue;
+                    var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
+                            field, x, z, family,
+                            com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.INTEGER);
+                    int cellY = baseY + dec.rise();
+                    preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
+                    preClipPhysicalTopMaxY = Math.max(preClipPhysicalTopMaxY,
+                            cellY + com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.physicalTopOffset(dec.blockState()));
+                    int axis = alongDepth ? x : z;
+                    int edgeDistance = Math.min(axis, across - 1 - axis);
+                    emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(),
+                            fillUnder && edgeDistance < maxSpan);
+                }
+            }
+            if (rawParams != null && rawParams.get("component_id") != null) {
+                com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
+                        String.valueOf(rawParams.get("component_id")), baseY, height,
+                        baseY + height - 1.0, baseY + height - 1.0,
+                        field.continuousMaxY(), preClipBlockMaxY, preClipPhysicalTopMaxY);
+            }
+            return;
+        }
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
                 if (!allowsRoofCell(footprint, overhang, x - overhang, z - overhang, fpOffsetX, fpOffsetZ)) {
@@ -1000,18 +1058,28 @@ public class RoofGenerator implements ComponentGenerator {
                 getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
                 com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams),
                 com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(rawParams));
-        if (rawParams != null && rawParams.get("component_id") != null) {
-            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
-                    String.valueOf(rawParams.get("component_id")), height, field.continuousMaxY(), field.quantizedMaxY());
-        }
+        com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.validateFormAndResolution(
+                family, com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK);
+        int preClipBlockMaxY = baseY;
+        double preClipPhysicalTopMaxY = baseY + 1.0;
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
                 if (!field.isOccupied(x, z)) continue;
                 var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
                         field, x, z, family,
                         com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK);
+                int cellY = baseY + dec.rise();
+                preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
+                preClipPhysicalTopMaxY = Math.max(preClipPhysicalTopMaxY,
+                        cellY + com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.physicalTopOffset(dec.blockState()));
                 emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), false);
             }
+        }
+        if (rawParams != null && rawParams.get("component_id") != null) {
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
+                    String.valueOf(rawParams.get("component_id")), baseY, height,
+                    baseY + height - 1.0, baseY + height - 1.0,
+                    field.continuousMaxY(), preClipBlockMaxY, preClipPhysicalTopMaxY);
         }
     }
 
@@ -1150,9 +1218,12 @@ public class RoofGenerator implements ComponentGenerator {
                 || (height - 1) < maxSpan * 0.9;
         boolean hasLift = cornerField != null && cornerField.isActive();
         boolean halfBlock = resolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK;
+        Map<String, Object> rawParams = semantic.source() != null ? semantic.source().params() : null;
+        var formAuthority = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams);
+        boolean strictAuthority = formAuthority != com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.FormAuthority.FAMILY_FLEXIBLE;
         com.formacraft.common.generation.component.util.RoofSurfaceField field = null;
         com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily family = null;
-        if (hasLift || halfBlock) {
+        if (hasLift || halfBlock || strictAuthority) {
             field = com.formacraft.common.generation.component.util.RoofSurfaceField.sample(
                     width, depth, baseY, height,
                     (cx, cz) -> allowsRoofCell(footprint, overhang, cx - overhang, cz - overhang, fpOffsetX, fpOffsetZ),
@@ -1162,17 +1233,15 @@ public class RoofGenerator implements ComponentGenerator {
                                 semantic, ed / (double) maxSpan) * (height - 1);
                     },
                     cornerField);
-            Map<String, Object> rawParams = semantic.source() != null ? semantic.source().params() : null;
             family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
                     getBlockForPart(semantic, palette, SemanticPart.ROOF),
                     getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
-                    com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams),
+                    formAuthority,
                     com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(rawParams));
-            if (rawParams != null && rawParams.get("component_id") != null) {
-                com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
-                        String.valueOf(rawParams.get("component_id")), height, field.continuousMaxY(), field.quantizedMaxY());
-            }
+            com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.validateFormAndResolution(family, resolution);
         }
+        int preClipBlockMaxY = baseY;
+        double preClipPhysicalTopMaxY = baseY + 1.0;
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
                 if (!allowsRoofCell(footprint, overhang, x - overhang, z - overhang, fpOffsetX, fpOffsetZ)) {
@@ -1181,12 +1250,20 @@ public class RoofGenerator implements ComponentGenerator {
                 if (halfBlock) {
                     var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
                             field, x, z, family, resolution);
+                    int cellY = baseY + dec.rise();
+                    preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
+                    preClipPhysicalTopMaxY = Math.max(preClipPhysicalTopMaxY,
+                            cellY + com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.physicalTopOffset(dec.blockState()));
                     emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), false);
                     continue;
                 }
-                if (hasLift && field.touchesLiftedZone(x, z)) {
+                if (strictAuthority || (hasLift && field.touchesLiftedZone(x, z))) {
                     var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
                             field, x, z, family, resolution);
+                    int cellY = baseY + dec.rise();
+                    preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
+                    preClipPhysicalTopMaxY = Math.max(preClipPhysicalTopMaxY,
+                            cellY + com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.physicalTopOffset(dec.blockState()));
                     boolean colFill = !dec.suppressDownwardFill() && fillUnder && !dec.surfaceRole().equals("peak_or_tip");
                     emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), colFill);
                     continue;
@@ -1204,8 +1281,18 @@ public class RoofGenerator implements ComponentGenerator {
                             ? cornerOuterShape(x, z, width, depth, facing) : null;
                     block = withStairsFacing(block, facing, shape);
                 }
+                int cellY = baseY + rise;
+                preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
+                preClipPhysicalTopMaxY = Math.max(preClipPhysicalTopMaxY,
+                        cellY + com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.physicalTopOffset(block));
                 emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, fillUnder && part == SemanticPart.ROOF);
             }
+        }
+        if (field != null && rawParams != null && rawParams.get("component_id") != null) {
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
+                    String.valueOf(rawParams.get("component_id")), baseY, height,
+                    baseY + height - 1.0, baseY + height - 1.0,
+                    field.continuousMaxY(), preClipBlockMaxY, preClipPhysicalTopMaxY);
         }
     }
 
@@ -1494,11 +1581,14 @@ public class RoofGenerator implements ComponentGenerator {
                 || height-1 < Math.max(1,(Math.min(width,depth)-1)/2)*.9;
         boolean hasLift = cornerField != null && cornerField.isActive();
         boolean halfBlock = resolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK;
+        Map<String, Object> rawParams = semantic.source() != null ? semantic.source().params() : null;
+        var formAuthority = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams);
+        boolean strictAuthority = formAuthority != com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.FormAuthority.FAMILY_FLEXIBLE;
         double halfW = RoofPitchGeometry.halfRun(width);
         double halfD = RoofPitchGeometry.halfRun(depth);
         com.formacraft.common.generation.component.util.RoofSurfaceField field = null;
         com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily family = null;
-        if (hasLift || halfBlock) {
+        if (hasLift || halfBlock || strictAuthority) {
             field = com.formacraft.common.generation.component.util.RoofSurfaceField.sample(
                     width, depth, baseY, height,
                     (cx, cz) -> allowsRoofCell(footprint, overhang, cx - overhang, cz - overhang, 0, 0),
@@ -1509,28 +1599,34 @@ public class RoofGenerator implements ComponentGenerator {
                                 semantic, Math.min(tx, tz)) * (height - 1);
                     },
                     cornerField);
-            Map<String, Object> rawParams = semantic.source() != null ? semantic.source().params() : null;
             family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
                     getBlockForPart(semantic, palette, SemanticPart.ROOF),
                     getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
-                    com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams),
+                    formAuthority,
                     com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(rawParams));
-            if (rawParams != null && rawParams.get("component_id") != null) {
-                com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
-                        String.valueOf(rawParams.get("component_id")), height, field.continuousMaxY(), field.quantizedMaxY());
-            }
+            com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.validateFormAndResolution(family, resolution);
         }
+        int preClipBlockMaxY = baseY;
+        double preClipPhysicalTopMaxY = baseY + 1.0;
         for(int x=0;x<width;x++) for(int z=0;z<depth;z++) {
             if (!allowsRoofCell(footprint,overhang,x-overhang,z-overhang,0,0)) continue;
             if (halfBlock) {
                 var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
                         field, x, z, family, resolution);
+                int cellY = baseY + dec.rise();
+                preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
+                preClipPhysicalTopMaxY = Math.max(preClipPhysicalTopMaxY,
+                        cellY + com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.physicalTopOffset(dec.blockState()));
                 emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), false);
                 continue;
             }
-            if (hasLift && field.touchesLiftedZone(x, z)) {
+            if (strictAuthority || (hasLift && field.touchesLiftedZone(x, z))) {
                 var dec = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.decide(
                         field, x, z, family, resolution);
+                int cellY = baseY + dec.rise();
+                preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
+                preClipPhysicalTopMaxY = Math.max(preClipPhysicalTopMaxY,
+                        cellY + com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.physicalTopOffset(dec.blockState()));
                 boolean colFill = !dec.suppressDownwardFill() && fillUnder && !dec.surfaceRole().equals("peak_or_tip");
                 emitSlopeColumn(out, baseX + x, baseY, baseZ + z, dec.rise(), dec.blockState(), colFill);
                 continue;
@@ -1546,7 +1642,17 @@ public class RoofGenerator implements ComponentGenerator {
                 String facing=tx<tz?(x<width/2?"east":"west"):(z<depth/2?"south":"north");
                 block=withStairsFacing(block,facing,isPerimeterCorner(x,z,width,depth)?cornerOuterShape(x,z,width,depth,facing):null);
             }
+            int cellY = baseY + rise;
+            preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
+            preClipPhysicalTopMaxY = Math.max(preClipPhysicalTopMaxY,
+                    cellY + com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.physicalTopOffset(block));
             emitSlopeColumn(out,baseX+x,baseY,baseZ+z,rise,block,fillUnder && !topBand);
+        }
+        if (field != null && rawParams != null && rawParams.get("component_id") != null) {
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
+                    String.valueOf(rawParams.get("component_id")), baseY, height,
+                    baseY + height - 1.0, baseY + height - 1.0,
+                    field.continuousMaxY(), preClipBlockMaxY, preClipPhysicalTopMaxY);
         }
     }
 

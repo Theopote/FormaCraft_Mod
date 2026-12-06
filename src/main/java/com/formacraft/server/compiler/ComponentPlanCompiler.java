@@ -238,6 +238,7 @@ public final class ComponentPlanCompiler {
         var openingExpectations = new java.util.LinkedHashMap<BlockPos, OpeningMaterialAudit.Expectation>();
         Set<BlockPos> authorizedRoofOpenings = new HashSet<>();
         Map<String, Set<BlockPos>> authorizedRoofOpeningsByOwner = new HashMap<>();
+        Map<String, Set<Long>> expectedRoofColumnsByOwner = new HashMap<>();
         Set<BlockPos> protectedMaterials = new HashSet<>();
         Set<BlockPos> decorationRestrictions = new HashSet<>();
         var circulation = new ArrayList<AssemblyCirculationConstraints.Flight>();
@@ -429,7 +430,8 @@ public final class ComponentPlanCompiler {
                             plan, world, globalAnchor, allowAssemblyFacade, components, assemblyFacadeSlots,
                             slotMap, result, buildingVolumes, circulation, generatedSurfaces, flatRoofs,
                             protectedMaterials, decorationRestrictions,
-                            openingExpectations, authorizedRoofOpenings, authorizedRoofOpeningsByOwner);
+                            openingExpectations, authorizedRoofOpenings, authorizedRoofOpeningsByOwner,
+                            expectedRoofColumnsByOwner);
                     // CLEAR REMOVE after occupancy index exists — commit into occupancy + ownership.
                     ComponentEmitPass.emitProtectedClearRemoves(plan, result, patchOccupancy);
                     // Soft multi-roof relation / intent while RoofSurfaceRegistry still holds emit captures.
@@ -653,35 +655,39 @@ public final class ComponentPlanCompiler {
             var shapeAudit = RoofShapeAudit.inspect(semantic, roofOwnedPatches, offset, occludedColumns);
             // Slope rows may include same-host physical joins; eave overhang audit uses
             // roof-surface voxels only (no POSTPROCESS/ENTRANCE/DECOR false bridges).
-            // Task 6 (B.3.1): inspect ALL findings; only soft-omit a finding near a composed
-            // seam when final composed occupancy physically bridges that column pair.
+            // Task 6 (B.3.1) + C.0 Tasks 0.3 / 0.4 / 0.5:
+            // - Update final occupancy bounds on ExecutionEnvelope (Task 0.5).
+            // - Audit against exact bound expected domain D_expected (Task 0.4, no broad ROOF_COMPOSITE_MASKED bypass).
+            // - Verify composed seam bridges with ownership + real VoxelShape contact (Task 0.3).
+            if (roofIdentity != null && !roofOwnedPatches.isEmpty()) {
+                int fMinY = Integer.MAX_VALUE, fMaxY = Integer.MIN_VALUE;
+                for (var rp : roofOwnedPatches) {
+                    if (rp.dy() < fMinY) fMinY = rp.dy();
+                    if (rp.dy() > fMaxY) fMaxY = rp.dy();
+                }
+                com.formacraft.common.generation.component.util.RoofCompositionAudit
+                        .updateFinalEnvelopeOccupancy(roofIdentity, fMinY, fMaxY);
+            }
             int auditBaseY = (roof.relativePosition() == null ? 0 : roof.relativePosition().y()) + offset.getY();
+            Set<Long> expectedColumnsPlan = roofIdentity == null ? null : expectedRoofColumnsByOwner.get(roofIdentity);
             var continuityFindings = RoofSurfaceContinuityAudit.inspectAll(
-                    semantic, continuityPatches, roofSurfacePatches, offset, occludedColumns);
+                    semantic, continuityPatches, roofSurfacePatches, offset, occludedColumns, expectedColumnsPlan);
             for (var finding : continuityFindings) {
                 boolean nearSeam = continuityNearComposedSeam(roofIdentity, finding.gap().message());
                 boolean seamReason = "disconnected_slope_rows".equals(finding.reason())
                         || "disconnected_eave_rows".equals(finding.reason());
                 boolean composedConnected = nearSeam && seamReason
                         && RoofSurfaceContinuityAudit.composedColumnConnected(
-                                result, finding.column(), finding.neighbor(), auditBaseY);
-                // Irregular / COMPOSITE_REQUIRED hosts soft-degrade to masked emit; the continuity
-                // pass still sees the roof AABB as a filled rect, so empty L-notch columns are not
-                // hard gaps (a2 / live oct18). Rectangular PYRAMID core holes still hard-fail.
-                boolean compositeMaskedMissing = "missing_column".equals(finding.reason())
-                        && hasSoftWarningFor("ROOF_COMPOSITE_MASKED", roofIdentity);
-                if (composedConnected || compositeMaskedMissing) {
+                                result, finding.column(), finding.neighbor(), auditBaseY,
+                                auditOccupancy, roofIdentity, roofHost);
+                if (composedConnected) {
                     diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
                             result, continuityPatches, auditOccupancy, finding.gap());
                     FormacraftMod.LOGGER.warn(
                             "[RoofContinuityAudit] soft omit: {}", finding.gap());
                     AssemblyCompileDiagnostics.addSoftWarning(
-                            compositeMaskedMissing
-                                    ? "E_ROOF_CONTINUITY_MASKED_SOFT"
-                                    : "E_ROOF_CONTINUITY_COMPOSED_SOFT",
-                            compositeMaskedMissing
-                                    ? "composite-masked irregular footprint: missing_column outside host solid"
-                                    : "composed seam altered solo slope continuity near junction",
+                            "E_ROOF_CONTINUITY_COMPOSED_SOFT",
+                            "composed seam altered solo slope continuity near junction",
                             "ROOF",
                             roofIdentity);
                 } else {

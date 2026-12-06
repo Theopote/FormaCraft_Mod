@@ -32,13 +32,23 @@ final class RoofSurfaceContinuityAudit {
         return findings.isEmpty() ? Optional.empty() : Optional.of(findings.getFirst().gap());
     }
 
-    /**
-     * Collect ALL continuity findings across core footprint and roof-owned eaves so a single
-     * soft-ignored composed-seam warning never hides a distant real break on the same roof (Task 6).
-     */
     static List<AuditFinding> inspectAll(SemanticComponent semantic, List<BlockPatch> slopePatches,
                                          List<BlockPatch> eavePatches,
                                          BlockPos offset, Set<BlockPos> occluded) {
+        return inspectAll(semantic, slopePatches, eavePatches, offset, occluded, null);
+    }
+
+    /**
+     * Collect ALL continuity findings across the actual expected roof domain
+     * {@code D_expected = D_roof - D_authorized_exclusions} and roof-owned eaves (B.3.1 Task 6 + C.0 Task 0.4).
+     * When {@code expectedColumnsPlan} is provided (from RoofFoundationEmitSupport), only columns
+     * inside {@code expectedColumnsPlan} are required; legitimate L-cutouts / courtyard openings
+     * outside {@code expectedColumnsPlan} are excluded while true interior holes always hard-fail.
+     */
+    static List<AuditFinding> inspectAll(SemanticComponent semantic, List<BlockPatch> slopePatches,
+                                         List<BlockPatch> eavePatches,
+                                         BlockPos offset, Set<BlockPos> occluded,
+                                         Set<Long> expectedColumnsPlan) {
         var c = semantic.source();
         if (c == null || c.params() == null || c.dimensions() == null || c.relativePosition() == null) return List.of();
         String type = RoofTypeCatalog.extractExplicitType(c, c.params())
@@ -61,8 +71,8 @@ final class RoofSurfaceContinuityAudit {
 
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
-                if (!mask.contains(x, z)) continue;
                 var pos = new BlockPos(c.relativePosition().x() + offset.getX() + x, 0, c.relativePosition().z() + offset.getZ() + z);
+                if (!inExpectedDomain(mask, expectedColumnsPlan, x, z, pos)) continue;
                 if (occluded.contains(pos)) continue;
                 var ys = columns.get(pos);
                 if (ys == null || ys.isEmpty()) {
@@ -70,8 +80,8 @@ final class RoofSurfaceContinuityAudit {
                     continue;
                 }
                 for (int[] delta : new int[][]{{1, 0}, {0, 1}}) {
-                    if (!mask.contains(x + delta[0], z + delta[1])) continue;
                     var next = pos.add(delta[0], 0, delta[1]);
+                    if (!inExpectedDomain(mask, expectedColumnsPlan, x + delta[0], z + delta[1], next)) continue;
                     if (occluded.contains(next)) continue;
                     var other = columns.get(next);
                     if (other == null || other.isEmpty()) {
@@ -104,17 +114,82 @@ final class RoofSurfaceContinuityAudit {
         return findings;
     }
 
-    /** Verify physical connection between {@code col} and {@code neighbor} in the final composed occupancy (Task 6). */
-    static boolean composedColumnConnected(List<BlockPatch> finalResult, BlockPos col, BlockPos neighbor, int baseY) {
-        if (finalResult == null || col == null || neighbor == null) return false;
-        Set<Integer> ysA = new HashSet<>();
-        Set<Integer> ysB = new HashSet<>();
+    private static boolean inExpectedDomain(ComponentFootprintMask mask, Set<Long> expectedColumnsPlan,
+                                            int localX, int localZ, BlockPos worldXz) {
+        if (!mask.contains(localX, localZ)) return false;
+        if (expectedColumnsPlan != null) {
+            return expectedColumnsPlan.contains(
+                    com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(worldXz.getX(), worldXz.getZ()));
+        }
+        return true;
+    }
+
+    /**
+     * Verify physical connection between {@code col} and {@code neighbor} in the final composed occupancy (C.0 Task 0.3).
+     * Requires verified PatchOccupancyIndex ownership (rejects missing ownership, decor, entrance, postprocess,
+     * and non-participating foreign host blocks) and checks real Minecraft VoxelShape contact when at equal Y.
+     */
+    static boolean composedColumnConnected(List<BlockPatch> finalResult, BlockPos col, BlockPos neighbor, int baseY,
+                                           PatchOccupancyIndex auditOccupancy, String roofIdentity, String roofHost) {
+        if (finalResult == null || col == null || neighbor == null || auditOccupancy == null) return false;
+        int dx = neighbor.getX() - col.getX();
+        int dz = neighbor.getZ() - col.getZ();
+        Direction dir = dx == 1 ? Direction.EAST : dx == -1 ? Direction.WEST
+                : dz == 1 ? Direction.SOUTH : dz == -1 ? Direction.NORTH : null;
+        if (dir == null) return false;
+
+        Map<Integer, BlockState> statesA = new HashMap<>();
+        Map<Integer, BlockState> statesB = new HashMap<>();
         for (BlockPatch p : finalResult) {
             if (p == null || !GeneratedSurfaceCapture.occupied(p) || p.dy() < baseY) continue;
-            if (p.dx() == col.getX() && p.dz() == col.getZ()) ysA.add(p.dy());
-            else if (p.dx() == neighbor.getX() && p.dz() == neighbor.getZ()) ysB.add(p.dy());
+            boolean isA = p.dx() == col.getX() && p.dz() == col.getZ();
+            boolean isB = p.dx() == neighbor.getX() && p.dz() == neighbor.getZ();
+            if (!isA && !isB) continue;
+            var rec = auditOccupancy.placeAt(new BlockPos(p.dx(), p.dy(), p.dz()));
+            if (!isAuthorizedComposedParticipant(rec, roofIdentity, roofHost)) continue;
+            BlockState st = BlockPatchTargetResolver.resolve(p);
+            if (st == null || st.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).isEmpty()) continue;
+            if (isA) statesA.put(p.dy(), st);
+            else statesB.put(p.dy(), st);
         }
-        return !ysA.isEmpty() && !ysB.isEmpty() && slopeRowsTouch(ysA, ysB);
+        if (statesA.isEmpty() || statesB.isEmpty()) return false;
+        for (var eA : statesA.entrySet()) {
+            int yA = eA.getKey();
+            List<Box> boxesA = eA.getValue().getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBoxes();
+            for (var eB : statesB.entrySet()) {
+                int yB = eB.getKey();
+                if (yA == yB) {
+                    List<Box> boxesB = eB.getValue().getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBoxes();
+                    Direction positiveDir = (dir == Direction.WEST) ? Direction.EAST
+                            : (dir == Direction.NORTH) ? Direction.SOUTH : dir;
+                    double area = (dir == Direction.WEST || dir == Direction.NORTH)
+                            ? sharedFaceArea(boxesB, boxesA, positiveDir)
+                            : sharedFaceArea(boxesA, boxesB, positiveDir);
+                    if (area > 1e-4) return true;
+                } else if (Math.abs(yA - yB) == 1) {
+                    // Valid 1-block slope step between authorized roof/host structural blocks.
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAuthorizedComposedParticipant(
+            PatchOccupancyIndex.PlaceRecord rec, String roofIdentity, String roofHost) {
+        if (rec == null || rec.owner() == null) return false;
+        String writer = rec.writerType() == null ? "" : rec.writerType().toUpperCase(Locale.ROOT);
+        if (writer.contains("DECOR") || writer.contains("ENTRANCE") || writer.contains("POSTPROCESS")
+                || writer.contains("FURNITURE") || writer.contains("CHIMNEY") || writer.contains("WINDOW")) {
+            return false;
+        }
+        if (writer.startsWith("ROOF")) return true;
+        var ownerParams = rec.owner().params();
+        if (ownerParams == null) return false;
+        String ownerId = ComponentPlanTypes.getParamString(ownerParams, "component_id");
+        String ownerHost = ComponentPlanTypes.getParamString(ownerParams, "host_id");
+        return (roofHost != null && (roofHost.equals(ownerId) || roofHost.equals(ownerHost)))
+                || (roofIdentity != null && roofIdentity.equals(ownerId));
     }
 
     private static Map<BlockPos, Set<Integer>> columnsFrom(List<BlockPatch> patches, int baseY) {
@@ -132,7 +207,8 @@ final class RoofSurfaceContinuityAudit {
      * 1. BlockPos occupancy & 6-neighbor components
      * 2. Valid registered BlockStates
      * 3. Non-empty OutlineShape vs CollisionShape
-     * 4. Positive-area shared face contact vs edge-only contact (Task 4 / Task 9).
+     * 4. Positive-area shared face contact vs edge/point-only contact vs fully separated pairs,
+     *    and physical face-connected components (B.3.1 Task 4 + C.0 Task 0.2).
      */
     public record VoxelShapeReport(
             int totalOccupied,
@@ -146,13 +222,16 @@ final class RoofSurfaceContinuityAudit {
             int adjacentPairs,
             int positiveAreaFaceContacts,
             int edgeOnlyContacts,
-            int sixNeighborComponents
+            int separatedAdjacentPairs,
+            int sixNeighborComponents,
+            int physicalFaceComponents
     ) {}
 
     public static VoxelShapeReport inspectVoxelShapes(List<BlockPatch> roofPatches) {
         int total = 0, valid = 0, full = 0, stairs = 0, bottomSlab = 0, topSlab = 0;
         int emptyOutline = 0, emptyCollision = 0;
         var stateByPos = new HashMap<BlockPos, BlockState>();
+        var boxesByPos = new HashMap<BlockPos, List<Box>>();
         for (var p : roofPatches) {
             if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
             var pos = new BlockPos(p.dx(), p.dy(), p.dz());
@@ -170,8 +249,10 @@ final class RoofSurfaceContinuityAudit {
             if (collision.isEmpty()) emptyCollision++;
             if (outline.isEmpty()) {
                 emptyOutline++;
+                boxesByPos.put(pos, List.of());
                 continue;
             }
+            boxesByPos.put(pos, outline.getBoundingBoxes());
             var box = outline.getBoundingBox();
             if (state.getBlock() instanceof net.minecraft.block.StairsBlock) {
                 stairs++;
@@ -185,31 +266,34 @@ final class RoofSurfaceContinuityAudit {
         }
 
         // Real VoxelShape face-contact analysis across all 6-neighbor adjacent pairs.
-        int adjacentPairs = 0, positiveContacts = 0, edgeOnly = 0;
+        int adjacentPairs = 0, positiveContacts = 0, edgeOnly = 0, separated = 0;
+        var faceAdj = new HashMap<BlockPos, List<BlockPos>>();
         Direction[] positiveDirs = {Direction.EAST, Direction.UP, Direction.SOUTH};
         for (var entry : stateByPos.entrySet()) {
             BlockPos posA = entry.getKey();
-            BlockState stateA = entry.getValue();
-            if (stateA == null) continue;
-            List<Box> boxesA = stateA.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBoxes();
+            List<Box> boxesA = boxesByPos.get(posA);
+            if (boxesA == null) continue;
             for (Direction dir : positiveDirs) {
                 BlockPos posB = posA.offset(dir);
-                BlockState stateB = stateByPos.get(posB);
-                if (stateB == null) continue;
+                List<Box> boxesB = boxesByPos.get(posB);
+                if (boxesB == null) continue;
                 adjacentPairs++;
-                List<Box> boxesB = stateB.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBoxes();
                 if (sharedFaceArea(boxesA, boxesB, dir) > 1e-4) {
                     positiveContacts++;
-                } else {
+                    faceAdj.computeIfAbsent(posA, k -> new ArrayList<>()).add(posB);
+                    faceAdj.computeIfAbsent(posB, k -> new ArrayList<>()).add(posA);
+                } else if (touchesEdgeOrPoint(boxesA, boxesB, dir)) {
                     edgeOnly++;
+                } else {
+                    separated++;
                 }
             }
         }
 
-        int components = 0;
+        int sixComponents = 0;
         var remaining = new HashSet<>(stateByPos.keySet());
         while (!remaining.isEmpty()) {
-            components++;
+            sixComponents++;
             var q = new ArrayDeque<BlockPos>();
             var start = remaining.iterator().next();
             q.add(start);
@@ -222,8 +306,53 @@ final class RoofSurfaceContinuityAudit {
                 }
             }
         }
+
+        int physicalComponents = 0;
+        var remainingPhys = new HashSet<>(stateByPos.keySet());
+        while (!remainingPhys.isEmpty()) {
+            physicalComponents++;
+            var q = new ArrayDeque<BlockPos>();
+            var start = remainingPhys.iterator().next();
+            q.add(start);
+            remainingPhys.remove(start);
+            while (!q.isEmpty()) {
+                var cur = q.remove();
+                for (var nb : faceAdj.getOrDefault(cur, List.of())) {
+                    if (remainingPhys.remove(nb)) q.add(nb);
+                }
+            }
+        }
         return new VoxelShapeReport(total, valid, full, stairs, bottomSlab, topSlab,
-                emptyOutline, emptyCollision, adjacentPairs, positiveContacts, edgeOnly, components);
+                emptyOutline, emptyCollision, adjacentPairs, positiveContacts, edgeOnly, separated,
+                sixComponents, physicalComponents);
+    }
+
+    /** True when two adjacent shapes share at least a boundary edge or point (zero area) in direction {@code dir}. */
+    static boolean touchesEdgeOrPoint(List<Box> boxesA, List<Box> boxesB, Direction dir) {
+        double eps = 1e-4;
+        for (Box a : boxesA) {
+            for (Box b : boxesB) {
+                switch (dir) {
+                    case EAST -> {
+                        if (a.maxX >= 1.0 - eps && b.minX <= eps
+                                && Math.max(a.minY, b.minY) <= Math.min(a.maxY, b.maxY) + eps
+                                && Math.max(a.minZ, b.minZ) <= Math.min(a.maxZ, b.maxZ) + eps) return true;
+                    }
+                    case SOUTH -> {
+                        if (a.maxZ >= 1.0 - eps && b.minZ <= eps
+                                && Math.max(a.minX, b.minX) <= Math.min(a.maxX, b.maxX) + eps
+                                && Math.max(a.minY, b.minY) <= Math.min(a.maxY, b.maxY) + eps) return true;
+                    }
+                    case UP -> {
+                        if (a.maxY >= 1.0 - eps && b.minY <= eps
+                                && Math.max(a.minX, b.minX) <= Math.min(a.maxX, b.maxX) + eps
+                                && Math.max(a.minZ, b.minZ) <= Math.min(a.maxZ, b.maxZ) + eps) return true;
+                    }
+                    default -> {}
+                }
+            }
+        }
+        return false;
     }
 
     /** Compute total 2D overlap area between VoxelShape box lists on the shared face in direction {@code dir}. */

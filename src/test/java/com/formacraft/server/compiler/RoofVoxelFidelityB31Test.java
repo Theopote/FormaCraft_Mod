@@ -94,9 +94,9 @@ class RoofVoxelFidelityB31Test {
         assertTrue(slabPatches.stream().anyMatch(b -> b.targetBlock().startsWith("minecraft:oak_slab[")),
                 "explicit oak_slab must emit oak_slab states");
 
-        // 2. USER_EXPLICIT full block stays full block (never converted to stairs or slabs).
+        // 2. USER_EXPLICIT full block stays full block in integer mode (never converted to stairs or slabs).
         var fullParams = Map.<String, Object>of("roof_height", 6, "overhang", 1,
-                "roof_block", "minecraft:oak_planks", "roof_voxel_resolution", "half_block",
+                "roof_block", "minecraft:oak_planks", "roof_voxel_resolution", "integer",
                 "design_sources", Map.of("roof_block", "USER_EXPLICIT"));
         var fullRes = compile(plan(new Vec3i(0, 0, 0), body(15, 11, Map.of()), designed("hip", 15, 11, fullParams, List.of())));
         var fullPatches = finalRoof(fullRes, "roof");
@@ -106,9 +106,9 @@ class RoofVoxelFidelityB31Test {
         assertTrue(fullPatches.stream().anyMatch(b -> b.targetBlock().equals("minecraft:oak_planks")),
                 "USER_EXPLICIT oak_planks must be emitted; actual=" + distinctFull);
 
-        // 3. Locked BlockState with [...] properties preserved verbatim.
+        // 3. Locked BlockState with [...] properties preserved verbatim in integer mode.
         var lockedParams = Map.<String, Object>of("roof_height", 6, "ridge_axis", "z",
-                "roof_block", "minecraft:oak_stairs[facing=north,half=top]", "roof_voxel_resolution", "half_block");
+                "roof_block", "minecraft:oak_stairs[facing=north,half=top]", "roof_voxel_resolution", "integer");
         var lockedRes = compile(plan(new Vec3i(0, 0, 0), body(15, 11, Map.of()), designed("gable", 15, 11, lockedParams, List.of())));
         var lockedPatches = finalRoof(lockedRes, "roof");
         assertTrue(lockedPatches.stream().anyMatch(b -> b.targetBlock().equals("minecraft:oak_stairs[facing=north,half=top]")),
@@ -187,11 +187,21 @@ class RoofVoxelFidelityB31Test {
         assertTrue(findings.stream().anyMatch(f -> "disconnected_slope_rows".equals(f.reason())),
                 "distant disconnected slope break must ALSO be reported alongside other findings");
 
-        // Composed bridge verification: false when still broken, true when final result bridges (0,0)-(1,0).
-        assertFalse(RoofSurfaceContinuityAudit.composedColumnConnected(broken, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4));
+        // Composed bridge verification (C.0 Task 0.3): requires verified PatchOccupancyIndex ownership + VoxelShape contact.
+        var occ = new PatchOccupancyIndex();
+        occ.commit(sem.source(), broken);
+        assertFalse(RoofSurfaceContinuityAudit.composedColumnConnected(
+                broken, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "pyr_1", "h1"));
         var bridged = new ArrayList<>(broken);
-        for (int y = 5; y <= 9; y++) bridged.add(new BlockPatch(BlockPatch.PLACE, 0, y, 0, "minecraft:oak_planks"));
-        assertTrue(RoofSurfaceContinuityAudit.composedColumnConnected(bridged, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4));
+        var bridgePatches = new ArrayList<BlockPatch>();
+        for (int y = 5; y <= 9; y++) {
+            var bp = new BlockPatch(BlockPatch.PLACE, 0, y, 0, "minecraft:oak_planks");
+            bridged.add(bp);
+            bridgePatches.add(bp);
+        }
+        occ.commit(sem.source(), bridgePatches);
+        assertTrue(RoofSurfaceContinuityAudit.composedColumnConnected(
+                bridged, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "pyr_1", "h1"));
     }
 
     /** Task 7 — Production RoofCompositionAudit.lastExecutionEnvelope delivers real continuousMaxY from RoofSurfaceField. */

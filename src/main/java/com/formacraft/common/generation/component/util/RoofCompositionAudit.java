@@ -30,12 +30,52 @@ public final class RoofCompositionAudit {
     private static final ThreadLocal<FinalState> FINAL_STATE = new ThreadLocal<>();
     public record ClipStage(String writerId, String hostId, String regionId, String stage,
             int proposedPlaces, int retainedPlaces, List<Long> removedPlanCells) {}
-    public record ExecutionEnvelope(String roofId, int baseRoofHeight, double continuousMaxY, int preClipVoxelMaxY) {}
+    /**
+     * Diagnostic execution envelope separating continuous design metrics, actual pre-clip BlockPos
+     * and VoxelShape physical top-surface bounds, and final post-clip occupancy (C.0 Task 0.5).
+     * Diagnostic only — NEVER a design authority or input to Phase C topology extraction.
+     */
+    public record ExecutionEnvelope(
+            String roofId,
+            int baseY,
+            int baseRoofHeight,
+            double designedRidgeY,
+            double designedApexY,
+            double continuousMaxY,
+            int preClipBlockMaxY,
+            double preClipPhysicalTopMaxY,
+            int finalOccupiedMinY,
+            int finalOccupiedMaxY
+    ) {
+        /** Compat accessor for pre-clip integer BlockPos max Y. */
+        public int preClipVoxelMaxY() { return preClipBlockMaxY; }
+
+        public ExecutionEnvelope withFinalOccupancy(int minY, int maxY) {
+            return new ExecutionEnvelope(roofId, baseY, baseRoofHeight, designedRidgeY, designedApexY,
+                    continuousMaxY, preClipBlockMaxY, preClipPhysicalTopMaxY, minY, maxY);
+        }
+    }
     private static final ThreadLocal<Map<String, ExecutionEnvelope>> EXECUTION_ENVELOPES =
             ThreadLocal.withInitial(java.util.LinkedHashMap::new);
-    public static void recordExecutionEnvelope(String roofId, int baseRoofHeight, double continuousMaxY, int preClipVoxelMaxY) {
+    public static void recordExecutionEnvelope(String roofId, int baseRoofHeight, double continuousMaxY, int preClipBlockMaxY) {
+        recordExecutionEnvelope(roofId, 0, baseRoofHeight, baseRoofHeight - 1, baseRoofHeight - 1,
+                continuousMaxY, preClipBlockMaxY, preClipBlockMaxY + 1.0);
+    }
+    public static void recordExecutionEnvelope(
+            String roofId, int baseY, int baseRoofHeight, double designedRidgeY, double designedApexY,
+            double continuousMaxY, int preClipBlockMaxY, double preClipPhysicalTopMaxY) {
         if (roofId == null || roofId.isBlank()) return;
-        EXECUTION_ENVELOPES.get().put(roofId, new ExecutionEnvelope(roofId, baseRoofHeight, continuousMaxY, preClipVoxelMaxY));
+        EXECUTION_ENVELOPES.get().put(roofId, new ExecutionEnvelope(
+                roofId, baseY, baseRoofHeight, designedRidgeY, designedApexY,
+                continuousMaxY, preClipBlockMaxY, preClipPhysicalTopMaxY,
+                Integer.MAX_VALUE, Integer.MIN_VALUE));
+    }
+    public static void updateFinalEnvelopeOccupancy(String roofId, int minY, int maxY) {
+        if (roofId == null || roofId.isBlank()) return;
+        ExecutionEnvelope cur = EXECUTION_ENVELOPES.get().get(roofId);
+        if (cur != null) {
+            EXECUTION_ENVELOPES.get().put(roofId, cur.withFinalOccupancy(minY, maxY));
+        }
     }
     public static ExecutionEnvelope lastExecutionEnvelope(String roofId) {
         return roofId == null ? null : EXECUTION_ENVELOPES.get().get(roofId);
