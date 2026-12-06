@@ -578,6 +578,8 @@ public final class ComponentPlanCompiler {
             }
         }
 
+        Map<String, com.formacraft.common.generation.component.util.RoofTopology.RoofTopologyNetwork> boundRoofTopologiesByOwner =
+                new java.util.LinkedHashMap<>();
         for (var roof : components) {
             if (!"ROOF".equals(normalizeType(roof.componentType()))) continue;
             var slot = slotMap.get(roof.slotId());
@@ -651,6 +653,18 @@ public final class ComponentPlanCompiler {
                             && !java.util.Objects.equals(roofIdentity, penetrationHost)) continue;
                 }
                 occludedColumns.add(new BlockPos(p.dx(),0,p.dz()));
+            }
+            // C.2 Task 0.1 Stage 2 — Final Surface Binding after host clip, composed flush & arbitration.
+            if (roofIdentity != null) {
+                var unboundTopo = com.formacraft.common.generation.component.util.RoofCompositionAudit
+                        .lastUnboundTopology(roofIdentity);
+                if (unboundTopo != null) {
+                    var planUnbound = unboundTopo.translated(offset.getX(), offset.getY(), offset.getZ());
+                    var finalBound = com.formacraft.common.generation.component.util.RoofTopologyExtractor
+                            .bind(planUnbound, roofSurfacePatches, occludedColumns);
+                    boundRoofTopologiesByOwner.put(roofIdentity, finalBound);
+                    com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopology(finalBound);
+                }
             }
             var shapeAudit = RoofShapeAudit.inspect(semantic, roofOwnedPatches, offset, occludedColumns);
             // Slope rows may include same-host physical joins; eave overhang audit uses
@@ -738,6 +752,37 @@ public final class ComponentPlanCompiler {
                 }
             }
             ComponentEmitPass.maybeWarnIrregularGableSeal(roof, semantic);
+            // Phase 02.4.3-C.2 Tasks 3–7: execute explicit opt-in roof_ridge_components AFTER
+            // roof shell continuity/shape/seam audits pass, using Stage-2 final-bound topology.
+            var ridgeExec = RoofRidgeComponentExecutor.execute(
+                    roof,
+                    roofIdentity == null ? null : boundRoofTopologiesByOwner.get(roofIdentity),
+                    roofSurfacePatches,
+                    occludedColumns,
+                    patchOccupancy,
+                    voidSnapshot);
+            for (String warn : ridgeExec.softWarnings()) {
+                AssemblyCompileDiagnostics.addSoftWarning("ROOF_RIDGE_COMPONENT_SKIP", warn,
+                        RoofRidgeComponentExecutor.WRITER_TYPE, roofIdentity);
+            }
+            if (ridgeExec.failed()) {
+                AssemblyCompileDiagnostics.set(ridgeExec.failureGap());
+                return List.of();
+            }
+            if (!ridgeExec.patches().isEmpty()) {
+                result.addAll(ridgeExec.patches());
+                if (patchOccupancy != null) {
+                    var ridgeOwner = new Component(
+                            RoofRidgeComponentExecutor.WRITER_TYPE,
+                            roof.slotId(),
+                            roof.relativePosition(),
+                            roof.dimensions(),
+                            List.of(),
+                            Map.of("component_id", roofIdentity == null ? "roof#ridge" : roofIdentity + "#ridge",
+                                    "host_id", roofHost == null ? "" : roofHost));
+                    patchOccupancy.commit(ridgeOwner, ridgeExec.patches());
+                }
+            }
         }
 
         try {

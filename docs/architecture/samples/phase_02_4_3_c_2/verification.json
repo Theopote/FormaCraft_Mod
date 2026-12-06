@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-06",
+  "phase": "phase_02_4_3_c_2",
+  "baselineRevision": "ca0c8f00c257e585ae046987ab578b4a1e62265e",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "7fd11b9b268690c928edf23966158c3c097b3196395823759d03f4939201b220",
+  "evidenceInputFingerprint": "fd3e78095a08e8e4a8424773b38b1885e80f5e4fe712021553ce791aaf3d844c",
+  "rendererFingerprint": "e373a22f7cf38e1676f6d53de18c28f474452299be5e3875a89427dfa5fb6270",
+  "cases": 66,
+  "pngs": 220,
+  "manifestFingerprint": "2b03519de0bafbca2f45010852466f1159eb2e568bac81766b94eee05648c35f",
+  "frozenRegression": {
+    "phase_02_4_2_5_b": "18/18 identical",
+    "phase_02_4_3_b_0": "35/35 identical",
+    "phase_02_4_3_b_1": "45/45 identical",
+    "phase_02_4_3_b_3_1": "66/66 identical",
+    "phase_02_4_3_c_1": "66/66 identical"
+  },
+  "java": {
+    "targetedRoofBatch16Classes": {
+      "tests": 151,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "constraintParityTest": {
+      "tests": 201,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "userStylePackTest": {
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "python": {
+    "ciGate": "7/7 PASS (unittest, golden_scenarios 115/115, diversity_ci, diversity_negative, assembly_repair_negative, constraint_parity, shape_fixtures)",
+    "architectureChecks": "4/4 PASS (design_authority_invariants, generation_entrypoints, active_docs, banned_resurrect)"
+  }
+}

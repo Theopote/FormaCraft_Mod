@@ -178,7 +178,10 @@ class RoofExecutionClosureC0Test {
         assertFalse(RoofSurfaceContinuityAudit.composedColumnConnected(slabPair, colA, colB, 4, slabOcc, "roof_a", "host_a"),
                 "zero-area top/bottom slab pair at same Y must not pass composedColumnConnected");
 
-        // 4. Authorized ROOF sibling blocks with positive face contact -> true.
+        // 4. Authorized composed-sibling ROOF blocks with positive face contact -> true.
+        RoofCompositionAudit.record(new RoofCompositionAudit.FlushRecord(
+                "g_test", RoofCompositionPlanner.Outcome.COMPOSED,
+                RoofCompositionTrim.Topology.L, List.of("roof_a", "roof_b"), 2, "test_composed"));
         var goodOcc = new PatchOccupancyIndex();
         goodOcc.commit(roofComp, List.of(fullPair.get(0)));
         goodOcc.commit(roofB, List.of(fullPair.get(1)));

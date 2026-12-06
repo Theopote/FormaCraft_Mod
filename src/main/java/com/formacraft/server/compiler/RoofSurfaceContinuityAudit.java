@@ -17,7 +17,7 @@ import net.minecraft.world.EmptyBlockView;
 import java.util.*;
 
 /** Checks actual occupied slope/eave cells and real Minecraft VoxelShape contact (B.3 + B.3.1). */
-final class RoofSurfaceContinuityAudit {
+public final class RoofSurfaceContinuityAudit {
     record AuditFinding(CapabilityGap gap, String reason, BlockPos column, BlockPos neighbor) {}
 
     static Optional<CapabilityGap> inspect(SemanticComponent semantic, List<BlockPatch> patches,
@@ -167,8 +167,13 @@ final class RoofSurfaceContinuityAudit {
                             : sharedFaceArea(boxesA, boxesB, positiveDir);
                     if (area > 1e-4) return true;
                 } else if (Math.abs(yA - yB) == 1) {
-                    // Valid 1-block slope step between authorized roof/host structural blocks.
-                    return true;
+                    // C.2 Task 0.5: require actual vertical VoxelShape contact (reject e.g. bottom slab at Y=4 [4.0,4.5]
+                    // next to top slab at Y=5 [5.5,6.0] which leaves a 1.0-block air gap).
+                    var shapeLower = (yA < yB ? eA.getValue() : eB.getValue()).getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+                    var shapeUpper = (yA < yB ? eB.getValue() : eA.getValue()).getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+                    double topLower = Math.min(yA, yB) + shapeLower.getBoundingBox().maxY;
+                    double botUpper = Math.max(yA, yB) + shapeUpper.getBoundingBox().minY;
+                    if (botUpper <= topLower + 1e-4) return true;
                 }
             }
         }
@@ -183,11 +188,17 @@ final class RoofSurfaceContinuityAudit {
                 || writer.contains("FURNITURE") || writer.contains("CHIMNEY") || writer.contains("WINDOW")) {
             return false;
         }
-        if (writer.startsWith("ROOF")) return true;
         var ownerParams = rec.owner().params();
+        String ownerId = ownerParams == null ? null : ComponentPlanTypes.getParamString(ownerParams, "component_id");
+        String ownerHost = ownerParams == null ? null : ComponentPlanTypes.getParamString(ownerParams, "host_id");
+        if (writer.startsWith("ROOF")) {
+            // C.2 Task 0.5: sibling ROOF must be this roof, same host, or a verified composed sibling group member.
+            if (roofIdentity != null && roofIdentity.equalsIgnoreCase(ownerId)) return true;
+            if (roofHost != null && (roofHost.equalsIgnoreCase(ownerId) || roofHost.equalsIgnoreCase(ownerHost))) return true;
+            return com.formacraft.common.generation.component.util.RoofCompositionAudit
+                    .areComposedSiblings(roofIdentity, ownerId);
+        }
         if (ownerParams == null) return false;
-        String ownerId = ComponentPlanTypes.getParamString(ownerParams, "component_id");
-        String ownerHost = ComponentPlanTypes.getParamString(ownerParams, "host_id");
         return (roofHost != null && (roofHost.equals(ownerId) || roofHost.equals(ownerHost)))
                 || (roofIdentity != null && roofIdentity.equals(ownerId));
     }
@@ -356,7 +367,7 @@ final class RoofSurfaceContinuityAudit {
     }
 
     /** Compute total 2D overlap area between VoxelShape box lists on the shared face in direction {@code dir}. */
-    static double sharedFaceArea(List<Box> boxesA, List<Box> boxesB, Direction dir) {
+    public static double sharedFaceArea(List<Box> boxesA, List<Box> boxesB, Direction dir) {
         double area = 0.0;
         double eps = 1e-4;
         for (Box a : boxesA) {

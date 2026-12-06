@@ -100,10 +100,10 @@ public final class RoofTopologyExtractor {
             edges.add(sampleLineEdge("eave_east", RoofTopology.EdgeKind.EAVE, "eave_ne", "eave_se",
                     cNE, cSE, Math.max(2, depth), List.of("face_east"), (x, z) -> (double) baseY));
 
-            double halfW = Math.max(1e-6, (width - 1.0) / 2.0);
+            double halfW = RoofPitchGeometry.halfRun(width);
             java.util.function.DoubleBinaryOperator gableY = (wx, wz) -> {
                 double lx = wx - baseX;
-                double t = clamp01(Math.min(lx, (width - 1.0) - lx) / halfW);
+                double t = normalizedRunProgress(lx, width);
                 return baseY + profile.evaluate(t) * maxRise;
             };
             int steps = Math.max(3, (int) Math.ceil(halfW) + 1);
@@ -134,10 +134,10 @@ public final class RoofTopologyExtractor {
             edges.add(sampleLineEdge("eave_south", RoofTopology.EdgeKind.EAVE, "eave_sw", "eave_se",
                     cSW, cSE, Math.max(2, width), List.of("face_south"), (x, z) -> (double) baseY));
 
-            double halfD = Math.max(1e-6, (depth - 1.0) / 2.0);
+            double halfD = RoofPitchGeometry.halfRun(depth);
             java.util.function.DoubleBinaryOperator gableY = (wx, wz) -> {
                 double lz = wz - baseZ;
-                double t = clamp01(Math.min(lz, (depth - 1.0) - lz) / halfD);
+                double t = normalizedRunProgress(lz, depth);
                 return baseY + profile.evaluate(t) * maxRise;
             };
             int steps = Math.max(3, (int) Math.ceil(halfD) + 1);
@@ -160,8 +160,10 @@ public final class RoofTopologyExtractor {
         double peakY = baseY + maxRise;
         double x0 = baseX, x1 = baseX + width - 1.0;
         double z0 = baseZ, z1 = baseZ + depth - 1.0;
-        double halfMin = Math.max(1e-6, (Math.min(width, depth) - 1.0) / 2.0);
+        double halfMin = RoofPitchGeometry.halfRun(Math.min(width, depth));
+        double halfMinCont = Math.max(1e-6, (Math.min(width, depth) - 1.0) / 2.0);
 
+        // Unified height contract with RoofGenerator: uses RoofPitchGeometry.halfRun(min(W,D)) (C.2 Task 0.2).
         java.util.function.DoubleBinaryOperator hipY = (wx, wz) -> {
             double lx = wx - baseX;
             double lz = wz - baseZ;
@@ -170,11 +172,24 @@ public final class RoofTopologyExtractor {
             return baseY + profile.evaluate(t) * maxRise + lift.liftAt(lx, lz);
         };
 
+        // Accurate slope face cell counts for elongated vs square rectangular HIP.
+        int nCount = 0, sCount = 0, wCount = 0, eCount = 0;
+        for (int ix = 0; ix < width; ix++) {
+            int dx = Math.min(ix, width - 1 - ix);
+            for (int iz = 0; iz < depth; iz++) {
+                int dz = Math.min(iz, depth - 1 - iz);
+                if (dz <= dx) {
+                    if (iz < depth / 2) nCount++; else sCount++;
+                } else {
+                    if (ix < width / 2) wCount++; else eCount++;
+                }
+            }
+        }
         List<RoofTopology.RoofFaceRef> faces = List.of(
-                new RoofTopology.RoofFaceRef("face_north", "slope", "north", (width * depth) / 4),
-                new RoofTopology.RoofFaceRef("face_south", "slope", "south", (width * depth) / 4),
-                new RoofTopology.RoofFaceRef("face_west", "slope", "west", (width * depth) / 4),
-                new RoofTopology.RoofFaceRef("face_east", "slope", "east", width * depth - 3 * ((width * depth) / 4)));
+                new RoofTopology.RoofFaceRef("face_north", "slope", "north", nCount),
+                new RoofTopology.RoofFaceRef("face_south", "slope", "south", sCount),
+                new RoofTopology.RoofFaceRef("face_west", "slope", "west", wCount),
+                new RoofTopology.RoofFaceRef("face_east", "slope", "east", eCount));
 
         RoofTopology.Point3d cNW = new RoofTopology.Point3d(x0, hipY.applyAsDouble(x0, z0), z0);
         RoofTopology.Point3d cNE = new RoofTopology.Point3d(x1, hipY.applyAsDouble(x1, z0), z0);
@@ -184,7 +199,7 @@ public final class RoofTopologyExtractor {
         List<RoofTopology.RoofVertex> vertices = new ArrayList<>();
         List<RoofTopology.RoofEdge> edges = new ArrayList<>();
         boolean squareDegenerate = (width == depth);
-        int hipSteps = Math.max(4, (int) Math.ceil(halfMin) + 2);
+        int hipSteps = Math.max(4, (int) Math.ceil(halfMinCont) + 2);
 
         if (squareDegenerate) {
             // Degenerate square HIP: single central APEX, zero MAIN_RIDGE edges (never emit zero-length ridge!).
@@ -200,8 +215,8 @@ public final class RoofTopologyExtractor {
             edges.add(sampleLineEdge("hip_se", RoofTopology.EdgeKind.HIP_RIDGE, "eave_se", "apex_center", cSE, apex, hipSteps, List.of("face_south", "face_east"), hipY));
         } else if (width > depth) {
             double zMid = baseZ + (depth - 1.0) / 2.0;
-            RoofTopology.Point3d jW = new RoofTopology.Point3d(baseX + halfMin, peakY, zMid);
-            RoofTopology.Point3d jE = new RoofTopology.Point3d(baseX + (width - 1.0) - halfMin, peakY, zMid);
+            RoofTopology.Point3d jW = new RoofTopology.Point3d(baseX + halfMinCont, peakY, zMid);
+            RoofTopology.Point3d jE = new RoofTopology.Point3d(baseX + (width - 1.0) - halfMinCont, peakY, zMid);
             vertices.add(new RoofTopology.RoofVertex("junction_west", RoofTopology.VertexKind.JUNCTION,
                     jW, new RoofTopology.Vec3d(-1, 0, 0), List.of("face_north", "face_south", "face_west"), RoofTopology.SurfaceBinding.UNBOUND));
             vertices.add(new RoofTopology.RoofVertex("junction_east", RoofTopology.VertexKind.JUNCTION,
@@ -215,8 +230,8 @@ public final class RoofTopologyExtractor {
             edges.add(sampleLineEdge("hip_se", RoofTopology.EdgeKind.HIP_RIDGE, "eave_se", "junction_east", cSE, jE, hipSteps, List.of("face_south", "face_east"), hipY));
         } else {
             double xMid = baseX + (width - 1.0) / 2.0;
-            RoofTopology.Point3d jN = new RoofTopology.Point3d(xMid, peakY, baseZ + halfMin);
-            RoofTopology.Point3d jS = new RoofTopology.Point3d(xMid, peakY, baseZ + (depth - 1.0) - halfMin);
+            RoofTopology.Point3d jN = new RoofTopology.Point3d(xMid, peakY, baseZ + halfMinCont);
+            RoofTopology.Point3d jS = new RoofTopology.Point3d(xMid, peakY, baseZ + (depth - 1.0) - halfMinCont);
             vertices.add(new RoofTopology.RoofVertex("junction_north", RoofTopology.VertexKind.JUNCTION,
                     jN, new RoofTopology.Vec3d(0, 0, -1), List.of("face_west", "face_east", "face_north"), RoofTopology.SurfaceBinding.UNBOUND));
             vertices.add(new RoofTopology.RoofVertex("junction_south", RoofTopology.VertexKind.JUNCTION,
@@ -249,14 +264,17 @@ public final class RoofTopologyExtractor {
         double peakY = baseY + maxRise;
         double x0 = baseX, x1 = baseX + width - 1.0;
         double z0 = baseZ, z1 = baseZ + depth - 1.0;
-        double halfW = Math.max(1e-6, (width - 1.0) / 2.0);
-        double halfD = Math.max(1e-6, (depth - 1.0) / 2.0);
+        double halfW = RoofPitchGeometry.halfRun(width);
+        double halfD = RoofPitchGeometry.halfRun(depth);
+        double halfWCont = Math.max(1e-6, (width - 1.0) / 2.0);
+        double halfDCont = Math.max(1e-6, (depth - 1.0) / 2.0);
 
+        // Unified height contract with RoofGenerator: uses RoofPitchGeometry.halfRun(width/depth) (C.2 Task 0.2).
         java.util.function.DoubleBinaryOperator pyrY = (wx, wz) -> {
             double lx = wx - baseX;
             double lz = wz - baseZ;
-            double tx = Math.min(lx, (width - 1.0) - lx) / halfW;
-            double tz = Math.min(lz, (depth - 1.0) - lz) / halfD;
+            double tx = normalizedRunProgress(lx, width);
+            double tz = normalizedRunProgress(lz, depth);
             double t = clamp01(Math.min(tx, tz));
             return baseY + profile.evaluate(t) * maxRise + lift.liftAt(lx, lz);
         };
@@ -268,7 +286,7 @@ public final class RoofTopologyExtractor {
                 new RoofTopology.RoofFaceRef("face_east", "slope", "east", width * depth - 3 * ((width * depth) / 4)));
 
         // Central continuous APEX is strictly independent of highest block / high corner_lift (Task 3 / Task 5).
-        RoofTopology.Point3d apex = new RoofTopology.Point3d(baseX + halfW, peakY, baseZ + halfD);
+        RoofTopology.Point3d apex = new RoofTopology.Point3d(baseX + halfWCont, peakY, baseZ + halfDCont);
         RoofTopology.Point3d cNW = new RoofTopology.Point3d(x0, pyrY.applyAsDouble(x0, z0), z0);
         RoofTopology.Point3d cNE = new RoofTopology.Point3d(x1, pyrY.applyAsDouble(x1, z0), z0);
         RoofTopology.Point3d cSW = new RoofTopology.Point3d(x0, pyrY.applyAsDouble(x0, z1), z1);
@@ -325,7 +343,10 @@ public final class RoofTopologyExtractor {
                 boundVertices, boundEdges, network.faces());
     }
 
-    private record SupportColumn(BlockPos topPos, double actualTopY, String blockState, boolean bottomSlab) {}
+    /** Maximum vertical deviation allowed between continuous design top and actual support top (C.2 Task 0.3). */
+    private static final double MAX_VERTICAL_BIND_DELTA = 1.5;
+
+    private record SupportColumn(BlockPos topPos, BlockState state, double maxBoxY, String blockState, boolean bottomSlab, boolean stairs) {}
 
     private static Map<Long, SupportColumn> buildSupportMap(List<BlockPatch> patches) {
         Map<Long, SupportColumn> map = new HashMap<>();
@@ -339,13 +360,38 @@ public final class RoofTopologyExtractor {
             double maxY = shape.getBoundingBox().maxY;
             double topY = p.dy() + maxY;
             boolean bottomSlab = (st.getBlock() instanceof net.minecraft.block.SlabBlock) && maxY <= 0.501;
+            boolean stairs = st.getBlock() instanceof net.minecraft.block.StairsBlock;
             long key = MassBooleanComposition.pack2(p.dx(), p.dz());
             SupportColumn cur = map.get(key);
-            if (cur == null || topY > cur.actualTopY()) {
-                map.put(key, new SupportColumn(new BlockPos(p.dx(), p.dy(), p.dz()), topY, p.targetBlock(), bottomSlab));
+            if (cur == null || topY > cur.topPos().getY() + cur.maxBoxY()) {
+                map.put(key, new SupportColumn(new BlockPos(p.dx(), p.dy(), p.dz()), st, maxY, p.targetBlock(), bottomSlab, stairs));
             }
         }
         return map;
+    }
+
+    /**
+     * Query the actual local VoxelShape top surface at fractional offset (localX, localZ) in [0, 1]
+     * inside a single block — distinguishes stairs lower half (0.5) from upper half (1.0) (C.2 Task 0.3).
+     */
+    public static double localVoxelShapeTopY(BlockState state, int blockY, double localX, double localZ) {
+        if (state == null) return Double.NaN;
+        var shape = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+        if (shape.isEmpty()) return Double.NaN;
+        double lx = clamp01(localX);
+        double lz = clamp01(localZ);
+        double eps = 1e-4;
+        double localMax = Double.NEGATIVE_INFINITY;
+        for (var box : shape.getBoundingBoxes()) {
+            if (lx >= box.minX - eps && lx <= box.maxX + eps
+                    && lz >= box.minZ - eps && lz <= box.maxZ + eps) {
+                localMax = Math.max(localMax, box.maxY);
+            }
+        }
+        if (!Double.isFinite(localMax)) {
+            localMax = shape.getBoundingBox().maxY;
+        }
+        return blockY + localMax;
     }
 
     private static RoofTopology.SurfaceBinding bindPoint(
@@ -358,7 +404,8 @@ public final class RoofTopologyExtractor {
         int fz = (int) Math.floor(pt.z());
         int cz = (int) Math.ceil(pt.z());
 
-        List<SupportColumn> found = new ArrayList<>();
+        double expectedTop = pt.y() + 1.0;
+        List<SupportColumn> validSupport = new ArrayList<>();
         int totalCandidates = 0;
         int occludedCount = 0;
         for (int x = fx; x <= cx; x++) {
@@ -369,35 +416,59 @@ public final class RoofTopologyExtractor {
                     continue;
                 }
                 SupportColumn col = supportByXz.get(MassBooleanComposition.pack2(x, z));
-                if (col != null) found.add(col);
+                if (col == null) continue;
+                double localTop = localVoxelShapeTopY(col.state(), col.topPos().getY(),
+                        clamp01(pt.x() - x + 0.5), clamp01(pt.z() - z + 0.5));
+                if (Math.abs(localTop - expectedTop) <= MAX_VERTICAL_BIND_DELTA) {
+                    validSupport.add(col);
+                }
             }
         }
-        if (!found.isEmpty()) {
-            // Choose the support column whose physical top best matches the design surface height.
-            double expectedTop = pt.y() + 1.0;
-            SupportColumn best = found.getFirst();
-            double bestErr = Math.abs(best.actualTopY() - expectedTop);
-            for (int i = 1; i < found.size(); i++) {
-                SupportColumn c = found.get(i);
-                double err = Math.abs(c.actualTopY() - expectedTop);
+        if (!validSupport.isEmpty()) {
+            validSupport.sort(Comparator
+                    .comparingInt((SupportColumn c) -> c.topPos().getX())
+                    .thenComparingInt(c -> c.topPos().getZ()));
+            SupportColumn best = validSupport.getFirst();
+            double bestLocalTop = localVoxelShapeTopY(best.state(), best.topPos().getY(),
+                    clamp01(pt.x() - best.topPos().getX() + 0.5), clamp01(pt.z() - best.topPos().getZ() + 0.5));
+            double bestErr = Math.abs(bestLocalTop - expectedTop);
+            for (int i = 1; i < validSupport.size(); i++) {
+                SupportColumn c = validSupport.get(i);
+                double lt = localVoxelShapeTopY(c.state(), c.topPos().getY(),
+                        clamp01(pt.x() - c.topPos().getX() + 0.5), clamp01(pt.z() - c.topPos().getZ() + 0.5));
+                double err = Math.abs(lt - expectedTop);
                 if (err < bestErr - 1e-6) {
                     best = c;
+                    bestLocalTop = lt;
                     bestErr = err;
                 }
             }
+            List<BlockPos> allCells = validSupport.stream().map(SupportColumn::topPos).toList();
+            double area = validSupport.size();
             var status = best.bottomSlab()
                     ? RoofTopology.SurfaceBindingStatus.BOUND_HALF_BLOCK
-                    : RoofTopology.SurfaceBindingStatus.BOUND_SOLID;
+                    : (best.stairs() ? RoofTopology.SurfaceBindingStatus.BOUND_STAIRS
+                    : RoofTopology.SurfaceBindingStatus.BOUND_SOLID);
             return new RoofTopology.SurfaceBinding(
-                    status, best.topPos(), best.actualTopY(), best.blockState(),
-                    found.size() > 1 ? "multi_cell_center_support" : "exact_column_support");
+                    status, best.topPos(), bestLocalTop, best.blockState(),
+                    allCells, area,
+                    allCells.size() > 1 ? "multi_cell_center_support" : "exact_column_support");
         }
         if (occludedCount > 0 && occludedCount == totalCandidates) {
             return new RoofTopology.SurfaceBinding(
-                    RoofTopology.SurfaceBindingStatus.OCCLUDED_BY_HOST, null, Double.NaN, null, "occluded_by_foreign_host_or_opening");
+                    RoofTopology.SurfaceBindingStatus.OCCLUDED_BY_HOST, null, Double.NaN, null,
+                    List.of(), 0.0, "occluded_by_foreign_host_or_opening");
         }
         return new RoofTopology.SurfaceBinding(
-                RoofTopology.SurfaceBindingStatus.CLIPPED_OUT, null, Double.NaN, null, "no_occupied_roof_support");
+                RoofTopology.SurfaceBindingStatus.CLIPPED_OUT, null, Double.NaN, null,
+                List.of(), 0.0, "no_occupied_roof_support");
+    }
+
+    /** Shared single-source-of-truth run normalization using RoofPitchGeometry.halfRun (C.2 Task 0.2). */
+    public static double normalizedRunProgress(double localCoord, int span) {
+        double halfRun = RoofPitchGeometry.halfRun(span);
+        double distFromEdge = Math.min(localCoord, (span - 1.0) - localCoord);
+        return clamp01(distFromEdge / halfRun);
     }
 
     private static void addCornerVertices(

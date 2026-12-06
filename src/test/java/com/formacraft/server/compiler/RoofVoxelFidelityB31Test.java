@@ -191,7 +191,7 @@ class RoofVoxelFidelityB31Test {
         var occ = new PatchOccupancyIndex();
         occ.commit(sem.source(), broken);
         assertFalse(RoofSurfaceContinuityAudit.composedColumnConnected(
-                broken, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "pyr_1", "h1"));
+                broken, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "roof", "mass"));
         var bridged = new ArrayList<>(broken);
         var bridgePatches = new ArrayList<BlockPatch>();
         for (int y = 5; y <= 9; y++) {
@@ -201,7 +201,7 @@ class RoofVoxelFidelityB31Test {
         }
         occ.commit(sem.source(), bridgePatches);
         assertTrue(RoofSurfaceContinuityAudit.composedColumnConnected(
-                bridged, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "pyr_1", "h1"));
+                bridged, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "roof", "mass"));
     }
 
     /** Task 7 — Production RoofCompositionAudit.lastExecutionEnvelope delivers real continuousMaxY from RoofSurfaceField. */

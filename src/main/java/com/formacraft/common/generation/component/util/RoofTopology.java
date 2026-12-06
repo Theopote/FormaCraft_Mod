@@ -69,28 +69,64 @@ public final class RoofTopology {
         GABLE_CORNER
     }
 
-    /** Actual support-surface binding state against final occupied Minecraft BlockStates (Task 5). */
+    /** Explicit topology derivation status so unsupported domains and failures are never silently swallowed (C.2 Task 0.4). */
+    public enum TopologyStatus {
+        EXTRACTED,
+        BOUND_FINAL,
+        UNSUPPORTED_DOUBLE_EAVE,
+        UNSUPPORTED_NON_RECTANGULAR,
+        UNSUPPORTED_ROOF_TYPE,
+        EXTRACTION_FAILED
+    }
+
+    /** Actual support-surface binding state against final occupied Minecraft BlockStates (Task 5 + C.2 Task 0.3). */
     public enum SurfaceBindingStatus {
         BOUND_SOLID,
         BOUND_HALF_BLOCK,
+        BOUND_STAIRS,
         OCCLUDED_BY_HOST,
         CLIPPED_OUT,
         UNBOUND
     }
 
-    /** Binding between a continuous design topology point and actual final Minecraft VoxelShape support. */
+    /**
+     * Binding between a continuous design topology point and actual final Minecraft VoxelShape support.
+     * Preserves local support height (including stairs lower vs upper half), full multi-cell support
+     * region (e.g. 2x2 even-span apex plateau), and total horizontal support area (C.2 Task 0.3).
+     */
     public record SurfaceBinding(
             SurfaceBindingStatus status,
             BlockPos supportBlockPos,
             double actualSupportTopY,
             String supportBlockState,
+            List<BlockPos> supportCells,
+            double supportArea,
             String detail
     ) {
+        public SurfaceBinding {
+            supportCells = supportCells == null ? List.of() : List.copyOf(supportCells);
+        }
+
+        /** Compat 5-arg constructor. */
+        public SurfaceBinding(
+                SurfaceBindingStatus status,
+                BlockPos supportBlockPos,
+                double actualSupportTopY,
+                String supportBlockState,
+                String detail
+        ) {
+            this(status, supportBlockPos, actualSupportTopY, supportBlockState,
+                    supportBlockPos == null ? List.of() : List.of(supportBlockPos),
+                    supportBlockPos == null ? 0.0 : 1.0, detail);
+        }
+
         public static final SurfaceBinding UNBOUND = new SurfaceBinding(
-                SurfaceBindingStatus.UNBOUND, null, Double.NaN, null, "not_bound");
+                SurfaceBindingStatus.UNBOUND, null, Double.NaN, null, List.of(), 0.0, "not_bound");
 
         public boolean isAttachable() {
-            return status == SurfaceBindingStatus.BOUND_SOLID || status == SurfaceBindingStatus.BOUND_HALF_BLOCK;
+            return status == SurfaceBindingStatus.BOUND_SOLID
+                    || status == SurfaceBindingStatus.BOUND_HALF_BLOCK
+                    || status == SurfaceBindingStatus.BOUND_STAIRS;
         }
 
         public Map<String, Object> toMap() {
@@ -104,6 +140,10 @@ public final class RoofTopology {
             }
             if (supportBlockState != null) {
                 m.put("supportBlockState", supportBlockState);
+            }
+            if (!supportCells.isEmpty()) {
+                m.put("supportCells", supportCells.stream().map(p -> List.of(p.getX(), p.getY(), p.getZ())).toList());
+                m.put("supportArea", round4(supportArea));
             }
             if (detail != null && !detail.isBlank()) {
                 m.put("detail", detail);
@@ -237,6 +277,28 @@ public final class RoofTopology {
          */
         public Optional<RoofVertex> centralApex() {
             return vertices.stream().filter(v -> v.kind() == VertexKind.APEX).findFirst();
+        }
+
+        /** Rigidly translate all continuous design coordinates from component/emit space into plan/world space (C.2 Task 0.1). */
+        public RoofTopologyNetwork translated(int dx, int dy, int dz) {
+            if (dx == 0 && dy == 0 && dz == 0) return this;
+            List<RoofVertex> tv = new ArrayList<>(vertices.size());
+            for (RoofVertex v : vertices) {
+                Point3d p = v.designPosition();
+                tv.add(new RoofVertex(v.id(), v.kind(),
+                        new Point3d(p.x() + dx, p.y() + dy, p.z() + dz),
+                        v.tangent(), v.adjacentFaceIds(), SurfaceBinding.UNBOUND));
+            }
+            List<RoofEdge> te = new ArrayList<>(edges.size());
+            for (RoofEdge e : edges) {
+                List<Point3d> pts = e.continuousCurve().stream()
+                        .map(p -> new Point3d(p.x() + dx, p.y() + dy, p.z() + dz))
+                        .toList();
+                te.add(new RoofEdge(e.id(), e.kind(), e.startVertexId(), e.endVertexId(),
+                        pts, e.tangents(), e.adjacentFaceIds(), List.of()));
+            }
+            return new RoofTopologyNetwork(
+                    roofId, hostId, roofType, baseY + dy, designedPeakY + dy, degenerateApex, tv, te, faces);
         }
 
         public Map<String, Object> toEvidenceMap() {

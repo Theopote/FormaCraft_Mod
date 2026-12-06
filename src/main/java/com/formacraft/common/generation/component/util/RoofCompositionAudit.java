@@ -178,10 +178,16 @@ public final class RoofCompositionAudit {
     private static final ThreadLocal<Map<String, Map<Long, String>>> ACCEPTED_BY_WRITER =
             ThreadLocal.withInitial(HashMap::new);
     /**
-     * C.1 read-only derived topology per roof id. Diagnostic / future C.2 anchor evidence only —
-     * never feeds routing, write authorization, or design substitution.
+     * C.1/C.2 derived topology per roof id:
+     * - UNBOUND_TOPOLOGIES: stage-1 design topology emitted by RoofGenerator (component-local emit space).
+     * - TOPOLOGIES: stage-2 final-bound topology populated by ComponentPlanCompiler after host clipping & arbitration.
+     * - TOPOLOGY_STATUSES: explicit extraction/gating status (never silently swallowed).
      */
+    private static final ThreadLocal<Map<String, RoofTopology.RoofTopologyNetwork>> UNBOUND_TOPOLOGIES =
+            ThreadLocal.withInitial(java.util.LinkedHashMap::new);
     private static final ThreadLocal<Map<String, RoofTopology.RoofTopologyNetwork>> TOPOLOGIES =
+            ThreadLocal.withInitial(java.util.LinkedHashMap::new);
+    private static final ThreadLocal<Map<String, RoofTopology.TopologyStatus>> TOPOLOGY_STATUSES =
             ThreadLocal.withInitial(java.util.LinkedHashMap::new);
 
     public static void clear() {
@@ -192,13 +198,36 @@ public final class RoofCompositionAudit {
         STRATEGIES.get().clear();
         SEAM_XZ.get().clear();
         ACCEPTED_BY_WRITER.get().clear();
+        UNBOUND_TOPOLOGIES.get().clear();
         TOPOLOGIES.get().clear();
+        TOPOLOGY_STATUSES.get().clear();
     }
 
-    /** Record C.1 derived topology for one roof execution (GEOMETRY diagnostic). */
+    /** Stage 1 (C.2 Task 0.1): record unbound design topology from RoofGenerator. */
+    public static void recordUnboundTopology(RoofTopology.RoofTopologyNetwork network) {
+        if (network == null || network.roofId() == null || network.roofId().isBlank()) return;
+        UNBOUND_TOPOLOGIES.get().put(network.roofId(), network);
+        TOPOLOGY_STATUSES.get().put(network.roofId(), RoofTopology.TopologyStatus.EXTRACTED);
+    }
+
+    public static RoofTopology.RoofTopologyNetwork lastUnboundTopology(String roofId) {
+        return roofId == null ? null : UNBOUND_TOPOLOGIES.get().get(roofId);
+    }
+
+    public static void recordTopologyStatus(String roofId, RoofTopology.TopologyStatus status) {
+        if (roofId == null || roofId.isBlank() || status == null) return;
+        TOPOLOGY_STATUSES.get().put(roofId, status);
+    }
+
+    public static RoofTopology.TopologyStatus lastTopologyStatus(String roofId) {
+        return roofId == null ? null : TOPOLOGY_STATUSES.get().get(roofId);
+    }
+
+    /** Stage 2 (C.2 Task 0.1): record final-bound topology after host clip + occupancy arbitration. */
     public static void recordTopology(RoofTopology.RoofTopologyNetwork network) {
         if (network == null || network.roofId() == null || network.roofId().isBlank()) return;
         TOPOLOGIES.get().put(network.roofId(), network);
+        TOPOLOGY_STATUSES.get().put(network.roofId(), RoofTopology.TopologyStatus.BOUND_FINAL);
     }
 
     public static RoofTopology.RoofTopologyNetwork lastTopology(String roofId) {
@@ -207,6 +236,22 @@ public final class RoofCompositionAudit {
 
     public static Map<String, RoofTopology.RoofTopologyNetwork> lastTopologies() {
         return Map.copyOf(TOPOLOGIES.get());
+    }
+
+    /** True when two roof IDs participated in the same composed flush group (C.2 Task 0.5). */
+    public static boolean areComposedSiblings(String roofA, String roofB) {
+        if (roofA == null || roofB == null || roofA.isBlank() || roofB.isBlank()) return false;
+        if (roofA.equalsIgnoreCase(roofB)) return true;
+        for (FlushRecord r : LAST.get()) {
+            if (r.outcome() != RoofCompositionPlanner.Outcome.COMPOSED) continue;
+            boolean hasA = false, hasB = false;
+            for (String id : r.roofIds()) {
+                if (roofA.equalsIgnoreCase(id)) hasA = true;
+                if (roofB.equalsIgnoreCase(id)) hasB = true;
+            }
+            if (hasA && hasB) return true;
+        }
+        return false;
     }
 
     public static void record(FlushRecord record) {

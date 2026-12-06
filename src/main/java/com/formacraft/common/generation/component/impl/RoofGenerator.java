@@ -229,7 +229,8 @@ public class RoofGenerator implements ComponentGenerator {
                 var prior = tops.get(key);
                 if (prior == null || p.dy() > prior.dy()) tops.put(key,p);
             }
-            // Task 5 + C.0 Task 0.2 thickness/seam contract: check both integer step and half_block physical face contact.
+            // Task 5 + C.0 Task 0.2 + C.2 Task 0.5 thickness/seam contract:
+            // Check integer step AND actual Minecraft VoxelShape face contact (both diff-Y and equal-Y bottom/top slab pairs).
             int maxStep = 0;
             boolean halfBlockZeroAreaGap = false;
             boolean isHalfBlockMode = voxelResolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK;
@@ -239,10 +240,21 @@ public class RoofGenerator implements ComponentGenerator {
                     if (nb != null) {
                         int step = Math.abs(p.dy() - nb.dy());
                         maxStep = Math.max(maxStep, step);
-                        if (isHalfBlockMode && p.dy() > nb.dy() && (p.dy() - (thickness - 1)) > nb.dy()) {
-                            // E.g. full block at Y=4 adjacent to bottom slab at Y=5 with thickness=1:
-                            // integer step=1 <= thickness, yet sharedFaceArea == 0 (edge-only contact).
-                            halfBlockZeroAreaGap = true;
+                        if (isHalfBlockMode) {
+                            if (p.dy() > nb.dy() && (p.dy() - (thickness - 1)) > nb.dy()) {
+                                halfBlockZeroAreaGap = true;
+                            } else if (p.dy() == nb.dy() && thickness == 1 && (dxy[0] > 0 || dxy[1] > 0)) {
+                                var stA = com.formacraft.common.patch.BlockPatchTargetResolver.resolve(p);
+                                var stB = com.formacraft.common.patch.BlockPatchTargetResolver.resolve(nb);
+                                if (stA != null && stB != null) {
+                                    var boxesA = stA.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, net.minecraft.util.math.BlockPos.ORIGIN).getBoundingBoxes();
+                                    var boxesB = stB.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, net.minecraft.util.math.BlockPos.ORIGIN).getBoundingBoxes();
+                                    Direction dir = dxy[0] > 0 ? Direction.EAST : Direction.SOUTH;
+                                    if (com.formacraft.server.compiler.RoofSurfaceContinuityAudit.sharedFaceArea(boxesA, boxesB, dir) <= 1e-4) {
+                                        halfBlockZeroAreaGap = true;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -350,45 +362,59 @@ public class RoofGenerator implements ComponentGenerator {
                     && !com.formacraft.common.style.ExplicitDesignPolicy.noComplexDecor(null, params))
                 emitHorseHeadWalls(out, roofShell, semantic, footprint, rp, coreWidth, coreDepth, palette, ridgeAlongDepth);
         }
-        // C.1: derive read-only rectangular topology after final occupancy is known.
-        // Never mutates patches; never substitutes design; unsupported shapes are skipped.
-        recordDerivedTopology(out, semantic, roofType, baseX, rp.y(), baseZ, width, depth, height,
+        // C.2 Task 0.1 / 0.4: Stage 1 — extract UNBOUND design topology only (gated against double-eave/irregular).
+        // Stage 2 final surface binding runs in ComponentPlanCompiler after host clip, composed flush & arbitration.
+        recordDerivedTopology(semantic, roofType, doubleEave, baseX, rp.y(), baseZ, width, depth, height,
                 alongDepthHint, cornerField, footprint, appliedOverhang);
         return out;
     }
 
     /**
-     * Phase 02.4.3-C.1 production hook: extract+bind rectangular GABLE/HIP/PYRAMID topology
-     * into {@link com.formacraft.common.generation.component.util.RoofCompositionAudit}.
-     * Classification: GEOMETRY diagnostic — does not alter BlockPatch output.
+     * Phase 02.4.3-C.2 Task 0.1 / 0.4 Stage 1 hook: extract UNBOUND design topology for
+     * supported single-layer rectangular GABLE/HIP/PYRAMID roofs. Never binds against raw
+     * pre-clip patches; explicitly records unsupported status for double-eave/non-rectangular roofs.
      */
     private static void recordDerivedTopology(
-            List<BlockPatch> finalPatches,
             SemanticComponent semantic,
             RoofTypeKind roofType,
+            boolean doubleEave,
             int baseX, int baseY, int baseZ,
             int width, int depth, int height,
             boolean ridgeAlongDepth,
             com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField,
             ComponentFootprintMask footprint,
             int overhang) {
-        if (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.DOUBLE_GABLE
-                && roofType != RoofTypeKind.XUANSHAN && roofType != RoofTypeKind.HIP
-                && roofType != RoofTypeKind.PYRAMID) {
-            return;
-        }
-        if (width < 2 || depth < 2 || height < 1 || finalPatches == null || finalPatches.isEmpty()) return;
-        // C.1 rectangular foundation only — annular / L / irregular footprints wait for C.3.
-        if (footprint != null) {
-            var corners = com.formacraft.common.generation.component.util.RoofSurfaceCorners
-                    .classify(footprint, width, depth, overhang);
-            if (!corners.isSimpleRectangle()) return;
-        }
         Map<String, Object> rawParams = semantic != null && semantic.source() != null
                 ? semantic.source().params() : null;
         if (rawParams == null || rawParams.get("component_id") == null) return;
         String roofId = String.valueOf(rawParams.get("component_id")).trim();
         if (roofId.isEmpty()) return;
+        if (doubleEave) {
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopologyStatus(
+                    roofId, com.formacraft.common.generation.component.util.RoofTopology.TopologyStatus.UNSUPPORTED_DOUBLE_EAVE);
+            return;
+        }
+        if (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.DOUBLE_GABLE
+                && roofType != RoofTypeKind.XUANSHAN && roofType != RoofTypeKind.HIP
+                && roofType != RoofTypeKind.PYRAMID) {
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopologyStatus(
+                    roofId, com.formacraft.common.generation.component.util.RoofTopology.TopologyStatus.UNSUPPORTED_ROOF_TYPE);
+            return;
+        }
+        if (width < 2 || depth < 2 || height < 1) {
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopologyStatus(
+                    roofId, com.formacraft.common.generation.component.util.RoofTopology.TopologyStatus.EXTRACTION_FAILED);
+            return;
+        }
+        if (footprint != null) {
+            var corners = com.formacraft.common.generation.component.util.RoofSurfaceCorners
+                    .classify(footprint, width, depth, overhang);
+            if (!corners.isSimpleRectangle()) {
+                com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopologyStatus(
+                        roofId, com.formacraft.common.generation.component.util.RoofTopology.TopologyStatus.UNSUPPORTED_NON_RECTANGULAR);
+                return;
+            }
+        }
         String hostId = com.formacraft.common.generation.component.util.ComponentParamParsers
                 .stringOrNull(rawParams, "host_id", "hostId");
         if (hostId == null) hostId = "";
@@ -400,11 +426,10 @@ public class RoofGenerator implements ComponentGenerator {
                     ridgeAlongDepth, profile,
                     cornerField != null ? cornerField
                             : com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
-            var bound = com.formacraft.common.generation.component.util.RoofTopologyExtractor.bind(
-                    unbound, finalPatches, Set.of());
-            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopology(bound);
-        } catch (IllegalArgumentException | IllegalStateException ignored) {
-            // Unsupported geometry / parse edge — leave audit empty; never fail generation.
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordUnboundTopology(unbound);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopologyStatus(
+                    roofId, com.formacraft.common.generation.component.util.RoofTopology.TopologyStatus.EXTRACTION_FAILED);
         }
     }
 
