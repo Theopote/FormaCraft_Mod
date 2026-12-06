@@ -831,6 +831,9 @@ class ConstraintParityTest {
             boolean accept = node.get("accept").asBoolean();
             if (accept) {
                 Map<String, Object> resolved = com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(params);
+                if (params.containsKey("roof_ridge_components") || params.containsKey("roofRidgeComponents")) {
+                    com.formacraft.common.generation.component.util.RoofRidgeComponentContract.parse(params, "minecraft:stone_bricks");
+                }
                 var expected = node.get("expected");
                 if (expected != null && expected.isObject()) {
                     expected.fields().forEachRemaining(e -> {
@@ -850,10 +853,16 @@ class ConstraintParityTest {
             } else {
                 var fault = assertThrows(
                         com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault.class,
-                        () -> com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(params),
+                        () -> {
+                            com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(params);
+                            if (params.containsKey("roof_ridge_components") || params.containsKey("roofRidgeComponents")) {
+                                com.formacraft.common.generation.component.util.RoofRidgeComponentContract.parse(params, "minecraft:stone_bricks");
+                            }
+                        },
                         id);
-                assertTrue(fault.gap().path().contains(node.get("errorField").asText()),
-                        id + " expected field " + node.get("errorField").asText() + " got " + fault.gap().path());
+                String expectedField = node.get("errorField").asText();
+                assertTrue(fault.gap().path().contains(expectedField) || fault.gap().message().contains(expectedField),
+                        id + " expected field " + expectedField + " got path=" + fault.gap().path() + " msg=" + fault.gap().message());
             }
         }
     }

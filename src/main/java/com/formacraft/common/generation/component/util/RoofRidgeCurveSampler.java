@@ -59,20 +59,35 @@ public final class RoofRidgeCurveSampler {
                 : 0.45; // dense continuous sweep (< 0.5 block) guarantees gap-free 3D voxel chain
 
         List<Double> targetArcs = new ArrayList<>();
-        for (double s = 0.0; s < totalLen - 1e-6; s += step) {
-            targetArcs.add(s);
+        if (mode == RoofRidgeComponentContract.PlacementMode.ARRAY) {
+            // Task 5: exact arc-length spacing; append endpoint only if >= 0.5*spacing from last sample.
+            double lastArc = -spacing;
+            for (double s = 0.0; s <= totalLen + 1e-6; s += step) {
+                double clamped = Math.min(s, totalLen);
+                targetArcs.add(clamped);
+                lastArc = clamped;
+            }
+            if (totalLen - lastArc >= 0.5 * step) {
+                targetArcs.add(totalLen);
+            }
+        } else {
+            for (double s = 0.0; s < totalLen - 1e-6; s += step) {
+                targetArcs.add(s);
+            }
+            targetArcs.add(totalLen);
         }
-        targetArcs.add(totalLen);
 
+        // O(N) monotone cursor over cumulative arc lengths (C.2.1 Task 5 — no repeated scan from 0).
+        int cursor = 1;
         List<CurveSample> out = new ArrayList<>();
         Set<Long> seenColumns = new HashSet<>();
         for (int idx = 0; idx < targetArcs.size(); idx++) {
             double s = targetArcs.get(idx);
             boolean endpoint = (idx == 0 || idx == targetArcs.size() - 1);
-            var eval = evaluateAtArcLength(curve, cumLen, s);
+            while (cursor < cumLen.length - 1 && cumLen[cursor] < s) cursor++;
+            var eval = evaluateAtSegment(curve, cumLen, cursor, s);
             List<BlockPos> cols = symmetricColumns(eval.point());
             if (mode == RoofRidgeComponentContract.PlacementMode.CONTINUOUS) {
-                // Deduplicate identical (x, z) columns while preserving first-seen order along curve.
                 List<BlockPos> fresh = new ArrayList<>();
                 for (BlockPos c : cols) {
                     if (seenColumns.add(MassBooleanComposition.pack2(c.getX(), c.getZ()))) {
@@ -114,9 +129,7 @@ public final class RoofRidgeCurveSampler {
 
     private record Eval(RoofTopology.Point3d point, RoofTopology.Vec3d tangent) {}
 
-    private static Eval evaluateAtArcLength(List<RoofTopology.Point3d> curve, double[] cumLen, double s) {
-        int hi = 1;
-        while (hi < cumLen.length - 1 && cumLen[hi] < s) hi++;
+    private static Eval evaluateAtSegment(List<RoofTopology.Point3d> curve, double[] cumLen, int hi, double s) {
         int lo = hi - 1;
         double segLen = cumLen[hi] - cumLen[lo];
         double u = segLen < 1e-9 ? 0.0 : Math.max(0.0, Math.min(1.0, (s - cumLen[lo]) / segLen));

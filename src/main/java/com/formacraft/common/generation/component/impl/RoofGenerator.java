@@ -277,11 +277,41 @@ public class RoofGenerator implements ComponentGenerator {
             for (var p : tops.values()) {
                 String fill = slopeFillBlock(p.targetBlock());
                 int lowestLayer = p.dy() - (thickness - 1);
+                BlockPatch emittedTop = p;
                 if (allowSeamFill && (maxStep > thickness || halfBlockZeroAreaGap)) {
                     int minNeighborY = p.dy();
+                    boolean equalYZeroAreaNeighbor = false;
+                    var stA = (isHalfBlockMode && p.targetBlock() != null && p.targetBlock().contains("_slab")
+                            && p.targetBlock().contains("type=top"))
+                            ? com.formacraft.common.patch.BlockPatchTargetResolver.resolve(p) : null;
+                    var boxesA = stA == null ? null : stA.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, net.minecraft.util.math.BlockPos.ORIGIN).getBoundingBoxes();
                     for (int[] dxy : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
                         var nb = tops.get(com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx()+dxy[0], p.dz()+dxy[1]));
-                        if (nb != null) minNeighborY = Math.min(minNeighborY, nb.dy());
+                        if (nb != null) {
+                            minNeighborY = Math.min(minNeighborY, nb.dy());
+                            if (boxesA != null && nb.dy() == p.dy()) {
+                                var stB = com.formacraft.common.patch.BlockPatchTargetResolver.resolve(nb);
+                                if (stB != null) {
+                                    var boxesB = stB.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, net.minecraft.util.math.BlockPos.ORIGIN).getBoundingBoxes();
+                                    Direction dir = dxy[0] > 0 ? Direction.EAST : dxy[0] < 0 ? Direction.WEST
+                                            : dxy[1] > 0 ? Direction.SOUTH : Direction.NORTH;
+                                    double area = (dir == Direction.WEST || dir == Direction.NORTH)
+                                            ? com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.sharedFaceArea(
+                                                    boxesB, boxesA, dir == Direction.WEST ? Direction.EAST : Direction.SOUTH)
+                                            : com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.sharedFaceArea(
+                                                    boxesA, boxesB, dir);
+                                    if (area <= 1e-4) equalYZeroAreaNeighbor = true;
+                                }
+                            }
+                        }
+                    }
+                    // C.2.1 Task 6: Equal-Y top/bottom slab zero-area seam with roof_seam_fill=true ->
+                    // upgrade top slab to type=double so top surface stays at Y+1.0 while [Y, Y+0.5]
+                    // closes the air gap with 0.5 positive shared face area against the adjacent bottom slab.
+                    if (equalYZeroAreaNeighbor) {
+                        String doubled = com.formacraft.common.component.transform.BlockStateStringUtil
+                                .withProperty(p.targetBlock(), "type", "double");
+                        emittedTop = new BlockPatch(p.action(), p.dx(), p.dy(), p.dz(), doubled);
                     }
                     // Bridge gaps where step exceeds thickness or where half_block leaves a zero-area seam.
                     if (p.dy() - minNeighborY > thickness || (halfBlockZeroAreaGap && p.dy() > minNeighborY)) {
@@ -291,7 +321,7 @@ public class RoofGenerator implements ComponentGenerator {
                 for (int y = lowestLayer; y < p.dy(); y++) {
                     out.add(new BlockPatch(BlockPatch.PLACE, p.dx(), y, p.dz(), fill));
                 }
-                out.add(p);
+                out.add(emittedTop);
             }
         }
         List<BlockPatch> roofShell = List.copyOf(out);

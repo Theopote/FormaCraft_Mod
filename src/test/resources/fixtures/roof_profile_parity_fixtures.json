@@ -210,5 +210,111 @@
     },
     "accept": false,
     "errorField": "roof_voxel_resolution"
+  },
+  {
+    "id": "ridge_components_opt_out_none_accept",
+    "params": {
+      "roof_ridge_components": "none"
+    },
+    "accept": true
+  },
+  {
+    "id": "ridge_components_opt_out_false_accept",
+    "params": {
+      "roof_ridge_components": false
+    },
+    "accept": true
+  },
+  {
+    "id": "ridge_components_valid_multi_role_accept",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:polished_deepslate", "height": 2, "width": 3, "profile": "stepped"},
+        {"role": "hip_ridge", "material": "minecraft:deepslate_bricks", "placement_mode": "array", "spacing": 2.5},
+        {"role": "ridge_terminal", "material": "minecraft:deepslate_brick_stairs", "end_style": "upturned", "height": 2, "strict_attachment": true}
+      ]
+    },
+    "accept": true
+  },
+  {
+    "id": "ridge_components_unknown_key_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:stone", "unknown_flag": true}
+      ]
+    },
+    "accept": false,
+    "errorField": "unknown_flag"
+  },
+  {
+    "id": "ridge_components_duplicate_role_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:stone"},
+        {"role": "ridge_crest", "material": "minecraft:deepslate"}
+      ]
+    },
+    "accept": false,
+    "errorField": "role"
+  },
+  {
+    "id": "ridge_components_non_boolean_strict_attachment_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_terminal", "material": "minecraft:stone", "strict_attachment": "true"}
+      ]
+    },
+    "accept": false,
+    "errorField": "strict_attachment"
+  },
+  {
+    "id": "ridge_components_array_on_apex_finial_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "apex_finial", "material": "minecraft:gold_block", "placement_mode": "array", "spacing": 2.0}
+      ]
+    },
+    "accept": false,
+    "errorField": "placement_mode"
+  },
+  {
+    "id": "ridge_components_spacing_with_continuous_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "hip_ridge", "material": "minecraft:deepslate_bricks", "placement_mode": "continuous", "spacing": 2.0}
+      ]
+    },
+    "accept": false,
+    "errorField": "spacing"
+  },
+  {
+    "id": "ridge_components_stepped_height_1_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:polished_deepslate", "profile": "stepped", "height": 1}
+      ]
+    },
+    "accept": false,
+    "errorField": "profile"
+  },
+  {
+    "id": "ridge_components_end_style_on_hip_ridge_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "hip_ridge", "material": "minecraft:deepslate_bricks", "end_style": "upturned"}
+      ]
+    },
+    "accept": false,
+    "errorField": "end_style"
+  },
+  {
+    "id": "ridge_components_width_overflow_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:polished_deepslate", "width": 999999999999}
+      ]
+    },
+    "accept": false,
+    "errorField": "width"
   }
 ]

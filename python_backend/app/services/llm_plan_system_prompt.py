@@ -26,6 +26,12 @@ Core rules:
   corner_lift_extent in (0,0.95] (fraction of half-span, default 0.35), corner_lift_exponent in
   (0,16] (decay curvature, default 2.0); currently supported on single-layer rectangular HIP and
   PYRAMID roofs and composes with linear/power/piecewise_linear profiles without moving the ridge/apex.
+  Ridge components (optional explicit geometry on single-layer rectangular GABLE/HIP/PYRAMID roofs;
+  never auto-inserted): params.roof_ridge_components=[{role, material, cap_material?, placement_mode?,
+  spacing?, height?, width?, profile?, end_style?, strict_attachment?}] or "none"/false to opt out.
+  Roles: ridge_crest (main ridge), hip_ridge (diagonal hips), ridge_terminal (main ridge endpoints,
+  end_style=flat|upturned|stepped), apex_finial (central apex on PYRAMID/square HIP).
+  Profiles: rectangular|stepped (height>=2)|slab_cap|wall_crest; placement_mode=continuous|array (linear roles).
 - Coordinate system: X/Z = horizontal plane, Y = vertical height.
 - For build components, relative_position is local to the top-level slot_id's anchor.
   Slot anchors are offsets from the plan anchor; do not include that offset again in

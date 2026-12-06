@@ -6,15 +6,35 @@ MAX_EXPONENT = 32.0
 MAX_CORNER_LIFT = 16.0
 MAX_CORNER_LIFT_EXTENT = 0.95
 MAX_CORNER_LIFT_EXPONENT = 16.0
+MAX_RIDGE_COMPONENT_SPECS = 8
+MAX_RIDGE_HEIGHT = 8
+MAX_RIDGE_WIDTH = 3
+MAX_RIDGE_SPACING = 32.0
+_RIDGE_ROLES = ("ridge_crest", "hip_ridge", "ridge_terminal", "apex_finial")
+_RIDGE_POINT_ROLES = ("ridge_terminal", "apex_finial")
+_RIDGE_PLACEMENT_MODES = ("continuous", "array")
+_RIDGE_PROFILES = ("rectangular", "stepped", "slab_cap", "wall_crest")
+_RIDGE_END_STYLES = ("flat", "upturned", "stepped")
+_RIDGE_SPEC_KEYS = frozenset({
+    "role", "material", "cap_material", "capMaterial",
+    "placement_mode", "placementMode", "spacing", "height", "width",
+    "profile", "end_style", "endStyle", "strict_attachment", "strictAttachment",
+})
+_RIDGE_SPEC_ALIAS_PAIRS = (
+    ("cap_material", "capMaterial"),
+    ("placement_mode", "placementMode"),
+    ("end_style", "endStyle"),
+    ("strict_attachment", "strictAttachment"),
+)
 PROFILE_FIELDS = (
     "roof_slope_profile", "roof_profile_exponent", "roof_profile_knots",
     "corner_lift", "corner_lift_extent", "corner_lift_exponent",
-    "roof_voxel_resolution", "roof_seam_fill",
+    "roof_voxel_resolution", "roof_seam_fill", "roof_ridge_components",
 )
 PROFILE_ALIASES = dict(zip(PROFILE_FIELDS, (
     "roofSlopeProfile", "roofProfileExponent", "roofProfileKnots",
     "cornerLift", "cornerLiftExtent", "cornerLiftExponent",
-    "roofVoxelResolution", "roofSeamFill",
+    "roofVoxelResolution", "roofSeamFill", "roofRidgeComponents",
 )))
 
 
@@ -137,8 +157,142 @@ def validate_roof_corner_lift(params):
         raise ValueError("params.corner_lift_exponent: must be in (0, 16]")
 
 
+def _ridge_int(value, min_val, max_val, path):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"params.{path}: must be an integer in [{min_val}, {max_val}]")
+    try:
+        dv = float(value)
+        finite = math.isfinite(dv)
+    except OverflowError:
+        finite = False
+    if not finite or dv != math.floor(dv) or dv < min_val or dv > max_val:
+        raise ValueError(f"params.{path}: must be an integer in [{min_val}, {max_val}]")
+    return int(dv)
+
+
+def _ridge_spec_alias(spec, snake, camel, idx):
+    has_s = snake in spec and spec[snake] is not None
+    has_c = camel in spec and spec[camel] is not None
+    if has_s and has_c:
+        vs, vc = spec[snake], spec[camel]
+        if isinstance(vs, str) and isinstance(vc, str):
+            if vs.strip().lower() != vc.strip().lower():
+                raise ValueError(f"params.roof_ridge_components[{idx}].{snake}: conflicting aliases")
+        elif vs != vc or type(vs) is not type(vc):
+            raise ValueError(f"params.roof_ridge_components[{idx}].{snake}: conflicting aliases")
+        return vs
+    if has_s:
+        return spec[snake]
+    if has_c:
+        return spec[camel]
+    return None
+
+
+def validate_roof_ridge_components(params):
+    has_s = "roof_ridge_components" in params
+    has_c = "roofRidgeComponents" in params
+    if not has_s and not has_c:
+        return
+    if has_s and has_c:
+        if params["roof_ridge_components"] != params["roofRidgeComponents"]:
+            raise ValueError("params.roof_ridge_components: conflicting aliases")
+        raw = params["roof_ridge_components"]
+    else:
+        raw = params["roof_ridge_components"] if has_s else params["roofRidgeComponents"]
+
+    if raw is None:
+        return
+    if isinstance(raw, bool):
+        if raw is False:
+            return
+        raise ValueError("params.roof_ridge_components: must be a list of specs or false/'none'")
+    if isinstance(raw, str):
+        if raw.strip().lower() in ("", "none", "off", "false"):
+            return
+        raise ValueError("params.roof_ridge_components: unknown string value (use 'none' to opt out or provide a list)")
+    if not isinstance(raw, list):
+        raise ValueError("params.roof_ridge_components: must be a JSON array of component specs or 'none'")
+    if len(raw) > MAX_RIDGE_COMPONENT_SPECS:
+        raise ValueError(f"params.roof_ridge_components: at most {MAX_RIDGE_COMPONENT_SPECS} entries allowed")
+
+    seen_roles = set()
+    for i, item in enumerate(raw):
+        prefix = f"roof_ridge_components[{i}]"
+        if not isinstance(item, dict):
+            raise ValueError(f"params.{prefix}: each entry must be a JSON object")
+        for k in item.keys():
+            if k not in _RIDGE_SPEC_KEYS:
+                raise ValueError(f"params.{prefix}.{k}: unknown key")
+        for snake, camel in _RIDGE_SPEC_ALIAS_PAIRS:
+            _ridge_spec_alias(item, snake, camel, i)
+
+        role_raw = item.get("role")
+        if not isinstance(role_raw, str) or role_raw.strip().lower() not in _RIDGE_ROLES:
+            raise ValueError(f"params.{prefix}.role: must be one of {_RIDGE_ROLES}")
+        role = role_raw.strip().lower()
+        if role in seen_roles:
+            raise ValueError(f"params.{prefix}.role: duplicate role '{role}'")
+        seen_roles.add(role)
+
+        mat_raw = item.get("material")
+        if mat_raw is not None and (not isinstance(mat_raw, str) or not mat_raw.strip()):
+            raise ValueError(f"params.{prefix}.material: must be a non-empty block id string")
+        cap_raw = _ridge_spec_alias(item, "cap_material", "capMaterial", i)
+        if cap_raw is not None and (not isinstance(cap_raw, str) or not cap_raw.strip()):
+            raise ValueError(f"params.{prefix}.cap_material: must be a non-empty block id string")
+
+        mode_raw = _ridge_spec_alias(item, "placement_mode", "placementMode", i)
+        if mode_raw is None:
+            mode = "continuous"
+        elif isinstance(mode_raw, str) and mode_raw.strip().lower() in _RIDGE_PLACEMENT_MODES:
+            mode = mode_raw.strip().lower()
+        else:
+            raise ValueError(f"params.{prefix}.placement_mode: must be 'continuous' or 'array'")
+        if mode == "array" and role in _RIDGE_POINT_ROLES:
+            raise ValueError(f"params.{prefix}.placement_mode: 'array' is not supported on point role '{role}'")
+
+        if "spacing" in item and item["spacing"] is not None:
+            if mode == "continuous":
+                raise ValueError(f"params.{prefix}.spacing: requires placement_mode='array'")
+            sp = _number(item["spacing"], f"{prefix}.spacing")
+            if not 0.0 < sp <= MAX_RIDGE_SPACING:
+                raise ValueError(f"params.{prefix}.spacing: must be in (0, {MAX_RIDGE_SPACING}]")
+
+        height = 1
+        if "height" in item and item["height"] is not None:
+            height = _ridge_int(item["height"], 1, MAX_RIDGE_HEIGHT, f"{prefix}.height")
+
+        width = 1
+        if "width" in item and item["width"] is not None:
+            width = _ridge_int(item["width"], 1, MAX_RIDGE_WIDTH, f"{prefix}.width")
+            if role == "hip_ridge" and width > 1:
+                raise ValueError(f"params.{prefix}.width: hip_ridge supports width=1 only")
+
+        prof_raw = item.get("profile")
+        if prof_raw is None:
+            profile = "rectangular"
+        elif isinstance(prof_raw, str) and prof_raw.strip().lower() in _RIDGE_PROFILES:
+            profile = prof_raw.strip().lower()
+        else:
+            raise ValueError(f"params.{prefix}.profile: must be one of {_RIDGE_PROFILES}")
+        if profile == "stepped" and height < 2:
+            raise ValueError(f"params.{prefix}.profile: 'stepped' requires height >= 2")
+
+        end_raw = _ridge_spec_alias(item, "end_style", "endStyle", i)
+        if end_raw is not None:
+            if role != "ridge_terminal":
+                raise ValueError(f"params.{prefix}.end_style: only supported on role='ridge_terminal'")
+            if not isinstance(end_raw, str) or end_raw.strip().lower() not in _RIDGE_END_STYLES:
+                raise ValueError(f"params.{prefix}.end_style: must be one of {_RIDGE_END_STYLES}")
+
+        strict_raw = _ridge_spec_alias(item, "strict_attachment", "strictAttachment", i)
+        if strict_raw is not None and not isinstance(strict_raw, bool):
+            raise ValueError(f"params.{prefix}.strict_attachment: must be a strict JSON boolean")
+
+
 def validate_roof_profile(params):
     validate_roof_corner_lift(params)
+    validate_roof_ridge_components(params)
     if any(k in params for k in ("roof_voxel_resolution", "roofVoxelResolution")):
         _selected(params, "roof_voxel_resolution")
     if any(k in params for k in ("roof_seam_fill", "roofSeamFill")):
@@ -200,4 +354,32 @@ def profile_json_properties():
             "description": "Surface quantization mode: integer (default) or half_block (slab/stair half-step surface on GABLE/HIP/PYRAMID)"},
         "roof_seam_fill": {"type": "boolean",
             "description": "Explicit opt-in to bridge steep vertical steps exceeding authored roof_thickness with minimal riser cells"},
+        "roof_ridge_components": {
+            "description": "Optional topology-bound roof ridge components (never auto-inserted; pass 'none', false, or omit for bare roofs)",
+            "oneOf": [
+                {"type": "string", "enum": ["none"]},
+                {"type": "boolean", "enum": [False]},
+                {
+                    "type": "array",
+                    "maxItems": MAX_RIDGE_COMPONENT_SPECS,
+                    "items": {
+                        "type": "object",
+                        "required": ["role"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "role": {"type": "string", "enum": list(_RIDGE_ROLES)},
+                            "material": {"type": "string"},
+                            "cap_material": {"type": "string"},
+                            "placement_mode": {"type": "string", "enum": list(_RIDGE_PLACEMENT_MODES)},
+                            "spacing": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_RIDGE_SPACING},
+                            "height": {"type": "integer", "minimum": 1, "maximum": MAX_RIDGE_HEIGHT},
+                            "width": {"type": "integer", "minimum": 1, "maximum": MAX_RIDGE_WIDTH},
+                            "profile": {"type": "string", "enum": list(_RIDGE_PROFILES)},
+                            "end_style": {"type": "string", "enum": list(_RIDGE_END_STYLES)},
+                            "strict_attachment": {"type": "boolean"},
+                        },
+                    },
+                },
+            ],
+        },
     }

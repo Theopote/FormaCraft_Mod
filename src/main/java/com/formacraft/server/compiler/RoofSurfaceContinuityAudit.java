@@ -94,9 +94,29 @@ public final class RoofSurfaceContinuityAudit {
                 }
             }
         }
-        // Task 6: overhang / eave columns outside the core footprint (roof-owned voxels only).
+        // Task 6 (B.3.1 + C.2.1): overhang / eave columns outside the core footprint (roof-owned voxels only).
         if (!kind.isDome() && kind != RoofTypeKind.ONION_DOME) {
             var eaveColumns = columnsFrom(eavePatches == null ? slopePatches : eavePatches, base);
+            // C.2.1 Task 6: Expected outer eave coverage check for rectangular GABLE/HIP/PYRAMID with explicit overhang.
+            int explicitOverhang = com.formacraft.common.generation.component.util.ComponentParamParsers
+                    .intParam(c.params(), com.formacraft.common.generation.component.util.ComponentParamParsers.keysFor("overhang"));
+            if (explicitOverhang > 0 && expectedColumnsPlan == null && isFullMask(mask, width, depth)
+                    && (kind == RoofTypeKind.GABLE || kind == RoofTypeKind.HIP || kind == RoofTypeKind.PYRAMID)) {
+                int rx = c.relativePosition().x() + offset.getX();
+                int rz = c.relativePosition().z() + offset.getZ();
+                for (int x = -explicitOverhang; x < width + explicitOverhang; x++) {
+                    for (int z = -explicitOverhang; z < depth + explicitOverhang; z++) {
+                        if (x >= 0 && x < width && z >= 0 && z < depth) continue;
+                        BlockPos eavePos = new BlockPos(rx + x, 0, rz + z);
+                        if (occluded.contains(eavePos)) continue;
+                        Set<Integer> ys = eaveColumns.get(eavePos);
+                        if (ys == null || ys.isEmpty()) {
+                            findings.add(new AuditFinding(makeGap(cid, "missing_eave_column", eavePos),
+                                    "missing_eave_column", eavePos, eavePos));
+                        }
+                    }
+                }
+            }
             for (var entry : eaveColumns.entrySet()) {
                 BlockPos col = entry.getKey();
                 if (occluded.contains(col)) continue;
@@ -112,6 +132,15 @@ public final class RoofSurfaceContinuityAudit {
             }
         }
         return findings;
+    }
+
+    private static boolean isFullMask(ComponentFootprintMask mask, int width, int depth) {
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                if (!mask.contains(x, z)) return false;
+            }
+        }
+        return true;
     }
 
     private static boolean inExpectedDomain(ComponentFootprintMask mask, Set<Long> expectedColumnsPlan,
@@ -166,15 +195,10 @@ public final class RoofSurfaceContinuityAudit {
                             ? sharedFaceArea(boxesB, boxesA, positiveDir)
                             : sharedFaceArea(boxesA, boxesB, positiveDir);
                     if (area > 1e-4) return true;
-                } else if (Math.abs(yA - yB) == 1) {
-                    // C.2 Task 0.5: require actual vertical VoxelShape contact (reject e.g. bottom slab at Y=4 [4.0,4.5]
-                    // next to top slab at Y=5 [5.5,6.0] which leaves a 1.0-block air gap).
-                    var shapeLower = (yA < yB ? eA.getValue() : eB.getValue()).getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
-                    var shapeUpper = (yA < yB ? eB.getValue() : eA.getValue()).getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
-                    double topLower = Math.min(yA, yB) + shapeLower.getBoundingBox().maxY;
-                    double botUpper = Math.max(yA, yB) + shapeUpper.getBoundingBox().minY;
-                    if (botUpper <= topLower + 1e-4) return true;
                 }
+                // C.2.1 Task 6: Do NOT pass diagonal diff-Y (|yA - yB| == 1) blocks as face-connected;
+                // two diagonally offset blocks share at most a 1D edge with zero face area. A true
+                // composed seam bridge must provide an equal-Y authorized voxel with positive sharedFaceArea.
             }
         }
         return false;

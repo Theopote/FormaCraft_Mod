@@ -100,11 +100,26 @@ public final class RoofTopology {
             double actualSupportTopY,
             String supportBlockState,
             List<BlockPos> supportCells,
+            int expectedSupportCells,
             double supportArea,
             String detail
     ) {
         public SurfaceBinding {
             supportCells = supportCells == null ? List.of() : List.copyOf(supportCells);
+        }
+
+        /** Compat 7-arg constructor. */
+        public SurfaceBinding(
+                SurfaceBindingStatus status,
+                BlockPos supportBlockPos,
+                double actualSupportTopY,
+                String supportBlockState,
+                List<BlockPos> supportCells,
+                double supportArea,
+                String detail
+        ) {
+            this(status, supportBlockPos, actualSupportTopY, supportBlockState,
+                    supportCells, supportCells == null ? 0 : supportCells.size(), supportArea, detail);
         }
 
         /** Compat 5-arg constructor. */
@@ -117,16 +132,22 @@ public final class RoofTopology {
         ) {
             this(status, supportBlockPos, actualSupportTopY, supportBlockState,
                     supportBlockPos == null ? List.of() : List.of(supportBlockPos),
+                    supportBlockPos == null ? 0 : 1,
                     supportBlockPos == null ? 0.0 : 1.0, detail);
         }
 
         public static final SurfaceBinding UNBOUND = new SurfaceBinding(
-                SurfaceBindingStatus.UNBOUND, null, Double.NaN, null, List.of(), 0.0, "not_bound");
+                SurfaceBindingStatus.UNBOUND, null, Double.NaN, null, List.of(), 0, 0.0, "not_bound");
 
         public boolean isAttachable() {
             return status == SurfaceBindingStatus.BOUND_SOLID
                     || status == SurfaceBindingStatus.BOUND_HALF_BLOCK
                     || status == SurfaceBindingStatus.BOUND_STAIRS;
+        }
+
+        /** True only when ALL expected support footprint cells (e.g. all 4 cells of an even 2x2 apex) are present (C.2.1 Task 6). */
+        public boolean isFullSupport() {
+            return isAttachable() && expectedSupportCells > 0 && supportCells.size() >= expectedSupportCells;
         }
 
         public Map<String, Object> toMap() {
@@ -143,6 +164,8 @@ public final class RoofTopology {
             }
             if (!supportCells.isEmpty()) {
                 m.put("supportCells", supportCells.stream().map(p -> List.of(p.getX(), p.getY(), p.getZ())).toList());
+                m.put("expectedSupportCells", expectedSupportCells);
+                m.put("fullSupport", isFullSupport());
                 m.put("supportArea", round4(supportArea));
             }
             if (detail != null && !detail.isBlank()) {

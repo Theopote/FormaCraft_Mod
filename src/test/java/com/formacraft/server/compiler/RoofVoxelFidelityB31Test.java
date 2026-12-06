@@ -194,7 +194,8 @@ class RoofVoxelFidelityB31Test {
                 broken, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "roof", "mass"));
         var bridged = new ArrayList<>(broken);
         var bridgePatches = new ArrayList<BlockPatch>();
-        for (int y = 5; y <= 9; y++) {
+        // C.2.1 Task 6: true face-connected bridge from (0,10,0) down to (1,4,0) requires y=4..9 so (0,4,0) shares a face with (1,4,0).
+        for (int y = 4; y <= 9; y++) {
             var bp = new BlockPatch(BlockPatch.PLACE, 0, y, 0, "minecraft:oak_planks");
             bridged.add(bp);
             bridgePatches.add(bp);

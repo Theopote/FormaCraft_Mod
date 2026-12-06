@@ -1,0 +1,10 @@
+{
+  "phase": "02.4.3-C.2.1",
+  "historicalSamples": 66,
+  "identicalVsC2": 66,
+  "identicalVsB31": 66,
+  "ridgeComponentsCases": 12,
+  "ridgeFidelityCases": 12,
+  "topologyCases": 10,
+  "pngCount": 220
+}

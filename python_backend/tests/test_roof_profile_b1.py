@@ -227,3 +227,32 @@ def test_explicit_on_strict_true_raises_config_error_and_prefer_json_object_resp
     assert seen == ["json_schema"]
 
 
+def test_roof_ridge_components_schema_prompt_and_normalization_c21():
+    from app.models.roof_profile import profile_json_properties
+    from app.services.llm_plan_system_prompt import _CORE
+
+    props = profile_json_properties()
+    assert "roof_ridge_components" in props
+    assert "oneOf" in props["roof_ridge_components"]
+    assert "roof_ridge_components" in _CORE
+    assert "apex_finial" in _CORE and "ridge_terminal" in _CORE
+
+    specs = [
+        {"role": "ridge_crest", "material": "minecraft:polished_deepslate", "height": 2, "width": 3, "profile": "stepped"},
+        {"role": "ridge_terminal", "material": "minecraft:deepslate_brick_stairs", "end_style": "upturned", "height": 2, "strict_attachment": True},
+    ]
+    params = {
+        "component_id": "roof", "host_id": "body", "roof_type": "gable", "roof_height": 6,
+        "roof_ridge_components": copy.deepcopy(specs),
+    }
+    component = {"component_type": "ROOF", "relative_position": {"x": 0, "y": 4, "z": 0},
+                 "dimensions": {"width": 15, "depth": 11, "height": 6}, "params": params}
+    assert ComponentModel.model_validate(component).params["roof_ridge_components"] == specs
+    plan = {"mode": "build", "style_profile": "novel_fictional_style", "components": [component]}
+    normalized = _normalize_llm_plan_output(copy.deepcopy(plan), req=None, building_profile=None)
+    result = next(c for c in normalized["components"] if c["component_type"] == "ROOF")["params"]
+    assert result["roof_ridge_components"] == specs
+    assert result["design_sources"]["roof_ridge_components"] == "AI_PLANNED"
+
+
+

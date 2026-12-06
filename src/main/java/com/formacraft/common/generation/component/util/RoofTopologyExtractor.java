@@ -372,7 +372,8 @@ public final class RoofTopologyExtractor {
 
     /**
      * Query the actual local VoxelShape top surface at fractional offset (localX, localZ) in [0, 1]
-     * inside a single block — distinguishes stairs lower half (0.5) from upper half (1.0) (C.2 Task 0.3).
+     * inside a single block — distinguishes stairs lower half (0.5) from upper half (1.0), and returns
+     * {@code Double.NaN} when NO shape box covers (localX, localZ) (never falls back to whole-block maxY) (C.2.1 Task 6).
      */
     public static double localVoxelShapeTopY(BlockState state, int blockY, double localX, double localZ) {
         if (state == null) return Double.NaN;
@@ -388,10 +389,26 @@ public final class RoofTopologyExtractor {
                 localMax = Math.max(localMax, box.maxY);
             }
         }
-        if (!Double.isFinite(localMax)) {
-            localMax = shape.getBoundingBox().maxY;
+        return Double.isFinite(localMax) ? blockY + localMax : Double.NaN;
+    }
+
+    /**
+     * Compute actual horizontal top-surface area provided by a Minecraft BlockState's OutlineShape
+     * at its highest horizontal face (e.g. 1.0 for full/slab, 0.5 for stairs upper step, ~0.25 for wall post) (C.2.1 Task 6).
+     */
+    public static double localSupportTopArea(BlockState state) {
+        if (state == null) return 0.0;
+        var shape = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+        if (shape.isEmpty()) return 0.0;
+        double maxY = shape.getBoundingBox().maxY;
+        double eps = 1e-4;
+        double area = 0.0;
+        for (var box : shape.getBoundingBoxes()) {
+            if (box.maxY >= maxY - eps) {
+                area += Math.max(0.0, box.maxX - box.minX) * Math.max(0.0, box.maxZ - box.minZ);
+            }
         }
-        return blockY + localMax;
+        return Math.min(1.0, area);
     }
 
     private static RoofTopology.SurfaceBinding bindPoint(
@@ -408,6 +425,7 @@ public final class RoofTopologyExtractor {
         List<SupportColumn> validSupport = new ArrayList<>();
         int totalCandidates = 0;
         int occludedCount = 0;
+        double totalRealArea = 0.0;
         for (int x = fx; x <= cx; x++) {
             for (int z = fz; z <= cz; z++) {
                 totalCandidates++;
@@ -419,8 +437,10 @@ public final class RoofTopologyExtractor {
                 if (col == null) continue;
                 double localTop = localVoxelShapeTopY(col.state(), col.topPos().getY(),
                         clamp01(pt.x() - x + 0.5), clamp01(pt.z() - z + 0.5));
+                if (!Double.isFinite(localTop)) continue;
                 if (Math.abs(localTop - expectedTop) <= MAX_VERTICAL_BIND_DELTA) {
                     validSupport.add(col);
+                    totalRealArea += localSupportTopArea(col.state());
                 }
             }
         }
@@ -444,24 +464,25 @@ public final class RoofTopologyExtractor {
                 }
             }
             List<BlockPos> allCells = validSupport.stream().map(SupportColumn::topPos).toList();
-            double area = validSupport.size();
             var status = best.bottomSlab()
                     ? RoofTopology.SurfaceBindingStatus.BOUND_HALF_BLOCK
                     : (best.stairs() ? RoofTopology.SurfaceBindingStatus.BOUND_STAIRS
                     : RoofTopology.SurfaceBindingStatus.BOUND_SOLID);
+            String detail = allCells.size() < totalCandidates
+                    ? "partial_support_" + allCells.size() + "_of_" + totalCandidates
+                    : (allCells.size() > 1 ? "multi_cell_center_support" : "exact_column_support");
             return new RoofTopology.SurfaceBinding(
                     status, best.topPos(), bestLocalTop, best.blockState(),
-                    allCells, area,
-                    allCells.size() > 1 ? "multi_cell_center_support" : "exact_column_support");
+                    allCells, totalCandidates, totalRealArea, detail);
         }
         if (occludedCount > 0 && occludedCount == totalCandidates) {
             return new RoofTopology.SurfaceBinding(
                     RoofTopology.SurfaceBindingStatus.OCCLUDED_BY_HOST, null, Double.NaN, null,
-                    List.of(), 0.0, "occluded_by_foreign_host_or_opening");
+                    List.of(), totalCandidates, 0.0, "occluded_by_foreign_host_or_opening");
         }
         return new RoofTopology.SurfaceBinding(
                 RoofTopology.SurfaceBindingStatus.CLIPPED_OUT, null, Double.NaN, null,
-                List.of(), 0.0, "no_occupied_roof_support");
+                List.of(), totalCandidates, 0.0, "no_occupied_roof_support");
     }
 
     /** Shared single-source-of-truth run normalization using RoofPitchGeometry.halfRun (C.2 Task 0.2). */
