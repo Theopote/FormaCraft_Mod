@@ -155,6 +155,13 @@ public final class RoofTopologyComponentContract {
         };
     }
 
+    /** Returns true when {@code roof_topology_components} is explicitly set to {@code "none"} (user/AI opt-out). */
+    public static boolean isExplicitNone(Map<String, Object> params) {
+        if (params == null || !params.containsKey(PARAM_KEY)) return false;
+        Object raw = params.get(PARAM_KEY);
+        return raw instanceof String s && "none".equalsIgnoreCase(s.trim());
+    }
+
     public static List<Spec> parse(Map<String, Object> params, String fallbackMaterial) {
         if (params == null || !params.containsKey(PARAM_KEY)) return List.of();
         Object raw = params.get(PARAM_KEY);
@@ -261,11 +268,20 @@ public final class RoofTopologyComponentContract {
         SweepProfile profile = m.containsKey("profile")
                 ? parseProfile(m.get("profile"), path + ".profile")
                 : SweepProfile.RECTANGULAR;
-        if (profile == SweepProfile.SLAB_CAP && material != null && !material.contains("[") && !material.endsWith("_slab")) {
-            String slab = RoofRidgeComponentContract.resolveRegisteredSlabVariant(material);
-            if (slab == null) {
+        // Phase 02.4.3-D.0 Task 0.4: NEVER bypass slab_cap capability check for bracketed [...] BlockStates!
+        if (profile == SweepProfile.SLAB_CAP && material != null) {
+            boolean locked = material.contains("[");
+            String baseId = (locked ? material.substring(0, material.indexOf('[')) : material).trim().toLowerCase(Locale.ROOT);
+            if (locked && !baseId.endsWith("_slab")) {
                 throw RoofGeometryContract.invalid(path + ".profile",
-                        "profile=slab_cap requires a material with a registered Minecraft slab variant (none for " + material + ")");
+                        "profile=slab_cap conflicts with locked non-slab BlockState: " + material);
+            }
+            if (!baseId.endsWith("_slab")) {
+                String slab = RoofRidgeComponentContract.resolveRegisteredSlabVariant(baseId);
+                if (slab == null) {
+                    throw RoofGeometryContract.invalid(path + ".profile",
+                            "profile=slab_cap requires a material with a registered Minecraft slab variant (none for " + material + ")");
+                }
             }
         }
 

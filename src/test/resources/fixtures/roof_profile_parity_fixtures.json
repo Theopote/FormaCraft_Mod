@@ -517,5 +517,40 @@
     },
     "accept": false,
     "errorField": "roof_topology_components"
+  },
+  {
+    "id": "topo_components_slab_cap_locked_log_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "edge_sweep", "profile": "slab_cap", "material": "minecraft:oak_log[axis=y]"}
+      ]
+    },
+    "accept": false,
+    "errorField": "profile"
+  },
+  {
+    "id": "multi_tier_valid_stacked_accept",
+    "params": {
+      "roof_tier_id": "tier_upper",
+      "roof_tier_order": 2,
+      "roof_tier_relation": "stacked"
+    },
+    "accept": true
+  },
+  {
+    "id": "multi_tier_invalid_relation_reject",
+    "params": {
+      "roof_tier_relation": "floating_magic"
+    },
+    "accept": false,
+    "errorField": "roof_tier_relation"
+  },
+  {
+    "id": "multi_tier_invalid_order_zero_reject",
+    "params": {
+      "roof_tier_order": 0
+    },
+    "accept": false,
+    "errorField": "roof_tier_order"
   }
 ]

@@ -195,6 +195,9 @@ public final class RoofCompositionAudit {
     /** Phase 02.4.3-C.3.1 Task 2: last production multi-roof group intersection result (diagnostic). */
     private static final ThreadLocal<CompositeRoofIntersectionSolver.GroupIntersectionResult> LAST_GROUP_INTERSECTION =
             new ThreadLocal<>();
+    /** Phase 02.4.3-D.0 Tasks 3–6: per-tier vertical envelopes and host-penetration audit. */
+    private static final ThreadLocal<Map<String, MultiTierRoofContract.TierEnvelope>> TIER_ENVELOPES =
+            ThreadLocal.withInitial(java.util.LinkedHashMap::new);
 
     public static void clear() {
         FINAL_STATE.remove();
@@ -209,6 +212,20 @@ public final class RoofCompositionAudit {
         TOPOLOGY_STATUSES.get().clear();
         RESOLVED_SURFACES.get().clear();
         LAST_GROUP_INTERSECTION.remove();
+        TIER_ENVELOPES.get().clear();
+    }
+
+    public static void recordTierEnvelope(MultiTierRoofContract.TierEnvelope envelope) {
+        if (envelope == null || envelope.roofId() == null || envelope.roofId().isBlank()) return;
+        TIER_ENVELOPES.get().put(envelope.roofId(), envelope);
+    }
+
+    public static MultiTierRoofContract.TierEnvelope lastTierEnvelope(String roofId) {
+        return roofId == null ? null : TIER_ENVELOPES.get().get(roofId);
+    }
+
+    public static Map<String, MultiTierRoofContract.TierEnvelope> lastTierEnvelopes() {
+        return Map.copyOf(TIER_ENVELOPES.get());
     }
 
     public static void recordGroupIntersection(CompositeRoofIntersectionSolver.GroupIntersectionResult result) {

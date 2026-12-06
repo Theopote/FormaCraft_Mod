@@ -837,6 +837,7 @@ class ConstraintParityTest {
                 if (params.containsKey("roof_topology_components") || params.containsKey("roofTopologyComponents")) {
                     com.formacraft.common.generation.component.util.RoofTopologyComponentContract.parse(params, "minecraft:stone_bricks");
                 }
+                com.formacraft.common.generation.component.util.MultiTierRoofContract.parse(params);
                 var expected = node.get("expected");
                 if (expected != null && expected.isObject()) {
                     expected.fields().forEachRemaining(e -> {
@@ -864,6 +865,7 @@ class ConstraintParityTest {
                             if (params.containsKey("roof_topology_components") || params.containsKey("roofTopologyComponents")) {
                                 com.formacraft.common.generation.component.util.RoofTopologyComponentContract.parse(params, "minecraft:stone_bricks");
                             }
+                            com.formacraft.common.generation.component.util.MultiTierRoofContract.parse(params);
                         },
                         id);
                 String expectedField = node.get("errorField").asText();

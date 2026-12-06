@@ -200,9 +200,9 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41"), default="a")
+    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0"), default="a")
     args = parser.parse_args()
-    expected = B3_CASES if args.phase in ("b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41") else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
+    expected = B3_CASES if args.phase in ("b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0") else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
     if args.phase == "a1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a_1"
     if args.phase == "b0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
     if args.phase == "b1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
@@ -217,19 +217,20 @@ if __name__ == "__main__":
     if args.phase == "c31": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_3_1"
     if args.phase == "c4": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_4"
     if args.phase == "c41": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_4_1"
+    if args.phase == "d0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_d_0"
     OUTPUT.mkdir(parents=True, exist_ok=True)
     paths = require_cases(SOURCE, OUTPUT, expected)
-    if args.phase in ("a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41"):
+    if args.phase in ("a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
         if len(list(baseline.glob("*.json.gz"))) != 18:
             raise ValueError("frozen baseline must contain all 18 original samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41"):
+    if args.phase in ("b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
         if len(list(baseline.glob("*.json.gz"))) != 35:
             raise ValueError("B.1/B.2/B.3 requires all 35 frozen B.0 samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41"):
+    if args.phase in ("b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
         if len(list(baseline.glob("*.json.gz"))) != 45:
             raise ValueError("B.2/B.3 requires all 45 frozen B.1 samples")
@@ -241,4 +242,57 @@ if __name__ == "__main__":
     if evidence_input_fingerprint() != batch_input_fingerprint:
         raise ValueError("production evidence inputs changed during rendering")
     (OUTPUT / "manifest.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
+    # Task 9 (D.0): Fixed versioned verification.json schema generated directly by the exporter.
+    if args.phase == "d0":
+        def _canonical_geo_sha(gz_path: Path) -> str:
+            d = json.loads(gzip.decompress(gz_path.read_bytes()))
+            rows = sorted(json.dumps(r, sort_keys=True) for r in d["finalVoxels"])
+            return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
+
+        prior = ROOT / "docs/architecture/samples/phase_02_4_3_c_4_1"
+        comp = []
+        identical = 0
+        for gz in sorted(OUTPUT.glob("*.json.gz")):
+            pf = prior / gz.name
+            h_cur = _canonical_geo_sha(gz)
+            h_pri = _canonical_geo_sha(pf) if pf.exists() else None
+            same = (h_cur == h_pri)
+            if same:
+                identical += 1
+            comp.append({"case": gz.name[:-8], "prior_sha256": h_pri, "current_sha256": h_cur, "identical": same})
+        (OUTPUT / "regression-comparison.json").write_text(json.dumps({
+            "schemaVersion": "1.0",
+            "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
+            "priorPhase": "phase_02_4_3_c_4_1",
+            "currentPhase": "phase_02_4_3_d_0",
+            "total": len(comp),
+            "identical": identical,
+            "diffs": len(comp) - identical,
+            "cases": comp,
+        }, indent=2) + "\n", encoding="utf-8")
+
+        head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        renderer_fp = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        (OUTPUT / "verification.json").write_text(json.dumps({
+            "schemaVersion": "1.0",
+            "phase": "phase_02_4_3_d_0",
+            "title": "Multi-Tier Roof Architecture & Component Execution Closure",
+            "baselineCommit": "e0bc3a40017cafb13409a65d6b276a09941358ce",
+            "exportCommit": head_sha,
+            "sourceFingerprint": batch_input_fingerprint,
+            "evidenceInputFingerprint": batch_input_fingerprint,
+            "rendererFingerprint": renderer_fp,
+            "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
+            "historicalSamples": {
+                "total": len(comp),
+                "phase_02_4_2_5_b_identical": "18/18",
+                "phase_02_4_3_b_0_identical": "35/35",
+                "phase_02_4_3_b_1_identical": "45/45",
+                "phase_02_4_3_c_4_1_identical": f"{identical}/{len(comp)}",
+            },
+            "notExecuted": [
+                "Live in-game Minecraft client/server visual screenshot session",
+                "Live online LLM API generation evaluation",
+            ],
+        }, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))

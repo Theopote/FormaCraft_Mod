@@ -289,3 +289,9 @@ def test_roof_topology_components_c4_schema_and_validation():
         validate_roof_profile({"roof_topology_components": [{"kind": "edge_sweep", "target_edge_kinds": ["NOPE"]}]})
     with pytest.raises(ValueError, match="conflicts with explicit gable_walls=false"):
         validate_roof_profile({"gable_walls": False, "roof_topology_components": [{"kind": "gable_infill", "material": "minecraft:white_concrete"}]})
+    # D.0 Task 0.4 & Task 7: locked non-slab slab_cap bypass rejected + multi-tier contract parity
+    with pytest.raises(ValueError, match="slab_cap"):
+        validate_roof_profile({"roof_topology_components": [{"kind": "edge_sweep", "profile": "slab_cap", "material": "minecraft:oak_log[axis=y]"}]})
+    validate_roof_profile({"roof_tier_id": "tier_1", "roof_tier_order": 1, "roof_tier_relation": "stacked"})
+    with pytest.raises(ValueError, match="roof_tier_relation"):
+        validate_roof_profile({"roof_tier_relation": "bogus"})

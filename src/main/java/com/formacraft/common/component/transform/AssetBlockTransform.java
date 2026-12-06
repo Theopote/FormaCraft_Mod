@@ -124,10 +124,8 @@ public final class AssetBlockTransform {
     }
 
     /**
-     * World-independent string-level BlockState transform.
-     *
-     * <p>Preserves explicitly locked {@code [...]} BlockStates (e.g. from {@code material_overrides}
-     * or locked {@code material}) verbatim without silently stripping or rewriting user/AI properties.
+     * World-independent string-level BlockState transform (defaults to asset-local state transform:
+     * embedded {@code [...]} properties transform cleanly with {@code mirrorX} and {@code facing}).
      */
     public static String applyAndTransformStateString(
             String baseBlock,
@@ -135,9 +133,23 @@ public final class AssetBlockTransform {
             Direction facing,
             boolean mirrorX
     ) {
+        return applyAndTransformStateString(baseBlock, properties, facing, mirrorX, false);
+    }
+
+    /**
+     * World-independent string-level BlockState transform distinguishing asset-local states
+     * ({@code lockWorldState == false}, which rotate/mirror with the prefab) from explicitly
+     * world-locked states ({@code lockWorldState == true}, preserved verbatim).
+     */
+    public static String applyAndTransformStateString(
+            String baseBlock,
+            Map<String, Object> properties,
+            Direction facing,
+            boolean mirrorX,
+            boolean lockWorldState
+    ) {
         if (baseBlock == null || baseBlock.isBlank()) return baseBlock;
-        // Preserve explicitly locked BlockStates verbatim.
-        if (baseBlock.contains("[")) return baseBlock;
+        if (lockWorldState && baseBlock.contains("[")) return baseBlock;
 
         BlockState base = BlockPatchTargetResolver.resolve(new BlockPatch(BlockPatch.PLACE, 0, 0, 0, baseBlock));
         if (base == null) return baseBlock;

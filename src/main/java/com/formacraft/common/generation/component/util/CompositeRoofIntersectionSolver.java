@@ -36,7 +36,15 @@ public final class CompositeRoofIntersectionSolver {
         COMPOSITE_INTERSECTING,
         HOST_OCCLUDED,
         STACKED_MULTI_TIER,
+        INTER_TIER_PENETRATED,
         COINCIDENT
+    }
+
+    /** Explicit intersection completion status (Phase 02.4.3-D.0 Task 0.5). */
+    public enum CompletionStatus {
+        COMPLETE,
+        PARTIAL_BUDGET_REACHED,
+        FAILED
     }
 
     public record SolverTelemetry(
@@ -124,8 +132,29 @@ public final class CompositeRoofIntersectionSolver {
             Map<String, String> sharedEdgeOwners,
             Map<String, List<String>> sharedEdgeParticipants,
             Map<String, RoofRelation> pairRelations,
-            int evaluatedCompositePairs
+            int evaluatedCompositePairs,
+            CompletionStatus completionStatus,
+            Set<String> incompleteRoofIds
     ) {
+        public GroupIntersectionResult(
+                Map<String, RoofTopology.RoofTopologyNetwork> perRoofTopologies,
+                RoofTopology.RoofTopologyNetwork mergedNetwork,
+                List<RoofTopology.RoofEdge> solvedValleys,
+                List<RoofTopology.RoofEdge> truncatedRidges,
+                List<RoofTopology.RoofVertex> junctionVertices,
+                SolverTelemetry telemetry,
+                Map<String, String> sharedEdgeOwners,
+                Map<String, List<String>> sharedEdgeParticipants,
+                Map<String, RoofRelation> pairRelations,
+                int evaluatedCompositePairs
+        ) {
+            this(perRoofTopologies, mergedNetwork, solvedValleys, truncatedRidges, junctionVertices,
+                    telemetry, sharedEdgeOwners, sharedEdgeParticipants, pairRelations, evaluatedCompositePairs,
+                    telemetry != null && telemetry.compileBudgetReached()
+                            ? CompletionStatus.PARTIAL_BUDGET_REACHED : CompletionStatus.COMPLETE,
+                    Set.of());
+        }
+
         public GroupIntersectionResult(
                 Map<String, RoofTopology.RoofTopologyNetwork> perRoofTopologies,
                 RoofTopology.RoofTopologyNetwork mergedNetwork,
@@ -135,13 +164,15 @@ public final class CompositeRoofIntersectionSolver {
                 SolverTelemetry telemetry
         ) {
             this(perRoofTopologies, mergedNetwork, solvedValleys, truncatedRidges, junctionVertices,
-                    telemetry, Map.of(), Map.of(), Map.of(), 0);
+                    telemetry, Map.of(), Map.of(), Map.of(), 0, CompletionStatus.COMPLETE, Set.of());
         }
 
         public Map<String, Object> toEvidenceMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("roofCount", perRoofTopologies.size());
             m.put("evaluatedCompositePairs", evaluatedCompositePairs);
+            m.put("completionStatus", completionStatus.name());
+            if (!incompleteRoofIds.isEmpty()) m.put("incompleteRoofIds", incompleteRoofIds);
             m.put("valleyCount", solvedValleys.size());
             m.put("truncatedRidgeCount", truncatedRidges.size());
             m.put("junctionCount", junctionVertices.size());
@@ -358,6 +389,7 @@ public final class CompositeRoofIntersectionSolver {
         double maxHeightResidual = 0.0;
         int vIdx = 0;
         Map<String, List<String>> sharedEdgeParticipants = new LinkedHashMap<>();
+        Set<String> incompleteRoofIds = new LinkedHashSet<>();
 
         for (int i = 0; i < n; i++) {
             ResolvedRoofSurface sA = entries.get(i).surface();
@@ -374,6 +406,8 @@ public final class CompositeRoofIntersectionSolver {
                 int remainingCompileBudget = MAX_COMPILE_INTERSECTION_SAMPLES - totalGridCells;
                 if (remainingCompileBudget < 16) {
                     compileBudgetReached = true;
+                    incompleteRoofIds.add(sA.roofId());
+                    incompleteRoofIds.add(sB.roofId());
                     continue;
                 }
                 int pairCellCap = Math.min(MAX_INTERSECTION_GRID_CELLS, remainingCompileBudget);
@@ -493,6 +527,8 @@ public final class CompositeRoofIntersectionSolver {
                 totalGridCells, totalGridNodes, totalValidDomainSamples,
                 totalRawSegs, totalCoincident, anyBudgetAdapted, System.nanoTime() - t0,
                 maxHeightResidual, maxSnapDist[0], compileBudgetReached);
+        CompletionStatus status = compileBudgetReached
+                ? CompletionStatus.PARTIAL_BUDGET_REACHED : CompletionStatus.COMPLETE;
         return new GroupIntersectionResult(
                 Map.copyOf(perRoofOut),
                 mergedNet,
@@ -503,7 +539,9 @@ public final class CompositeRoofIntersectionSolver {
                 Map.copyOf(sharedEdgeOwners),
                 Map.copyOf(sharedEdgeParticipants),
                 Map.copyOf(pairRelations),
-                evaluatedCompositePairs);
+                evaluatedCompositePairs,
+                status,
+                Set.copyOf(incompleteRoofIds));
     }
 
     private static void addPrefixedVerbatim(

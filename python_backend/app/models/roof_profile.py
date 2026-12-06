@@ -497,8 +497,15 @@ def validate_roof_topology_components(params):
             if not isinstance(prof, str) or prof.strip().lower() not in _TOPO_COMP_PROFILES:
                 raise ValueError(f"params.{prefix}.profile: must be one of {_TOPO_COMP_PROFILES}")
             profile_norm = prof.strip().lower()
-        if profile_norm == "slab_cap" and material is not None and "[" not in material:
-            base_lower = (material if ":" in material else f"minecraft:{material}").lower()
+        # Phase 02.4.3-D.0 Task 0.4: NEVER bypass slab_cap check for bracketed [...] BlockStates!
+        if profile_norm == "slab_cap" and material is not None:
+            locked = "[" in material
+            base_part = material.split("[", 1)[0].strip() if locked else material
+            base_lower = (base_part if ":" in base_part else f"minecraft:{base_part}").lower()
+            if locked and not base_lower.endswith("_slab"):
+                raise ValueError(
+                    f"params.{prefix}.profile: locked non-slab BlockState '{material}' conflicts with profile='slab_cap'"
+                )
             if not base_lower.endswith("_slab") and base_lower in _NON_SLAB_BLOCKS:
                 raise ValueError(
                     f"params.{prefix}.profile: material '{material}' has no slab variant for profile='slab_cap'"
@@ -530,10 +537,31 @@ def validate_roof_topology_components(params):
                     raise ValueError(f"params.{prefix}.material_overrides: keys and values must be non-empty strings")
 
 
+_MULTI_TIER_RELATIONS = ("auto", "independent", "stacked", "composite", "penetrated_by_upper_host")
+
+
+def validate_multi_tier_roof_contract(params):
+    """Phase 02.4.3-D.0 Task 7: Validate optional multi-tier roof relationship metadata."""
+    for skey in ("roof_tier_id", "upper_host_id"):
+        if skey in params:
+            v = params[skey]
+            if not isinstance(v, str) or not v.strip():
+                raise ValueError(f"params.{skey}: must be a non-empty string")
+    if "roof_tier_order" in params:
+        v = params["roof_tier_order"]
+        if isinstance(v, bool) or not isinstance(v, int) or not (1 <= v <= 16):
+            raise ValueError("params.roof_tier_order: must be an integer in [1, 16]")
+    if "roof_tier_relation" in params:
+        v = params["roof_tier_relation"]
+        if not isinstance(v, str) or v.strip().lower() not in _MULTI_TIER_RELATIONS:
+            raise ValueError(f"params.roof_tier_relation: must be one of {_MULTI_TIER_RELATIONS}")
+
+
 def validate_roof_profile(params):
     validate_roof_corner_lift(params)
     validate_roof_ridge_components(params)
     validate_roof_topology_components(params)
+    validate_multi_tier_roof_contract(params)
     if any(k in params for k in ("roof_voxel_resolution", "roofVoxelResolution")):
         _selected(params, "roof_voxel_resolution")
     if any(k in params for k in ("roof_seam_fill", "roofSeamFill")):

@@ -138,6 +138,29 @@ public final class RoofTopologyComponentExecutor {
             ProtectedVoidIndex.Snapshot protectedVoids,
             Set<String> suppressedEdgeIds
     ) {
+        return execute(roof, boundTopology, planSurface, roofSurfacePatches, occludedColumns,
+                occupancy, protectedVoids, suppressedEdgeIds,
+                ComponentLibrarySnapshot.fromBuiltinAssetLibrary(),
+                RoofComponentSupportUtil.SupportOwnershipScope.UNRESTRICTED);
+    }
+
+    /**
+     * Phase 02.4.3-D.0 Tasks 0.1–0.4 &amp; Task 1: Executes topology-bound components using an
+     * immutable executable {@link ComponentLibrarySnapshot} (never re-querying mutable global
+     * {@code AssetLibrary}) and explicit {@link RoofComponentSupportUtil.SupportOwnershipScope}.
+     */
+    public static ExecutionResult execute(
+            Component roof,
+            RoofTopology.RoofTopologyNetwork boundTopology,
+            ResolvedRoofSurface planSurface,
+            List<BlockPatch> roofSurfacePatches,
+            Set<BlockPos> occludedColumns,
+            PatchOccupancyIndex occupancy,
+            ProtectedVoidIndex.Snapshot protectedVoids,
+            Set<String> suppressedEdgeIds,
+            ComponentLibrarySnapshot librarySnapshot,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope
+    ) {
         if (roof == null || roof.params() == null) return ExecutionResult.EMPTY;
         String roofId = ComponentPlanTypes.paramIdentity(roof);
         String fallbackMat = RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(roof.params());
@@ -176,6 +199,11 @@ public final class RoofTopologyComponentExecutor {
         List<String> warnings = new ArrayList<>();
         List<ComponentTrace> traces = new ArrayList<>();
         Set<String> suppressed = suppressedEdgeIds == null ? Set.of() : suppressedEdgeIds;
+        ComponentLibrarySnapshot snapshot = librarySnapshot != null
+                ? librarySnapshot : ComponentLibrarySnapshot.fromBuiltinAssetLibrary();
+        RoofComponentSupportUtil.SupportOwnershipScope scope = ownershipScope != null
+                ? ownershipScope
+                : new RoofComponentSupportUtil.SupportOwnershipScope(roofId, planSurface.hostId(), Set.of());
 
         for (RoofTopologyComponentContract.Spec spec : specs) {
             ExecOutcome outcome = switch (spec.kind()) {
@@ -183,13 +211,13 @@ public final class RoofTopologyComponentExecutor {
                         roofYBoundsByXz, occludedColumns, occupancy, protectedVoids, placed, placedStateByKey, warnings);
                 case EAVE_TRIM, EDGE_SWEEP -> executeEdgeSweep(roofId, spec, boundTopology, planSurface,
                         roofStateByKey, roofYBoundsByXz, occludedColumns, occupancy, protectedVoids,
-                        suppressed, placed, placedStateByKey, warnings);
+                        suppressed, scope, placed, placedStateByKey, warnings);
                 case COMPONENT_ARRAY -> executeComponentArray(roofId, spec, boundTopology, planSurface,
                         roofStateByKey, roofYBoundsByXz, occludedColumns, occupancy, protectedVoids,
-                        suppressed, placed, placedStateByKey, warnings);
+                        suppressed, snapshot, scope, placed, placedStateByKey, warnings);
                 case LIBRARY_INSTANCE -> executeLibraryInstance(roofId, spec, boundTopology, planSurface,
                         roofStateByKey, roofYBoundsByXz, occludedColumns, occupancy, protectedVoids,
-                        suppressed, placed, placedStateByKey, warnings);
+                        suppressed, snapshot, scope, placed, placedStateByKey, warnings);
             };
             if (outcome.trace() != null) traces.add(outcome.trace());
             if (outcome.gap() != null) {
@@ -385,6 +413,7 @@ public final class RoofTopologyComponentExecutor {
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Set<String> suppressedEdgeIds,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
             List<String> warnings
@@ -417,18 +446,21 @@ public final class RoofTopologyComponentExecutor {
         for (RoofTopology.RoofEdge edge : sel.edges()) {
             usedIds.add(edge.id());
             var samples = RoofRidgeCurveSampler.sample(edge, RoofRidgeComponentContract.PlacementMode.CONTINUOUS, 1.0);
-            Map<Integer, int[]> prevBaseByLane = new HashMap<>(); // lane -> [x, baseY, z, colH]
-            Map<Integer, List<BlockPatch>> edgeCommittedByLane = new LinkedHashMap<>();
+            // Task 0.1: Track ALL columns from previous sample (for diagonal 45-deg valleys) and
+            // split retained voxels into contiguous segments delimited by omitted/clipped gaps.
+            Map<Integer, List<int[]>> prevColsByLane = new HashMap<>(); // lane -> list of [x, baseY, z, colH]
+            List<Map<Integer, List<Long>>> retainedSegments = new ArrayList<>();
+            Map<Integer, List<Long>> currentSegmentByLane = new LinkedHashMap<>();
             int edgeVoxels = 0;
             int edgeOmitted = 0;
 
             for (var sample : samples) {
                 RoofTopology.Point3d pt = sample.continuousPoint();
-                // Task 2: True local-tangent + domain-probe outward normal (never AABB center!).
-                int[] outDir = resolveOutwardUnitStep(pt, sample.tangent(), surface);
+                int[] outDir = resolveEdgeOutwardUnitStep(edge, pt, sample.tangent(), surface);
                 List<BlockPos> sampleCols = sample.footprintColumns().isEmpty()
                         ? List.of(new BlockPos((int) Math.round(pt.x()), 0, (int) Math.round(pt.z())))
                         : sample.footprintColumns();
+                Map<Integer, List<int[]>> curSampleColsByLane = new HashMap<>();
 
                 for (BlockPos col : sampleCols) {
                     int rx = col.getX();
@@ -442,7 +474,11 @@ public final class RoofTopologyComponentExecutor {
                         omittedCount++;
                         edgeOmitted++;
                         lastReason = reason;
-                        prevBaseByLane.clear();
+                        if (!currentSegmentByLane.isEmpty()) {
+                            retainedSegments.add(currentSegmentByLane);
+                            currentSegmentByLane = new LinkedHashMap<>();
+                        }
+                        prevColsByLane.clear();
                         continue;
                     }
 
@@ -457,27 +493,26 @@ public final class RoofTopologyComponentExecutor {
                         int wz = baseBz + outDir[1] * w;
                         int colH = (spec.profile() == RoofTopologyComponentContract.SweepProfile.STEPPED && w > 0)
                                 ? Math.max(1, spec.height() - w) : spec.height();
-                        curBaseByLane.put(w, new int[]{wx, baseBy, wz, colH});
+                        int[] curEntry = new int[]{wx, baseBy, wz, colH};
+                        curBaseByLane.put(w, curEntry);
+                        curSampleColsByLane.computeIfAbsent(w, k -> new ArrayList<>()).add(curEntry);
                         for (int dy = 0; dy < colH; dy++) {
                             String blk = resolveSweepBlock(spec, dy, colH);
                             slice.add(new RoofComponentSupportUtil.VoxelCandidate(wx, baseBy + dy, wz, blk));
                         }
-                        // Task 3: Vertical step bridging between consecutive sweep slices so curved/lifted eaves stay continuous!
-                        int[] prev = prevBaseByLane.get(w);
+                        // Task 0.1: Search ALL columns from the previous sample (and earlier columns in this
+                        // sample) for an adjacent neighbor (|dx|<=1, |dz|<=1) so diagonal valleys always bridge!
+                        int[] prev = findNearestAdjacentPrev(prevColsByLane.get(w), curSampleColsByLane.get(w), wx, wz);
                         if (prev != null && (prev[0] != wx || prev[2] != wz)
-                                && Math.abs(prev[0] - wx) <= 1 && Math.abs(prev[2] - wz) <= 1
                                 && Math.abs(baseBy - prev[1]) >= 1) {
                             addSweepVerticalBridge(slice, prev[0], prev[1], prev[2], prev[3], wx, baseBy, wz, colH, spec);
                         }
                     }
 
                     var phys = RoofComponentSupportUtil.validatePhysicalUnit(
-                            slice, roofStateByKey, occupancy, voids, placed, placedStateByKey, false);
+                            slice, roofStateByKey, occupancy, voids, placed, placedStateByKey, false, ownershipScope);
                     if (!phys.valid()) {
                         if ("already_placed".equals(phys.failureReason())) {
-                            // Even if the main voxel was already placed (e.g., closed ring wrap), still update prevBaseByLane.
-                            prevBaseByLane.clear();
-                            prevBaseByLane.putAll(curBaseByLane);
                             continue;
                         }
                         if (spec.strictAttachment()) {
@@ -488,7 +523,11 @@ public final class RoofTopologyComponentExecutor {
                         omittedCount++;
                         edgeOmitted++;
                         lastReason = phys.failureReason();
-                        prevBaseByLane.clear();
+                        if (!currentSegmentByLane.isEmpty()) {
+                            retainedSegments.add(currentSegmentByLane);
+                            currentSegmentByLane = new LinkedHashMap<>();
+                        }
+                        prevColsByLane.clear();
                         continue;
                     }
                     int committed = commitPhysicalUnit(slice, placed, placedStateByKey, voxelEvidence);
@@ -496,36 +535,56 @@ public final class RoofTopologyComponentExecutor {
                     edgeVoxels += committed;
 
                     if (spec.width() == 1) {
-                        List<BlockPatch> lane0 = edgeCommittedByLane.computeIfAbsent(0, k -> new ArrayList<>());
+                        List<Long> lane0 = currentSegmentByLane.computeIfAbsent(0, k -> new ArrayList<>());
                         for (var cv : slice) {
-                            BlockPatch bp = placed.get(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
-                            if (bp != null) lane0.add(bp);
+                            lane0.add(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
                         }
                     } else {
                         for (var laneEntry : curBaseByLane.entrySet()) {
                             int lane = laneEntry.getKey();
                             int[] cur = laneEntry.getValue();
-                            int[] prev = prevBaseByLane.get(lane);
                             for (var cv : slice) {
-                                boolean onLane = (cv.x() == cur[0] && cv.z() == cur[2])
-                                        || (prev != null && cv.x() == prev[0] && cv.z() == prev[2]);
-                                if (onLane) {
-                                    BlockPatch bp = placed.get(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
-                                    if (bp != null) edgeCommittedByLane.computeIfAbsent(lane, k -> new ArrayList<>()).add(bp);
+                                if (cv.x() == cur[0] && cv.z() == cur[2]) {
+                                    currentSegmentByLane.computeIfAbsent(lane, k -> new ArrayList<>())
+                                            .add(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
                                 }
                             }
                         }
                     }
-                    prevBaseByLane.clear();
-                    prevBaseByLane.putAll(curBaseByLane);
+                }
+                if (!curSampleColsByLane.isEmpty()) {
+                    prevColsByLane.clear();
+                    prevColsByLane.putAll(curSampleColsByLane);
                 }
             }
-            if (edgeVoxels > 0) placedEdges++;
+            if (!currentSegmentByLane.isEmpty()) {
+                retainedSegments.add(currentSegmentByLane);
+            }
 
-            // Task 3: Per-edge / per-lane continuous connectivity check.
-            if (edgeOmitted == 0) {
-                for (var laneEntry : edgeCommittedByLane.entrySet()) {
-                    List<BlockPatch> lanePatches = laneEntry.getValue();
+            // Task 0.1: Validate EVERY retained segment (NEVER bypass because edgeOmitted > 0!).
+            // Rollback isolated 1-block debris fragments or illegally broken segments in non-strict mode.
+            for (var segByLane : retainedSegments) {
+                for (var laneEntry : segByLane.entrySet()) {
+                    List<Long> keys = laneEntry.getValue();
+                    List<BlockPatch> lanePatches = new ArrayList<>(keys.size());
+                    for (long k : keys) {
+                        BlockPatch bp = placed.get(k);
+                        if (bp != null) lanePatches.add(bp);
+                    }
+                    // Degenerate isolated 1-block stub between blocked neighbors on a multi-sample edge:
+                    boolean isolatedDebris = edgeOmitted > 0 && samples.size() >= 3 && lanePatches.size() == 1;
+                    if (isolatedDebris && !spec.strictAttachment()) {
+                        for (long k : keys) {
+                            if (placed.remove(k) != null) {
+                                placedStateByKey.remove(k);
+                                placedVoxels--;
+                                edgeVoxels--;
+                                omittedCount++;
+                            }
+                        }
+                        lastReason = "omitted_isolated_fragment:" + edge.id();
+                        continue;
+                    }
                     if (lanePatches.size() < 2) continue;
                     var conn = RoofRidgeComponentExecutor.inspectConnectivity(lanePatches);
                     if (!conn.isSingleConnectedNetwork()) {
@@ -537,14 +596,56 @@ public final class RoofTopologyComponentExecutor {
                                     new ComponentTrace(kindId, "FAILED", placedEdges, placedVoxels, omittedCount + 1,
                                             reason, usedIds, voxelEvidence));
                         }
-                        warnings.add("sweep connectivity warning on " + edge.id() + ": " + reason);
+                        // Non-strict: rollback the broken segment instead of leaving scattered debris.
+                        for (long k : keys) {
+                            if (placed.remove(k) != null) {
+                                placedStateByKey.remove(k);
+                                placedVoxels--;
+                                edgeVoxels--;
+                                omittedCount++;
+                            }
+                        }
+                        warnings.add("rolled back discontinuous sweep segment on " + edge.id() + ": " + reason);
                         lastReason = reason;
                     }
                 }
             }
+            if (edgeVoxels > 0) placedEdges++;
+        }
+        // Keep voxelEvidence synchronized with final committed placed map (after any segment rollback).
+        if (placedVoxels < voxelEvidence.size()) {
+            voxelEvidence.clear();
+            for (BlockPatch bp : placed.values()) {
+                voxelEvidence.add(voxelMap(bp.dx(), bp.dy(), bp.dz(), bp.targetBlock()));
+            }
         }
         String status = placedVoxels > 0 ? "PLACED" : (omittedCount > 0 ? "OMITTED" : "SKIPPED");
         return new ExecOutcome(null, new ComponentTrace(kindId, status, placedEdges, placedVoxels, omittedCount, lastReason, usedIds, voxelEvidence));
+    }
+
+    private static int[] findNearestAdjacentPrev(List<int[]> prevCols, List<int[]> curCols, int wx, int wz) {
+        int[] best = null;
+        int bestDist = Integer.MAX_VALUE;
+        if (prevCols != null) {
+            for (int[] c : prevCols) {
+                int dx = Math.abs(c[0] - wx), dz = Math.abs(c[2] - wz);
+                if (dx <= 1 && dz <= 1 && (dx + dz) > 0 && (dx + dz) < bestDist) {
+                    bestDist = dx + dz;
+                    best = c;
+                }
+            }
+        }
+        if (best != null) return best;
+        if (curCols != null) {
+            for (int[] c : curCols) {
+                int dx = Math.abs(c[0] - wx), dz = Math.abs(c[2] - wz);
+                if (dx <= 1 && dz <= 1 && (dx + dz) > 0 && (dx + dz) < bestDist) {
+                    bestDist = dx + dz;
+                    best = c;
+                }
+            }
+        }
+        return best;
     }
 
     private static void addSweepVerticalBridge(
@@ -580,6 +681,8 @@ public final class RoofTopologyComponentExecutor {
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Set<String> suppressedEdgeIds,
+            ComponentLibrarySnapshot snapshot,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
             List<String> warnings
@@ -598,16 +701,16 @@ public final class RoofTopologyComponentExecutor {
             return new ExecOutcome(null, new ComponentTrace(kindId, "SKIPPED", 0, 0, 0, "no_matching_edges", List.of(), List.of()));
         }
 
-        AssetDefinition asset = null;
+        // Task 1 (D.0): Read ONLY frozen ExecutableAsset from immutable snapshot (never mutable AssetLibrary.getAsset).
+        ComponentLibrarySnapshot.ExecutableAsset execAsset = null;
         if (spec.assetId() != null && !spec.assetId().isBlank()) {
-            ComponentLibrarySnapshot snapshot = ComponentLibrarySnapshot.fromBuiltinAssetLibrary();
-            asset = snapshot.find(spec.assetId()).isPresent() ? AssetLibrary.getAsset(spec.assetId()) : null;
-            if (asset == null) {
+            execAsset = snapshot.findExecutable(spec.assetId()).orElse(null);
+            if (execAsset == null) {
                 return new ExecOutcome(new CapabilityGap(
                         "E_ROOF_COMPONENT_UNSUPPORTED",
-                        "Unknown AssetLibrary asset_id '" + spec.assetId() + "' on roof " + roofId,
+                        "Unknown or non-executable snapshot asset_id '" + spec.assetId() + "' on roof " + roofId,
                         "components[].params.roof_topology_components",
-                        List.of("Use an existing AssetLibrary asset_id or omit asset_id")),
+                        List.of("Use an executable asset_id from ComponentLibrarySnapshot or omit asset_id")),
                         new ComponentTrace(kindId, "FAILED", 0, 0, 1, "unknown_asset_id:" + spec.assetId(), List.of(), List.of()));
             }
         }
@@ -638,7 +741,7 @@ public final class RoofTopologyComponentExecutor {
                     continue;
                 }
 
-                int[] outDir = resolveOutwardUnitStep(pt, sample.tangent(), surface);
+                int[] outDir = resolveEdgeOutwardUnitStep(edge, pt, sample.tangent(), surface);
                 Direction facing = rotateCardinal(directionFromStep(outDir[0], outDir[1]), spec.rotationSteps());
                 int anchorY = resolveAnchoredY(rx, rz, pt.y(), spec.verticalOffset(), roofYBoundsByXz, occupancy);
                 BlockPos anchor = new BlockPos(
@@ -646,11 +749,11 @@ public final class RoofTopologyComponentExecutor {
                         anchorY,
                         rz + outDir[1] * spec.outwardOffset());
 
-                List<RoofComponentSupportUtil.VoxelCandidate> unit = asset != null
-                        ? toPhysicalCandidates(buildAssetCandidates(asset, anchor, facing, spec.mirrorX(), spec.material(), spec.materialOverrides()))
+                List<RoofComponentSupportUtil.VoxelCandidate> unit = execAsset != null
+                        ? toPhysicalCandidates(buildExecutableAssetCandidates(execAsset, anchor, facing, spec.mirrorX(), spec.material(), spec.materialOverrides()))
                         : buildGenericUnitCandidates(anchor, outDir, spec);
                 var phys = RoofComponentSupportUtil.validatePhysicalUnit(
-                        unit, roofStateByKey, occupancy, voids, placed, placedStateByKey, true);
+                        unit, roofStateByKey, occupancy, voids, placed, placedStateByKey, true, ownershipScope);
                 if (!phys.valid()) {
                     if (spec.strictAttachment()) {
                         return new ExecOutcome(unattachableGap(roofId, kindId, edge.id(), phys.failureReason()),
@@ -683,26 +786,27 @@ public final class RoofTopologyComponentExecutor {
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Set<String> suppressedEdgeIds,
+            ComponentLibrarySnapshot snapshot,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
             List<String> warnings
     ) {
         String kindId = spec.kind().name().toLowerCase(Locale.ROOT);
-        ComponentLibrarySnapshot snapshot = ComponentLibrarySnapshot.fromBuiltinAssetLibrary();
-        AssetDefinition asset = snapshot.find(spec.assetId()).isPresent() ? AssetLibrary.getAsset(spec.assetId()) : null;
-        if (asset == null) {
+        ComponentLibrarySnapshot.ExecutableAsset execAsset = snapshot.findExecutable(spec.assetId()).orElse(null);
+        if (execAsset == null) {
             return new ExecOutcome(new CapabilityGap(
                     "E_ROOF_COMPONENT_UNSUPPORTED",
-                    "Unknown AssetLibrary asset_id '" + spec.assetId() + "' on roof " + roofId,
+                    "Unknown or non-executable snapshot asset_id '" + spec.assetId() + "' on roof " + roofId,
                     "components[].params.roof_topology_components",
-                    List.of("Use an existing AssetLibrary asset_id such as chinese_dougong_small or chinese_eave_detail")),
+                    List.of("Use an executable asset_id from ComponentLibrarySnapshot such as chinese_dougong_small or chinese_eave_detail")),
                     new ComponentTrace(kindId, "FAILED", 0, 0, 1, "unknown_asset_id:" + spec.assetId(), List.of(), List.of()));
         }
 
         // Task 5: Actually execute attachment_domain="edge" on library_instance!
         if (spec.attachmentDomain() == RoofTopologyComponentContract.AttachmentDomain.EDGE) {
             return executeComponentArray(roofId, spec, topo, surface, roofStateByKey, roofYBoundsByXz,
-                    occludedColumns, occupancy, voids, suppressedEdgeIds, placed, placedStateByKey, warnings);
+                    occludedColumns, occupancy, voids, suppressedEdgeIds, snapshot, ownershipScope, placed, placedStateByKey, warnings);
         }
 
         List<RoofTopology.RoofVertex> targets = new ArrayList<>();
@@ -766,10 +870,10 @@ public final class RoofTopologyComponentExecutor {
                     rx + outDir[0] * spec.outwardOffset(),
                     anchorY,
                     rz + outDir[1] * spec.outwardOffset());
-            List<RoofComponentSupportUtil.VoxelCandidate> unit = toPhysicalCandidates(buildAssetCandidates(
-                    asset, anchor, facing, spec.mirrorX(), spec.material(), spec.materialOverrides()));
+            List<RoofComponentSupportUtil.VoxelCandidate> unit = toPhysicalCandidates(buildExecutableAssetCandidates(
+                    execAsset, anchor, facing, spec.mirrorX(), spec.material(), spec.materialOverrides()));
             var phys = RoofComponentSupportUtil.validatePhysicalUnit(
-                    unit, roofStateByKey, occupancy, voids, placed, placedStateByKey, true);
+                    unit, roofStateByKey, occupancy, voids, placed, placedStateByKey, true, ownershipScope);
             if (!phys.valid()) {
                 if (spec.strictAttachment()) {
                     return new ExecOutcome(unattachableGap(roofId, kindId, v.id(), phys.failureReason()),
@@ -788,6 +892,28 @@ public final class RoofTopologyComponentExecutor {
     }
 
     // ── Task 6: Unified AssetLibrary Transform (delegates to AssetBlockTransform) ────────────────
+
+    public static List<CandidateVoxel> buildExecutableAssetCandidates(
+            ComponentLibrarySnapshot.ExecutableAsset asset,
+            BlockPos anchor,
+            Direction facing,
+            boolean mirrorX,
+            String primaryMaterial,
+            Map<String, String> overrides
+    ) {
+        int[] offset = AssetBlockTransform.computeAnchorOffset(asset.anchor(), asset.sizeArray());
+        List<CandidateVoxel> out = new ArrayList<>(asset.blocks().size());
+        for (ComponentLibrarySnapshot.FrozenBlock b : asset.blocks()) {
+            int dx = b.pos().get(0) - offset[0];
+            int dy = b.pos().get(1) - offset[1];
+            int dz = b.pos().get(2) - offset[2];
+            int[] transformed = AssetBlockTransform.transformOffset(dx, dy, dz, facing, mirrorX);
+            String baseBlock = resolveAssetBlockType(b.type(), primaryMaterial, overrides);
+            String stateStr = AssetBlockTransform.applyAndTransformStateString(baseBlock, b.state(), facing, mirrorX, false);
+            out.add(new CandidateVoxel(anchor.getX() + transformed[0], anchor.getY() + transformed[1], anchor.getZ() + transformed[2], stateStr));
+        }
+        return out;
+    }
 
     public static List<CandidateVoxel> buildAssetCandidates(
             AssetDefinition asset,
@@ -898,6 +1024,32 @@ public final class RoofTopologyComponentExecutor {
      * all 4 L-HIP cutout orientations + concave corners, off-center courtyards (INNER_EAVE points into
      * the courtyard opening), and curved/corner-lifted eaves.
      */
+    /**
+     * Task 0.3 (D.0): Canonical shared-edge local frame — for shared {@code intersection_} edges,
+     * derives the normal from a canonical world-sorted start→end direction so swapping roof IDs or
+     * {@code components[]} order produces the exact same outward direction regardless of which roof executes.
+     */
+    private static int[] resolveEdgeOutwardUnitStep(
+            RoofTopology.RoofEdge edge,
+            RoofTopology.Point3d pt,
+            RoofTopology.Vec3d tan,
+            ResolvedRoofSurface surface
+    ) {
+        if (edge != null && edge.id() != null && edge.id().startsWith("intersection_")
+                && edge.continuousCurve().size() >= 2) {
+            RoofTopology.Point3d a = edge.continuousCurve().getFirst();
+            RoofTopology.Point3d b = edge.continuousCurve().getLast();
+            boolean flip = (a.x() > b.x() + 1e-6) || (Math.abs(a.x() - b.x()) <= 1e-6 && a.z() > b.z() + 1e-6);
+            double dx = flip ? (a.x() - b.x()) : (b.x() - a.x());
+            double dz = flip ? (a.z() - b.z()) : (b.z() - a.z());
+            double len = Math.hypot(dx, dz);
+            if (len > 1e-6) {
+                return discretizeCardinal(-dz / len, dx / len);
+            }
+        }
+        return resolveOutwardUnitStep(pt, tan, surface);
+    }
+
     public static int[] resolveOutwardUnitStep(
             RoofTopology.Point3d pt,
             RoofTopology.Vec3d tan,

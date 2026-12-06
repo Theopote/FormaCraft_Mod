@@ -5,17 +5,18 @@ import java.security.MessageDigest;
 import java.util.*;
 
 /**
- * Immutable, read-only component library snapshot over {@link AssetLibrary} with an explicit
- * contract for pre-captured player component snapshots (Phase 02.4.3-C.4.1, Task 9).
+ * Immutable, executable component library snapshot over {@link AssetLibrary} with an explicit
+ * pre-captured player asset injection contract (Phase 02.4.3-C.4.1 Task 9 / Phase 02.4.3-D.0 Task 1).
  *
- * <p>Guarantees pure-compilation determinism:
+ * <p>Single source of truth for BOTH AI catalog metadata AND Java geometry execution:
  * <ul>
- *   <li>Never scans disk or reads live mutable player state during geometry compilation.</li>
- *   <li>Exposes compact AI-consumable catalog metadata ({@code assetId}, {@code category},
- *       {@code size}, {@code anchor}, {@code materialVariables}, {@code supportsRotation},
- *       {@code supportsMirror}, {@code geometryFingerprint}) for prompt/preview/execution parity.</li>
- *   <li>Explicitly documents the remaining live player-storage binding boundary instead of faking
- *       support or creating a third parallel component library.</li>
+ *   <li>Freezes actual block coordinates, block types, and BlockState property maps inside
+ *       immutable {@link ExecutableAsset} records — production compilation NEVER re-queries
+ *       mutable {@link AssetLibrary#getAsset(String)} during execution.</li>
+ *   <li>Caches the built-in snapshot cleanly (no per-spec SHA-256 recomputation).</li>
+ *   <li>Supports deterministic pre-captured player assets via {@link #withPlayerExecutableAssets(List)}
+ *       while honestly reporting {@code playerDiskStorageBound=false} when no live player session
+ *       snapshot is bound.</li>
  * </ul>
  * Classification: GEOMETRY / NONBINDING_HINT.
  */
@@ -23,6 +24,20 @@ public final class ComponentLibrarySnapshot {
     public static final String SOURCE_BUILTIN = "BUILTIN_ASSET_LIBRARY";
     public static final String SOURCE_PLAYER_SNAPSHOT = "PLAYER_COMPONENT_SNAPSHOT";
 
+    /** Immutable frozen block inside an {@link ExecutableAsset}. */
+    public record FrozenBlock(
+            List<Integer> pos,
+            String type,
+            Map<String, Object> state
+    ) {
+        public FrozenBlock {
+            pos = (pos == null || pos.size() < 3) ? List.of(0, 0, 0) : List.of(pos.get(0), pos.get(1), pos.get(2));
+            type = type == null ? "" : type;
+            state = state == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(state));
+        }
+    }
+
+    /** Compact AI-consumable metadata derived directly from an {@link ExecutableAsset}. */
     public record AssetCatalogEntry(
             String assetId,
             String category,
@@ -33,11 +48,23 @@ public final class ComponentLibrarySnapshot {
             boolean supportsRotation,
             boolean supportsMirror,
             String geometryFingerprint,
-            String source
+            String source,
+            boolean executable
     ) {
+        public AssetCatalogEntry(
+                String assetId, String category, List<Integer> size, String anchor,
+                Map<String, String> materialVariables, int blockCount,
+                boolean supportsRotation, boolean supportsMirror,
+                String geometryFingerprint, String source
+        ) {
+            this(assetId, category, size, anchor, materialVariables, blockCount,
+                    supportsRotation, supportsMirror, geometryFingerprint, source, false);
+        }
+
         public AssetCatalogEntry {
             size = size == null ? List.of(1, 1, 1) : List.copyOf(size);
-            materialVariables = materialVariables == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(materialVariables));
+            materialVariables = materialVariables == null
+                    ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(materialVariables));
         }
 
         public Map<String, Object> toMap() {
@@ -52,108 +79,206 @@ public final class ComponentLibrarySnapshot {
             m.put("supportsMirror", supportsMirror);
             m.put("geometryFingerprint", geometryFingerprint);
             m.put("source", source);
+            m.put("executable", executable);
             return m;
         }
     }
 
+    /** Immutable frozen asset carrying both metadata AND executable block geometry. */
+    public record ExecutableAsset(
+            AssetCatalogEntry metadata,
+            List<FrozenBlock> blocks
+    ) {
+        public ExecutableAsset {
+            blocks = blocks == null ? List.of() : List.copyOf(blocks);
+        }
+
+        public String assetId() { return metadata.assetId(); }
+        public String anchor() { return metadata.anchor(); }
+        public int[] sizeArray() {
+            List<Integer> sz = metadata.size();
+            return new int[]{sz.get(0), sz.get(1), sz.get(2)};
+        }
+    }
+
+    private static volatile ComponentLibrarySnapshot BUILTIN_CACHE;
+
     private final Map<String, AssetCatalogEntry> entriesById;
+    private final Map<String, ExecutableAsset> executableById;
     private final String catalogFingerprint;
     private final boolean playerDiskStorageBound;
     private final String playerStorageBoundaryNote;
 
     private ComponentLibrarySnapshot(
             Map<String, AssetCatalogEntry> entriesById,
+            Map<String, ExecutableAsset> executableById,
             boolean playerDiskStorageBound,
             String playerStorageBoundaryNote
     ) {
         this.entriesById = Collections.unmodifiableMap(new TreeMap<>(entriesById));
+        this.executableById = Collections.unmodifiableMap(new TreeMap<>(executableById));
         this.catalogFingerprint = computeCatalogFingerprint(this.entriesById.values());
         this.playerDiskStorageBound = playerDiskStorageBound;
         this.playerStorageBoundaryNote = playerStorageBoundaryNote;
     }
 
-    /** Captures a deterministic read-only snapshot from the bundled {@link AssetLibrary}. */
+    /** Returns the cached immutable executable snapshot of the bundled {@link AssetLibrary}. */
     public static ComponentLibrarySnapshot fromBuiltinAssetLibrary() {
-        AssetLibrary.loadAssets();
-        Map<String, AssetCatalogEntry> map = new TreeMap<>();
-        List<String> ids = new ArrayList<>(AssetLibrary.listAssets());
-        Collections.sort(ids);
-        for (String id : ids) {
-            AssetDefinition def = AssetLibrary.getAsset(id);
-            if (def == null) continue;
-            map.put(id, entryFromDefinition(def, SOURCE_BUILTIN));
+        ComponentLibrarySnapshot cached = BUILTIN_CACHE;
+        if (cached != null) return cached;
+        synchronized (ComponentLibrarySnapshot.class) {
+            if (BUILTIN_CACHE != null) return BUILTIN_CACHE;
+            AssetLibrary.loadAssets();
+            Map<String, AssetCatalogEntry> metaMap = new TreeMap<>();
+            Map<String, ExecutableAsset> execMap = new TreeMap<>();
+            List<String> ids = new ArrayList<>(AssetLibrary.listAssets());
+            Collections.sort(ids);
+            for (String id : ids) {
+                AssetDefinition def = AssetLibrary.getAsset(id);
+                if (def == null) continue;
+                ExecutableAsset exec = freezeDefinition(def, SOURCE_BUILTIN, true, true);
+                metaMap.put(id, exec.metadata());
+                execMap.put(id, exec);
+            }
+            BUILTIN_CACHE = new ComponentLibrarySnapshot(
+                    metaMap,
+                    execMap,
+                    false,
+                    "Bundled AssetLibrary assets are frozen as immutable ExecutableAssets. "
+                            + "Live player disk storage is NOT read during pure compile; inject pre-captured "
+                            + "ExecutableAssets via withPlayerExecutableAssets(...) for deterministic player execution."
+            );
+            return BUILTIN_CACHE;
         }
-        return new ComponentLibrarySnapshot(
-                map,
-                false,
-                "Live player-captured disk storage is NOT read during stateless geometry compile; "
-                        + "pass pre-captured read-only entries via withPlayerSnapshotEntries(...) to bind player assets deterministically."
-        );
     }
 
     /**
-     * Returns a new immutable snapshot combining this snapshot with pre-captured read-only player
-     * component entries (never mutates {@code this} and never touches live disk/player sessions).
+     * Returns a new immutable snapshot merging pre-captured executable player assets (never mutates
+     * {@code this} and never touches live disk/player sessions during geometry compilation).
      */
+    public ComponentLibrarySnapshot withPlayerExecutableAssets(List<ExecutableAsset> playerAssets) {
+        Map<String, AssetCatalogEntry> mergedMeta = new TreeMap<>(entriesById);
+        Map<String, ExecutableAsset> mergedExec = new TreeMap<>(executableById);
+        boolean added = false;
+        if (playerAssets != null) {
+            for (ExecutableAsset asset : playerAssets) {
+                if (asset == null || asset.assetId() == null || asset.assetId().isBlank()) continue;
+                mergedMeta.put(asset.assetId(), asset.metadata());
+                mergedExec.put(asset.assetId(), asset);
+                added = true;
+            }
+        }
+        return new ComponentLibrarySnapshot(
+                mergedMeta,
+                mergedExec,
+                added || playerDiskStorageBound,
+                "Includes immutable pre-captured executable player assets; live disk I/O remains disabled during pure compile."
+        );
+    }
+
+    /** Backwards-compatible metadata-only merge (marked {@code executable=false}; not executable until blocks are frozen). */
     public ComponentLibrarySnapshot withPlayerSnapshotEntries(List<AssetCatalogEntry> playerEntries) {
         Map<String, AssetCatalogEntry> merged = new TreeMap<>(entriesById);
+        boolean added = false;
         if (playerEntries != null) {
             for (AssetCatalogEntry entry : playerEntries) {
                 if (entry == null || entry.assetId() == null || entry.assetId().isBlank()) continue;
                 merged.put(entry.assetId(), entry);
+                added = true;
             }
         }
         return new ComponentLibrarySnapshot(
                 merged,
-                playerEntries != null && !playerEntries.isEmpty(),
-                "Includes immutable pre-captured player component snapshot entries; live disk I/O remains disabled during pure compile."
+                executableById,
+                added || playerDiskStorageBound,
+                "Metadata-only player entries merged (executable=false); use withPlayerExecutableAssets(...) for executable player geometry."
         );
     }
 
-    public static AssetCatalogEntry entryFromDefinition(AssetDefinition def, String source) {
+    /** Freezes an {@link AssetDefinition} into an immutable {@link ExecutableAsset}. */
+    public static ExecutableAsset freezeDefinition(
+            AssetDefinition def,
+            String source,
+            boolean supportsRotation,
+            boolean supportsMirror
+    ) {
         int[] sz = def.size != null && def.size.length >= 3 ? def.size : new int[]{1, 1, 1};
-        return new AssetCatalogEntry(
+        List<FrozenBlock> frozenBlocks = new ArrayList<>();
+        if (def.blocks != null) {
+            for (AssetDefinition.AssetBlock b : def.blocks) {
+                if (b == null || b.pos == null || b.pos.length < 3) continue;
+                frozenBlocks.add(new FrozenBlock(
+                        List.of(b.pos[0], b.pos[1], b.pos[2]),
+                        b.type,
+                        b.state));
+            }
+        }
+        AssetCatalogEntry meta = new AssetCatalogEntry(
                 def.assetId,
                 def.category == null ? "FILLER" : def.category,
                 List.of(sz[0], sz[1], sz[2]),
                 def.anchor == null ? "BOTTOM_CENTER" : def.anchor,
                 def.materialVariables == null ? Map.of() : def.materialVariables,
-                def.blocks == null ? 0 : def.blocks.size(),
-                true,
-                true,
-                computeAssetFingerprint(def),
-                source == null ? SOURCE_BUILTIN : source
+                frozenBlocks.size(),
+                supportsRotation,
+                supportsMirror,
+                computeFrozenFingerprint(def.assetId, def.anchor, sz, frozenBlocks),
+                source == null ? SOURCE_BUILTIN : source,
+                !frozenBlocks.isEmpty()
         );
+        return new ExecutableAsset(meta, frozenBlocks);
+    }
+
+    public static ExecutableAsset createExecutableAsset(
+            String assetId,
+            String category,
+            List<Integer> size,
+            String anchor,
+            Map<String, String> materialVariables,
+            List<FrozenBlock> blocks,
+            boolean supportsRotation,
+            boolean supportsMirror,
+            String source
+    ) {
+        int[] sz = (size != null && size.size() >= 3)
+                ? new int[]{size.get(0), size.get(1), size.get(2)} : new int[]{1, 1, 1};
+        List<FrozenBlock> frozen = blocks == null ? List.of() : List.copyOf(blocks);
+        AssetCatalogEntry meta = new AssetCatalogEntry(
+                assetId,
+                category == null ? "CONNECTOR" : category,
+                List.of(sz[0], sz[1], sz[2]),
+                anchor == null ? "BOTTOM_CENTER" : anchor,
+                materialVariables == null ? Map.of() : materialVariables,
+                frozen.size(),
+                supportsRotation,
+                supportsMirror,
+                computeFrozenFingerprint(assetId, anchor, sz, frozen),
+                source == null ? SOURCE_PLAYER_SNAPSHOT : source,
+                !frozen.isEmpty()
+        );
+        return new ExecutableAsset(meta, frozen);
     }
 
     public Optional<AssetCatalogEntry> find(String assetId) {
         return assetId == null ? Optional.empty() : Optional.ofNullable(entriesById.get(assetId));
     }
 
-    public Collection<AssetCatalogEntry> entries() {
-        return entriesById.values();
+    public Optional<ExecutableAsset> findExecutable(String assetId) {
+        return assetId == null ? Optional.empty() : Optional.ofNullable(executableById.get(assetId));
     }
 
-    public int size() {
-        return entriesById.size();
-    }
+    public Collection<AssetCatalogEntry> entries() { return entriesById.values(); }
+    public int size() { return entriesById.size(); }
+    public int executableCount() { return executableById.size(); }
+    public String catalogFingerprint() { return catalogFingerprint; }
+    public boolean isPlayerDiskStorageBound() { return playerDiskStorageBound; }
+    public String playerStorageBoundaryNote() { return playerStorageBoundaryNote; }
 
-    public String catalogFingerprint() {
-        return catalogFingerprint;
-    }
-
-    public boolean isPlayerDiskStorageBound() {
-        return playerDiskStorageBound;
-    }
-
-    public String playerStorageBoundaryNote() {
-        return playerStorageBoundaryNote;
-    }
-
-    /** Compact JSON-serializable catalog payload for AI planning / preview / evidence parity. */
+    /** Compact JSON-serializable catalog payload derived from the frozen executable snapshot. */
     public Map<String, Object> toCompactCatalogMap() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("entryCount", entriesById.size());
+        m.put("executableCount", executableById.size());
         m.put("catalogFingerprint", catalogFingerprint);
         m.put("playerDiskStorageBound", playerDiskStorageBound);
         m.put("playerStorageBoundaryNote", playerStorageBoundaryNote);
@@ -161,20 +286,16 @@ public final class ComponentLibrarySnapshot {
         return m;
     }
 
-    private static String computeAssetFingerprint(AssetDefinition def) {
+    private static String computeFrozenFingerprint(String id, String anchor, int[] size, List<FrozenBlock> blocks) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            md.update((def.assetId + "|" + def.anchor + "|" + Arrays.toString(def.size) + "\n").getBytes(StandardCharsets.UTF_8));
-            if (def.blocks != null) {
-                List<String> lines = new ArrayList<>(def.blocks.size());
-                for (AssetDefinition.AssetBlock b : def.blocks) {
-                    TreeMap<String, Object> sortedState = new TreeMap<>();
-                    if (b.state != null) sortedState.putAll(b.state);
-                    lines.add(Arrays.toString(b.pos) + "=" + b.type + sortedState);
-                }
-                Collections.sort(lines);
-                for (String line : lines) md.update((line + "\n").getBytes(StandardCharsets.UTF_8));
+            md.update((id + "|" + anchor + "|" + Arrays.toString(size) + "\n").getBytes(StandardCharsets.UTF_8));
+            List<String> lines = new ArrayList<>(blocks.size());
+            for (FrozenBlock b : blocks) {
+                lines.add(b.pos() + "=" + b.type() + b.state());
             }
+            Collections.sort(lines);
+            for (String line : lines) md.update((line + "\n").getBytes(StandardCharsets.UTF_8));
             return hex(md.digest());
         } catch (Exception e) {
             return "err";
@@ -185,7 +306,8 @@ public final class ComponentLibrarySnapshot {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             for (AssetCatalogEntry e : entries) {
-                md.update((e.assetId() + ":" + e.geometryFingerprint() + ":" + e.source() + "\n").getBytes(StandardCharsets.UTF_8));
+                md.update((e.assetId() + ":" + e.geometryFingerprint() + ":" + e.source() + ":" + e.executable() + "\n")
+                        .getBytes(StandardCharsets.UTF_8));
             }
             return hex(md.digest());
         } catch (Exception e) {

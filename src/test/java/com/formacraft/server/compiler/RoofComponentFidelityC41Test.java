@@ -238,10 +238,15 @@ class RoofComponentFidelityC41Test {
                 designed("hip", 12, 30, solidRoofParams(Map.of("roof_height", 6,
                         "roof_topology_components", List.of(
                                 Map.of("kind", "eave_trim", "target_edge_kinds", List.of("EAVE"),
-                                        "material", "minecraft:polished_andesite", "outward_offset", 1,
-                                        "vertical_offset", 0, "strict_attachment", false)))),
+                                        "material", "minecraft:polished_andesite", "outward_offset", 0,
+                                        "vertical_offset", 1, "strict_attachment", true)))),
                         List.of())));
         assertFalse(res.isEmpty());
+        var exec = RoofTopologyComponentExecutor.lastExecution("roof");
+        assertNotNull(exec);
+        var conn = RoofRidgeComponentExecutor.inspectConnectivity(exec.patches());
+        assertEquals(1, conn.visualConnectedComponents(),
+                "AF03 12x30 eave trim must form a single continuous closed ring");
         var topo = RoofCompositionAudit.lastTopology("roof");
         var surf = RoofCompositionAudit.lastResolvedSurface("roof");
         assertNotNull(topo);

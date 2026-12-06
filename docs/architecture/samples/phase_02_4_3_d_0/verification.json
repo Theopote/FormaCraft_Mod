@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "1.0",
+  "phase": "phase_02_4_3_d_0",
+  "title": "Multi-Tier Roof Architecture & Component Execution Closure",
+  "baselineCommit": "e0bc3a40017cafb13409a65d6b276a09941358ce",
+  "exportCommit": "e0bc3a40017cafb13409a65d6b276a09941358ce",
+  "sourceFingerprint": "9ba1ca5c181b54a7ed0f60ae652a612200824cea3fc1e5ad18293b10cfc82af0",
+  "evidenceInputFingerprint": "9ba1ca5c181b54a7ed0f60ae652a612200824cea3fc1e5ad18293b10cfc82af0",
+  "rendererFingerprint": "ffb3b0a74b5ad1b2fd8b3ce7c33c91922201566f3e1657b14518f1073d839e3c",
+  "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
+  "historicalSamples": {
+    "total": 66,
+    "phase_02_4_2_5_b_identical": "18/18",
+    "phase_02_4_3_b_0_identical": "35/35",
+    "phase_02_4_3_b_1_identical": "45/45",
+    "phase_02_4_3_c_4_1_identical": "66/66"
+  },
+  "notExecuted": [
+    "Live in-game Minecraft client/server visual screenshot session",
+    "Live online LLM API generation evaluation"
+  ]
+}
