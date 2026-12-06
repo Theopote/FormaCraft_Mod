@@ -1,0 +1,38 @@
+{
+  "phase": "phase_02_4_3_c_4_1",
+  "title": "Unified Architectural Component Execution & Library Closure",
+  "baseline_commit": "dde2837a965fdf8fcfd364c6eb50dadb8039a53a",
+  "historical_samples": {
+    "total": 66,
+    "phase_02_4_2_5_b_identical": "18/18",
+    "phase_02_4_3_b_0_identical": "35/35",
+    "phase_02_4_3_b_1_identical": "45/45",
+    "phase_02_4_3_c_4_identical": "66/66",
+    "regression_file": "regression-comparison.json"
+  },
+  "new_evidence_suites": {
+    "AF01_AF12": {
+      "test_class": "com.formacraft.server.compiler.RoofComponentFidelityC41Test",
+      "cases": 12,
+      "passed": 12,
+      "evidence_file": "component-fidelity-c41-evidence.json"
+    },
+    "AC01_AC12_and_MULTI": {
+      "test_class": "com.formacraft.server.compiler.RoofTopologyComponentsC4Test",
+      "cases": 17,
+      "passed": 17,
+      "evidence_file": "topology-components-c4-evidence.json"
+    }
+  },
+  "gates": {
+    "architecture_gates": "11/11 PASS",
+    "quality_gate_ci_gate": "7/7 PASS (including constraintParityTest with roof_topology_components fixtures)",
+    "java_roof_and_component_suites": "PASS (0 failures / 0 errors)",
+    "user_style_pack_test": "PASS",
+    "python_roof_profile_b1": "32/32 PASS"
+  },
+  "not_executed": [
+    "Live in-game Minecraft client/server visual screenshot session (JVM registry + VoxelShape unit/integration verification only)",
+    "Live LLM API online generation evaluation"
+  ]
+}
