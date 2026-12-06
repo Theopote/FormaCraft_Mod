@@ -238,10 +238,11 @@ public class RoofGenerator implements ComponentGenerator {
             }
             boolean allowSeamFill = Boolean.TRUE.equals(params.get("roof_seam_fill"));
             if (maxStep > thickness && !allowSeamFill) {
-                throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: explicit roof_thickness=" + thickness
-                        + " cannot bridge adjacent slope step of " + maxStep
-                        + " blocks without vertical seam gaps; increase roof_thickness to >= " + maxStep
-                        + " or set roof_seam_fill=true");
+                throw com.formacraft.common.generation.component.util.RoofGeometryContract.thicknessUnsupported(
+                        "explicit roof_thickness=" + thickness
+                                + " cannot bridge adjacent slope step of " + maxStep
+                                + " blocks without vertical seam gaps; increase roof_thickness to >= " + maxStep
+                                + " or set roof_seam_fill=true");
             }
             if ((long)tops.size()*thickness > 200_000)
                 throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof thickness exceeds voxel budget");
@@ -993,10 +994,16 @@ public class RoofGenerator implements ComponentGenerator {
                     return StyleRoofGeometry.profile(semantic, ed / (double) halfSpan) * (height - 1);
                 },
                 com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO);
+        Map<String, Object> rawParams = semantic.source() != null ? semantic.source().params() : null;
         var family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
                 getBlockForPart(semantic, palette, SemanticPart.ROOF),
                 getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
-                false);
+                com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams),
+                com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(rawParams));
+        if (rawParams != null && rawParams.get("component_id") != null) {
+            com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
+                    String.valueOf(rawParams.get("component_id")), height, field.continuousMaxY(), field.quantizedMaxY());
+        }
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
                 if (!field.isOccupied(x, z)) continue;
@@ -1022,8 +1029,21 @@ public class RoofGenerator implements ComponentGenerator {
                                  com.formacraft.common.generation.component.util.RoofCornerLift.BoundField cornerField,
                                  com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution resolution) {
         if (isLShapedHipFootprint(footprint)) {
+            if (resolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK) {
+                throw com.formacraft.common.generation.component.util.RoofGeometryContract.unsupported(
+                        "roof_voxel_resolution",
+                        com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterSupport.CONDITIONAL,
+                        "half_block resolution is not supported on L-shaped HIP roofs");
+            }
             generateLShapedHip(out, semantic, baseX, baseY, baseZ, width, depth, height, palette, footprint, overhang, null);
             return;
+        }
+        if (resolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK
+                && footprint != null && !footprint.isFullyRectangular()) {
+            throw com.formacraft.common.generation.component.util.RoofGeometryContract.unsupported(
+                    "roof_voxel_resolution",
+                    com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterSupport.CONDITIONAL,
+                    "half_block resolution is not supported on non-rectangular/courtyard HIP roofs");
         }
         if (generateCourtyardAnnularRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette,
                 footprint, overhang, 0, 0)) {
@@ -1142,10 +1162,16 @@ public class RoofGenerator implements ComponentGenerator {
                                 semantic, ed / (double) maxSpan) * (height - 1);
                     },
                     cornerField);
+            Map<String, Object> rawParams = semantic.source() != null ? semantic.source().params() : null;
             family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
                     getBlockForPart(semantic, palette, SemanticPart.ROOF),
                     getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
-                    false);
+                    com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams),
+                    com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(rawParams));
+            if (rawParams != null && rawParams.get("component_id") != null) {
+                com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
+                        String.valueOf(rawParams.get("component_id")), height, field.continuousMaxY(), field.quantizedMaxY());
+            }
         }
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
@@ -1448,6 +1474,12 @@ public class RoofGenerator implements ComponentGenerator {
         if (footprint != null && footprint.footprint() != null
                 && footprint.footprint().shape()
                 == com.formacraft.common.generation.component.util.ResolvedFootprint.FootprintShape.HEXAGON) {
+            if (resolution == com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK) {
+                throw com.formacraft.common.generation.component.util.RoofGeometryContract.unsupported(
+                        "roof_voxel_resolution",
+                        com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterSupport.CONDITIONAL,
+                        "half_block resolution is not supported on hexagonal PYRAMID roofs");
+            }
             generateHexagonPyramidRoof(out, semantic, baseX, baseY, baseZ, width, depth, height, palette,
                     footprint, overhang);
             return;
@@ -1477,10 +1509,16 @@ public class RoofGenerator implements ComponentGenerator {
                                 semantic, Math.min(tx, tz)) * (height - 1);
                     },
                     cornerField);
+            Map<String, Object> rawParams = semantic.source() != null ? semantic.source().params() : null;
             family = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.resolve(
                     getBlockForPart(semantic, palette, SemanticPart.ROOF),
                     getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE),
-                    false);
+                    com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.detectAuthority(rawParams),
+                    com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(rawParams));
+            if (rawParams != null && rawParams.get("component_id") != null) {
+                com.formacraft.common.generation.component.util.RoofCompositionAudit.recordExecutionEnvelope(
+                        String.valueOf(rawParams.get("component_id")), height, field.continuousMaxY(), field.quantizedMaxY());
+            }
         }
         for(int x=0;x<width;x++) for(int z=0;z<depth;z++) {
             if (!allowsRoofCell(footprint,overhang,x-overhang,z-overhang,0,0)) continue;

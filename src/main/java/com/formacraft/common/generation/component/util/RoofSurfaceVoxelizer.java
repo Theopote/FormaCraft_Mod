@@ -1,17 +1,30 @@
 package com.formacraft.common.generation.component.util;
 
+import com.formacraft.common.patch.BlockPatch;
+import com.formacraft.common.patch.BlockPatchTargetResolver;
 import com.formacraft.common.palette.component.MaterialBlockFamily;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.EmptyBlockView;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * Deterministic, material-aware local roof surface voxelizer (Tasks 2, 3, 4).
+ * Deterministic, material-aware local roof surface voxelizer (B.3 + B.3.1).
  *
- * <p>Uses neighborhood elevation gradients from {@link RoofSurfaceField} and a
- * once-resolved {@link MaterialFamily} to choose valid full blocks, oriented stairs
- * (including outer/inner corner shapes), or half-block slabs without inventing foreign
- * materials or mutating explicit user block-form choices.
+ * <p>Physical height coordinate contract (Task 1):
+ * A full block or bottom-half stair at integer {@code BlockPos.y = baseY + k} has top surface
+ * {@code baseY + k + 1.0}. A bottom slab ({@code type=bottom}) at {@code BlockPos.y = baseY + k + 1}
+ * has top surface {@code baseY + k + 1.5}. Therefore, for continuous relative rise {@code R >= 0}
+ * with target physical top surface {@code S = baseY + 1.0 + R} and half-block step
+ * {@code m = round(2 * R)}:
+ * <ul>
+ *   <li>Even {@code m = 2k} ({@code R_0.5 = k}): place full/stairs at {@code baseY + k} → top = {@code baseY + k + 1.0}.</li>
+ *   <li>Odd {@code m = 2k + 1} ({@code R_0.5 = k + 0.5}): place bottom slab at {@code baseY + k + 1} → top = {@code baseY + k + 1.5}.</li>
+ * </ul>
+ * This guarantees strictly monotonic physical top surfaces for monotonic roofs.
  * Classification: GEOMETRY.
  */
 public final class RoofSurfaceVoxelizer {
@@ -33,30 +46,98 @@ public final class RoofSurfaceVoxelizer {
         }
     }
 
-    /** Cached material family resolved once per roof execution. */
+    /** Distinguishes material-family freedom from explicit block-type or BlockState locks (Task 3). */
+    public enum FormAuthority {
+        FAMILY_FLEXIBLE,
+        EXPLICIT_FULL,
+        EXPLICIT_STAIRS,
+        EXPLICIT_SLAB,
+        LOCKED_BLOCKSTATE
+    }
+
+    /** Cached material family resolved once per roof execution, preserving role & form authority. */
     public record MaterialFamily(
             String fullBlock,
+            String surfaceFullBlock,
             String stairsBlock,
             String slabBlock,
-            boolean explicitFormLocked
+            String rawAuthoredBlock,
+            FormAuthority authority
     ) {
+        /** Compat factory. */
         public static MaterialFamily resolve(String slopeBlock, String surfaceBlock, boolean explicitFormLocked) {
-            String full = MaterialBlockFamily.fullBlock(surfaceBlock);
+            return resolve(slopeBlock, surfaceBlock, explicitFormLocked ? FormAuthority.EXPLICIT_FULL : FormAuthority.FAMILY_FLEXIBLE, slopeBlock);
+        }
+
+        public static MaterialFamily resolve(String slopeBlock, String surfaceBlock,
+                                             FormAuthority authority, String rawAuthoredBlock) {
+            String full = MaterialBlockFamily.fullBlock(slopeBlock);
             if (full == null || full.isBlank()) {
-                full = MaterialBlockFamily.fullBlock(slopeBlock);
+                full = slopeBlock != null && !slopeBlock.isBlank() ? stripState(slopeBlock) : "minecraft:stone_bricks";
             }
-            if (full == null || full.isBlank()) {
-                full = surfaceBlock != null && !surfaceBlock.isBlank() ? stripState(surfaceBlock) : "minecraft:stone_bricks";
+            String surfaceFull = MaterialBlockFamily.fullBlock(surfaceBlock);
+            if (surfaceFull == null || surfaceFull.isBlank()) {
+                surfaceFull = surfaceBlock != null && !surfaceBlock.isBlank() ? stripState(surfaceBlock) : full;
             }
-            String stairs = explicitFormLocked ? null : MaterialBlockFamily.stairs(slopeBlock);
-            if (stairs == null && !explicitFormLocked) {
-                stairs = MaterialBlockFamily.stairs(full);
+            String stairs = switch (authority) {
+                case EXPLICIT_FULL, EXPLICIT_SLAB, LOCKED_BLOCKSTATE -> null;
+                case EXPLICIT_STAIRS -> stripState(rawAuthoredBlock != null ? rawAuthoredBlock : slopeBlock);
+                case FAMILY_FLEXIBLE -> {
+                    String s = MaterialBlockFamily.stairs(slopeBlock);
+                    yield s != null ? s : MaterialBlockFamily.stairs(full);
+                }
+            };
+            String slab = switch (authority) {
+                case EXPLICIT_FULL, EXPLICIT_STAIRS, LOCKED_BLOCKSTATE -> null;
+                case EXPLICIT_SLAB -> stripState(rawAuthoredBlock != null ? rawAuthoredBlock : slopeBlock);
+                case FAMILY_FLEXIBLE -> MaterialBlockFamily.slab(full);
+            };
+            return new MaterialFamily(full, surfaceFull, stairs, slab, rawAuthoredBlock, authority);
+        }
+
+        /** Derive FormAuthority from component params + DesignProvenance without a parallel material system. */
+        public static FormAuthority detectAuthority(Map<String, Object> params) {
+            if (params == null) return FormAuthority.FAMILY_FLEXIBLE;
+            String key = null;
+            Object raw = null;
+            for (String candidate : new String[]{"roof_block", "roofBlock", "roof_material", "roofMaterial"}) {
+                if (params.get(candidate) != null && !String.valueOf(params.get(candidate)).isBlank()) {
+                    key = candidate;
+                    raw = params.get(candidate);
+                    break;
+                }
             }
-            String slab = explicitFormLocked ? null : MaterialBlockFamily.slab(full);
-            return new MaterialFamily(full, stairs, slab, explicitFormLocked);
+            if (raw == null) return FormAuthority.FAMILY_FLEXIBLE;
+            String text = String.valueOf(raw).trim();
+            if (text.contains("[")) return FormAuthority.LOCKED_BLOCKSTATE;
+            String lower = text.toLowerCase(Locale.ROOT);
+            if (lower.endsWith("_stairs")) return FormAuthority.EXPLICIT_STAIRS;
+            if (lower.endsWith("_slab")) return FormAuthority.EXPLICIT_SLAB;
+            // Full block authored as USER_EXPLICIT locks full-block form; unlabelled/palette stays family-flexible.
+            Object ds = params.get("design_sources");
+            if (ds instanceof Map<?, ?> m) {
+                Object src = m.get(key);
+                if (src == null) src = m.get("roof_block");
+                if (src != null && "USER_EXPLICIT".equalsIgnoreCase(String.valueOf(src))) {
+                    return FormAuthority.EXPLICIT_FULL;
+                }
+            }
+            return FormAuthority.FAMILY_FLEXIBLE;
+        }
+
+        public static String rawAuthoredRoofBlock(Map<String, Object> params) {
+            if (params == null) return null;
+            for (String candidate : new String[]{"roof_block", "roofBlock", "roof_material", "roofMaterial"}) {
+                if (params.get(candidate) != null && !String.valueOf(params.get(candidate)).isBlank()) {
+                    String s = String.valueOf(params.get(candidate)).trim();
+                    return s.contains(":") ? s : "minecraft:" + s;
+                }
+            }
+            return null;
         }
 
         private static String stripState(String block) {
+            if (block == null) return "minecraft:stone_bricks";
             int bracket = block.indexOf('[');
             String base = bracket >= 0 ? block.substring(0, bracket) : block;
             return base.contains(":") ? base : "minecraft:" + base;
@@ -80,6 +161,10 @@ public final class RoofSurfaceVoxelizer {
             RoofSurfaceField field, int x, int z,
             MaterialFamily family, Resolution resolution) {
         boolean lifted = field.isEffectivelyLifted(x, z);
+        if (family.authority() == FormAuthority.LOCKED_BLOCKSTATE && family.rawAuthoredBlock() != null) {
+            int rise = field.quantizedRiseAt(x, z);
+            return new CellDecision(rise, family.rawAuthoredBlock(), lifted, "locked_blockstate");
+        }
         if (resolution == Resolution.HALF_BLOCK) {
             return decideHalfBlock(field, x, z, family, lifted);
         }
@@ -90,43 +175,99 @@ public final class RoofSurfaceVoxelizer {
             RoofSurfaceField field, int x, int z,
             MaterialFamily family, boolean lifted) {
         int rise = field.quantizedRiseAt(x, z);
-        if (family.explicitFormLocked() || family.stairsBlock() == null) {
+        if (family.authority() == FormAuthority.EXPLICIT_FULL) {
+            return new CellDecision(rise, family.fullBlock(), lifted, "explicit_full");
+        }
+        if (family.authority() == FormAuthority.EXPLICIT_SLAB && family.slabBlock() != null) {
+            return new CellDecision(rise, family.slabBlock() + "[type=bottom]", lifted, "explicit_slab");
+        }
+        if (family.stairsBlock() == null) {
             return new CellDecision(rise, family.fullBlock(), lifted, "full_family_only");
         }
         Gradient grad = analyzeGradient(field, x, z);
         if (grad.isLocalMaximum() || grad.isFlatPlateau()) {
-            return new CellDecision(rise, family.fullBlock(), lifted, grad.isLocalMaximum() ? "peak_or_tip" : "flat_plateau");
+            if (family.authority() == FormAuthority.EXPLICIT_STAIRS) {
+                // Keep stairs type even on flat/ridge when user explicitly authored stairs.
+                return new CellDecision(rise, family.surfaceFullBlock(), lifted, "explicit_stairs_peak");
+            }
+            return new CellDecision(rise, family.surfaceFullBlock(), lifted, grad.isLocalMaximum() ? "peak_or_tip" : "flat_plateau");
         }
         if (grad.facing() == null) {
-            return new CellDecision(rise, family.fullBlock(), lifted, "zero_gradient");
+            return new CellDecision(rise, family.surfaceFullBlock(), lifted, "zero_gradient");
         }
         String stairs = formatStairs(family.stairsBlock(), grad.facing(), grad.shape());
         return new CellDecision(rise, stairs, lifted, grad.shape() != null ? "corner_stairs" : "slope_stairs");
     }
 
+    /**
+     * Unified physical top-surface half-block quantization (Task 1):
+     * Target top surface = baseY + 1.0 + R.
+     * - m = round(2 * R) even (2k): block at baseY + k (full/stairs) -> physical top = baseY + k + 1.0.
+     * - m = round(2 * R) odd (2k + 1): bottom slab at baseY + k + 1 -> physical top = baseY + k + 1.5.
+     */
     private static CellDecision decideHalfBlock(
             RoofSurfaceField field, int x, int z,
             MaterialFamily family, boolean lifted) {
-        double halfH = field.halfBlockRiseAt(x, z);
-        int baseInt = (int) Math.floor(halfH + 1e-9);
-        boolean hasHalfFraction = Math.abs(halfH - baseInt - 0.5) < 1e-6;
+        double cont = field.continuousAt(x, z);
+        long halfSteps = Math.round(2.0 * cont);
+        int baseInt = (int) Math.floorDiv(halfSteps, 2L);
+        boolean hasHalfFraction = (halfSteps & 1L) != 0L;
+
+        if (family.authority() == FormAuthority.EXPLICIT_FULL) {
+            return new CellDecision(field.quantizedRiseAt(x, z), family.fullBlock(), lifted, "explicit_full");
+        }
         if (hasHalfFraction) {
-            if (family.slabBlock() != null && !family.explicitFormLocked()) {
-                // Bottom slab at y = baseY + baseInt represents a top surface at baseY + baseInt + 0.5.
-                return new CellDecision(baseInt, family.slabBlock() + "[type=bottom]", lifted, "half_block_slab");
+            if (family.slabBlock() != null) {
+                // Bottom slab at y = baseY + baseInt + 1 has physical top surface baseY + baseInt + 1.5!
+                return new CellDecision(baseInt + 1, family.slabBlock() + "[type=bottom]", lifted, "half_block_slab");
             }
             // Family has no slab variant: degrade cleanly to integer full block without inventing a foreign material.
             return new CellDecision(field.quantizedRiseAt(x, z), family.fullBlock(), lifted, "half_block_no_slab_family");
         }
+        if (family.authority() == FormAuthority.EXPLICIT_SLAB && family.slabBlock() != null) {
+            // Top slab at y = baseY + baseInt has physical top surface baseY + baseInt + 1.0!
+            return new CellDecision(baseInt, family.slabBlock() + "[type=top]", lifted, "half_block_top_slab");
+        }
         Gradient grad = analyzeGradient(field, x, z);
-        if (grad.isLocalMaximum() || grad.isFlatPlateau() || family.stairsBlock() == null || family.explicitFormLocked()) {
-            return new CellDecision(baseInt, family.fullBlock(), lifted, "half_block_full");
+        if (grad.isLocalMaximum() || grad.isFlatPlateau() || family.stairsBlock() == null) {
+            return new CellDecision(baseInt, family.surfaceFullBlock(), lifted, "half_block_full");
         }
         if (grad.facing() == null) {
-            return new CellDecision(baseInt, family.fullBlock(), lifted, "half_block_zero_grad");
+            return new CellDecision(baseInt, family.surfaceFullBlock(), lifted, "half_block_zero_grad");
         }
         String stairs = formatStairs(family.stairsBlock(), grad.facing(), grad.shape());
         return new CellDecision(baseInt, stairs, lifted, "half_block_stairs");
+    }
+
+    /**
+     * Compute real physical top-surface MAE from emitted Minecraft BlockState VoxelShapes
+     * against the target physical top surface {@code baseY + 1.0 + field.continuousAt(x, z)} (Task 1).
+     */
+    public static double actualVoxelShapeSurfaceMAE(RoofSurfaceField field, int baseX, int baseZ, List<BlockPatch> roofPatches) {
+        Map<Long, Double> actualTopByXz = new HashMap<>();
+        for (BlockPatch p : roofPatches) {
+            if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
+            var state = BlockPatchTargetResolver.resolve(p);
+            if (state == null) continue;
+            var shape = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+            if (shape.isEmpty()) continue;
+            double topY = p.dy() + shape.getBoundingBox().maxY;
+            long key = MassBooleanComposition.pack2(p.dx(), p.dz());
+            actualTopByXz.merge(key, topY, Math::max);
+        }
+        double sum = 0.0;
+        int count = 0;
+        for (int x = 0; x < field.width(); x++) {
+            for (int z = 0; z < field.depth(); z++) {
+                if (!field.isOccupied(x, z)) continue;
+                Double actual = actualTopByXz.get(MassBooleanComposition.pack2(baseX + x, baseZ + z));
+                if (actual == null) continue;
+                double target = field.baseY() + 1.0 + field.continuousAt(x, z);
+                sum += Math.abs(actual - target);
+                count++;
+            }
+        }
+        return count == 0 ? Double.NaN : sum / count;
     }
 
     /** Public helper for orientation & Minecraft VoxelShape tests (Task 4 / Task 9). */
@@ -161,7 +302,6 @@ public final class RoofSurfaceVoxelizer {
             return new Gradient(null, null, maxDown > FLAT_EPS, maxDown <= FLAT_EPS);
         }
 
-        // Best ascending along X and along Z.
         double upX = 0.0;
         String dirX = null;
         if (!Double.isNaN(dE) && dE > FLAT_EPS && dE >= (Double.isNaN(dW) ? -1 : dW)) { upX = dE; dirX = "east"; }
@@ -172,11 +312,9 @@ public final class RoofSurfaceVoxelizer {
         if (!Double.isNaN(dS) && dS > FLAT_EPS && dS >= (Double.isNaN(dN) ? -1 : dN)) { upZ = dS; dirZ = "south"; }
         else if (!Double.isNaN(dN) && dN > FLAT_EPS) { upZ = dN; dirZ = "north"; }
 
-        // Both orthogonal axes rise comparably: corner stair (outer on convex perimeter, inner on valley).
         if (dirX != null && dirZ != null && Math.abs(upX - upZ) <= Math.max(FLAT_EPS, 0.15 * Math.max(upX, upZ))) {
             boolean outerCorner = (!field.isOccupied(x + (dirX.equals("east") ? -1 : 1), z))
                     && (!field.isOccupied(x, z + (dirZ.equals("south") ? -1 : 1)));
-            // Deterministic primary facing from axis magnitude, tie-broken symmetrically by corner quadrant.
             String primary = upX > upZ + FLAT_EPS ? dirX : (upZ > upX + FLAT_EPS ? dirZ : dirX);
             String secondary = primary.equals(dirX) ? dirZ : dirX;
             String shape = cornerShape(primary, secondary, outerCorner);
@@ -187,10 +325,6 @@ public final class RoofSurfaceVoxelizer {
         return new Gradient(bestDir, null, false, false);
     }
 
-    /**
-     * Exact Minecraft stair shape for two orthogonal ascending directions:
-     * outer_left / outer_right on convex corners, inner_left / inner_right on concave valleys.
-     */
     static String cornerShape(String primary, String secondary, boolean outer) {
         boolean rightTurn = switch (primary) {
             case "north" -> "east".equals(secondary);

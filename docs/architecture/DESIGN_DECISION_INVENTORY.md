@@ -952,3 +952,17 @@ and large-scale stair/slab voxelization remain outside B.2. See [B.2 delivery re
 No prior entry is deleted. Legacy missing-field culture inference remains WARN;
 traditional ridge networks, baoding finials, and independent multi-tier roofs remain outside B.3.
 See [B.3 delivery report](PHASE_02_4_3_B_3_DELIVERY_REPORT.md).
+
+## Phase 02.4.3-B.3.1 — roof voxel fidelity & final continuity closure
+
+| Decision | Previous risk | Ownership / remedy / evidence |
+|---|---|---|
+| Half-block physical top-surface coordinate (Task 1) | `decideHalfBlock` placed bottom slabs at `floor(H)` (top `k+0.5`) and full blocks at `k` (top `k+1.0`), causing sawtooth drops `5.0→4.5→6.0→5.5→7.0` | GEOMETRY: unified top-surface datum `S = baseY + 1.0 + R`; odd half-step `2k+1` places `slab[type=bottom]` at `baseY + k + 1` (top `baseY + k + 1.5`), even `2k` places full/stairs at `baseY + k` (top `baseY + k + 1.0`). Verified strictly monotonic + real Minecraft `actualVoxelShapeSurfaceMAE` strictly lower than integer. |
+| Bound `half_block` domain gate (Task 2) | L-shaped HIP, courtyard HIP, and hexagonal PYRAMID returned early to legacy integer generators without consuming `half_block` | HARD_CONSTRAINT: `RoofGeometryContract.validateSurfaceParameters` and `RoofGenerator` fail closed with `E_ROOF_PARAMETER_UNSUPPORTED` on non-rectangular/courtyard/hexagonal `half_block` requests (including non-authored effective values). |
+| Explicit material & block-form authority (Task 3) | `MaterialFamily.explicitFormLocked` was always passed `false` and degraded to `fullBlock` | GEOMETRY / HARD_CONSTRAINT: `FormAuthority` (`FAMILY_FLEXIBLE`, `EXPLICIT_FULL`, `EXPLICIT_STAIRS`, `EXPLICIT_SLAB`, `LOCKED_BLOCKSTATE`) derived from params + `DesignProvenance`; preserves explicit slabs, stairs, `USER_EXPLICIT` full blocks, and locked `[...]` BlockState properties. |
+| Real `VoxelShape` face-contact & collision audit (Task 4) | `inspectVoxelShapes` checked only `OutlineShape` non-emptiness and integer 6-neighbor adjacency | HARD_CONSTRAINT: `VoxelShapeReport` separates `emptyOutlineShapes`, `emptyCollisionShapes`, `adjacentPairs`, `positiveAreaFaceContacts` (2D overlap > 1e-4), and `edgeOnlyContacts` (catching top-slab next to bottom-slab zero-area contact). |
+| `roof_seam_fill` design authority & typed fault (Task 5) | `roof_seam_fill` was outside `DESIGN_PARAMETERS` and thin-shell failure threw plain `IllegalArgumentException` | HARD_CONSTRAINT: added `roof_seam_fill` to `DESIGN_PARAMETERS` (26×16 matrix) for `mergeParameters` provenance arbitration; thin-shell step conflict throws structured `ParameterFault` (`E_ROOF_THICKNESS_UNSUPPORTED`). |
+| Composed eave audit closure (Task 6) | First soft-ignored composed-seam warning short-circuited remaining roof breaks; seam proximity did not verify final composed connection; PYRAMID omitted from `requiresFullColumnCoverage` | HARD_CONSTRAINT: `inspectAll` collects all findings; soft-omit requires verified physical bridge in final composed occupancy (`composedColumnConnected`) and never hides distant real breaks; `PYRAMID` added to `requiresFullColumnCoverage`. |
+| Production execution envelope facts (Task 7) | Tests hand-passed `continuousMaxY` instead of reading production `RoofSurfaceField` facts | GEOMETRY: `RoofGenerator` publishes `RoofCompositionAudit.ExecutionEnvelope(baseRoofHeight, continuousMaxY, preClipVoxelMaxY)` directly from `RoofSurfaceField`. |
+
+No prior entry is deleted. See [B.3.1 delivery report](PHASE_02_4_3_B_3_1_DELIVERY_REPORT.md).

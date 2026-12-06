@@ -30,6 +30,16 @@ public final class RoofCompositionAudit {
     private static final ThreadLocal<FinalState> FINAL_STATE = new ThreadLocal<>();
     public record ClipStage(String writerId, String hostId, String regionId, String stage,
             int proposedPlaces, int retainedPlaces, List<Long> removedPlanCells) {}
+    public record ExecutionEnvelope(String roofId, int baseRoofHeight, double continuousMaxY, int preClipVoxelMaxY) {}
+    private static final ThreadLocal<Map<String, ExecutionEnvelope>> EXECUTION_ENVELOPES =
+            ThreadLocal.withInitial(java.util.LinkedHashMap::new);
+    public static void recordExecutionEnvelope(String roofId, int baseRoofHeight, double continuousMaxY, int preClipVoxelMaxY) {
+        if (roofId == null || roofId.isBlank()) return;
+        EXECUTION_ENVELOPES.get().put(roofId, new ExecutionEnvelope(roofId, baseRoofHeight, continuousMaxY, preClipVoxelMaxY));
+    }
+    public static ExecutionEnvelope lastExecutionEnvelope(String roofId) {
+        return roofId == null ? null : EXECUTION_ENVELOPES.get().get(roofId);
+    }
     private static final ThreadLocal<List<ClipStage>> CLIP_STAGES = ThreadLocal.withInitial(ArrayList::new);
     public static List<ClipStage> lastClipStages() { return List.copyOf(CLIP_STAGES.get()); }
     public static void recordClip(String writer, String host, String region, String stage,
@@ -130,6 +140,7 @@ public final class RoofCompositionAudit {
 
     public static void clear() {
         FINAL_STATE.remove();
+        EXECUTION_ENVELOPES.get().clear();
         CLIP_STAGES.get().clear();
         LAST.get().clear();
         STRATEGIES.get().clear();

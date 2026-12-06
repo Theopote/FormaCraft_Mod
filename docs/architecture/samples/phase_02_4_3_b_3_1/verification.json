@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-06",
+  "phase": "phase_02_4_3_b_3_1",
+  "baselineRevision": "5239e09345988d7e2bed5cf0159018df4945ddab",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "758d9a292b6e3dc44e6d0dfb03bb0f6deb22fa0f067ba08a9ee2c35fc1c5170c",
+  "evidenceInputFingerprint": "35e9cbe31fbeef824aba500e3233cd22994d0a4bde8e1e21ab2e888b8096da11",
+  "rendererFingerprint": "2f9a01efa8871cc500ad030d91ac9dcde9574528c666e7f5435ecc8778826940",
+  "cases": 66,
+  "pngs": 220,
+  "manifestFingerprint": "2b03519de0bafbca2f45010852466f1159eb2e568bac81766b94eee05648c35f",
+  "frozenRegression": {
+    "phase_02_4_2_5_b": "18/18 identical",
+    "phase_02_4_3_b_0": "35/35 identical",
+    "phase_02_4_3_b_1": "45/45 identical",
+    "phase_02_4_3_b_2": "46/54 identical (same 8 B.3 lifted-corner diffs; 0 new diffs)",
+    "phase_02_4_3_b_3": "63/66 identical (only 3 half_block samples VX06/VX07/VX12 changed by B.3.1 Task 1 physical top-surface fix)"
+  },
+  "java": {
+    "targetedRoofBatch": {
+      "tests": 118,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "constraintParityTest": {
+      "tests": 201,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "userStylePackTest": {
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "python": {
+    "targetedRoofPytest": {
+      "command": "pytest tests/test_roof_profile_b1.py",
+      "passed": 30,
+      "skipped": 0,
+      "failed": 0
+    },
+    "ciGate": "7/7 PASS (unittest, golden_scenarios 115/115, diversity_ci, diversity_negative, assembly_repair_negative, constraint_parity, shape_fixtures)",
+    "architectureChecks": "4/4 PASS (design_authority_invariants, generation_entrypoints, active_docs, banned_resurrect)"
+  }
+}

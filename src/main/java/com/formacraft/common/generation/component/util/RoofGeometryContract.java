@@ -139,7 +139,8 @@ public final class RoofGeometryContract {
     public enum ParameterSupport { SUPPORTED, CONDITIONAL, NOT_APPLICABLE, UNSUPPORTED }
     public static final List<String> DESIGN_PARAMETERS = List.of("roof_height","roof_pitch_degrees","ridge_axis",
             "overhang","roof_thickness","roof_slope_profile","double_eave","eave_tiers","roof_curve","corner_lift",
-            "roof_profile_exponent","roof_profile_knots","corner_lift_extent","corner_lift_exponent","roof_voxel_resolution");
+            "roof_profile_exponent","roof_profile_knots","corner_lift_extent","corner_lift_exponent",
+            "roof_voxel_resolution","roof_seam_fill");
 
     public static final class ParameterFault extends IllegalArgumentException {
         private final String parameter;
@@ -171,8 +172,11 @@ public final class RoofGeometryContract {
     static ParameterFault conflict(String key,String reason) {
         return new ParameterFault("E_ROOF_GEOMETRY_CONFLICT",key,ParameterSupport.UNSUPPORTED,reason);
     }
-    static ParameterFault unsupported(String key,ParameterSupport support,String reason) {
+    public static ParameterFault unsupported(String key,ParameterSupport support,String reason) {
         return new ParameterFault("E_ROOF_PARAMETER_UNSUPPORTED",key,support,reason);
+    }
+    public static ParameterFault thicknessUnsupported(String reason) {
+        return new ParameterFault("E_ROOF_THICKNESS_UNSUPPORTED","roof_thickness",ParameterSupport.CONDITIONAL,reason);
     }
     private static int priority(Map<String,Object> p,String key) {
         Object raw=p.get("design_sources");Object value=raw instanceof Map<?,?> m?m.get(key):null;
@@ -413,6 +417,10 @@ public final class RoofGeometryContract {
                 case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,PYRAMID->ParameterSupport.CONDITIONAL;
                 default->ParameterSupport.UNSUPPORTED;
             };
+            case "roof_seam_fill"->switch(type) {
+                case GABLE,HIP->ParameterSupport.CONDITIONAL;
+                default->ParameterSupport.UNSUPPORTED;
+            };
             case "double_eave","eave_tiers"->ParameterSupport.CONDITIONAL;
             default->ParameterSupport.UNSUPPORTED;
         };
@@ -427,7 +435,7 @@ public final class RoofGeometryContract {
                 throw unsupported("corner_lift",parameterSupport(type,"corner_lift"),
                         "corner_lift is currently supported only on single-layer rectangular HIP and PYRAMID roofs; type="+type);
         }
-        if(authored(p,"roof_voxel_resolution")&&"half_block".equals(p.get("roof_voxel_resolution"))) {
+        if("half_block".equals(p.get("roof_voxel_resolution"))) {
             boolean ok=!doubleEave(p)&&(type==RoofTypeKind.GABLE||type==RoofTypeKind.DOUBLE_GABLE
                     ||type==RoofTypeKind.XUANSHAN||type==RoofTypeKind.HIP||type==RoofTypeKind.PYRAMID);
             if(!ok)throw unsupported("roof_voxel_resolution",parameterSupport(type,"roof_voxel_resolution"),
@@ -496,6 +504,18 @@ public final class RoofGeometryContract {
                         "corner_lift requires a simple rectangular roof domain without inner concave corners; convex="
                                 +corners.convexCorners().size()+", concave="+corners.concaveCorners().size()
                                 +", outline="+classifyFromFootprint(footprint.footprint()));
+        }
+        if("half_block".equals(p.get("roof_voxel_resolution"))
+                &&(type==RoofTypeKind.HIP||type==RoofTypeKind.PYRAMID)) {
+            int hang=p.containsKey("overhang")?(int)p.get("overhang"):0;
+            int w=RoofPitchGeometry.expandedSpan(footprint.footprint().width(),hang);
+            int d=RoofPitchGeometry.expandedSpan(footprint.footprint().depth(),hang);
+            RoofSurfaceCorners corners=RoofSurfaceCorners.classify(footprint,w,d,hang);
+            if(!corners.isSimpleRectangle()
+                    ||(type==RoofTypeKind.PYRAMID&&footprint.footprint().shape()==ResolvedFootprint.FootprintShape.HEXAGON))
+                throw unsupported("roof_voxel_resolution",ParameterSupport.CONDITIONAL,
+                        "half_block resolution on HIP/PYRAMID requires a simple rectangular domain; outline="
+                                +classifyFromFootprint(footprint.footprint()));
         }
     }
     public static void validateDimensions(RoofTypeKind type,Map<String,Object> p,int width,int depth,int height) {

@@ -85,7 +85,9 @@ class RoofVoxelizationB3Test {
         var res = compile(plan(new Vec3i(0, 0, 0), body(19, 15, Map.of()), designed("hip", 19, 15, p, List.of())));
         var surface = RoofCompositionAudit.lastFinalState().surfaces().stream()
                 .filter(s -> s.roofId().equals("roof")).findFirst().orElseThrow();
-        var env = surface.envelopeMetrics(4.0 + 10.0);
+        var prodEnv = RoofCompositionAudit.lastExecutionEnvelope("roof");
+        assertNotNull(prodEnv, "production pipeline must deliver real continuousMaxY");
+        var env = surface.envelopeMetrics(prodEnv.continuousMaxY());
         assertEquals(3, env.baseRoofHeight());
         assertEquals(6, env.designedRidgeY());
         assertEquals(14.0, env.continuousMaxY(), 1e-6);
@@ -136,14 +138,16 @@ class RoofVoxelizationB3Test {
         assertTrue(shapeReport.bottomSlabs() > 0, "half_block resolution must emit bottom slabs with maxY=0.5 VoxelShape");
         assertEquals(1, shapeReport.sixNeighborComponents());
 
-        // Quantitative continuous error comparison: half-block MAE strictly lower than integer MAE.
+        // Quantitative continuous error comparison: real Minecraft VoxelShape surface MAE + mathematical MAE.
         var prof = RoofProfile.parse(RoofGeometryContract.parameters(p));
         var field = RoofSurfaceField.sample(33, 15, 4, 6, (x, z) -> true,
                 (x, z) -> prof.evaluate(Math.min(x, 32 - x) / 16.0) * 5.0, RoofCornerLift.BoundField.ZERO);
-        assertTrue(field.halfBlockMeanAbsoluteError() < field.integerMeanAbsoluteError(),
-                "half-block MAE (" + field.halfBlockMeanAbsoluteError() + ") must beat integer MAE (" + field.integerMeanAbsoluteError() + ")");
+        double actualVoxelMAE = RoofSurfaceVoxelizer.actualVoxelShapeSurfaceMAE(field, 0, 0, roofPatches);
+        assertTrue(actualVoxelMAE < field.integerMeanAbsoluteError(),
+                "actual VoxelShape MAE (" + actualVoxelMAE + ") must beat integer MAE (" + field.integerMeanAbsoluteError() + ")");
         CompositeRoofEvidence.write("VX06_half_block_shallow", res,
                 Map.of("integerMAE", field.integerMeanAbsoluteError(), "halfBlockMAE", field.halfBlockMeanAbsoluteError(),
+                        "actualVoxelShapeMAE", actualVoxelMAE,
                         "bottomSlabs", shapeReport.bottomSlabs(), "stairs", shapeReport.stairsBlocks(), "fullBlocks", shapeReport.fullBlocks()));
     }
 

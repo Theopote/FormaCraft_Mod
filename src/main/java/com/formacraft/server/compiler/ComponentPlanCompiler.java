@@ -653,18 +653,23 @@ public final class ComponentPlanCompiler {
             var shapeAudit = RoofShapeAudit.inspect(semantic, roofOwnedPatches, offset, occludedColumns);
             // Slope rows may include same-host physical joins; eave overhang audit uses
             // roof-surface voxels only (no POSTPROCESS/ENTRANCE/DECOR false bridges).
-            var continuityGap = RoofSurfaceContinuityAudit.inspect(
+            // Task 6 (B.3.1): inspect ALL findings; only soft-omit a finding near a composed
+            // seam when final composed occupancy physically bridges that column pair.
+            int auditBaseY = (roof.relativePosition() == null ? 0 : roof.relativePosition().y()) + offset.getY();
+            var continuityFindings = RoofSurfaceContinuityAudit.inspectAll(
                     semantic, continuityPatches, roofSurfacePatches, offset, occludedColumns);
-            if (continuityGap.isPresent()) {
-                // A5: soft-omit only when failure column is near a composed seam band.
-                boolean nearSeam = continuityNearComposedSeam(roofIdentity, continuityGap.get().message());
-                String contMsg = continuityGap.get().message() == null ? "" : continuityGap.get().message();
-                if (nearSeam && (contMsg.contains("disconnected_slope_rows")
-                        || contMsg.contains("disconnected_eave_rows"))) {
+            for (var finding : continuityFindings) {
+                boolean nearSeam = continuityNearComposedSeam(roofIdentity, finding.gap().message());
+                boolean seamReason = "disconnected_slope_rows".equals(finding.reason())
+                        || "disconnected_eave_rows".equals(finding.reason());
+                boolean composedConnected = nearSeam && seamReason
+                        && RoofSurfaceContinuityAudit.composedColumnConnected(
+                                result, finding.column(), finding.neighbor(), auditBaseY);
+                if (composedConnected) {
                     diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
-                            result, continuityPatches, auditOccupancy, continuityGap.get());
+                            result, continuityPatches, auditOccupancy, finding.gap());
                     FormacraftMod.LOGGER.warn(
-                            "[RoofContinuityAudit] seam-scoped composed soft omit: {}", continuityGap.get());
+                            "[RoofContinuityAudit] seam-scoped composed soft omit (verified composed bridge): {}", finding.gap());
                     AssemblyCompileDiagnostics.addSoftWarning(
                             "E_ROOF_CONTINUITY_COMPOSED_SOFT",
                             "composed seam altered solo slope continuity near junction",
@@ -672,8 +677,8 @@ public final class ComponentPlanCompiler {
                             roofIdentity);
                 } else {
                     diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
-                            result, continuityPatches, auditOccupancy, continuityGap.get());
-                    AssemblyCompileDiagnostics.set(continuityGap.get());
+                            result, continuityPatches, auditOccupancy, finding.gap());
+                    AssemblyCompileDiagnostics.set(finding.gap());
                     return List.of();
                 }
             }

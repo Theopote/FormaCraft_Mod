@@ -18,6 +18,8 @@ public final class ExplicitMaterialPolicy {
 
     private static final Set<String> EXPLICIT_BLOCK_KEYS = Set.of(
             "wall_block", "floor_block", "roof_block", "foundation_block");
+    private static final Set<String> PROVENANCE_MAP_KEYS = Set.of(
+            "design_sources", "_param_sources", "_server_verified_sources", "_user_constraint_seal");
 
     /** Validate authored roof IDs before general material fallback can replace them. */
     public static Optional<String> invalidAuthoredRoofId(StyleAttributes attrs, List<Component> components) {
@@ -95,8 +97,10 @@ public final class ExplicitMaterialPolicy {
     private static Optional<String> invalidBlocks(Object value, String path) {
         if (value instanceof Map<?, ?> map) {
             for (var entry : map.entrySet()) {
-                String childPath = path + "." + entry.getKey();
                 String key = String.valueOf(entry.getKey());
+                if (PROVENANCE_MAP_KEYS.contains(key)) continue;
+                if (PROVENANCE_MAP_KEYS.contains(key)) continue;
+                String childPath = path + "." + entry.getKey();
                 if (EXPLICIT_BLOCK_KEYS.contains(key) && entry.getValue() != null) {
                     String text = String.valueOf(entry.getValue());
                     if ("foundation_block".equals(key)) {
@@ -124,6 +128,7 @@ public final class ExplicitMaterialPolicy {
         if (value instanceof Map<?, ?> map) {
             for (var entry : map.entrySet()) {
                 String key = String.valueOf(entry.getKey());
+                if (PROVENANCE_MAP_KEYS.contains(key)) continue;
                 if (entry.getValue() instanceof String text) {
                     if ("foundation_block".equals(key)) {
                         // Protect-set keys must match emit-pass canonical(patch) identity.
