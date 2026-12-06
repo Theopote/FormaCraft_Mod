@@ -181,6 +181,46 @@ public final class RoofSurfaceVoxelizer {
         }
     }
 
+    /**
+     * Compute total 2D overlap area between VoxelShape box lists on the shared face in direction {@code dir}.
+     * Lives in {@code common} so both RoofGenerator and server-side RoofSurfaceContinuityAudit share one geometry check.
+     */
+    public static double sharedFaceArea(List<net.minecraft.util.math.Box> boxesA,
+                                        List<net.minecraft.util.math.Box> boxesB,
+                                        net.minecraft.util.math.Direction dir) {
+        double area = 0.0;
+        double eps = 1e-4;
+        for (var a : boxesA) {
+            for (var b : boxesB) {
+                switch (dir) {
+                    case EAST -> {
+                        if (a.maxX >= 1.0 - eps && b.minX <= eps) {
+                            double dy = Math.max(0.0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
+                            double dz = Math.max(0.0, Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ));
+                            area += dy * dz;
+                        }
+                    }
+                    case SOUTH -> {
+                        if (a.maxZ >= 1.0 - eps && b.minZ <= eps) {
+                            double dx = Math.max(0.0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
+                            double dy = Math.max(0.0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
+                            area += dx * dy;
+                        }
+                    }
+                    case UP -> {
+                        if (a.maxY >= 1.0 - eps && b.minY <= eps) {
+                            double dx = Math.max(0.0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
+                            double dz = Math.max(0.0, Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ));
+                            area += dx * dz;
+                        }
+                    }
+                    default -> {}
+                }
+            }
+        }
+        return area;
+    }
+
     /** Physical top-surface offset above integer BlockPos.y for a resolved surface BlockState (C.0 Task 0.5). */
     public static double physicalTopOffset(String blockState) {
         if (blockState == null) return 1.0;

@@ -250,7 +250,7 @@ public class RoofGenerator implements ComponentGenerator {
                                     var boxesA = stA.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, net.minecraft.util.math.BlockPos.ORIGIN).getBoundingBoxes();
                                     var boxesB = stB.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, net.minecraft.util.math.BlockPos.ORIGIN).getBoundingBoxes();
                                     Direction dir = dxy[0] > 0 ? Direction.EAST : Direction.SOUTH;
-                                    if (com.formacraft.server.compiler.RoofSurfaceContinuityAudit.sharedFaceArea(boxesA, boxesB, dir) <= 1e-4) {
+                                    if (com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.sharedFaceArea(boxesA, boxesB, dir) <= 1e-4) {
                                         halfBlockZeroAreaGap = true;
                                     }
                                 }

@@ -368,37 +368,7 @@ public final class RoofSurfaceContinuityAudit {
 
     /** Compute total 2D overlap area between VoxelShape box lists on the shared face in direction {@code dir}. */
     public static double sharedFaceArea(List<Box> boxesA, List<Box> boxesB, Direction dir) {
-        double area = 0.0;
-        double eps = 1e-4;
-        for (Box a : boxesA) {
-            for (Box b : boxesB) {
-                switch (dir) {
-                    case EAST -> {
-                        if (a.maxX >= 1.0 - eps && b.minX <= eps) {
-                            double dy = Math.max(0.0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
-                            double dz = Math.max(0.0, Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ));
-                            area += dy * dz;
-                        }
-                    }
-                    case SOUTH -> {
-                        if (a.maxZ >= 1.0 - eps && b.minZ <= eps) {
-                            double dx = Math.max(0.0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
-                            double dy = Math.max(0.0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
-                            area += dx * dy;
-                        }
-                    }
-                    case UP -> {
-                        if (a.maxY >= 1.0 - eps && b.minY <= eps) {
-                            double dx = Math.max(0.0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
-                            double dz = Math.max(0.0, Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ));
-                            area += dx * dz;
-                        }
-                    }
-                    default -> {}
-                }
-            }
-        }
-        return area;
+        return com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.sharedFaceArea(boxesA, boxesB, dir);
     }
 
     /** True when any occupied Y in {@code a} is within 1 of any Y in {@code b}. */
