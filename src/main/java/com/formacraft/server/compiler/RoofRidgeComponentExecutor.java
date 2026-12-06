@@ -154,13 +154,16 @@ public final class RoofRidgeComponentExecutor {
             return new ConnectivityReport(0, 0, 0, 0);
         }
         Map<BlockPos, List<Box>> boxesByPos = new LinkedHashMap<>();
+        Map<BlockPos, BlockState> stateByPos = new HashMap<>();
         for (BlockPatch p : ridgePatches) {
             if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
             BlockState st = BlockPatchTargetResolver.resolve(p);
             if (st == null) continue;
             var shape = st.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
             if (shape.isEmpty()) continue;
-            boxesByPos.putIfAbsent(new BlockPos(p.dx(), p.dy(), p.dz()), shape.getBoundingBoxes());
+            BlockPos bp = new BlockPos(p.dx(), p.dy(), p.dz());
+            boxesByPos.putIfAbsent(bp, shape.getBoundingBoxes());
+            stateByPos.putIfAbsent(bp, st);
         }
         if (boxesByPos.isEmpty()) return new ConnectivityReport(0, 0, 0, 0);
 
@@ -175,6 +178,7 @@ public final class RoofRidgeComponentExecutor {
         for (var e : boxesByPos.entrySet()) {
             BlockPos p = e.getKey();
             List<Box> boxesA = e.getValue();
+            BlockState stA = stateByPos.get(p);
             // 6-neighbor positive-area face contacts (strict physical adjacency).
             for (Direction dir : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.UP}) {
                 BlockPos nb = p.offset(dir);
@@ -189,6 +193,11 @@ public final class RoofRidgeComponentExecutor {
                     visualAdj.get(p).add(nb);
                     visualAdj.get(nb).add(p);
                     faceEdges++;
+                } else if (dir != Direction.UP && autoConnectsHorizontally(stA, stateByPos.get(nb))) {
+                    // Wall/fence/pane blocks auto-connect horizontally in-world even when EmptyBlockView
+                    // returns unconnected center posts; count in visualAdj while keeping physicalAdj strict.
+                    visualAdj.get(p).add(nb);
+                    visualAdj.get(nb).add(p);
                 }
             }
             // Same-Y diagonal hip step (visual adjacency only — separated from strict physical face connectivity).
@@ -207,6 +216,15 @@ public final class RoofRidgeComponentExecutor {
         int physicalComps = countConnectedComponents(boxesByPos.keySet(), physicalAdj);
         int visualComps = countConnectedComponents(boxesByPos.keySet(), visualAdj);
         return new ConnectivityReport(boxesByPos.size(), visualComps, physicalComps, visualComps, faceEdges, diagEdges);
+    }
+
+    private static boolean autoConnectsHorizontally(BlockState a, BlockState b) {
+        if (a == null || b == null) return false;
+        net.minecraft.block.Block ba = a.getBlock();
+        net.minecraft.block.Block bb = b.getBlock();
+        return (ba instanceof net.minecraft.block.WallBlock && bb instanceof net.minecraft.block.WallBlock)
+                || (ba instanceof net.minecraft.block.FenceBlock && bb instanceof net.minecraft.block.FenceBlock)
+                || (ba instanceof net.minecraft.block.PaneBlock && bb instanceof net.minecraft.block.PaneBlock);
     }
 
     private static int countConnectedComponents(Set<BlockPos> nodes, Map<BlockPos, List<BlockPos>> adj) {
@@ -544,13 +562,26 @@ public final class RoofRidgeComponentExecutor {
                     }
                     supportEvidence.addAll(sliceSupports);
                     placedCount += commitUnit(sliceCandidates, roleId, placed, placedStateByKey, placedRoleByKey, voxelEvidence);
-                    for (int lane = 0; lane < targetCols.size(); lane++) {
-                        BlockPos lc = targetCols.get(lane);
+                    if (targetCols.size() == 1) {
+                        // Single-lane edge (e.g. hip_ridge or width=1 ridge_crest): include ALL slice candidates
+                        // including vertical step bridge voxels placed on prevCol!
+                        List<BlockPatch> lane0 = edgeCommittedByLane.computeIfAbsent(0, k -> new ArrayList<>());
                         for (CandidateVoxel cv : sliceCandidates) {
-                            if (cv.x() == lc.getX() && cv.z() == lc.getZ()) {
-                                BlockPatch bp = placed.get(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
-                                if (bp != null) {
-                                    edgeCommittedByLane.computeIfAbsent(lane, k -> new ArrayList<>()).add(bp);
+                            BlockPatch bp = placed.get(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
+                            if (bp != null) lane0.add(bp);
+                        }
+                    } else {
+                        for (int lane = 0; lane < targetCols.size(); lane++) {
+                            BlockPos lc = targetCols.get(lane);
+                            BlockPos prevLc = prevColByLane.get(lane);
+                            for (CandidateVoxel cv : sliceCandidates) {
+                                boolean onLane = (cv.x() == lc.getX() && cv.z() == lc.getZ())
+                                        || (prevLc != null && cv.x() == prevLc.getX() && cv.z() == prevLc.getZ());
+                                if (onLane) {
+                                    BlockPatch bp = placed.get(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
+                                    if (bp != null) {
+                                        edgeCommittedByLane.computeIfAbsent(lane, k -> new ArrayList<>()).add(bp);
+                                    }
                                 }
                             }
                         }

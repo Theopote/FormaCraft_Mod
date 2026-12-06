@@ -486,7 +486,11 @@ public final class CompositeRoofTopologyExtractor {
 
     private static boolean isRectangularMask(ComponentFootprintMask fp) {
         if (fp == null || fp.footprint() == null) return true;
-        return fp.footprint().shape() == ResolvedFootprint.FootprintShape.RECTANGLE;
+        var plan = fp.footprint();
+        if (plan.shape() != ResolvedFootprint.FootprintShape.RECTANGLE) return false;
+        if (plan.pattern() != null && plan.pattern() != ResolvedFootprint.PlanPattern.NONE) return false;
+        if (plan.explicitLocalHoles() != null && !plan.explicitLocalHoles().isEmpty()) return false;
+        return plan.holeMaxX() < plan.holeMinX() || plan.holeMaxZ() < plan.holeMinZ();
     }
 
     private static double invertProfile(RoofProfile prof, double targetY) {
