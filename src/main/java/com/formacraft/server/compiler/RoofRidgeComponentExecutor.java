@@ -562,9 +562,9 @@ public final class RoofRidgeComponentExecutor {
                     }
                     supportEvidence.addAll(sliceSupports);
                     placedCount += commitUnit(sliceCandidates, roleId, placed, placedStateByKey, placedRoleByKey, voxelEvidence);
-                    if (targetCols.size() == 1) {
-                        // Single-lane edge (e.g. hip_ridge or width=1 ridge_crest): include ALL slice candidates
-                        // including vertical step bridge voxels placed on prevCol!
+                    if (spec.width() == 1) {
+                        // Single-width edge (all hip_ridge and width=1 ridge_crest): collect ALL placed
+                        // slice & vertical-bridge voxels for this edge together as one connected network.
                         List<BlockPatch> lane0 = edgeCommittedByLane.computeIfAbsent(0, k -> new ArrayList<>());
                         for (CandidateVoxel cv : sliceCandidates) {
                             BlockPatch bp = placed.get(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
