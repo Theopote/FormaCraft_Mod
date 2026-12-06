@@ -392,6 +392,8 @@ public final class RoofRidgeComponentExecutor {
             var samples = RoofRidgeCurveSampler.sample(edge, spec.placementMode(), spec.spacing());
             Map<Integer, BlockPos> prevColByLane = new HashMap<>();
             Map<Integer, Integer> prevBaseYByLane = new HashMap<>();
+            List<BlockPatch> edgeCommitted = new ArrayList<>();
+            int edgeOmitted = 0;
 
             for (var sample : samples) {
                 List<BlockPos> baseCols = sample.footprintColumns();
@@ -511,6 +513,7 @@ public final class RoofRidgeComponentExecutor {
                                     new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, sliceFail, supportEvidence, voxelEvidence));
                         }
                         omittedCount++;
+                        edgeOmitted++;
                         lastOmitReason = sliceFail;
                         warnings.add("omitted " + roleId + " slice on " + edge.id() + ": " + sliceFail);
                         prevColByLane.clear();
@@ -532,6 +535,7 @@ public final class RoofRidgeComponentExecutor {
                                     new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
                         }
                         omittedCount++;
+                        edgeOmitted++;
                         lastOmitReason = blockReason;
                         warnings.add("omitted " + roleId + " slice on " + edge.id() + ": " + blockReason);
                         prevColByLane.clear();
@@ -540,10 +544,28 @@ public final class RoofRidgeComponentExecutor {
                     }
                     supportEvidence.addAll(sliceSupports);
                     placedCount += commitUnit(sliceCandidates, roleId, placed, placedStateByKey, placedRoleByKey, voxelEvidence);
+                    for (CandidateVoxel cv : sliceCandidates) {
+                        BlockPatch bp = placed.get(MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z()));
+                        if (bp != null) edgeCommitted.add(bp);
+                    }
                     prevColByLane.clear();
                     prevColByLane.putAll(nextCols);
                     prevBaseYByLane.clear();
                     prevBaseYByLane.putAll(nextBaseYs);
+                }
+            }
+            // Task 0.7 (C.4): Per-edge continuous connectivity enforcement (never requires unrelated edges to merge).
+            if (!isArray && edgeOmitted == 0 && edgeCommitted.size() >= 2) {
+                ConnectivityReport edgeConn = inspectConnectivity(edgeCommitted);
+                if (!edgeConn.isSingleConnectedNetwork()) {
+                    String reason = "discontinuous_edge_component:" + edge.id()
+                            + "(visual=" + edgeConn.visualConnectedComponents()
+                            + ",physical=" + edgeConn.physicalConnectedComponents() + ")";
+                    if (spec.strictAttachment()) {
+                        return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), reason),
+                                new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, reason, supportEvidence, voxelEvidence));
+                    }
+                    warnings.add("edge " + edge.id() + " connectivity warning: " + reason);
                 }
             }
         }

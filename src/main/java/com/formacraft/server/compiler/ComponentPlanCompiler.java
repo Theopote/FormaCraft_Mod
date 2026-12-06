@@ -761,39 +761,71 @@ public final class ComponentPlanCompiler {
                     roof, roofIdentity, roofHost, offset, roofSurfacePatches, Set.copyOf(occludedColumns)));
         }
 
-        // Phase 02.4.3-C.3.1 Tasks 1, 2, 3: deterministic multi-roof intersection using authoritative
-        // ResolvedRoofSurface (translated by slot.anchor()), feeding solved truncated/merged topologies
-        // back into final surface binding and RoofTopologyValidator before RoofRidgeComponentExecutor.
+        // Phase 02.4.3-C.4 Task 0.1 / 0.2 / 0.4:
+        // - Authorize composite intersection ONLY for composed siblings or same-host vertically overlapping roofs
+        //   (preserving independent / stacked multi-tier roofs for Phase D).
+        // - Decouple logging from topology write-back: consume ALL valid composite group results (including
+        //   full occlusion, vanished ridge, eave-only trim, convex-only intersections, or legal empty topology).
+        // - Run structural + geometric RoofTopologyValidator with real plan-space ResolvedRoofSurface context.
         deferredRidgeJobs.sort(java.util.Comparator.comparing(
                 j -> j.roofIdentity() == null ? "" : j.roofIdentity()));
+        Map<String, com.formacraft.common.generation.component.util.ResolvedRoofSurface> planSurfacesByRoofId =
+                new java.util.LinkedHashMap<>();
+        Map<String, DeferredRidgeJob> jobByRoofId = new java.util.LinkedHashMap<>();
+        for (var job : deferredRidgeJobs) {
+            if (job.roofIdentity() == null) continue;
+            jobByRoofId.put(job.roofIdentity(), job);
+            var rawSurface = com.formacraft.common.generation.component.util.RoofCompositionAudit
+                    .lastResolvedSurface(job.roofIdentity());
+            if (rawSurface != null) {
+                planSurfacesByRoofId.put(job.roofIdentity(),
+                        rawSurface.translated(job.offset().getX(), job.offset().getY(), job.offset().getZ()));
+            }
+        }
         if (deferredRidgeJobs.size() >= 2) {
             List<com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver.RoofEntry> entries =
                     new java.util.ArrayList<>();
-            Map<String, DeferredRidgeJob> jobByRoofId = new java.util.LinkedHashMap<>();
             for (var job : deferredRidgeJobs) {
                 if (job.roofIdentity() == null) continue;
                 var boundTopo = boundRoofTopologiesByOwner.get(job.roofIdentity());
-                var rawSurface = com.formacraft.common.generation.component.util.RoofCompositionAudit
-                        .lastResolvedSurface(job.roofIdentity());
-                if (boundTopo == null || rawSurface == null) continue;
-                var planSurface = rawSurface.translated(
-                        job.offset().getX(), job.offset().getY(), job.offset().getZ());
+                var planSurface = planSurfacesByRoofId.get(job.roofIdentity());
+                if (boundTopo == null || planSurface == null) continue;
                 entries.add(new com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver
                         .RoofEntry(planSurface, boundTopo));
-                jobByRoofId.put(job.roofIdentity(), job);
             }
             if (entries.size() >= 2) {
+                java.util.function.BiPredicate<String, String> compositeAuthorized = (idA, idB) -> {
+                    if (com.formacraft.common.generation.component.util.RoofCompositionAudit
+                            .areComposedSiblings(idA, idB)) {
+                        return true;
+                    }
+                    DeferredRidgeJob jA = jobByRoofId.get(idA);
+                    DeferredRidgeJob jB = jobByRoofId.get(idB);
+                    if (jA != null && jB != null) {
+                        String hA = jA.roofHost() == null ? "" : jA.roofHost();
+                        String hB = jB.roofHost() == null ? "" : jB.roofHost();
+                        if (!hA.isEmpty() && hA.equalsIgnoreCase(hB)) return true;
+                        String peerA = getParamString(jA.roof().params(), "roof_junction_peer_id");
+                        String peerB = getParamString(jB.roof().params(), "roof_junction_peer_id");
+                        if (idB.equalsIgnoreCase(peerA) || idA.equalsIgnoreCase(peerB)) return true;
+                    }
+                    return false;
+                };
                 var groupSolved = com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver
-                        .solveGroup(entries);
+                        .solveGroup(entries, compositeAuthorized);
                 com.formacraft.common.generation.component.util.RoofCompositionAudit
                         .recordGroupIntersection(groupSolved);
-                if (!groupSolved.solvedValleys().isEmpty() || !groupSolved.truncatedRidges().isEmpty()) {
-                    FormacraftMod.LOGGER.info(
-                            "[CompositeRoofIntersection] roofs={}: valleys={}, truncated={}, junctions={}, samples={}, elapsedMs={}",
-                            entries.size(), groupSolved.solvedValleys().size(),
-                            groupSolved.truncatedRidges().size(), groupSolved.junctionVertices().size(),
-                            groupSolved.telemetry().gridSamples(),
-                            Math.round(groupSolved.telemetry().elapsedNanos() / 10_000.0) / 100.0);
+                // Task 0.1: Always consume valid composite results when any composite pair was evaluated
+                // (never gate write-back on !solvedValleys.isEmpty() || !truncatedRidges.isEmpty()).
+                if (groupSolved.evaluatedCompositePairs() > 0) {
+                    if (!groupSolved.solvedValleys().isEmpty() || !groupSolved.truncatedRidges().isEmpty()) {
+                        FormacraftMod.LOGGER.info(
+                                "[CompositeRoofIntersection] roofs={} pairs={}: valleys={}, truncated={}, junctions={}, samples={}, elapsedMs={}",
+                                entries.size(), groupSolved.evaluatedCompositePairs(),
+                                groupSolved.solvedValleys().size(), groupSolved.truncatedRidges().size(),
+                                groupSolved.junctionVertices().size(), groupSolved.telemetry().gridSamples(),
+                                Math.round(groupSolved.telemetry().elapsedNanos() / 10_000.0) / 100.0);
+                    }
                     for (var pe : groupSolved.perRoofTopologies().entrySet()) {
                         DeferredRidgeJob job = jobByRoofId.get(pe.getKey());
                         if (job == null) continue;
@@ -808,15 +840,19 @@ public final class ComponentPlanCompiler {
         for (var job : deferredRidgeJobs) {
             var jobTopology = job.roofIdentity() == null ? null : boundRoofTopologiesByOwner.get(job.roofIdentity());
             if (jobTopology != null) {
+                var planSurf = planSurfacesByRoofId.get(job.roofIdentity());
+                var validationSurfaces = planSurf == null
+                        ? List.<com.formacraft.common.generation.component.util.ResolvedRoofSurface>of()
+                        : List.copyOf(planSurfacesByRoofId.values());
                 var topoValidation = com.formacraft.common.generation.component.util.RoofTopologyValidator
-                        .validate(jobTopology);
+                        .validate(jobTopology, validationSurfaces);
                 if (!topoValidation.valid()) {
                     AssemblyCompileDiagnostics.set(new CapabilityGap(
                             "E_ROOF_TOPOLOGY_INVALID",
-                            "Roof topology failed integrity validation for " + job.roofIdentity()
+                            "Roof topology failed structural/geometric validation for " + job.roofIdentity()
                                     + ": " + topoValidation.summary(),
                             "components[]",
-                            List.of("Fix roof geometry or composite intersection topology before ridge execution")));
+                            List.of("Fix roof geometry or composite intersection topology before component execution")));
                     return List.of();
                 }
             }
@@ -847,6 +883,36 @@ public final class ComponentPlanCompiler {
                             Map.of("component_id", job.roofIdentity() == null ? "roof#ridge" : job.roofIdentity() + "#ridge",
                                     "host_id", job.roofHost() == null ? "" : job.roofHost()));
                     patchOccupancy.commit(ridgeOwner, ridgeExec.patches());
+                }
+            }
+            var topoCompExec = RoofTopologyComponentExecutor.execute(
+                    job.roof(),
+                    jobTopology,
+                    job.roofIdentity() == null ? null : planSurfacesByRoofId.get(job.roofIdentity()),
+                    job.roofSurfacePatches(),
+                    job.occludedColumns(),
+                    patchOccupancy,
+                    voidSnapshot);
+            for (String warn : topoCompExec.softWarnings()) {
+                AssemblyCompileDiagnostics.addSoftWarning("ROOF_TOPOLOGY_COMPONENT_SKIP", warn,
+                        RoofTopologyComponentExecutor.WRITER_TYPE, job.roofIdentity());
+            }
+            if (topoCompExec.failed()) {
+                AssemblyCompileDiagnostics.set(topoCompExec.failureGap());
+                return List.of();
+            }
+            if (!topoCompExec.patches().isEmpty()) {
+                result.addAll(topoCompExec.patches());
+                if (patchOccupancy != null) {
+                    var topoCompOwner = new Component(
+                            RoofTopologyComponentExecutor.WRITER_TYPE,
+                            job.roof().slotId(),
+                            job.roof().relativePosition(),
+                            job.roof().dimensions(),
+                            List.of(),
+                            Map.of("component_id", job.roofIdentity() == null ? "roof#topo_comp" : job.roofIdentity() + "#topo_comp",
+                                    "host_id", job.roofHost() == null ? "" : job.roofHost()));
+                    patchOccupancy.commit(topoCompOwner, topoCompExec.patches());
                 }
             }
         }

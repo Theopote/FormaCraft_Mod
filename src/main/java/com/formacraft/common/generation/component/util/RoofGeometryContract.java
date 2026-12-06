@@ -140,7 +140,7 @@ public final class RoofGeometryContract {
     public static final List<String> DESIGN_PARAMETERS = List.of("roof_height","roof_pitch_degrees","ridge_axis",
             "overhang","roof_thickness","roof_slope_profile","double_eave","eave_tiers","roof_curve","corner_lift",
             "roof_profile_exponent","roof_profile_knots","corner_lift_extent","corner_lift_exponent",
-            "roof_voxel_resolution","roof_seam_fill","roof_ridge_components");
+            "roof_voxel_resolution","roof_seam_fill","roof_ridge_components","roof_topology_components");
 
     public static final class ParameterFault extends IllegalArgumentException {
         private final String parameter;
@@ -201,7 +201,7 @@ public final class RoofGeometryContract {
         if(key.equals("roof_pitch_degrees"))return number(raw,key);
         if(key.equals("roof_profile_exponent")||key.equals("corner_lift")||key.equals("corner_lift_extent")||key.equals("corner_lift_exponent"))return RoofProfile.number(raw,key);
         if(key.equals("roof_profile_knots"))return RoofProfile.canonicalKnots(raw);
-        if(key.equals("roof_ridge_components"))return raw;
+        if(key.equals("roof_ridge_components")||key.equals("roof_topology_components"))return raw;
         String v=raw.toString().trim().toLowerCase(Locale.ROOT);
         if(key.equals("double_eave")||key.equals("roof_seam_fill")) {
             if(v.equals("true"))return true;if(v.equals("false"))return false;
@@ -279,6 +279,7 @@ public final class RoofGeometryContract {
         group(p,"roof_voxel_resolution","roofVoxelResolution");
         group(p,"roof_seam_fill","roofSeamFill");
         group(p,"roof_ridge_components","roofRidgeComponents");
+        group(p,"roof_topology_components","roofTopologyComponents");
         for(String key:List.of("roof_height","roof_thickness"))if(p.containsKey(key)&&(int)p.get(key)<1)throw invalid(key,"must be >= 1");
         if(p.containsKey("overhang")&&(int)p.get("overhang")<0)throw invalid("overhang","must be >= 0");
         if(p.containsKey("overhang") && 2L*(int)p.get("overhang")+1>Math.sqrt(RoofSurfaceQuery.MAX_MASK_CELLS))
@@ -423,8 +424,8 @@ public final class RoofGeometryContract {
                 case GABLE,HIP->ParameterSupport.CONDITIONAL;
                 default->ParameterSupport.UNSUPPORTED;
             };
-            case "roof_ridge_components"->switch(type) {
-                case GABLE,HIP,PYRAMID,XIESHAN,CROSS_GABLE->ParameterSupport.CONDITIONAL;
+            case "roof_ridge_components","roof_topology_components"->switch(type) {
+                case GABLE,DOUBLE_GABLE,XUANSHAN,HIP,PYRAMID,XIESHAN,CROSS_GABLE->ParameterSupport.CONDITIONAL;
                 default->ParameterSupport.UNSUPPORTED;
             };
             case "double_eave","eave_tiers"->ParameterSupport.CONDITIONAL;

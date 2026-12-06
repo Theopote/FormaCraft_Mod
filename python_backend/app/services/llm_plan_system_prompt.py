@@ -32,6 +32,13 @@ Core rules:
   Roles: ridge_crest (main ridge), hip_ridge (diagonal hips), ridge_terminal (main ridge endpoints,
   end_style=flat|upturned|stepped), apex_finial (central apex on PYRAMID/square HIP).
   Profiles: rectangular|stepped (height>=2)|slab_cap|wall_crest; placement_mode=continuous|array (linear roles).
+  Topology-bound roof components (optional explicit geometry; never auto-inserted; pass "none" or omit
+  for bare roofs): params.roof_topology_components=[{kind, attachment_domain?, target_ids?, target_edge_kinds?,
+  material?, profile?, width?, height?, spacing?, endpoint_policy?, vertical_offset?, outward_offset?,
+  mirror_x?, rotation_steps?, asset_id?, material_overrides?, strict_attachment?}].
+  Kinds: gable_infill (real gable/xieshan face fill skipping host walls & openings), eave_trim / edge_sweep
+  (deduplicated profile sweep along outer/inner eaves or gable edges), component_array (arc-length spaced
+  atomic units or AssetLibrary prefabs along edges), library_instance (AssetLibrary prefab on vertices/edges).
 - Coordinate system: X/Z = horizontal plane, Y = vertical height.
 - For build components, relative_position is local to the top-level slot_id's anchor.
   Slot anchors are offsets from the plan anchor; do not include that offset again in

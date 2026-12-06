@@ -21,6 +21,15 @@ public final class ResolvedRoofSurface {
         OCCLUDED
     }
 
+    /** Lightweight real-surface query result for face provenance & domain checks (C.4 Task 0.6). */
+    public record SurfaceQueryResult(
+            boolean insideDomain,
+            double height,
+            String faceId,
+            String roofId,
+            String hostId
+    ) {}
+
     private final String roofId;
     private final String hostId;
     private final RoofTypeKind roofType;
@@ -101,6 +110,68 @@ public final class ResolvedRoofSurface {
     public double maxX() { return baseX + width - 1.0; }
     public double minZ() { return baseZ; }
     public double maxZ() { return baseZ + depth - 1.0; }
+    public double minY() { return baseY; }
+    public double maxY() { return baseY + Math.max(0, height - 1) + cornerLift.maxLift(); }
+
+    /**
+     * Query real domain membership, continuous height, and actual slope face ID at (worldX, worldZ)
+     * so intersection edges carry real slope provenance instead of defaulting to the first face (C.4 Task 0.6).
+     */
+    public SurfaceQueryResult query(double worldX, double worldZ) {
+        boolean inside = contains(worldX, worldZ);
+        double y = evaluateHeight(worldX, worldZ);
+        String face = resolveFaceId(worldX, worldZ);
+        return new SurfaceQueryResult(inside, y, face, roofId, hostId);
+    }
+
+    private String resolveFaceId(double worldX, double worldZ) {
+        double lx = worldX - baseX;
+        double lz = worldZ - baseZ;
+        if (footprint != null && (roofType == RoofTypeKind.GABLE || roofType == RoofTypeKind.HIP)) {
+            var cy = CourtyardRectangularRoofGeometry.detect(footprint);
+            if (cy.isPresent()) {
+                var spec = cy.get();
+                double fx = lx - overhang;
+                double fz = lz - overhang;
+                if (fx < spec.holeMinX()) return "wing_west";
+                if (fx > spec.holeMaxX()) return "wing_east";
+                if (fz < spec.holeMinZ()) return "wing_north";
+                return "wing_south";
+            }
+        }
+        if (footprint != null && isLShapedHipFootprint(footprint)
+                && (roofType == RoofTypeKind.HIP || roofType == RoofTypeKind.BELLCAST_HIP)) {
+            var plan = footprint.footprint();
+            int cut = lHipCut(plan);
+            String corner = plan.lCorner() == null ? "NE" : plan.lCorner();
+            double fcx = corner.endsWith("E") ? (width - 1.0 - lx) : lx;
+            double fcz = corner.startsWith("S") ? (depth - 1.0 - lz) : lz;
+            return fcx >= fcz ? "wing_a" : "wing_b";
+        }
+        return switch (roofType) {
+            case GABLE, DOUBLE_GABLE, XUANSHAN -> {
+                if (alongDepth) {
+                    yield lx <= (width - 1.0) * 0.5 ? "face_west" : "face_east";
+                } else {
+                    yield lz <= (depth - 1.0) * 0.5 ? "face_north" : "face_south";
+                }
+            }
+            case HIP, PYRAMID, XIESHAN, CROSS_GABLE -> {
+                double dW = Math.abs(lx);
+                double dE = Math.abs((width - 1.0) - lx);
+                double dN = Math.abs(lz);
+                double dS = Math.abs((depth - 1.0) - lz);
+                double minX = Math.min(dW, dE);
+                double minZ = Math.min(dN, dS);
+                if (minX <= minZ) {
+                    yield dW <= dE ? "face_west" : "face_east";
+                } else {
+                    yield dN <= dS ? "face_north" : "face_south";
+                }
+            }
+            default -> adjacentFaceIds.isEmpty() ? "face_north" : adjacentFaceIds.getFirst();
+        };
+    }
 
     /** Evaluate continuous surface height {@code y = f(x, z)} in plan/world coordinates. */
     public double evaluateHeight(double worldX, double worldZ) {

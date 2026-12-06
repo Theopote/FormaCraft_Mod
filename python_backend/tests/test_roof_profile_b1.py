@@ -256,3 +256,23 @@ def test_roof_ridge_components_schema_prompt_and_normalization_c21():
 
 
 
+
+
+def test_roof_topology_components_c4_schema_and_validation():
+    from app.models.roof_profile import profile_json_properties, validate_roof_profile
+    props = profile_json_properties()
+    assert "roof_topology_components" in props
+    # Valid opt-out and valid specs pass
+    validate_roof_profile({"roof_topology_components": "none"})
+    validate_roof_profile({"roof_topology_components": [
+        {"kind": "gable_infill", "material": "minecraft:white_concrete"},
+        {"kind": "eave_trim", "target_edge_kinds": ["EAVE", "INNER_EAVE"], "profile": "stepped", "width": 2, "height": 2},
+        {"kind": "component_array", "spacing": 3.0, "endpoint_policy": "exclude", "vertical_offset": -1},
+        {"kind": "library_instance", "asset_id": "chinese_dougong_small", "mirror_x": True, "rotation_steps": 1},
+    ]})
+    # Invalid library_instance without asset_id fails
+    with pytest.raises(ValueError, match="asset_id"):
+        validate_roof_profile({"roof_topology_components": [{"kind": "library_instance"}]})
+    # Unknown key fails
+    with pytest.raises(ValueError, match="unknown key"):
+        validate_roof_profile({"roof_topology_components": [{"kind": "gable_infill", "bogus": 1}]})

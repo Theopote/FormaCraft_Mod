@@ -48,11 +48,13 @@ PROFILE_FIELDS = (
     "roof_slope_profile", "roof_profile_exponent", "roof_profile_knots",
     "corner_lift", "corner_lift_extent", "corner_lift_exponent",
     "roof_voxel_resolution", "roof_seam_fill", "roof_ridge_components",
+    "roof_topology_components",
 )
 PROFILE_ALIASES = dict(zip(PROFILE_FIELDS, (
     "roofSlopeProfile", "roofProfileExponent", "roofProfileKnots",
     "cornerLift", "cornerLiftExtent", "cornerLiftExponent",
     "roofVoxelResolution", "roofSeamFill", "roofRidgeComponents",
+    "roofTopologyComponents",
 )))
 
 
@@ -335,9 +337,86 @@ def validate_roof_ridge_components(params):
             raise ValueError(f"params.{prefix}.strict_attachment: must be a strict JSON boolean")
 
 
+_TOPO_COMP_KINDS = ("gable_infill", "eave_trim", "edge_sweep", "component_array", "library_instance")
+_TOPO_COMP_DOMAINS = ("face", "edge", "vertex")
+_TOPO_COMP_PROFILES = ("rectangular", "stepped", "slab_cap")
+_TOPO_COMP_ENDPOINT_POLICIES = ("include", "exclude", "ends_only")
+_TOPO_COMP_ALLOWED_KEYS = frozenset({
+    "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+    "material", "profile", "width", "height", "spacing", "endpoint_policy",
+    "vertical_offset", "outward_offset", "mirror_x", "rotation_steps",
+    "asset_id", "material_overrides", "strict_attachment",
+})
+MAX_TOPO_COMPONENT_SPECS = 16
+
+
+def validate_roof_topology_components(params):
+    has_s = "roof_topology_components" in params
+    has_c = "roofTopologyComponents" in params
+    if not (has_s or has_c):
+        return
+    if has_s and has_c:
+        if params["roof_topology_components"] != params["roofTopologyComponents"]:
+            raise ValueError("params.roof_topology_components: conflicting aliases")
+        raw = params["roof_topology_components"]
+    else:
+        raw = params["roof_topology_components"] if has_s else params["roofTopologyComponents"]
+    if raw is None:
+        return
+    if isinstance(raw, str):
+        if raw.strip().lower() in ("none", ""):
+            return
+        raise ValueError("params.roof_topology_components: must be a JSON array of specs or 'none'")
+    if not isinstance(raw, list):
+        raise ValueError("params.roof_topology_components: must be a JSON array of specs or 'none'")
+    if len(raw) > MAX_TOPO_COMPONENT_SPECS:
+        raise ValueError(f"params.roof_topology_components: at most {MAX_TOPO_COMPONENT_SPECS} specs")
+    for i, item in enumerate(raw):
+        prefix = f"roof_topology_components[{i}]"
+        if not isinstance(item, dict):
+            raise ValueError(f"params.{prefix}: must be an object")
+        for k in item:
+            if k not in _TOPO_COMP_ALLOWED_KEYS:
+                raise ValueError(f"params.{prefix}.{k}: unknown key")
+        kind = item.get("kind")
+        if not isinstance(kind, str) or kind.strip().lower() not in _TOPO_COMP_KINDS:
+            raise ValueError(f"params.{prefix}.kind: must be one of {_TOPO_COMP_KINDS}")
+        kind_norm = kind.strip().lower()
+        if "attachment_domain" in item and item["attachment_domain"] is not None:
+            dom = item["attachment_domain"]
+            if not isinstance(dom, str) or dom.strip().lower() not in _TOPO_COMP_DOMAINS:
+                raise ValueError(f"params.{prefix}.attachment_domain: must be one of {_TOPO_COMP_DOMAINS}")
+        if kind_norm == "library_instance":
+            aid = item.get("asset_id")
+            if not isinstance(aid, str) or not aid.strip():
+                raise ValueError(f"params.{prefix}.asset_id: library_instance requires non-empty asset_id")
+        if "profile" in item and item["profile"] is not None:
+            prof = item["profile"]
+            if not isinstance(prof, str) or prof.strip().lower() not in _TOPO_COMP_PROFILES:
+                raise ValueError(f"params.{prefix}.profile: must be one of {_TOPO_COMP_PROFILES}")
+        if "endpoint_policy" in item and item["endpoint_policy"] is not None:
+            ep = item["endpoint_policy"]
+            if not isinstance(ep, str) or ep.strip().lower() not in _TOPO_COMP_ENDPOINT_POLICIES:
+                raise ValueError(f"params.{prefix}.endpoint_policy: must be one of {_TOPO_COMP_ENDPOINT_POLICIES}")
+        for key, lo, hi in (("width", 1, 3), ("height", 1, 6), ("vertical_offset", -4, 4),
+                            ("outward_offset", -2, 2), ("rotation_steps", 0, 3)):
+            if key in item and item[key] is not None:
+                v = item[key]
+                if isinstance(v, bool) or not isinstance(v, int) or not (lo <= v <= hi):
+                    raise ValueError(f"params.{prefix}.{key}: must be an integer in [{lo}, {hi}]")
+        if "spacing" in item and item["spacing"] is not None:
+            sp = item["spacing"]
+            if isinstance(sp, bool) or not isinstance(sp, (int, float)) or not (1.0 <= float(sp) <= 32.0):
+                raise ValueError(f"params.{prefix}.spacing: must be in [1, 32]")
+        for bkey in ("mirror_x", "strict_attachment"):
+            if bkey in item and item[bkey] is not None and not isinstance(item[bkey], bool):
+                raise ValueError(f"params.{prefix}.{bkey}: must be a strict JSON boolean")
+
+
 def validate_roof_profile(params):
     validate_roof_corner_lift(params)
     validate_roof_ridge_components(params)
+    validate_roof_topology_components(params)
     if any(k in params for k in ("roof_voxel_resolution", "roofVoxelResolution")):
         _selected(params, "roof_voxel_resolution")
     if any(k in params for k in ("roof_seam_fill", "roofSeamFill")):
@@ -424,6 +503,40 @@ def profile_json_properties():
                             "strict_attachment": {"type": "boolean"},
                             "target_edges": {"type": "array", "items": {"type": "string"}},
                             "target_edge_kinds": {"type": "array", "items": {"type": "string"}},
+                        },
+                    },
+                },
+            ],
+        },
+        "roof_topology_components": {
+            "description": "Optional generic topology-bound architectural components (gable_infill, eave_trim, edge_sweep, component_array, library_instance; never auto-inserted; pass 'none' or omit for bare roofs)",
+            "oneOf": [
+                {"type": "string", "enum": ["none"]},
+                {
+                    "type": "array",
+                    "maxItems": MAX_TOPO_COMPONENT_SPECS,
+                    "items": {
+                        "type": "object",
+                        "required": ["kind"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "kind": {"type": "string", "enum": list(_TOPO_COMP_KINDS)},
+                            "attachment_domain": {"type": "string", "enum": list(_TOPO_COMP_DOMAINS)},
+                            "target_ids": {"type": "array", "items": {"type": "string"}},
+                            "target_edge_kinds": {"type": "array", "items": {"type": "string"}},
+                            "material": {"type": "string"},
+                            "profile": {"type": "string", "enum": list(_TOPO_COMP_PROFILES)},
+                            "width": {"type": "integer", "minimum": 1, "maximum": 3},
+                            "height": {"type": "integer", "minimum": 1, "maximum": 6},
+                            "spacing": {"type": "number", "minimum": 1.0, "maximum": 32.0},
+                            "endpoint_policy": {"type": "string", "enum": list(_TOPO_COMP_ENDPOINT_POLICIES)},
+                            "vertical_offset": {"type": "integer", "minimum": -4, "maximum": 4},
+                            "outward_offset": {"type": "integer", "minimum": -2, "maximum": 2},
+                            "mirror_x": {"type": "boolean"},
+                            "rotation_steps": {"type": "integer", "minimum": 0, "maximum": 3},
+                            "asset_id": {"type": "string"},
+                            "material_overrides": {"type": "object", "additionalProperties": {"type": "string"}},
+                            "strict_attachment": {"type": "boolean"},
                         },
                     },
                 },

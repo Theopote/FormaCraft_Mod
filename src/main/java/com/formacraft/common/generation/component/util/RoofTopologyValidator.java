@@ -3,27 +3,25 @@ package com.formacraft.common.generation.component.util;
 import java.util.*;
 
 /**
- * Unified topology graph integrity validator (Phase 02.4.3-C.3.1, Task 3).
+ * Unified structural + geometric topology validator (Phase 02.4.3-C.3.1 Task 3 / C.4 Task 0.4).
  *
- * <p>Validates structural, geometric, and referential invariants on every
- * {@link RoofTopology.RoofTopologyNetwork} before downstream consumers (such as
- * {@code RoofRidgeComponentExecutor}) execute:
+ * <p>Validates two layers before downstream execution:
  * <ol>
- *   <li>Unique non-blank vertex, edge, and face IDs.</li>
- *   <li>Every edge {@code startVertexId} and {@code endVertexId} resolves to an existing vertex.</li>
- *   <li>Curve start/end coordinates match referenced vertex {@code designPosition} within tolerance.</li>
- *   <li>Every vertex and edge {@code adjacentFaceIds} entry resolves to an existing face.</li>
- *   <li>Finite coordinates and positive polyline arc length on every edge.</li>
- *   <li>Local tangent array length, finiteness, and forward alignment with curve chords.</li>
- *   <li>Optional 2D domain membership against authoritative {@link ResolvedRoofSurface}s.</li>
- *   <li>Shared junction coordinate consistency across incident edges.</li>
+ *   <li><b>Structural Validation</b>: unique non-blank vertex/edge/face IDs, endpoint existence,
+ *       curve-to-vertex coordinate agreement ({@code <= 0.05}), valid {@code adjacentFaceIds},
+ *       finite coordinates, positive polyline arc length, and forward tangent alignment.</li>
+ *   <li><b>Geometric Validation</b> (when authoritative {@link ResolvedRoofSurface}s are provided):
+ *       real {@link ResolvedRoofSurface#contains(double, double)} domain membership (catching
+ *       L-shape cutouts &amp; courtyard holes, never AABB-only) and continuous surface height
+ *       residual checks ({@code |y - f(x,z)| <= HEIGHT_RESIDUAL_TOL}).</li>
  * </ol>
  * Classification: GEOMETRY / HARD_CONSTRAINT.
  */
 public final class RoofTopologyValidator {
     public static final double ENDPOINT_COORDINATE_TOL = 0.05;
     public static final double MIN_EDGE_ARC_LENGTH = 1e-4;
-    public static final double DOMAIN_BOUNDARY_TOL = 0.55;
+    public static final double HEIGHT_RESIDUAL_TOL = 0.45;
+    private static final double BOUNDARY_NUDGE = 0.08;
 
     public record Violation(String code, String elementId, String detail) {
         public Map<String, Object> toMap() {
@@ -35,13 +33,26 @@ public final class RoofTopologyValidator {
         }
     }
 
-    public record ValidationResult(boolean valid, List<Violation> violations) {
+    public record ValidationResult(
+            boolean valid,
+            List<Violation> violations,
+            boolean geometricValidated,
+            double maxHeightResidual
+    ) {
         public ValidationResult {
             violations = violations == null ? List.of() : List.copyOf(violations);
         }
 
+        public ValidationResult(boolean valid, List<Violation> violations) {
+            this(valid, violations, false, 0.0);
+        }
+
         public String summary() {
-            if (valid) return "VALID (0 violations)";
+            if (valid) {
+                return geometricValidated
+                        ? String.format(Locale.ROOT, "VALID (0 violations, maxHeightResidual=%.4f)", maxHeightResidual)
+                        : "VALID (0 violations)";
+            }
             StringBuilder sb = new StringBuilder("INVALID (" + violations.size() + " violations): ");
             int limit = Math.min(5, violations.size());
             for (int i = 0; i < limit; i++) {
@@ -58,6 +69,8 @@ public final class RoofTopologyValidator {
         public Map<String, Object> toEvidenceMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("valid", valid);
+            m.put("geometricValidated", geometricValidated);
+            m.put("maxHeightResidual", Math.round(maxHeightResidual * 10000.0) / 10000.0);
             m.put("violationCount", violations.size());
             m.put("violations", violations.stream().map(Violation::toMap).toList());
             return m;
@@ -77,8 +90,10 @@ public final class RoofTopologyValidator {
         List<Violation> violations = new ArrayList<>();
         if (network == null) {
             violations.add(new Violation("NULL_NETWORK", "network", "topology network is null"));
-            return new ValidationResult(false, violations);
+            return new ValidationResult(false, violations, false, 0.0);
         }
+        boolean hasGeo = surfaces != null && !surfaces.isEmpty();
+        double maxResidual = 0.0;
 
         // 1. Face IDs: non-blank and unique.
         Set<String> faceIds = new LinkedHashSet<>();
@@ -92,7 +107,7 @@ public final class RoofTopologyValidator {
             }
         }
 
-        // 2. Vertex IDs: non-blank, unique, finite coordinates, valid face refs, domain check.
+        // 2. Vertex IDs: non-blank, unique, finite coordinates, valid face refs, real domain + height residual.
         Map<String, RoofTopology.RoofVertex> vertexById = new LinkedHashMap<>();
         for (RoofTopology.RoofVertex v : network.vertices()) {
             if (v == null || v.id() == null || v.id().isBlank()) {
@@ -104,9 +119,21 @@ public final class RoofTopologyValidator {
             }
             if (!isFinite(v.designPosition())) {
                 violations.add(new Violation("NON_FINITE_VERTEX", v.id(), "vertex position has NaN/Infinite coordinate"));
-            } else if (surfaces != null && !surfaces.isEmpty() && !inAnySurfaceBounds(v.designPosition(), surfaces)) {
-                violations.add(new Violation("VERTEX_OUT_OF_DOMAIN", v.id(),
-                        "vertex " + fmt(v.designPosition()) + " lies outside authoritative surface bounds"));
+            } else if (hasGeo) {
+                if (!inAnySurfaceRealDomain(v.designPosition(), surfaces)) {
+                    violations.add(new Violation("VERTEX_OUT_OF_DOMAIN", v.id(),
+                            "vertex " + fmt(v.designPosition()) + " lies outside real roof footprint domain"));
+                } else {
+                    double res = minSurfaceHeightResidual(v.designPosition(), surfaces);
+                    if (Double.isFinite(res)) {
+                        maxResidual = Math.max(maxResidual, res);
+                        if (res > HEIGHT_RESIDUAL_TOL) {
+                            violations.add(new Violation("VERTEX_HEIGHT_RESIDUAL", v.id(),
+                                    "vertex height residual " + String.format(Locale.ROOT, "%.4f", res)
+                                            + " exceeds " + HEIGHT_RESIDUAL_TOL));
+                        }
+                    }
+                }
             }
             if (!isFinite(v.tangent())) {
                 violations.add(new Violation("NON_FINITE_TANGENT", v.id(), "vertex tangent has NaN/Infinite coordinate"));
@@ -119,7 +146,7 @@ public final class RoofTopologyValidator {
             }
         }
 
-        // 3. Edge invariants: unique IDs, valid endpoints, coordinate match, face refs, arc length, tangents.
+        // 3. Edge invariants: unique IDs, valid endpoints, coordinate match, face refs, arc length, tangents, real geo.
         Set<String> edgeIds = new LinkedHashSet<>();
         for (RoofTopology.RoofEdge e : network.edges()) {
             if (e == null || e.id() == null || e.id().isBlank()) {
@@ -147,6 +174,8 @@ public final class RoofTopologyValidator {
             } else {
                 boolean allFinite = true;
                 double arcLen = 0.0;
+                boolean reportedDomain = false;
+                boolean reportedHeight = false;
                 for (int i = 0; i < curve.size(); i++) {
                     RoofTopology.Point3d p = curve.get(i);
                     if (!isFinite(p)) {
@@ -155,10 +184,26 @@ public final class RoofTopologyValidator {
                                 "curve point[" + i + "] is non-finite"));
                         break;
                     }
-                    if (surfaces != null && !surfaces.isEmpty() && !inAnySurfaceBounds(p, surfaces)) {
-                        violations.add(new Violation("CURVE_POINT_OUT_OF_DOMAIN", e.id(),
-                                "curve point[" + i + "] " + fmt(p) + " outside surface bounds"));
-                        break;
+                    if (hasGeo) {
+                        if (!inAnySurfaceRealDomain(p, surfaces)) {
+                            if (!reportedDomain) {
+                                violations.add(new Violation("CURVE_POINT_OUT_OF_DOMAIN", e.id(),
+                                        "curve point[" + i + "] " + fmt(p) + " outside real roof footprint domain"));
+                                reportedDomain = true;
+                            }
+                        } else {
+                            double res = minSurfaceHeightResidual(p, surfaces);
+                            if (Double.isFinite(res)) {
+                                maxResidual = Math.max(maxResidual, res);
+                                if (res > HEIGHT_RESIDUAL_TOL && !reportedHeight) {
+                                    violations.add(new Violation("CURVE_HEIGHT_RESIDUAL", e.id(),
+                                            "curve point[" + i + "] height residual "
+                                                    + String.format(Locale.ROOT, "%.4f", res)
+                                                    + " exceeds " + HEIGHT_RESIDUAL_TOL));
+                                    reportedHeight = true;
+                                }
+                            }
+                        }
                     }
                     if (i > 0) {
                         arcLen += dist3(curve.get(i - 1), p);
@@ -186,7 +231,6 @@ public final class RoofTopologyValidator {
                                         + " by " + String.format(Locale.ROOT, "%.4f", d1)));
                     }
                 }
-                // Tangent alignment check.
                 List<RoofTopology.Vec3d> tangents = e.tangents();
                 if (!tangents.isEmpty() && tangents.size() != curve.size()) {
                     violations.add(new Violation("TANGENT_COUNT_MISMATCH", e.id(),
@@ -226,17 +270,43 @@ public final class RoofTopologyValidator {
             }
         }
 
-        return new ValidationResult(violations.isEmpty(), violations);
+        return new ValidationResult(violations.isEmpty(), violations, hasGeo, maxResidual);
     }
 
-    private static boolean inAnySurfaceBounds(RoofTopology.Point3d p, List<ResolvedRoofSurface> surfaces) {
+    /**
+     * Task 0.4: Real footprint domain check via {@link ResolvedRoofSurface#contains(double, double)}
+     * (catches L-shape cutouts &amp; courtyard holes while allowing exact boundary points within
+     * {@link #BOUNDARY_NUDGE}).
+     */
+    private static boolean inAnySurfaceRealDomain(RoofTopology.Point3d p, List<ResolvedRoofSurface> surfaces) {
         for (ResolvedRoofSurface s : surfaces) {
-            if (p.x() >= s.minX() - DOMAIN_BOUNDARY_TOL && p.x() <= s.maxX() + DOMAIN_BOUNDARY_TOL
-                    && p.z() >= s.minZ() - DOMAIN_BOUNDARY_TOL && p.z() <= s.maxZ() + DOMAIN_BOUNDARY_TOL) {
+            if (s.contains(p.x(), p.z())) return true;
+            // Allow exact eave/cutout boundary points sitting on the solid perimeter.
+            if (s.contains(p.x() + BOUNDARY_NUDGE, p.z())
+                    || s.contains(p.x() - BOUNDARY_NUDGE, p.z())
+                    || s.contains(p.x(), p.z() + BOUNDARY_NUDGE)
+                    || s.contains(p.x(), p.z() - BOUNDARY_NUDGE)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static double minSurfaceHeightResidual(RoofTopology.Point3d p, List<ResolvedRoofSurface> surfaces) {
+        double best = Double.POSITIVE_INFINITY;
+        for (ResolvedRoofSurface s : surfaces) {
+            if (s.contains(p.x(), p.z())
+                    || s.contains(p.x() + BOUNDARY_NUDGE, p.z())
+                    || s.contains(p.x() - BOUNDARY_NUDGE, p.z())
+                    || s.contains(p.x(), p.z() + BOUNDARY_NUDGE)
+                    || s.contains(p.x(), p.z() - BOUNDARY_NUDGE)) {
+                double sy = s.evaluateHeight(p.x(), p.z());
+                if (Double.isFinite(sy)) {
+                    best = Math.min(best, Math.abs(p.y() - sy));
+                }
+            }
+        }
+        return best;
     }
 
     private static boolean isFinite(RoofTopology.Point3d p) {

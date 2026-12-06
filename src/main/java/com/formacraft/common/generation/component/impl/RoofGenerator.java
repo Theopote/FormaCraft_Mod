@@ -383,7 +383,8 @@ public class RoofGenerator implements ComponentGenerator {
         }
         if (!doubleEave && (profiledGable || roofType == RoofTypeKind.GABLE || roofType == RoofTypeKind.DOUBLE_GABLE || roofType == RoofTypeKind.XUANSHAN
                 || roofType == RoofTypeKind.GAMBREL || roofType == RoofTypeKind.BARREL_VAULT || roofType == RoofTypeKind.STEEP_THATCH)
-                && !"false".equalsIgnoreCase(getParamString(params, "gable_walls"))) {
+                && !"false".equalsIgnoreCase(getParamString(params, "gable_walls"))
+                && !hasExplicitGableInfill(params)) {
             // Consume the same ridge direction as the roof slopes (Hardening Task E).
             boolean ridgeAlongDepth = alongDepthHint;
             sealRoofWalls(out, roofShell, semantic, footprint, rp, coreWidth, coreDepth, palette,
@@ -404,6 +405,21 @@ public class RoofGenerator implements ComponentGenerator {
      * supported single-layer rectangular GABLE/HIP/PYRAMID roofs. Never binds against raw
      * pre-clip patches; explicitly records unsupported status for double-eave/non-rectangular roofs.
      */
+    /** True when roof_topology_components explicitly delegates gable triangle fill to RoofTopologyComponentExecutor. */
+    private static boolean hasExplicitGableInfill(Map<String, Object> params) {
+        if (params == null) return false;
+        Object raw = params.containsKey("roof_topology_components")
+                ? params.get("roof_topology_components")
+                : params.get("roofTopologyComponents");
+        if (!(raw instanceof List<?> list)) return false;
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> m && "gable_infill".equalsIgnoreCase(String.valueOf(m.get("kind")).trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void recordDerivedTopology(
             SemanticComponent semantic,
             RoofTypeKind roofType,
