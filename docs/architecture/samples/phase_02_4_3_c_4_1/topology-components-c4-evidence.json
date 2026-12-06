@@ -10777,7 +10777,7 @@
         "compileBudgetReached": false,
         "maxHeightResidual": 0.0,
         "maxEndpointSnapDist": 0.0,
-        "elapsedMs": 0.3
+        "elapsedMs": 0.52
       },
       "mergedNetwork": {
         "roofId": "roof_low+roof_tall",
@@ -19282,11 +19282,11 @@
       ]
     },
     "peerPlaced": 0,
-    "ownerPlaced": 68,
     "sharedEdgeOwners": {
-      "intersection_valley_1": "roof_a",
-      "intersection_valley_0": "roof_a"
-    }
+      "intersection_valley_0": "roof_a",
+      "intersection_valley_1": "roof_a"
+    },
+    "ownerPlaced": 68
   },
   "TASK0_07_aspect_ratio_budget": {
     "case": "TASK0_07_aspect_ratio_budget",
@@ -19301,7 +19301,7 @@
       "compileBudgetReached": false,
       "maxHeightResidual": 1.0E-4,
       "maxEndpointSnapDist": 0.0472,
-      "elapsedMs": 17.54
+      "elapsedMs": 43.0
     }
   },
   "AC12_unauthorized_zero_voxel_change": {
@@ -31805,8 +31805,8 @@
         }
       ]
     },
-    "placedInstances": 6,
-    "dougongBlockCount": 5
+    "dougongBlockCount": 5,
+    "placedInstances": 6
   },
   "AC06_high_corner_lift_eave_trim": {
     "case": "AC06_high_corner_lift_eave_trim",
@@ -35576,8 +35576,8 @@
         }
       ]
     },
-    "minY": 5,
-    "maxY": 8
+    "maxY": 8,
+    "minY": 5
   },
   "AC04_lhip_eave_sweep": {
     "case": "AC04_lhip_eave_sweep",
@@ -46186,7 +46186,7 @@
         "compileBudgetReached": false,
         "maxHeightResidual": 0.0,
         "maxEndpointSnapDist": 0.0,
-        "elapsedMs": 0.16
+        "elapsedMs": 0.3
       },
       "mergedNetwork": {
         "roofId": "r_lower_tier+r_upper_tier",

@@ -3487,11 +3487,11 @@
         }
       ]
     },
-    "mirroredStairState": "minecraft:oak_stairs[facing\u003dnorth,half\u003dbottom,shape\u003dinner_right,waterlogged\u003dfalse]",
-    "instanceCount": 6,
     "voxelCount": 30,
-    "fourBy90Identity": true,
-    "rotated90LogState": "minecraft:spruce_log[axis\u003dz]"
+    "instanceCount": 6,
+    "mirroredStairState": "minecraft:oak_stairs[facing\u003dnorth,half\u003dbottom,shape\u003dinner_right,waterlogged\u003dfalse]",
+    "rotated90LogState": "minecraft:spruce_log[axis\u003dz]",
+    "fourBy90Identity": true
   },
   "AF06_courtyard_closed_rings_continuous": {
     "case": "AF06_courtyard_closed_rings_continuous",
@@ -10922,8 +10922,8 @@
         }
       ]
     },
-    "visualConnectedComponents": 2,
-    "voxelCount": 96
+    "voxelCount": 96,
+    "visualConnectedComponents": 2
   },
   "AF10_shared_edge_design_authority": {
     "case": "AF10_shared_edge_design_authority",
@@ -14378,8 +14378,8 @@
         }
       ]
     },
-    "orderSwapIdentical": true,
     "lexLargerRoofBPlaced": 68,
+    "orderSwapIdentical": true,
     "equalPriorityConflictCode": "E_ROOF_COMPONENT_CONFLICT"
   },
   "AF03_nonsquare_12x30_outward_normals": {
@@ -19312,8 +19312,8 @@
         }
       ]
     },
-    "correctNormals": 84,
-    "checkedSamples": 84
+    "checkedSamples": 84,
+    "correctNormals": 84
   },
   "AF11_java_python_parity_fixtures": {
     "case": "AF11_java_python_parity_fixtures",
@@ -21598,10 +21598,10 @@
       },
       "components": []
     },
-    "northInfillVoxels": 3,
     "southDefaultSealed": true,
-    "gableWallsFalseConflictCode": "E_ROOF_GEOMETRY_CONFLICT",
-    "horseHeadPreserved": true
+    "northInfillVoxels": 3,
+    "horseHeadPreserved": true,
+    "gableWallsFalseConflictCode": "E_ROOF_GEOMETRY_CONFLICT"
   },
   "AF01_half_block_slab_roof_contact": {
     "case": "AF01_half_block_slab_roof_contact",
@@ -23739,10 +23739,10 @@
         }
       ]
     },
-    "roofUnchangedInNonStrict": true,
     "strictRejected": true,
-    "strictCode": "E_ROOF_COMPONENT_UNATTACHABLE",
-    "nonStrictOmittedCount": 26
+    "roofUnchangedInNonStrict": true,
+    "nonStrictOmittedCount": 26,
+    "strictCode": "E_ROOF_COMPONENT_UNATTACHABLE"
   },
   "AF05_high_corner_lift_continuous_sweep": {
     "case": "AF05_high_corner_lift_continuous_sweep",
@@ -27560,9 +27560,9 @@
         }
       ]
     },
-    "physicalConnectedComponents": 1,
-    "visualConnectedComponents": 1,
     "minY": 5,
+    "visualConnectedComponents": 1,
+    "physicalConnectedComponents": 1,
     "maxY": 9
   },
   "AF04_lhip_and_courtyard_normals": {
@@ -34380,10 +34380,10 @@
         }
       ]
     },
-    "innerEaveCorrect": 32,
     "lHipCorrect": 74,
-    "innerEaveChecked": 32,
-    "lHipChecked": 74
+    "innerEaveCorrect": 32,
+    "lHipChecked": 74,
+    "innerEaveChecked": 32
   },
   "AF02_floating_and_multilayer_gap": {
     "case": "AF02_floating_and_multilayer_gap",
@@ -36950,16 +36950,16 @@
         }
       ]
     },
-    "nonStrictFloatingPlaced": 0,
     "topSlabAtZeroFailure": "half_block_unsupported_top",
-    "stackedBottomSlabFailure": "internal_discontinuity_air_gap",
-    "strictFloatingRejected": true
+    "nonStrictFloatingPlaced": 0,
+    "strictFloatingRejected": true,
+    "stackedBottomSlabFailure": "internal_discontinuity_air_gap"
   },
   "AF12_library_snapshot_and_closure": {
     "case": "AF12_library_snapshot_and_closure",
-    "owningSurfaceValidationRejectedBadVertex": true,
     "builtinEntryCount": 12,
-    "playerSnapshotMergedCount": 13,
-    "catalogFingerprint": "9f025cde962dc9e0f5e2ae83e5613697083ea89096348893f5684dd3d007fd15"
+    "owningSurfaceValidationRejectedBadVertex": true,
+    "catalogFingerprint": "9f025cde962dc9e0f5e2ae83e5613697083ea89096348893f5684dd3d007fd15",
+    "playerSnapshotMergedCount": 13
   }
 }
