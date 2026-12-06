@@ -383,7 +383,7 @@ class RoofTopologyComponentsC4Test {
                         "roof_topology_components", List.of(
                                 Map.of("kind", "component_array", "target_edge_kinds", List.of("EAVE"),
                                         "material", "minecraft:dark_oak_planks", "spacing", 3.0,
-                                        "endpoint_policy", "exclude", "vertical_offset", -1, "outward_offset", 1,
+                                        "endpoint_policy", "exclude", "vertical_offset", -1, "outward_offset", 0,
                                         "strict_attachment", false)))),
                         List.of())));
         assertFalse(res.isEmpty());

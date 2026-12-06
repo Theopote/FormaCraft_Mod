@@ -40,7 +40,9 @@ public final class CompositeRoofIntersectionSolver {
     }
 
     public record SolverTelemetry(
-            int gridSamples,
+            int gridCells,
+            int gridNodes,
+            int validDomainSamples,
             int rawSegments,
             int coincidentCells,
             boolean budgetAdapted,
@@ -49,13 +51,25 @@ public final class CompositeRoofIntersectionSolver {
             double maxEndpointSnapDist,
             boolean compileBudgetReached
     ) {
+        /** Backwards-compatible accessor returning validDomainSamples. */
+        public int gridSamples() { return validDomainSamples; }
+
         public SolverTelemetry(int gridSamples, int rawSegments, int coincidentCells, boolean budgetAdapted, long elapsedNanos) {
-            this(gridSamples, rawSegments, coincidentCells, budgetAdapted, elapsedNanos, 0.0, 0.0, false);
+            this(gridSamples, gridSamples, gridSamples, rawSegments, coincidentCells, budgetAdapted, elapsedNanos, 0.0, 0.0, false);
+        }
+
+        public SolverTelemetry(int gridSamples, int rawSegments, int coincidentCells, boolean budgetAdapted, long elapsedNanos,
+                               double maxHeightResidual, double maxEndpointSnapDist, boolean compileBudgetReached) {
+            this(gridSamples, gridSamples, gridSamples, rawSegments, coincidentCells, budgetAdapted, elapsedNanos,
+                    maxHeightResidual, maxEndpointSnapDist, compileBudgetReached);
         }
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("gridSamples", gridSamples);
+            m.put("gridCells", gridCells);
+            m.put("gridNodes", gridNodes);
+            m.put("validDomainSamples", validDomainSamples);
+            m.put("gridSamples", validDomainSamples);
             m.put("rawSegments", rawSegments);
             m.put("coincidentCells", coincidentCells);
             m.put("budgetAdapted", budgetAdapted);
@@ -108,6 +122,7 @@ public final class CompositeRoofIntersectionSolver {
             List<RoofTopology.RoofVertex> junctionVertices,
             SolverTelemetry telemetry,
             Map<String, String> sharedEdgeOwners,
+            Map<String, List<String>> sharedEdgeParticipants,
             Map<String, RoofRelation> pairRelations,
             int evaluatedCompositePairs
     ) {
@@ -120,7 +135,7 @@ public final class CompositeRoofIntersectionSolver {
                 SolverTelemetry telemetry
         ) {
             this(perRoofTopologies, mergedNetwork, solvedValleys, truncatedRidges, junctionVertices,
-                    telemetry, Map.of(), Map.of(), 0);
+                    telemetry, Map.of(), Map.of(), Map.of(), 0);
         }
 
         public Map<String, Object> toEvidenceMap() {
@@ -131,6 +146,7 @@ public final class CompositeRoofIntersectionSolver {
             m.put("truncatedRidgeCount", truncatedRidges.size());
             m.put("junctionCount", junctionVertices.size());
             m.put("sharedEdgeOwners", sharedEdgeOwners);
+            m.put("sharedEdgeParticipants", sharedEdgeParticipants);
             Map<String, String> relMap = new LinkedHashMap<>();
             pairRelations.forEach((k, v) -> relMap.put(k, v.name()));
             m.put("pairRelations", relMap);
@@ -332,13 +348,16 @@ public final class CompositeRoofIntersectionSolver {
         }
 
         // 2. Pairwise zero-contour intersection solving across COMPOSITE_INTERSECTING pairs (with compile-wide sample budget).
-        int totalSamples = 0;
+        int totalGridCells = 0;
+        int totalGridNodes = 0;
+        int totalValidDomainSamples = 0;
         int totalRawSegs = 0;
         int totalCoincident = 0;
         boolean anyBudgetAdapted = false;
         boolean compileBudgetReached = false;
         double maxHeightResidual = 0.0;
         int vIdx = 0;
+        Map<String, List<String>> sharedEdgeParticipants = new LinkedHashMap<>();
 
         for (int i = 0; i < n; i++) {
             ResolvedRoofSurface sA = entries.get(i).surface();
@@ -352,7 +371,7 @@ public final class CompositeRoofIntersectionSolver {
                 double iz1 = Math.min(sA.maxZ(), sB.maxZ());
                 if (ix1 < ix0 - EPS || iz1 < iz0 - EPS) continue;
 
-                int remainingCompileBudget = MAX_COMPILE_INTERSECTION_SAMPLES - totalSamples;
+                int remainingCompileBudget = MAX_COMPILE_INTERSECTION_SAMPLES - totalGridCells;
                 if (remainingCompileBudget < 16) {
                     compileBudgetReached = true;
                     continue;
@@ -368,7 +387,9 @@ public final class CompositeRoofIntersectionSolver {
                 }
 
                 TraceResult trace = traceZeroContours(sA, sB, ix0, ix1, iz0, iz1, pairCellCap);
-                totalSamples += trace.gridSamples();
+                totalGridCells += trace.gridCells();
+                totalGridNodes += trace.gridNodes();
+                totalValidDomainSamples += trace.validDomainSamples();
                 totalRawSegs += trace.rawSegments();
                 totalCoincident += trace.coincidentCells();
                 anyBudgetAdapted |= trace.budgetAdapted();
@@ -399,12 +420,11 @@ public final class CompositeRoofIntersectionSolver {
                         List<RoofTopology.SurfaceBinding> bindings = Collections.nCopies(
                                 snappedChain.size(), RoofTopology.SurfaceBinding.UNBOUND);
 
-                        // Task 0.6: Real slope face provenance via ResolvedRoofSurface.query(mid).
+                        // Task 8: Real slope face provenance via ResolvedRoofSurface.query(mid) with neighborhood probe
+                        // (eliminates silent misattribution to defaultLocalFace[i] when midPt lies on a boundary).
                         RoofTopology.Point3d midPt = snappedChain.get(snappedChain.size() / 2);
-                        String rawFaceA = sA.query(midPt.x(), midPt.z()).faceId();
-                        String rawFaceB = sB.query(midPt.x(), midPt.z()).faceId();
-                        String localFaceA = localFaceSet[i].contains(rawFaceA) ? rawFaceA : defaultLocalFace[i];
-                        String localFaceB = localFaceSet[j].contains(rawFaceB) ? rawFaceB : defaultLocalFace[j];
+                        String localFaceA = resolveLocalFace(sA, midPt, localFaceSet[i], perRoofFaces[i], defaultLocalFace[i]);
+                        String localFaceB = resolveLocalFace(sB, midPt, localFaceSet[j], perRoofFaces[j], defaultLocalFace[j]);
 
                         String edgeId = "intersection_" + kind.name().toLowerCase(Locale.ROOT) + "_" + (vIdx++);
                         List<String> mergedFaceRefs = List.of(prefixes[i] + localFaceA, prefixes[j] + localFaceB);
@@ -415,13 +435,21 @@ public final class CompositeRoofIntersectionSolver {
                             solvedValleys.add(interEdge);
                         }
 
-                        // Task 0.6: Deterministic single-owner execution on shared intersection edge (no double placement!).
+                        // Task 7 (C.4.1): Decouple geometric visibility from execution authorization!
+                        // Attach the shared intersection edge to BOTH participating roofs so either roof's
+                        // authored design can target it; record canonical owner + participant list for
+                        // design-authority arbitration in ComponentPlanCompiler.
                         boolean aOwns = sA.roofId().compareTo(sB.roofId()) <= 0;
-                        int ownerIdx = aOwns ? i : j;
-                        String ownerFace = aOwns ? localFaceA : localFaceB;
-                        sharedEdgeOwners.put(edgeId, entries.get(ownerIdx).surface().roofId());
-                        attachIntersectionEdgeToRoof(interEdge, isClosedLoop, ownerFace,
-                                perRoofVerts[ownerIdx], perRoofEdges[ownerIdx], perRoofJCounter[ownerIdx], maxSnapDist);
+                        String canonicalOwner = aOwns ? sA.roofId() : sB.roofId();
+                        List<String> participants = aOwns
+                                ? List.of(sA.roofId(), sB.roofId())
+                                : List.of(sB.roofId(), sA.roofId());
+                        sharedEdgeOwners.put(edgeId, canonicalOwner);
+                        sharedEdgeParticipants.put(edgeId, participants);
+                        attachIntersectionEdgeToRoof(interEdge, isClosedLoop, localFaceA,
+                                perRoofVerts[i], perRoofEdges[i], perRoofJCounter[i], maxSnapDist);
+                        attachIntersectionEdgeToRoof(interEdge, isClosedLoop, localFaceB,
+                                perRoofVerts[j], perRoofEdges[j], perRoofJCounter[j], maxSnapDist);
                     }
                 }
             }
@@ -462,7 +490,8 @@ public final class CompositeRoofIntersectionSolver {
                 List.copyOf(mergedFaces));
 
         SolverTelemetry telemetry = new SolverTelemetry(
-                totalSamples, totalRawSegs, totalCoincident, anyBudgetAdapted, System.nanoTime() - t0,
+                totalGridCells, totalGridNodes, totalValidDomainSamples,
+                totalRawSegs, totalCoincident, anyBudgetAdapted, System.nanoTime() - t0,
                 maxHeightResidual, maxSnapDist[0], compileBudgetReached);
         return new GroupIntersectionResult(
                 Map.copyOf(perRoofOut),
@@ -472,6 +501,7 @@ public final class CompositeRoofIntersectionSolver {
                 List.copyOf(junctions),
                 telemetry,
                 Map.copyOf(sharedEdgeOwners),
+                Map.copyOf(sharedEdgeParticipants),
                 Map.copyOf(pairRelations),
                 evaluatedCompositePairs);
     }
@@ -702,9 +732,39 @@ public final class CompositeRoofIntersectionSolver {
         return new RoofTopology.Point3d(x, y, z);
     }
 
+    private static String resolveLocalFace(
+            ResolvedRoofSurface surface,
+            RoofTopology.Point3d midPt,
+            Set<String> localFaceSet,
+            List<RoofTopology.RoofFaceRef> perRoofFaces,
+            String fallbackFace
+    ) {
+        double[][] probes = {{0, 0}, {0.25, 0}, {-0.25, 0}, {0, 0.25}, {0, -0.25}};
+        String firstNonBlank = null;
+        for (double[] d : probes) {
+            double px = midPt.x() + d[0];
+            double pz = midPt.z() + d[1];
+            if (!surface.contains(px, pz)) continue;
+            String fid = surface.query(px, pz).faceId();
+            if (fid != null && !fid.isBlank()) {
+                if (localFaceSet.contains(fid)) return fid;
+                if (firstNonBlank == null) firstNonBlank = fid;
+            }
+        }
+        if (firstNonBlank != null) {
+            // Register the real surface-queried face ID cleanly instead of silently misattributing to defaultLocalFace!
+            localFaceSet.add(firstNonBlank);
+            perRoofFaces.add(new RoofTopology.RoofFaceRef(firstNonBlank, "slope", "top", 1));
+            return firstNonBlank;
+        }
+        return fallbackFace;
+    }
+
     private record TraceResult(
             List<List<RoofTopology.Point3d>> chains,
-            int gridSamples,
+            int gridCells,
+            int gridNodes,
+            int validDomainSamples,
             int rawSegments,
             int coincidentCells,
             boolean budgetAdapted,
@@ -791,7 +851,7 @@ public final class CompositeRoofIntersectionSolver {
             }
         }
         List<List<RoofTopology.Point3d>> chains = chainSegmentsSpatialHash(segs);
-        return new TraceResult(chains, gridSamples, segs.size(), coincidentCells, budgetAdapted, maxResidual[0]);
+        return new TraceResult(chains, nx * nz, (nx + 1) * (nz + 1), gridSamples, segs.size(), coincidentCells, budgetAdapted, maxResidual[0]);
     }
 
     private static void addCellCrossing(

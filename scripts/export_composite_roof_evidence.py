@@ -200,9 +200,9 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4"), default="a")
+    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41"), default="a")
     args = parser.parse_args()
-    expected = B3_CASES if args.phase in ("b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4") else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
+    expected = B3_CASES if args.phase in ("b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41") else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
     if args.phase == "a1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a_1"
     if args.phase == "b0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
     if args.phase == "b1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
@@ -216,19 +216,20 @@ if __name__ == "__main__":
     if args.phase == "c3": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_3"
     if args.phase == "c31": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_3_1"
     if args.phase == "c4": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_4"
+    if args.phase == "c41": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_4_1"
     OUTPUT.mkdir(parents=True, exist_ok=True)
     paths = require_cases(SOURCE, OUTPUT, expected)
-    if args.phase in ("a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4"):
+    if args.phase in ("a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
         if len(list(baseline.glob("*.json.gz"))) != 18:
             raise ValueError("frozen baseline must contain all 18 original samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4"):
+    if args.phase in ("b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
         if len(list(baseline.glob("*.json.gz"))) != 35:
             raise ValueError("B.1/B.2/B.3 requires all 35 frozen B.0 samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4"):
+    if args.phase in ("b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
         if len(list(baseline.glob("*.json.gz"))) != 45:
             raise ValueError("B.2/B.3 requires all 45 frozen B.1 samples")

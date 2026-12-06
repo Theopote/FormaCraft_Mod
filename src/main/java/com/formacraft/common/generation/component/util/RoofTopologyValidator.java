@@ -87,6 +87,34 @@ public final class RoofTopologyValidator {
             RoofTopology.RoofTopologyNetwork network,
             List<ResolvedRoofSurface> surfaces
     ) {
+        return validateInternal(network, surfaces, Map.of(), null);
+    }
+
+    /**
+     * Phase 02.4.3-C.4.1 Task 8: Per-roof owning-surface validation.
+     * Validates non-shared vertices/edges strictly against {@code owningSurface} ONLY (never allowing
+     * another roof in the building to mask an out-of-domain vertex), validates shared intersection
+     * edges against their actual two participating surfaces, and restricts {@code CLIPPED_OUT}
+     * exemption to legitimately occluded columns.
+     */
+    public static ValidationResult validate(
+            RoofTopology.RoofTopologyNetwork network,
+            ResolvedRoofSurface owningSurface,
+            Map<String, List<ResolvedRoofSurface>> sharedEdgeSurfaces,
+            Set<net.minecraft.util.math.BlockPos> occludedColumns
+    ) {
+        List<ResolvedRoofSurface> ownList = owningSurface == null ? List.of() : List.of(owningSurface);
+        return validateInternal(network, ownList,
+                sharedEdgeSurfaces == null ? Map.of() : sharedEdgeSurfaces,
+                occludedColumns);
+    }
+
+    private static ValidationResult validateInternal(
+            RoofTopology.RoofTopologyNetwork network,
+            List<ResolvedRoofSurface> surfaces,
+            Map<String, List<ResolvedRoofSurface>> sharedEdgeSurfaces,
+            Set<net.minecraft.util.math.BlockPos> occludedColumns
+    ) {
         List<Violation> violations = new ArrayList<>();
         if (network == null) {
             violations.add(new Violation("NULL_NETWORK", "network", "topology network is null"));
@@ -120,9 +148,7 @@ public final class RoofTopologyValidator {
             if (!isFinite(v.designPosition())) {
                 violations.add(new Violation("NON_FINITE_VERTEX", v.id(), "vertex position has NaN/Infinite coordinate"));
             } else if (hasGeo) {
-                boolean legallyClipped = v.binding() != null
-                        && (v.binding().status() == RoofTopology.SurfaceBindingStatus.OCCLUDED_BY_HOST
-                        || v.binding().status() == RoofTopology.SurfaceBindingStatus.CLIPPED_OUT);
+                boolean legallyClipped = isLegallyClipped(v.binding(), v.designPosition(), occludedColumns);
                 if (!legallyClipped && !inAnySurfaceRealDomain(v.designPosition(), surfaces)) {
                     violations.add(new Violation("VERTEX_OUT_OF_DOMAIN", v.id(),
                             "vertex " + fmt(v.designPosition()) + " lies outside real roof footprint domain"));
@@ -188,17 +214,17 @@ public final class RoofTopologyValidator {
                         break;
                     }
                     if (hasGeo) {
-                        boolean sampleLegallyClipped = i < e.sampleBindings().size()
-                                && (e.sampleBindings().get(i).status() == RoofTopology.SurfaceBindingStatus.OCCLUDED_BY_HOST
-                                || e.sampleBindings().get(i).status() == RoofTopology.SurfaceBindingStatus.CLIPPED_OUT);
-                        if (!sampleLegallyClipped && !inAnySurfaceRealDomain(p, surfaces)) {
+                        List<ResolvedRoofSurface> edgeSurfaces = sharedEdgeSurfaces.getOrDefault(e.id(), surfaces);
+                        RoofTopology.SurfaceBinding sb = i < e.sampleBindings().size() ? e.sampleBindings().get(i) : null;
+                        boolean sampleLegallyClipped = isLegallyClipped(sb, p, occludedColumns);
+                        if (!sampleLegallyClipped && !inAnySurfaceRealDomain(p, edgeSurfaces)) {
                             if (!reportedDomain) {
                                 violations.add(new Violation("CURVE_POINT_OUT_OF_DOMAIN", e.id(),
                                         "curve point[" + i + "] " + fmt(p) + " outside real roof footprint domain"));
                                 reportedDomain = true;
                             }
                         } else if (!sampleLegallyClipped) {
-                            double res = minSurfaceHeightResidual(p, surfaces);
+                            double res = minSurfaceHeightResidual(p, edgeSurfaces);
                             if (Double.isFinite(res)) {
                                 maxResidual = Math.max(maxResidual, res);
                                 if (res > HEIGHT_RESIDUAL_TOL && !reportedHeight) {
@@ -277,6 +303,27 @@ public final class RoofTopologyValidator {
         }
 
         return new ValidationResult(violations.isEmpty(), violations, hasGeo, maxResidual);
+    }
+
+    /**
+     * Task 8 (C.4.1): Tightened {@code CLIPPED_OUT} exemption — {@code OCCLUDED_BY_HOST} is always
+     * legitimate, while {@code CLIPPED_OUT} is only exempted when {@code occludedColumns} is null
+     * (legacy call) or actually contains the clipped column.
+     */
+    private static boolean isLegallyClipped(
+            RoofTopology.SurfaceBinding binding,
+            RoofTopology.Point3d pt,
+            Set<net.minecraft.util.math.BlockPos> occludedColumns
+    ) {
+        if (binding == null) return false;
+        if (binding.status() == RoofTopology.SurfaceBindingStatus.OCCLUDED_BY_HOST) return true;
+        if (binding.status() == RoofTopology.SurfaceBindingStatus.CLIPPED_OUT) {
+            if (occludedColumns == null) return true;
+            int rx = (int) Math.round(pt.x());
+            int rz = (int) Math.round(pt.z());
+            return occludedColumns.contains(new net.minecraft.util.math.BlockPos(rx, 0, rz));
+        }
+        return false;
     }
 
     /**

@@ -782,6 +782,7 @@ public final class ComponentPlanCompiler {
                         rawSurface.translated(job.offset().getX(), job.offset().getY(), job.offset().getZ()));
             }
         }
+        com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver.GroupIntersectionResult groupSolved = null;
         if (deferredRidgeJobs.size() >= 2) {
             List<com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver.RoofEntry> entries =
                     new java.util.ArrayList<>();
@@ -795,12 +796,15 @@ public final class ComponentPlanCompiler {
             }
             if (entries.size() >= 2) {
                 java.util.function.BiPredicate<String, String> compositeAuthorized = (idA, idB) -> {
+                    DeferredRidgeJob jA = jobByRoofId.get(idA);
+                    DeferredRidgeJob jB = jobByRoofId.get(idB);
+                    // Task 8 (C.4.1): Honor explicit independent_roof=true opt-out even on same host_id.
+                    if (jA != null && isExplicitTrueParam(jA.roof().params(), "independent_roof")) return false;
+                    if (jB != null && isExplicitTrueParam(jB.roof().params(), "independent_roof")) return false;
                     if (com.formacraft.common.generation.component.util.RoofCompositionAudit
                             .areComposedSiblings(idA, idB)) {
                         return true;
                     }
-                    DeferredRidgeJob jA = jobByRoofId.get(idA);
-                    DeferredRidgeJob jB = jobByRoofId.get(idB);
                     if (jA != null && jB != null) {
                         String hA = jA.roofHost() == null ? "" : jA.roofHost();
                         String hB = jB.roofHost() == null ? "" : jB.roofHost();
@@ -811,10 +815,19 @@ public final class ComponentPlanCompiler {
                     }
                     return false;
                 };
-                var groupSolved = com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver
+                groupSolved = com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver
                         .solveGroup(entries, compositeAuthorized);
                 com.formacraft.common.generation.component.util.RoofCompositionAudit
                         .recordGroupIntersection(groupSolved);
+                // Task 8 (C.4.1): Surface explicit diagnostic whenever compile-wide intersection budget is reached.
+                if (groupSolved.telemetry().compileBudgetReached()) {
+                    AssemblyCompileDiagnostics.addSoftWarning(
+                            "ROOF_INTERSECTION_BUDGET_REACHED",
+                            "Composite roof intersection reached compile-wide sample budget ("
+                                    + groupSolved.telemetry().gridCells() + " cells); some roof pairs were not solved.",
+                            "ROOF_INTERSECTION",
+                            null);
+                }
                 // Task 0.1: Always consume valid composite results when any composite pair was evaluated
                 // (never gate write-back on !solvedValleys.isEmpty() || !truncatedRidges.isEmpty()).
                 if (groupSolved.evaluatedCompositePairs() > 0) {
@@ -837,15 +850,43 @@ public final class ComponentPlanCompiler {
                 }
             }
         }
+        // Task 8 (C.4.1): Build per-shared-edge participating surface lookup so each roof validates ONLY
+        // against its own surface (and shared intersection edges against their actual two participating surfaces).
+        Map<String, List<com.formacraft.common.generation.component.util.ResolvedRoofSurface>> sharedEdgeSurfaces =
+                new java.util.LinkedHashMap<>();
+        if (groupSolved != null && groupSolved.sharedEdgeParticipants() != null) {
+            for (var se : groupSolved.sharedEdgeParticipants().entrySet()) {
+                List<com.formacraft.common.generation.component.util.ResolvedRoofSurface> pairSurfs = new java.util.ArrayList<>();
+                for (String pid : se.getValue()) {
+                    var ps = planSurfacesByRoofId.get(pid);
+                    if (ps != null) pairSurfs.add(ps);
+                }
+                if (!pairSurfs.isEmpty()) sharedEdgeSurfaces.put(se.getKey(), List.copyOf(pairSurfs));
+            }
+        }
+        // Task 7 (C.4.1): Shared-edge design-authority arbitration across participating roofs.
+        Map<String, Set<String>> suppressedSharedEdgesByRoof = new java.util.HashMap<>();
+        if (groupSolved != null && groupSolved.sharedEdgeParticipants() != null
+                && !groupSolved.sharedEdgeParticipants().isEmpty()) {
+            Map<String, Component> roofCompById = new java.util.LinkedHashMap<>();
+            for (var job : deferredRidgeJobs) {
+                if (job.roofIdentity() != null && job.roof() != null) {
+                    roofCompById.put(job.roofIdentity(), job.roof());
+                }
+            }
+            var arbGap = arbitrateSharedEdgeAuthority(
+                    roofCompById, groupSolved, boundRoofTopologiesByOwner, suppressedSharedEdgesByRoof);
+            if (arbGap != null) {
+                AssemblyCompileDiagnostics.set(arbGap);
+                return List.of();
+            }
+        }
         for (var job : deferredRidgeJobs) {
             var jobTopology = job.roofIdentity() == null ? null : boundRoofTopologiesByOwner.get(job.roofIdentity());
             if (jobTopology != null) {
                 var planSurf = planSurfacesByRoofId.get(job.roofIdentity());
-                var validationSurfaces = planSurf == null
-                        ? List.<com.formacraft.common.generation.component.util.ResolvedRoofSurface>of()
-                        : List.copyOf(planSurfacesByRoofId.values());
                 var topoValidation = com.formacraft.common.generation.component.util.RoofTopologyValidator
-                        .validate(jobTopology, validationSurfaces);
+                        .validate(jobTopology, planSurf, sharedEdgeSurfaces, job.occludedColumns());
                 if (!topoValidation.valid()) {
                     AssemblyCompileDiagnostics.set(new CapabilityGap(
                             "E_ROOF_TOPOLOGY_INVALID",
@@ -885,6 +926,9 @@ public final class ComponentPlanCompiler {
                     patchOccupancy.commit(ridgeOwner, ridgeExec.patches());
                 }
             }
+            Set<String> suppressedEdges = job.roofIdentity() == null
+                    ? Set.of()
+                    : suppressedSharedEdgesByRoof.getOrDefault(job.roofIdentity(), Set.of());
             var topoCompExec = RoofTopologyComponentExecutor.execute(
                     job.roof(),
                     jobTopology,
@@ -892,7 +936,8 @@ public final class ComponentPlanCompiler {
                     job.roofSurfacePatches(),
                     job.occludedColumns(),
                     patchOccupancy,
-                    voidSnapshot);
+                    voidSnapshot,
+                    suppressedEdges);
             for (String warn : topoCompExec.softWarnings()) {
                 AssemblyCompileDiagnostics.addSoftWarning("ROOF_TOPOLOGY_COMPONENT_SKIP", warn,
                         RoofTopologyComponentExecutor.WRITER_TYPE, job.roofIdentity());
@@ -1509,5 +1554,156 @@ public final class ComponentPlanCompiler {
                     "[RoofContinuityDiag] col=({},{}) fullYs={} roofYs={} owners={}",
                     x, z, fullYs, roofYs, owners);
         }
+    }
+
+    private static boolean isExplicitTrueParam(Map<String, Object> params, String key) {
+        if (params == null || key == null) return false;
+        Object raw = params.get(key);
+        if (raw instanceof Boolean b) return b;
+        if (raw instanceof String s) return "true".equalsIgnoreCase(s.trim());
+        return false;
+    }
+
+    /**
+     * Phase 02.4.3-C.4.1 Task 7: Shared-edge design-authority arbitration across participating roofs.
+     *
+     * <p>Decouples geometric ownership from construction authorization:
+     * <ul>
+     *   <li>Neither authored -> emit nothing.</li>
+     *   <li>Only one participating roof authored (regardless of lex-order!) -> execute that roof's design.</li>
+     *   <li>Both authored identically -> deduplicate &amp; execute once on canonical lex-smaller roof.</li>
+     *   <li>Both authored differently -> preserve {@code USER_EXPLICIT} over {@code AI_PLANNED};
+     *       emit explicit {@code E_ROOF_COMPONENT_CONFLICT} at equal priority.</li>
+     * </ul>
+     */
+    private static CapabilityGap arbitrateSharedEdgeAuthority(
+            Map<String, Component> roofById,
+            com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver.GroupIntersectionResult groupSolved,
+            Map<String, com.formacraft.common.generation.component.util.RoofTopology.RoofTopologyNetwork> boundTopos,
+            Map<String, Set<String>> suppressedOut
+    ) {
+        // Parse each roof's topology component specs once (invalid specs are surfaced by RoofTopologyComponentExecutor).
+        Map<String, List<com.formacraft.common.generation.component.util.RoofTopologyComponentContract.Spec>> specsByRoof = new HashMap<>();
+        for (var re : roofById.entrySet()) {
+            Component roofComp = re.getValue();
+            if (roofComp == null || roofComp.params() == null) continue;
+            try {
+                String fb = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily
+                        .rawAuthoredRoofBlock(roofComp.params());
+                var parsed = com.formacraft.common.generation.component.util.RoofTopologyComponentContract
+                        .parse(roofComp.params(), fb);
+                specsByRoof.put(re.getKey(), parsed);
+            } catch (Exception ignored) {
+                specsByRoof.put(re.getKey(), List.of());
+            }
+        }
+
+        for (var entry : groupSolved.sharedEdgeParticipants().entrySet()) {
+            String edgeId = entry.getKey();
+            List<String> participants = entry.getValue();
+            if (participants == null || participants.size() < 2) continue;
+
+            // Collect every participating roof that explicitly targets this shared edge.
+            record AuthClaim(String roofId, int authorityRank, List<Map<String, Object>> normalizedSpecs) {}
+            List<AuthClaim> claims = new ArrayList<>();
+
+            for (String pid : participants) {
+                var topo = boundTopos.get(pid);
+                if (topo == null) continue;
+                com.formacraft.common.generation.component.util.RoofTopology.RoofEdge edge = null;
+                for (var e : topo.edges()) {
+                    if (edgeId.equals(e.id())) { edge = e; break; }
+                }
+                if (edge == null) continue;
+                List<com.formacraft.common.generation.component.util.RoofTopologyComponentContract.Spec> specs =
+                        specsByRoof.getOrDefault(pid, List.of());
+                List<Map<String, Object>> matching = new ArrayList<>();
+                for (var sp : specs) {
+                    if (specTargetsSharedEdge(sp, edge)) {
+                        matching.add(sp.toMap());
+                    }
+                }
+                if (!matching.isEmpty()) {
+                    Component rc = roofById.get(pid);
+                    int rank = roofComponentAuthorityRank(rc == null ? null : rc.params());
+                    claims.add(new AuthClaim(pid, rank, matching));
+                }
+            }
+
+            if (claims.size() <= 1) {
+                // 0 claims -> nothing to do; 1 claim -> that roof executes (even if it is lex-larger!).
+                continue;
+            }
+
+            // 2+ participating roofs authored specs targeting the same shared edge.
+            claims.sort(java.util.Comparator.comparingInt(AuthClaim::authorityRank).reversed()
+                    .thenComparing(AuthClaim::roofId));
+            AuthClaim top = claims.get(0);
+            boolean allIdentical = claims.stream().allMatch(c -> c.normalizedSpecs().equals(top.normalizedSpecs()));
+            if (allIdentical) {
+                // Identical declarations: deduplicate deterministically on lex-smallest participant.
+                String canonical = claims.stream().map(AuthClaim::roofId).min(String::compareTo).orElse(top.roofId());
+                for (AuthClaim c : claims) {
+                    if (!c.roofId().equals(canonical)) {
+                        suppressedOut.computeIfAbsent(c.roofId(), k -> new HashSet<>()).add(edgeId);
+                    }
+                }
+                continue;
+            }
+
+            // Different declarations: higher authority rank (USER_EXPLICIT > AI_PLANNED) wins;
+            // equal rank with conflicting designs fails transparently with E_ROOF_COMPONENT_CONFLICT.
+            AuthClaim second = claims.get(1);
+            if (top.authorityRank() > second.authorityRank()) {
+                for (int i = 1; i < claims.size(); i++) {
+                    suppressedOut.computeIfAbsent(claims.get(i).roofId(), k -> new HashSet<>()).add(edgeId);
+                }
+            } else {
+                return new CapabilityGap(
+                        "E_ROOF_COMPONENT_CONFLICT",
+                        "Conflicting roof_topology_components declarations on shared edge '" + edgeId
+                                + "' between roofs " + top.roofId() + " and " + second.roofId()
+                                + " at equal design authority",
+                        "components[].params.roof_topology_components",
+                        List.of("Author the shared edge component on one roof, align both declarations identically, or mark the authoritative one USER_EXPLICIT"));
+            }
+        }
+        return null;
+    }
+
+    private static boolean specTargetsSharedEdge(
+            com.formacraft.common.generation.component.util.RoofTopologyComponentContract.Spec spec,
+            com.formacraft.common.generation.component.util.RoofTopology.RoofEdge edge
+    ) {
+        if (spec.kind() == com.formacraft.common.generation.component.util.RoofTopologyComponentContract.Kind.GABLE_INFILL) {
+            return false;
+        }
+        if (spec.kind() == com.formacraft.common.generation.component.util.RoofTopologyComponentContract.Kind.LIBRARY_INSTANCE
+                && spec.attachmentDomain() != com.formacraft.common.generation.component.util.RoofTopologyComponentContract.AttachmentDomain.EDGE) {
+            return false;
+        }
+        boolean hasIds = !spec.targetIds().isEmpty();
+        boolean hasKinds = !spec.targetEdgeKinds().isEmpty();
+        if (hasIds || hasKinds) {
+            boolean idOk = !hasIds || spec.targetIds().contains(edge.id());
+            boolean kindOk = !hasKinds || spec.targetEdgeKinds().contains(edge.kind().name());
+            return idOk && kindOk;
+        }
+        return edge.kind() == com.formacraft.common.generation.component.util.RoofTopology.EdgeKind.EAVE
+                || edge.kind() == com.formacraft.common.generation.component.util.RoofTopology.EdgeKind.INNER_EAVE;
+    }
+
+    private static int roofComponentAuthorityRank(Map<String, Object> params) {
+        if (params == null) return 1;
+        Object dsRaw = params.get("design_sources");
+        if (dsRaw instanceof Map<?, ?> ds) {
+            Object src = ds.get("roof_topology_components");
+            if (src != null) {
+                String s = String.valueOf(src).trim().toUpperCase(java.util.Locale.ROOT);
+                if (s.contains("USER_EXPLICIT")) return 3;
+                if (s.contains("AI_PLANNED")) return 2;
+            }
+        }
+        return 1;
     }
 }

@@ -383,12 +383,21 @@ public class RoofGenerator implements ComponentGenerator {
         }
         if (!doubleEave && (profiledGable || roofType == RoofTypeKind.GABLE || roofType == RoofTypeKind.DOUBLE_GABLE || roofType == RoofTypeKind.XUANSHAN
                 || roofType == RoofTypeKind.GAMBREL || roofType == RoofTypeKind.BARREL_VAULT || roofType == RoofTypeKind.STEEP_THATCH)
-                && !"false".equalsIgnoreCase(getParamString(params, "gable_walls"))
-                && !hasExplicitGableInfill(params)) {
+                && !"false".equalsIgnoreCase(getParamString(params, "gable_walls"))) {
             // Consume the same ridge direction as the roof slopes (Hardening Task E).
+            // Phase 02.4.3-C.4.1 Task 4: suppress default sealRoofWalls ONLY on gable end(s) explicitly
+            // targeted by gable_infill, preserving untargeted gable ends and horse_head_walls.
             boolean ridgeAlongDepth = alongDepthHint;
-            sealRoofWalls(out, roofShell, semantic, footprint, rp, coreWidth, coreDepth, palette,
-                    ridgeAlongDepth, roofType == RoofTypeKind.BUTTERFLY || roofType == RoofTypeKind.CROSS_GABLE);
+            Set<String> explicitGableTargets = explicitGableInfillTargets(params);
+            boolean skipStart = explicitGableTargets.contains("*")
+                    || explicitGableTargets.contains(ridgeAlongDepth ? "gable_north" : "gable_west");
+            boolean skipEnd = explicitGableTargets.contains("*")
+                    || explicitGableTargets.contains(ridgeAlongDepth ? "gable_south" : "gable_east");
+            if (!skipStart || !skipEnd) {
+                sealRoofWalls(out, roofShell, semantic, footprint, rp, coreWidth, coreDepth, palette,
+                        ridgeAlongDepth, roofType == RoofTypeKind.BUTTERFLY || roofType == RoofTypeKind.CROSS_GABLE,
+                        skipStart, skipEnd);
+            }
             if (getParamBoolean(params, "horse_head_walls", "horseHeadWalls")
                     && !com.formacraft.common.style.ExplicitDesignPolicy.noComplexDecor(null, params))
                 emitHorseHeadWalls(out, roofShell, semantic, footprint, rp, coreWidth, coreDepth, palette, ridgeAlongDepth);
@@ -405,19 +414,30 @@ public class RoofGenerator implements ComponentGenerator {
      * supported single-layer rectangular GABLE/HIP/PYRAMID roofs. Never binds against raw
      * pre-clip patches; explicitly records unsupported status for double-eave/non-rectangular roofs.
      */
-    /** True when roof_topology_components explicitly delegates gable triangle fill to RoofTopologyComponentExecutor. */
-    private static boolean hasExplicitGableInfill(Map<String, Object> params) {
-        if (params == null) return false;
+    /**
+     * Returns the set of gable end target IDs explicitly delegated to {@code gable_infill}
+     * (or {@code "*"} when an untargeted {@code gable_infill} covers all gable ends).
+     */
+    private static Set<String> explicitGableInfillTargets(Map<String, Object> params) {
+        if (params == null) return Set.of();
         Object raw = params.containsKey("roof_topology_components")
                 ? params.get("roof_topology_components")
                 : params.get("roofTopologyComponents");
-        if (!(raw instanceof List<?> list)) return false;
+        if (!(raw instanceof List<?> list)) return Set.of();
+        Set<String> targets = new java.util.LinkedHashSet<>();
         for (Object item : list) {
             if (item instanceof Map<?, ?> m && "gable_infill".equalsIgnoreCase(String.valueOf(m.get("kind")).trim())) {
-                return true;
+                Object tidRaw = m.get("target_ids");
+                if (tidRaw instanceof List<?> tidList && !tidList.isEmpty()) {
+                    for (Object t : tidList) {
+                        if (t != null) targets.add(String.valueOf(t).trim().toLowerCase(java.util.Locale.ROOT));
+                    }
+                } else {
+                    targets.add("*");
+                }
             }
         }
-        return false;
+        return targets;
     }
 
     private static void recordDerivedTopology(
@@ -637,6 +657,14 @@ public class RoofGenerator implements ComponentGenerator {
     private void sealRoofWalls(List<BlockPatch> out, List<BlockPatch> roofShell, SemanticComponent semantic,
                                       ComponentFootprintMask footprint, Vec3i origin, int width, int depth, Palette palette,
                                       boolean ridgeAlongDepth, boolean closePerimeter) {
+        sealRoofWalls(out, roofShell, semantic, footprint, origin, width, depth, palette,
+                ridgeAlongDepth, closePerimeter, false, false);
+    }
+
+    private void sealRoofWalls(List<BlockPatch> out, List<BlockPatch> roofShell, SemanticComponent semantic,
+                                      ComponentFootprintMask footprint, Vec3i origin, int width, int depth, Palette palette,
+                                      boolean ridgeAlongDepth, boolean closePerimeter,
+                                      boolean skipStartEnd, boolean skipFarEnd) {
         if (!closePerimeter && !footprint.isFullyRectangular()) {
             com.formacraft.FormacraftMod.LOGGER.warn(
                     "[RoofGableSeal] skipped irregular footprint width={} depth={} component={}",
@@ -657,6 +685,8 @@ public class RoofGenerator implements ComponentGenerator {
         int length = ridgeAlongDepth ? depth : width;
         for (int along = 0; along < length; along++) {
             if (!closePerimeter && along != 0 && along != length - 1) continue;
+            if (!closePerimeter && along == 0 && skipStartEnd) continue;
+            if (!closePerimeter && along == length - 1 && skipFarEnd) continue;
             for (int across = 0; across < span; across++) {
                 int localX = ridgeAlongDepth ? across : along;
                 int localZ = ridgeAlongDepth ? along : across;

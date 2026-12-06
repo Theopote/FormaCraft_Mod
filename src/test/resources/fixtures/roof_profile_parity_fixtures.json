@@ -416,5 +416,106 @@
       ]
     },
     "accept": true
+  },
+  {
+    "id": "topo_components_library_instance_edge_domain_accept",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "library_instance", "attachment_domain": "edge", "asset_id": "chinese_dougong_small",
+         "target_edge_kinds": ["EAVE"], "spacing": 4.0, "endpoint_policy": "exclude", "mirror_x": true, "rotation_steps": 1}
+      ]
+    },
+    "accept": true
+  },
+  {
+    "id": "topo_components_null_domain_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "eave_trim", "attachment_domain": null, "material": "minecraft:stone_bricks"}
+      ]
+    },
+    "accept": false,
+    "errorField": "attachment_domain"
+  },
+  {
+    "id": "topo_components_unconsumed_spacing_on_gable_infill_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "gable_infill", "material": "minecraft:white_concrete", "spacing": 3.0}
+      ]
+    },
+    "accept": false,
+    "errorField": "spacing"
+  },
+  {
+    "id": "topo_components_unconsumed_width_on_library_instance_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "library_instance", "asset_id": "chinese_dougong_small", "width": 2}
+      ]
+    },
+    "accept": false,
+    "errorField": "width"
+  },
+  {
+    "id": "topo_components_vertex_domain_on_eave_trim_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "eave_trim", "attachment_domain": "vertex", "material": "minecraft:stone_bricks"}
+      ]
+    },
+    "accept": false,
+    "errorField": "attachment_domain"
+  },
+  {
+    "id": "topo_components_non_list_target_ids_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "gable_infill", "material": "minecraft:white_concrete", "target_ids": 123}
+      ]
+    },
+    "accept": false,
+    "errorField": "target_ids"
+  },
+  {
+    "id": "topo_components_unknown_edge_kind_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "edge_sweep", "material": "minecraft:stone_bricks", "target_edge_kinds": ["UNKNOWN_KIND"]}
+      ]
+    },
+    "accept": false,
+    "errorField": "target_edge_kinds"
+  },
+  {
+    "id": "topo_components_non_dict_material_overrides_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "library_instance", "asset_id": "chinese_dougong_small", "material_overrides": []}
+      ]
+    },
+    "accept": false,
+    "errorField": "material_overrides"
+  },
+  {
+    "id": "topo_components_slab_cap_gold_block_reject",
+    "params": {
+      "roof_topology_components": [
+        {"kind": "eave_trim", "material": "minecraft:gold_block", "profile": "slab_cap"}
+      ]
+    },
+    "accept": false,
+    "errorField": "profile"
+  },
+  {
+    "id": "topo_components_gable_walls_false_conflict_reject",
+    "params": {
+      "gable_walls": false,
+      "roof_topology_components": [
+        {"kind": "gable_infill", "material": "minecraft:white_concrete"}
+      ]
+    },
+    "accept": false,
+    "errorField": "roof_topology_components"
   }
 ]

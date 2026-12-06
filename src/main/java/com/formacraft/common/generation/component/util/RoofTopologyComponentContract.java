@@ -3,16 +3,11 @@ package com.formacraft.common.generation.component.util;
 import java.util.*;
 
 /**
- * Generic topology-bound architectural component contract (Phase 02.4.3-C.4, Tasks 1–5).
+ * Generic topology-bound architectural component contract (Phase 02.4.3-C.4 / C.4.1, Task 5).
  *
  * <p>Opt-in only via {@code roof_topology_components} on {@code ROOF} components (or explicit
- * {@code "none"} opt-out). Supports:
- * <ul>
- *   <li>{@code gable_infill}: real roof-boundary + slope-surface region fill (skipping host walls &amp; openings).</li>
- *   <li>{@code eave_trim} / {@code edge_sweep}: generic profile sweep along outer/inner eaves, gable edges, or ridges.</li>
- *   <li>{@code component_array}: arc-length spaced atomic instances along topology edges (generic or AssetLibrary).</li>
- *   <li>{@code library_instance}: AssetLibrary prefab placement on vertices or edges with rotation &amp; mirroring.</li>
- * </ul>
+ * {@code "none"} opt-out). Enforces an explicit per-kind parameter capability matrix so
+ * unconsumed or incompatible parameters are rejected transparently rather than silently ignored.
  * Zero cultural keyword triggers and zero silent defaults.
  * Classification: GEOMETRY / HARD_CONSTRAINT.
  */
@@ -49,6 +44,42 @@ public final class RoofTopologyComponentContract {
     private static final Set<String> ALLOWED_KEYS = Set.of(
             "kind", "attachment_domain", "target_ids", "target_edge_kinds",
             "material", "profile", "width", "height", "spacing", "endpoint_policy",
+            "vertical_offset", "outward_offset", "mirror_x", "rotation_steps",
+            "asset_id", "material_overrides", "strict_attachment"
+    );
+
+    private static final Set<String> GABLE_INFILL_KEYS = Set.of(
+            "kind", "attachment_domain", "target_ids", "material", "strict_attachment"
+    );
+
+    private static final Set<String> EDGE_SWEEP_KEYS = Set.of(
+            "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+            "material", "profile", "width", "height",
+            "vertical_offset", "outward_offset", "strict_attachment"
+    );
+
+    private static final Set<String> COMPONENT_ARRAY_GENERIC_KEYS = Set.of(
+            "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+            "material", "profile", "width", "height", "spacing", "endpoint_policy",
+            "vertical_offset", "outward_offset", "strict_attachment"
+    );
+
+    private static final Set<String> COMPONENT_ARRAY_ASSET_KEYS = Set.of(
+            "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+            "material", "spacing", "endpoint_policy",
+            "vertical_offset", "outward_offset", "mirror_x", "rotation_steps",
+            "asset_id", "material_overrides", "strict_attachment"
+    );
+
+    private static final Set<String> LIBRARY_INSTANCE_VERTEX_KEYS = Set.of(
+            "kind", "attachment_domain", "target_ids",
+            "material", "vertical_offset", "outward_offset", "mirror_x", "rotation_steps",
+            "asset_id", "material_overrides", "strict_attachment"
+    );
+
+    private static final Set<String> LIBRARY_INSTANCE_EDGE_KEYS = Set.of(
+            "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+            "material", "spacing", "endpoint_policy",
             "vertical_offset", "outward_offset", "mirror_x", "rotation_steps",
             "asset_id", "material_overrides", "strict_attachment"
     );
@@ -103,6 +134,27 @@ public final class RoofTopologyComponentContract {
 
     private RoofTopologyComponentContract() {}
 
+    /** Returns the explicit allowed-domain set for each component kind (Task 5 capability matrix). */
+    public static Set<AttachmentDomain> allowedDomainsFor(Kind kind) {
+        return switch (kind) {
+            case GABLE_INFILL -> Set.of(AttachmentDomain.FACE);
+            case EAVE_TRIM, EDGE_SWEEP, COMPONENT_ARRAY -> Set.of(AttachmentDomain.EDGE);
+            case LIBRARY_INSTANCE -> Set.of(AttachmentDomain.VERTEX, AttachmentDomain.EDGE);
+        };
+    }
+
+    /** Returns the exact set of parameter keys consumed by a given kind + domain + asset presence. */
+    public static Set<String> allowedKeysFor(Kind kind, AttachmentDomain domain, boolean hasAssetId) {
+        return switch (kind) {
+            case GABLE_INFILL -> GABLE_INFILL_KEYS;
+            case EAVE_TRIM, EDGE_SWEEP -> EDGE_SWEEP_KEYS;
+            case COMPONENT_ARRAY -> hasAssetId ? COMPONENT_ARRAY_ASSET_KEYS : COMPONENT_ARRAY_GENERIC_KEYS;
+            case LIBRARY_INSTANCE -> domain == AttachmentDomain.EDGE
+                    ? LIBRARY_INSTANCE_EDGE_KEYS
+                    : LIBRARY_INSTANCE_VERTEX_KEYS;
+        };
+    }
+
     public static List<Spec> parse(Map<String, Object> params, String fallbackMaterial) {
         if (params == null || !params.containsKey(PARAM_KEY)) return List.of();
         Object raw = params.get(PARAM_KEY);
@@ -117,6 +169,7 @@ public final class RoofTopologyComponentContract {
         if (list.size() > MAX_SPECS) {
             throw RoofGeometryContract.invalid(PARAM_KEY, "exceeds maximum of " + MAX_SPECS + " specs");
         }
+        boolean explicitNoGableWalls = isExplicitFalse(params.get("gable_walls"));
         List<Spec> out = new ArrayList<>(list.size());
         for (int i = 0; i < list.size(); i++) {
             String path = PARAM_KEY + "[" + i + "]";
@@ -129,11 +182,25 @@ public final class RoofTopologyComponentContract {
                 if (!ALLOWED_KEYS.contains(k)) {
                     throw RoofGeometryContract.invalid(path + "." + k, "unknown roof_topology_components key");
                 }
+                if (e.getValue() == null) {
+                    throw RoofGeometryContract.invalid(path + "." + k, "explicit null is not allowed");
+                }
                 map.put(k, e.getValue());
             }
-            out.add(parseOne(map, path, fallbackMaterial));
+            Spec spec = parseOne(map, path, fallbackMaterial);
+            if (explicitNoGableWalls && spec.kind() == Kind.GABLE_INFILL) {
+                throw RoofGeometryContract.conflict(path,
+                        "gable_infill conflicts with explicit gable_walls=false");
+            }
+            out.add(spec);
         }
         return List.copyOf(out);
+    }
+
+    private static boolean isExplicitFalse(Object raw) {
+        if (raw instanceof Boolean b) return !b;
+        if (raw instanceof String s) return "false".equalsIgnoreCase(s.trim());
+        return false;
     }
 
     private static Spec parseOne(Map<String, Object> m, String path, String fallbackMaterial) {
@@ -141,23 +208,50 @@ public final class RoofTopologyComponentContract {
         AttachmentDomain domain = m.containsKey("attachment_domain")
                 ? parseDomain(m.get("attachment_domain"), path + ".attachment_domain")
                 : defaultDomainFor(kind);
-        List<String> targetIds = parseStringList(m.get("target_ids"), path + ".target_ids");
-        List<String> targetEdgeKinds = parseEdgeKinds(m.get("target_edge_kinds"), path + ".target_edge_kinds");
+        if (!allowedDomainsFor(kind).contains(domain)) {
+            throw RoofGeometryContract.invalid(path + ".attachment_domain",
+                    "attachment_domain '" + domain.name().toLowerCase(Locale.ROOT)
+                            + "' is not supported for kind '" + kind.name().toLowerCase(Locale.ROOT) + "'");
+        }
 
-        String assetId = m.containsKey("asset_id") && m.get("asset_id") != null
-                ? String.valueOf(m.get("asset_id")).trim() : null;
-        if (kind == Kind.LIBRARY_INSTANCE && (assetId == null || assetId.isEmpty())) {
+        String assetId = null;
+        if (m.containsKey("asset_id")) {
+            Object rawAsset = m.get("asset_id");
+            if (!(rawAsset instanceof String s) || s.trim().isEmpty()) {
+                throw RoofGeometryContract.invalid(path + ".asset_id", "must be a non-empty string");
+            }
+            assetId = s.trim();
+        }
+        if (kind == Kind.LIBRARY_INSTANCE && assetId == null) {
             throw RoofGeometryContract.invalid(path + ".asset_id", "library_instance requires a non-empty asset_id");
         }
 
+        // Enforce per-kind capability matrix: reject any unconsumed parameter key.
+        Set<String> allowedForKind = allowedKeysFor(kind, domain, assetId != null);
+        for (String key : m.keySet()) {
+            if (!allowedForKind.contains(key)) {
+                throw RoofGeometryContract.invalid(path + "." + key,
+                        "parameter '" + key + "' is not consumed by kind '"
+                                + kind.name().toLowerCase(Locale.ROOT) + "' (domain="
+                                + domain.name().toLowerCase(Locale.ROOT) + ")");
+            }
+        }
+
+        List<String> targetIds = parseStringList(m.get("target_ids"), path + ".target_ids");
+        List<String> targetEdgeKinds = parseEdgeKinds(m.get("target_edge_kinds"), path + ".target_edge_kinds");
+
         String material = null;
-        if (m.containsKey("material") && m.get("material") != null) {
-            material = String.valueOf(m.get("material")).trim();
-            if (material.isEmpty() || !RoofRidgeComponentContract.isRegisteredBlockState(material)) {
+        if (m.containsKey("material")) {
+            Object rawMat = m.get("material");
+            if (!(rawMat instanceof String ms) || ms.trim().isEmpty()) {
+                throw RoofGeometryContract.invalid(path + ".material", "must be a non-empty Minecraft BlockState string");
+            }
+            material = ms.trim();
+            if (!RoofRidgeComponentContract.isRegisteredBlockState(material)) {
                 throw RoofGeometryContract.invalid(path + ".material",
                         "unregistered or invalid Minecraft BlockState: " + material);
             }
-        } else if (assetId == null || assetId.isEmpty()) {
+        } else if (assetId == null) {
             material = fallbackMaterial;
             if (material == null || material.isBlank()) {
                 throw RoofGeometryContract.invalid(path + ".material", "material is required when asset_id is absent");
@@ -167,6 +261,14 @@ public final class RoofTopologyComponentContract {
         SweepProfile profile = m.containsKey("profile")
                 ? parseProfile(m.get("profile"), path + ".profile")
                 : SweepProfile.RECTANGULAR;
+        if (profile == SweepProfile.SLAB_CAP && material != null && !material.contains("[") && !material.endsWith("_slab")) {
+            String slab = RoofRidgeComponentContract.resolveRegisteredSlabVariant(material);
+            if (slab == null) {
+                throw RoofGeometryContract.invalid(path + ".profile",
+                        "profile=slab_cap requires a material with a registered Minecraft slab variant (none for " + material + ")");
+            }
+        }
+
         int width = parseIntInRange(m.get("width"), 1, 1, 3, path + ".width");
         int height = parseIntInRange(m.get("height"), 1, 1, 6, path + ".height");
         double spacing = parseDoubleInRange(m.get("spacing"), 3.0, 1.0, 32.0, path + ".spacing");
@@ -180,14 +282,18 @@ public final class RoofTopologyComponentContract {
         boolean strict = parseBool(m.get("strict_attachment"), true, path + ".strict_attachment");
 
         Map<String, String> overrides = new LinkedHashMap<>();
-        if (m.containsKey("material_overrides") && m.get("material_overrides") != null) {
+        if (m.containsKey("material_overrides")) {
             if (!(m.get("material_overrides") instanceof Map<?, ?> om)) {
                 throw RoofGeometryContract.invalid(path + ".material_overrides", "must be a JSON object");
             }
             for (var oe : om.entrySet()) {
                 String k = String.valueOf(oe.getKey()).trim();
-                String v = oe.getValue() == null ? "" : String.valueOf(oe.getValue()).trim();
-                if (v.isEmpty() || !RoofRidgeComponentContract.isRegisteredBlockState(v)) {
+                if (!(oe.getValue() instanceof String sv) || sv.trim().isEmpty()) {
+                    throw RoofGeometryContract.invalid(path + ".material_overrides." + k,
+                            "must be a non-empty Minecraft BlockState string");
+                }
+                String v = sv.trim();
+                if (!RoofRidgeComponentContract.isRegisteredBlockState(v)) {
                     throw RoofGeometryContract.invalid(path + ".material_overrides." + k,
                             "unregistered Minecraft BlockState: " + v);
                 }
@@ -209,33 +315,44 @@ public final class RoofTopologyComponentContract {
     }
 
     private static Kind parseKind(Object raw, String path) {
-        if (raw == null) throw RoofGeometryContract.invalid(path, "kind is required");
+        if (!(raw instanceof String s) || s.trim().isEmpty()) {
+            throw RoofGeometryContract.invalid(path, "kind is required and must be a string");
+        }
         try {
-            return Kind.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
+            return Kind.valueOf(s.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw RoofGeometryContract.invalid(path, "unsupported kind: " + raw);
         }
     }
 
     private static AttachmentDomain parseDomain(Object raw, String path) {
+        if (!(raw instanceof String s) || s.trim().isEmpty()) {
+            throw RoofGeometryContract.invalid(path, "attachment_domain must be a non-empty string");
+        }
         try {
-            return AttachmentDomain.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
+            return AttachmentDomain.valueOf(s.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw RoofGeometryContract.invalid(path, "unsupported attachment_domain: " + raw);
         }
     }
 
     private static SweepProfile parseProfile(Object raw, String path) {
+        if (!(raw instanceof String s) || s.trim().isEmpty()) {
+            throw RoofGeometryContract.invalid(path, "profile must be a non-empty string");
+        }
         try {
-            return SweepProfile.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
+            return SweepProfile.valueOf(s.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw RoofGeometryContract.invalid(path, "unsupported profile: " + raw);
         }
     }
 
     private static EndpointPolicy parseEndpointPolicy(Object raw, String path) {
+        if (!(raw instanceof String s) || s.trim().isEmpty()) {
+            throw RoofGeometryContract.invalid(path, "endpoint_policy must be a non-empty string");
+        }
         try {
-            return EndpointPolicy.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
+            return EndpointPolicy.valueOf(s.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw RoofGeometryContract.invalid(path, "unsupported endpoint_policy: " + raw);
         }
@@ -246,9 +363,10 @@ public final class RoofTopologyComponentContract {
         if (!(raw instanceof List<?> list)) throw RoofGeometryContract.invalid(path, "must be a JSON array of strings");
         List<String> out = new ArrayList<>(list.size());
         for (Object item : list) {
-            String s = item == null ? "" : String.valueOf(item).trim();
-            if (s.isEmpty()) throw RoofGeometryContract.invalid(path, "must not contain blank strings");
-            out.add(s);
+            if (!(item instanceof String s) || s.trim().isEmpty()) {
+                throw RoofGeometryContract.invalid(path, "must contain only non-blank strings");
+            }
+            out.add(s.trim());
         }
         return List.copyOf(out);
     }

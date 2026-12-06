@@ -276,3 +276,16 @@ def test_roof_topology_components_c4_schema_and_validation():
     # Unknown key fails
     with pytest.raises(ValueError, match="unknown key"):
         validate_roof_profile({"roof_topology_components": [{"kind": "gable_infill", "bogus": 1}]})
+    # C.4.1 Task 5: per-kind capability matrix & strict null/type/conflict checks
+    validate_roof_profile({"roof_topology_components": [
+        {"kind": "library_instance", "attachment_domain": "edge", "asset_id": "chinese_dougong_small",
+         "target_edge_kinds": ["EAVE"], "spacing": 4.0, "endpoint_policy": "exclude"},
+    ]})
+    with pytest.raises(ValueError, match="explicit null"):
+        validate_roof_profile({"roof_topology_components": [{"kind": "eave_trim", "profile": None}]})
+    with pytest.raises(ValueError, match="not consumed"):
+        validate_roof_profile({"roof_topology_components": [{"kind": "gable_infill", "spacing": 3.0}]})
+    with pytest.raises(ValueError, match="unknown EdgeKind"):
+        validate_roof_profile({"roof_topology_components": [{"kind": "edge_sweep", "target_edge_kinds": ["NOPE"]}]})
+    with pytest.raises(ValueError, match="conflicts with explicit gable_walls=false"):
+        validate_roof_profile({"gable_walls": False, "roof_topology_components": [{"kind": "gable_infill", "material": "minecraft:white_concrete"}]})

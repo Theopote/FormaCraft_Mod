@@ -270,95 +270,22 @@ public final class AssetLibrary {
      * 计算锚点偏移（将锚点位置转换为相对坐标原点）
      */
     private static int[] computeAnchorOffset(String anchor, int[] size) {
-        int w = size[0];
-        int h = size[1];
-        int d = size[2];
-        
-        return switch (anchor.toUpperCase()) {
-            case "BOTTOM_CENTER" -> new int[]{w / 2, 0, d / 2};
-            case "TOP_CENTER" -> new int[]{w / 2, h - 1, d / 2};
-            case "CENTER" -> new int[]{w / 2, h / 2, d / 2};
-            case "BOTTOM_LEFT" -> new int[]{0, 0, 0};
-            case "TOP_LEFT" -> new int[]{0, h - 1, 0};
-            default -> new int[]{w / 2, 0, d / 2}; // 默认 BOTTOM_CENTER
-        };
+        return com.formacraft.common.component.transform.AssetBlockTransform.computeAnchorOffset(anchor, size);
     }
-    
+
     /**
-     * 根据朝向旋转位置
+     * 根据朝向旋转位置（统一右手系水平旋转，消除镜像反射）
      */
-    private static int[] rotatePosition(int dx, int dy, int dz, Direction facing) {
-        return switch (facing) {
-            case NORTH -> new int[]{dx, dy, -dz};
-            case SOUTH -> new int[]{-dx, dy, dz};
-            case EAST -> new int[]{dz, dy, dx};
-            case WEST -> new int[]{-dz, dy, -dx};
-            default -> new int[]{dx, dy, dz};
-        };
+    public static int[] rotatePosition(int dx, int dy, int dz, Direction facing) {
+        return com.formacraft.common.component.transform.AssetBlockTransform.rotateHorizontal(dx, dy, dz, facing);
     }
-    
+
     /**
-     * 应用方块状态属性
+     * 应用方块状态属性并执行原生 Minecraft 旋转（支持 facing、axis、stairs shape/half、slab type、hinge 等）
      */
-    @SuppressWarnings("unchecked")
     private static BlockState applyBlockStateProperties(BlockState state, Map<String, Object> properties, Direction facing) {
-        if (properties == null || properties.isEmpty()) {
-            return state;
-        }
-        
-        BlockState result = state;
-        
-        try {
-            // facing 属性（水平朝向）
-            Object facingObj = properties.get("facing");
-            if (facingObj != null) {
-                Direction propFacing = parseDirection(String.valueOf(facingObj));
-                if (propFacing != null) {
-                    // 根据预制件的朝向旋转
-                    Direction rotatedFacing = rotateDirection(propFacing, facing);
-                    if (result.contains(Properties.HORIZONTAL_FACING)) {
-                        result = result.with(Properties.HORIZONTAL_FACING, rotatedFacing);
-                    } else if (result.contains(Properties.FACING)) {
-                        result = result.with(Properties.FACING, rotatedFacing);
-                    }
-                }
-            }
-            
-            // axis 属性（轴）
-            Object axisObj = properties.get("axis");
-            if (axisObj != null && result.contains(Properties.AXIS)) {
-                String axisStr = String.valueOf(axisObj).toUpperCase();
-                try {
-                    net.minecraft.util.math.Direction.Axis axis = net.minecraft.util.math.Direction.Axis.valueOf(axisStr);
-                    result = result.with(Properties.AXIS, axis);
-                } catch (IllegalArgumentException ex) { LOG.debug("parse block axis failed value={}", axisStr, ex); }
-            }
-            
-            // half 属性（楼梯、台阶的半边）
-            Object halfObj = properties.get("half");
-            if (halfObj != null && result.contains(Properties.BLOCK_HALF)) {
-                String halfStr = String.valueOf(halfObj).toUpperCase();
-                try {
-                    BlockHalf half = BlockHalf.valueOf(halfStr);
-                    result = result.with(Properties.BLOCK_HALF, half);
-                } catch (IllegalArgumentException ex) { LOG.debug("parse block half failed value={}", halfStr, ex); }
-            }
-            
-            // type 属性（台阶的类型）
-            Object typeObj = properties.get("type");
-            if (typeObj != null && result.contains(Properties.SLAB_TYPE)) {
-                String typeStr = String.valueOf(typeObj).toUpperCase();
-                try {
-                    net.minecraft.block.enums.SlabType type = net.minecraft.block.enums.SlabType.valueOf(typeStr);
-                    result = result.with(Properties.SLAB_TYPE, type);
-                } catch (IllegalArgumentException ex) { LOG.debug("parse slab type failed value={}", typeStr, ex); }
-            }
-        } catch (Exception e) {
-            // 如果应用属性失败，返回原状态
-            com.formacraft.FormacraftMod.LOGGER.debug("Failed to apply block state properties: {}", e.getMessage());
-        }
-        
-        return result;
+        return com.formacraft.common.component.transform.AssetBlockTransform.applyAndTransformState(
+                state, properties, facing, false);
     }
     
     private static Direction parseDirection(String str) {

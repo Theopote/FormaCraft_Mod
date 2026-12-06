@@ -341,13 +341,65 @@ _TOPO_COMP_KINDS = ("gable_infill", "eave_trim", "edge_sweep", "component_array"
 _TOPO_COMP_DOMAINS = ("face", "edge", "vertex")
 _TOPO_COMP_PROFILES = ("rectangular", "stepped", "slab_cap")
 _TOPO_COMP_ENDPOINT_POLICIES = ("include", "exclude", "ends_only")
+_TOPO_COMP_EDGE_KINDS = frozenset({
+    "MAIN_RIDGE", "HIP_RIDGE", "VALLEY", "EAVE", "INNER_EAVE", "GABLE_EDGE", "OCCLUDED_INTERSECTION",
+})
 _TOPO_COMP_ALLOWED_KEYS = frozenset({
     "kind", "attachment_domain", "target_ids", "target_edge_kinds",
     "material", "profile", "width", "height", "spacing", "endpoint_policy",
     "vertical_offset", "outward_offset", "mirror_x", "rotation_steps",
     "asset_id", "material_overrides", "strict_attachment",
 })
+_TOPO_COMP_ALLOWED_DOMAINS = {
+    "gable_infill": frozenset({"face"}),
+    "eave_trim": frozenset({"edge"}),
+    "edge_sweep": frozenset({"edge"}),
+    "component_array": frozenset({"edge"}),
+    "library_instance": frozenset({"vertex", "edge"}),
+}
+_TOPO_COMP_DEFAULT_DOMAIN = {
+    "gable_infill": "face",
+    "eave_trim": "edge",
+    "edge_sweep": "edge",
+    "component_array": "edge",
+    "library_instance": "vertex",
+}
+_TOPO_COMP_GABLE_KEYS = frozenset({"kind", "attachment_domain", "target_ids", "material", "strict_attachment"})
+_TOPO_COMP_SWEEP_KEYS = frozenset({
+    "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+    "material", "profile", "width", "height", "vertical_offset", "outward_offset", "strict_attachment",
+})
+_TOPO_COMP_ARRAY_GENERIC_KEYS = frozenset({
+    "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+    "material", "profile", "width", "height", "spacing", "endpoint_policy",
+    "vertical_offset", "outward_offset", "strict_attachment",
+})
+_TOPO_COMP_ARRAY_ASSET_KEYS = frozenset({
+    "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+    "material", "spacing", "endpoint_policy", "vertical_offset", "outward_offset",
+    "mirror_x", "rotation_steps", "asset_id", "material_overrides", "strict_attachment",
+})
+_TOPO_COMP_LIB_VERTEX_KEYS = frozenset({
+    "kind", "attachment_domain", "target_ids",
+    "material", "vertical_offset", "outward_offset", "mirror_x", "rotation_steps",
+    "asset_id", "material_overrides", "strict_attachment",
+})
+_TOPO_COMP_LIB_EDGE_KEYS = frozenset({
+    "kind", "attachment_domain", "target_ids", "target_edge_kinds",
+    "material", "spacing", "endpoint_policy", "vertical_offset", "outward_offset",
+    "mirror_x", "rotation_steps", "asset_id", "material_overrides", "strict_attachment",
+})
 MAX_TOPO_COMPONENT_SPECS = 16
+
+
+def _allowed_topo_keys(kind_norm: str, domain_norm: str, has_asset: bool):
+    if kind_norm == "gable_infill":
+        return _TOPO_COMP_GABLE_KEYS
+    if kind_norm in ("eave_trim", "edge_sweep"):
+        return _TOPO_COMP_SWEEP_KEYS
+    if kind_norm == "component_array":
+        return _TOPO_COMP_ARRAY_ASSET_KEYS if has_asset else _TOPO_COMP_ARRAY_GENERIC_KEYS
+    return _TOPO_COMP_LIB_EDGE_KEYS if domain_norm == "edge" else _TOPO_COMP_LIB_VERTEX_KEYS
 
 
 def validate_roof_topology_components(params):
@@ -371,46 +423,111 @@ def validate_roof_topology_components(params):
         raise ValueError("params.roof_topology_components: must be a JSON array of specs or 'none'")
     if len(raw) > MAX_TOPO_COMPONENT_SPECS:
         raise ValueError(f"params.roof_topology_components: at most {MAX_TOPO_COMPONENT_SPECS} specs")
+
+    gw = params.get("gable_walls")
+    explicit_no_gable_walls = (gw is False) or (isinstance(gw, str) and gw.strip().lower() == "false")
+
     for i, item in enumerate(raw):
         prefix = f"roof_topology_components[{i}]"
         if not isinstance(item, dict):
             raise ValueError(f"params.{prefix}: must be an object")
-        for k in item:
+        for k, v in item.items():
             if k not in _TOPO_COMP_ALLOWED_KEYS:
                 raise ValueError(f"params.{prefix}.{k}: unknown key")
+            if v is None:
+                raise ValueError(f"params.{prefix}.{k}: explicit null is not allowed")
+
         kind = item.get("kind")
         if not isinstance(kind, str) or kind.strip().lower() not in _TOPO_COMP_KINDS:
             raise ValueError(f"params.{prefix}.kind: must be one of {_TOPO_COMP_KINDS}")
         kind_norm = kind.strip().lower()
-        if "attachment_domain" in item and item["attachment_domain"] is not None:
+
+        if explicit_no_gable_walls and kind_norm == "gable_infill":
+            raise ValueError(f"params.{prefix}: gable_infill conflicts with explicit gable_walls=false")
+
+        if "attachment_domain" in item:
             dom = item["attachment_domain"]
             if not isinstance(dom, str) or dom.strip().lower() not in _TOPO_COMP_DOMAINS:
                 raise ValueError(f"params.{prefix}.attachment_domain: must be one of {_TOPO_COMP_DOMAINS}")
-        if kind_norm == "library_instance":
-            aid = item.get("asset_id")
+            dom_norm = dom.strip().lower()
+        else:
+            dom_norm = _TOPO_COMP_DEFAULT_DOMAIN[kind_norm]
+        if dom_norm not in _TOPO_COMP_ALLOWED_DOMAINS[kind_norm]:
+            raise ValueError(
+                f"params.{prefix}.attachment_domain: '{dom_norm}' is not supported for kind '{kind_norm}'"
+            )
+
+        has_asset = "asset_id" in item
+        if has_asset:
+            aid = item["asset_id"]
             if not isinstance(aid, str) or not aid.strip():
-                raise ValueError(f"params.{prefix}.asset_id: library_instance requires non-empty asset_id")
-        if "profile" in item and item["profile"] is not None:
+                raise ValueError(f"params.{prefix}.asset_id: must be a non-empty string")
+        if kind_norm == "library_instance" and not has_asset:
+            raise ValueError(f"params.{prefix}.asset_id: library_instance requires non-empty asset_id")
+
+        allowed_for_kind = _allowed_topo_keys(kind_norm, dom_norm, has_asset)
+        for k in item:
+            if k not in allowed_for_kind:
+                raise ValueError(
+                    f"params.{prefix}.{k}: parameter '{k}' is not consumed by kind '{kind_norm}' (domain={dom_norm})"
+                )
+
+        if "target_ids" in item:
+            tids = item["target_ids"]
+            if not isinstance(tids, list) or any(not isinstance(t, str) or not t.strip() for t in tids):
+                raise ValueError(f"params.{prefix}.target_ids: must be a list of non-blank strings")
+        if "target_edge_kinds" in item:
+            teks = item["target_edge_kinds"]
+            if not isinstance(teks, list) or any(not isinstance(t, str) or not t.strip() for t in teks):
+                raise ValueError(f"params.{prefix}.target_edge_kinds: must be a list of non-blank strings")
+            for t in teks:
+                if t.strip().upper() not in _TOPO_COMP_EDGE_KINDS:
+                    raise ValueError(f"params.{prefix}.target_edge_kinds: unknown EdgeKind '{t}'")
+
+        material = None
+        if "material" in item:
+            mat = item["material"]
+            if not isinstance(mat, str) or not mat.strip():
+                raise ValueError(f"params.{prefix}.material: must be a non-empty string")
+            material = mat.strip()
+
+        profile_norm = "rectangular"
+        if "profile" in item:
             prof = item["profile"]
             if not isinstance(prof, str) or prof.strip().lower() not in _TOPO_COMP_PROFILES:
                 raise ValueError(f"params.{prefix}.profile: must be one of {_TOPO_COMP_PROFILES}")
-        if "endpoint_policy" in item and item["endpoint_policy"] is not None:
+            profile_norm = prof.strip().lower()
+        if profile_norm == "slab_cap" and material is not None and "[" not in material:
+            base_lower = (material if ":" in material else f"minecraft:{material}").lower()
+            if not base_lower.endswith("_slab") and base_lower in _NON_SLAB_BLOCKS:
+                raise ValueError(
+                    f"params.{prefix}.profile: material '{material}' has no slab variant for profile='slab_cap'"
+                )
+
+        if "endpoint_policy" in item:
             ep = item["endpoint_policy"]
             if not isinstance(ep, str) or ep.strip().lower() not in _TOPO_COMP_ENDPOINT_POLICIES:
                 raise ValueError(f"params.{prefix}.endpoint_policy: must be one of {_TOPO_COMP_ENDPOINT_POLICIES}")
         for key, lo, hi in (("width", 1, 3), ("height", 1, 6), ("vertical_offset", -4, 4),
                             ("outward_offset", -2, 2), ("rotation_steps", 0, 3)):
-            if key in item and item[key] is not None:
+            if key in item:
                 v = item[key]
                 if isinstance(v, bool) or not isinstance(v, int) or not (lo <= v <= hi):
                     raise ValueError(f"params.{prefix}.{key}: must be an integer in [{lo}, {hi}]")
-        if "spacing" in item and item["spacing"] is not None:
+        if "spacing" in item:
             sp = item["spacing"]
             if isinstance(sp, bool) or not isinstance(sp, (int, float)) or not (1.0 <= float(sp) <= 32.0):
                 raise ValueError(f"params.{prefix}.spacing: must be in [1, 32]")
         for bkey in ("mirror_x", "strict_attachment"):
-            if bkey in item and item[bkey] is not None and not isinstance(item[bkey], bool):
+            if bkey in item and not isinstance(item[bkey], bool):
                 raise ValueError(f"params.{prefix}.{bkey}: must be a strict JSON boolean")
+        if "material_overrides" in item:
+            mo = item["material_overrides"]
+            if not isinstance(mo, dict):
+                raise ValueError(f"params.{prefix}.material_overrides: must be a JSON object")
+            for mk, mv in mo.items():
+                if not isinstance(mk, str) or not mk.strip() or not isinstance(mv, str) or not mv.strip():
+                    raise ValueError(f"params.{prefix}.material_overrides: keys and values must be non-empty strings")
 
 
 def validate_roof_profile(params):
