@@ -10,6 +10,7 @@ import com.formacraft.common.patch.BlockPatch;
 import com.formacraft.common.patch.BlockPatchTargetResolver;
 import com.formacraft.server.asset.AssetDefinition;
 import com.formacraft.server.asset.AssetLibrary;
+import com.formacraft.server.asset.ComponentLibrarySnapshot;
 import net.minecraft.block.BlockState;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -599,8 +600,8 @@ public final class RoofTopologyComponentExecutor {
 
         AssetDefinition asset = null;
         if (spec.assetId() != null && !spec.assetId().isBlank()) {
-            AssetLibrary.loadAssets();
-            asset = AssetLibrary.getAsset(spec.assetId());
+            ComponentLibrarySnapshot snapshot = ComponentLibrarySnapshot.fromBuiltinAssetLibrary();
+            asset = snapshot.find(spec.assetId()).isPresent() ? AssetLibrary.getAsset(spec.assetId()) : null;
             if (asset == null) {
                 return new ExecOutcome(new CapabilityGap(
                         "E_ROOF_COMPONENT_UNSUPPORTED",
@@ -687,8 +688,8 @@ public final class RoofTopologyComponentExecutor {
             List<String> warnings
     ) {
         String kindId = spec.kind().name().toLowerCase(Locale.ROOT);
-        AssetLibrary.loadAssets();
-        AssetDefinition asset = AssetLibrary.getAsset(spec.assetId());
+        ComponentLibrarySnapshot snapshot = ComponentLibrarySnapshot.fromBuiltinAssetLibrary();
+        AssetDefinition asset = snapshot.find(spec.assetId()).isPresent() ? AssetLibrary.getAsset(spec.assetId()) : null;
         if (asset == null) {
             return new ExecOutcome(new CapabilityGap(
                     "E_ROOF_COMPONENT_UNSUPPORTED",
