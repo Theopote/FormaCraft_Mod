@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-06",
+  "phase": "phase_02_4_3_c_3",
+  "baselineRevision": "7f067a59e3d4beaa7f97686ba5c1a7b9f068d508",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "22af6912b5ab46b45b0d25e7adfc63f118fbc96c4dd395a9f604954e166ad1c4",
+  "evidenceInputFingerprint": "35c789a9f8ea02e3c7bcb592cf5beb224f200e7106833fb0eb5a902af575a8a1",
+  "rendererFingerprint": "2700a201256db25d3fba0e134ae911c465752ccd2ff4c74821591bdfbd3404d5",
+  "manifestFingerprint": "2b03519de0bafbca2f45010852466f1159eb2e568bac81766b94eee05648c35f",
+  "cases": 66,
+  "pngs": 220,
+  "frozenRegression": {
+    "phase_02_4_2_5_b": "18/18 identical",
+    "phase_02_4_3_b_0": "35/35 identical",
+    "phase_02_4_3_b_1": "45/45 identical",
+    "phase_02_4_3_b_3_1": "66/66 identical",
+    "phase_02_4_3_c_2_1": "66/66 identical"
+  },
+  "newEvidence": {
+    "topologyRG": 10,
+    "ridgeComponentsRC": 12,
+    "ridgeFidelityRF": 12,
+    "compositeTopologyCT": 12
+  },
+  "java": {
+    "roofSuites18Classes": {
+      "failures": 0,
+      "errors": 0,
+      "status": "PASS"
+    },
+    "constraintParityTest": {
+      "tests": 201,
+      "failures": 0,
+      "errors": 0,
+      "status": "PASS"
+    },
+    "userStylePackTest": {
+      "failures": 0,
+      "errors": 0,
+      "status": "PASS"
+    }
+  },
+  "python": {
+    "roofProfileB1Pytest": "31/31 PASS",
+    "architectureChecks": "7/7 PASS (check_architecture, check_dead_code, check_unreachable_types, check_design_authority_invariants, check_generation_entrypoints, check_active_docs, check_banned_resurrect)",
+    "ciGate": "7/7 PASS (unittest, golden_scenarios 115/115, diversity_ci, diversity_negative, assembly_repair_negative, constraint_parity, shape_fixtures)"
+  }
+}

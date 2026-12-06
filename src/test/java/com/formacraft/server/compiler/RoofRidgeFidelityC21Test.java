@@ -297,16 +297,16 @@ class RoofRidgeFidelityC21Test {
                 Map.of("flatCount", flat.size(), "upturnedCount", upturned.size(), "steppedCount", stepped.size()));
     }
 
-    /** RF08 — Locked BlockState [...] is preserved verbatim without facing or slab_cap mutation. */
+    /** RF08 — Locked BlockState [...] is preserved verbatim without facing mutation (Task 0.5: profile=slab_cap conflicts with locked stairs). */
     @Test void rf08_lockedBlockStatePreservedVerbatim() {
         String locked = "minecraft:deepslate_brick_stairs[facing=east,half=top]";
         var params = solidRoofParams(Map.of("roof_height", 6, "ridge_axis", "z", "overhang", 0,
-                "roof_ridge_components", List.of(Map.of("role", "ridge_terminal", "material", locked, "profile", "slab_cap", "height", 1))));
+                "roof_ridge_components", List.of(Map.of("role", "ridge_terminal", "material", locked, "profile", "rectangular", "height", 1))));
         var res = compile(plan(new Vec3i(0, 0, 0), body(15, 11, Map.of()), designed("gable", 15, 11, params, List.of())));
         var terms = patchesOfMaterial(res, "minecraft:deepslate_brick_stairs");
         assertEquals(2, terms.size());
         assertTrue(terms.stream().allMatch(p -> locked.equals(p.targetBlock())),
-                "explicitly locked BlockState must never be rewritten by facing or slab_cap");
+                "explicitly locked BlockState must never be rewritten by terminal tangent facing");
         recordFidelity("RF08_locked_blockstate_fidelity", params, res, "roof", Map.of("lockedBlockState", locked));
     }
 

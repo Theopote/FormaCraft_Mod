@@ -580,6 +580,9 @@ public final class ComponentPlanCompiler {
 
         Map<String, com.formacraft.common.generation.component.util.RoofTopology.RoofTopologyNetwork> boundRoofTopologiesByOwner =
                 new java.util.LinkedHashMap<>();
+        record DeferredRidgeJob(Component roof, String roofIdentity, String roofHost,
+                                List<BlockPatch> roofSurfacePatches, Set<BlockPos> occludedColumns) {}
+        List<DeferredRidgeJob> deferredRidgeJobs = new java.util.ArrayList<>();
         for (var roof : components) {
             if (!"ROOF".equals(normalizeType(roof.componentType()))) continue;
             var slot = slotMap.get(roof.slotId());
@@ -752,18 +755,65 @@ public final class ComponentPlanCompiler {
                 }
             }
             ComponentEmitPass.maybeWarnIrregularGableSeal(roof, semantic);
-            // Phase 02.4.3-C.2 Tasks 3–7: execute explicit opt-in roof_ridge_components AFTER
-            // roof shell continuity/shape/seam audits pass, using Stage-2 final-bound topology.
+            // Phase 02.4.3-C.3 Task 0.6: defer ALL ridge component execution until AFTER every
+            // primary roof shell has completed continuity/shape/seam audits and topology binding.
+            deferredRidgeJobs.add(new DeferredRidgeJob(
+                    roof, roofIdentity, roofHost, roofSurfacePatches, Set.copyOf(occludedColumns)));
+        }
+
+        // Phase 02.4.3-C.3 Task 0.6 & Task 2: deterministic order independent of components[] input order,
+        // with pair-intersection logging when two pitched roofs share overlapping plan bounds.
+        deferredRidgeJobs.sort(java.util.Comparator.comparing(
+                j -> j.roofIdentity() == null ? "" : j.roofIdentity()));
+        if (deferredRidgeJobs.size() >= 2) {
+            for (int i = 0; i < deferredRidgeJobs.size(); i++) {
+                var a = deferredRidgeJobs.get(i);
+                var tA = a.roofIdentity() == null ? null : boundRoofTopologiesByOwner.get(a.roofIdentity());
+                if (tA == null || a.roof().relativePosition() == null || a.roof().dimensions() == null) continue;
+                var sA = com.formacraft.common.generation.component.util.ResolvedRoofSurface.fromRoof(
+                        a.roofIdentity(), a.roofHost() == null ? "" : a.roofHost(), tA.roofType(),
+                        a.roof().relativePosition().x(), tA.baseY(), a.roof().relativePosition().z(),
+                        a.roof().dimensions().width(), a.roof().dimensions().depth(),
+                        Math.max(2, (int) Math.round(tA.designedPeakY() - tA.baseY() + 1)),
+                        0, true, 0, com.formacraft.common.generation.component.util.RoofProfile.LINEAR,
+                        com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO, null);
+                for (int k = i + 1; k < deferredRidgeJobs.size(); k++) {
+                    var b = deferredRidgeJobs.get(k);
+                    var tB = b.roofIdentity() == null ? null : boundRoofTopologiesByOwner.get(b.roofIdentity());
+                    if (tB == null || b.roof().relativePosition() == null || b.roof().dimensions() == null) continue;
+                    if (a.roof().relativePosition().x() + a.roof().dimensions().width() <= b.roof().relativePosition().x()
+                            || b.roof().relativePosition().x() + b.roof().dimensions().width() <= a.roof().relativePosition().x()
+                            || a.roof().relativePosition().z() + a.roof().dimensions().depth() <= b.roof().relativePosition().z()
+                            || b.roof().relativePosition().z() + b.roof().dimensions().depth() <= a.roof().relativePosition().z()) {
+                        continue;
+                    }
+                    var sB = com.formacraft.common.generation.component.util.ResolvedRoofSurface.fromRoof(
+                            b.roofIdentity(), b.roofHost() == null ? "" : b.roofHost(), tB.roofType(),
+                            b.roof().relativePosition().x(), tB.baseY(), b.roof().relativePosition().z(),
+                            b.roof().dimensions().width(), b.roof().dimensions().depth(),
+                            Math.max(2, (int) Math.round(tB.designedPeakY() - tB.baseY() + 1)),
+                            0, false, 0, com.formacraft.common.generation.component.util.RoofProfile.LINEAR,
+                            com.formacraft.common.generation.component.util.RoofCornerLift.BoundField.ZERO, null);
+                    var solved = com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver
+                            .solvePair(sA, tA, sB, tB);
+                    if (!solved.solvedValleys().isEmpty() || !solved.truncatedRidges().isEmpty()) {
+                        FormacraftMod.LOGGER.debug("[CompositeRoofIntersection] {} x {}: valleys={}, truncated={}",
+                                a.roofIdentity(), b.roofIdentity(), solved.solvedValleys().size(), solved.truncatedRidges().size());
+                    }
+                }
+            }
+        }
+        for (var job : deferredRidgeJobs) {
             var ridgeExec = RoofRidgeComponentExecutor.execute(
-                    roof,
-                    roofIdentity == null ? null : boundRoofTopologiesByOwner.get(roofIdentity),
-                    roofSurfacePatches,
-                    occludedColumns,
+                    job.roof(),
+                    job.roofIdentity() == null ? null : boundRoofTopologiesByOwner.get(job.roofIdentity()),
+                    job.roofSurfacePatches(),
+                    job.occludedColumns(),
                     patchOccupancy,
                     voidSnapshot);
             for (String warn : ridgeExec.softWarnings()) {
                 AssemblyCompileDiagnostics.addSoftWarning("ROOF_RIDGE_COMPONENT_SKIP", warn,
-                        RoofRidgeComponentExecutor.WRITER_TYPE, roofIdentity);
+                        RoofRidgeComponentExecutor.WRITER_TYPE, job.roofIdentity());
             }
             if (ridgeExec.failed()) {
                 AssemblyCompileDiagnostics.set(ridgeExec.failureGap());
@@ -774,12 +824,12 @@ public final class ComponentPlanCompiler {
                 if (patchOccupancy != null) {
                     var ridgeOwner = new Component(
                             RoofRidgeComponentExecutor.WRITER_TYPE,
-                            roof.slotId(),
-                            roof.relativePosition(),
-                            roof.dimensions(),
+                            job.roof().slotId(),
+                            job.roof().relativePosition(),
+                            job.roof().dimensions(),
                             List.of(),
-                            Map.of("component_id", roofIdentity == null ? "roof#ridge" : roofIdentity + "#ridge",
-                                    "host_id", roofHost == null ? "" : roofHost));
+                            Map.of("component_id", job.roofIdentity() == null ? "roof#ridge" : job.roofIdentity() + "#ridge",
+                                    "host_id", job.roofHost() == null ? "" : job.roofHost()));
                     patchOccupancy.commit(ridgeOwner, ridgeExec.patches());
                 }
             }

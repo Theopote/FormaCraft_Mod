@@ -9,37 +9,40 @@ import com.formacraft.common.patch.BlockPatch;
 import com.formacraft.common.patch.BlockPatchTargetResolver;
 import net.minecraft.block.BlockState;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
 import net.minecraft.world.EmptyBlockView;
 
 import java.util.*;
 
 /**
- * Generic topology-bound roof ridge component executor (Phase 02.4.3-C.2 / C.2.1).
+ * Generic topology-bound roof ridge component executor (Phase 02.4.3-C.2 / C.2.1 / C.3).
  *
- * <p>Executes explicit user/AI-authored {@code roof_ridge_components} ({@code ridge_crest},
- * {@code hip_ridge}, {@code ridge_terminal}, {@code apex_finial}) strictly from the Stage-2
- * final-bound {@link RoofTopology.RoofTopologyNetwork} and actual retained roof-surface patches.
- *
- * <p>Phase 02.4.3-C.2.1 guarantees:
+ * <p>Phase 02.4.3-C.3 Task 0 &amp; Task 6 guarantees:
  * <ul>
- *   <li><b>Physical attachment fidelity (Task 1)</b>: checks actual local VoxelShape top surface
- *       via {@link RoofTopologyExtractor#localVoxelShapeTopY}; rejects 0.5-block floating gaps
- *       above bottom slabs or lower stair steps instead of blindly placing at {@code y + 1}.</li>
- *   <li><b>Atomic candidate → validate → commit (Task 2)</b>: all 4 roles validate every voxel of
- *       an instance before committing, eliminating partial/floating multi-layer fragments and
- *       unifying {@code strict_attachment} semantics.</li>
- *   <li><b>Exact width parity, profiles, end styles &amp; locked BlockStates (Tasks 3–4)</b>:
- *       enforces odd/even centerline parity, executes genuine {@code stepped} / {@code wall_crest}
- *       / {@code slab_cap} profiles and {@code flat} / {@code upturned} / {@code stepped} terminal
- *       end styles, and preserves locked {@code [...]} BlockStates verbatim.</li>
- *   <li><b>3D continuous ridge connectivity (Task 5)</b>: bridges vertical steps (&gt; 1 block)
- *       along steep curved or corner-lifted continuous ridges without overwriting roof blocks.</li>
+ *   <li><b>Candidate physical shape validation (Task 0.1)</b>: resolves every candidate
+ *       {@link BlockState}, verifies non-empty {@code OutlineShape}, and computes actual
+ *       horizontal contact area between each candidate's bottom face and the roof support /
+ *       lower layer top face (rejects top-slab floating at {@code dy=0}, multi-layer bottom-slab
+ *       air gaps, invalid block IDs/properties, and zero-area narrow misses).</li>
+ *   <li><b>Continuous 3D ridge connectivity (Task 0.2)</b>: bridges vertical steps up to equal
+ *       {@code curBaseY} for positive-area face / same-Y diagonal contact, and exposes
+ *       {@link #inspectConnectivity(List)} over component voxels only (never via roof blocks).</li>
+ *   <li><b>Actual support contact area (Task 0.3)</b>: distinguishes {@code expectedSupportCells},
+ *       roof {@code supportArea}, and actual candidate-to-support {@code contactArea}.</li>
+ *   <li><b>Profile/width/symmetry fidelity (Task 0.5)</b>: atomic cross-section slices for wide
+ *       crests, 1×2 mixed odd/even apex support, atomic stepped-terminal inward step, and exact
+ *       newly-committed {@code placedCount} reporting.</li>
+ *   <li><b>Unified composite topology binding (Task 6)</b>: consumes single-layer rectangular AND
+ *       composite ({@code XIESHAN}, {@code CROSS_GABLE}, {@code L-HIP}, courtyard) topologies via
+ *       role defaults or explicit {@code target_edges} / {@code target_edge_kinds}.</li>
  * </ul>
  * Classification: GEOMETRY / HARD_CONSTRAINT.
  */
 public final class RoofRidgeComponentExecutor {
     public static final String WRITER_TYPE = "ROOF_RIDGE_COMPONENT";
     private static final double EPS = 1e-4;
+    private static final double MIN_POINT_CONTACT_AREA = 0.25 - 1e-4;
 
     private static final ThreadLocal<Map<String, ExecutionResult>> LAST_RESULTS =
             ThreadLocal.withInitial(LinkedHashMap::new);
@@ -66,6 +69,25 @@ public final class RoofRidgeComponentExecutor {
         }
     }
 
+    public record ConnectivityReport(
+            int voxelCount,
+            int connectedComponents,
+            int faceConnectedEdges,
+            int diagonalSameYEdges
+    ) {
+        public boolean isSingleConnectedNetwork() {
+            return voxelCount <= 1 || connectedComponents == 1;
+        }
+        public Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("voxelCount", voxelCount);
+            m.put("connectedComponents", connectedComponents);
+            m.put("faceConnectedEdges", faceConnectedEdges);
+            m.put("diagonalSameYEdges", diagonalSameYEdges);
+            return m;
+        }
+    }
+
     public record ExecutionResult(
             List<BlockPatch> patches,
             List<String> softWarnings,
@@ -88,6 +110,7 @@ public final class RoofRidgeComponentExecutor {
                 m.put("failureMessage", failureGap.message());
             }
             m.put("softWarnings", softWarnings);
+            m.put("connectivity", inspectConnectivity(patches).toMap());
             m.put("roles", roleTraces.stream().map(RoleTrace::toMap).toList());
             return m;
         }
@@ -102,6 +125,80 @@ public final class RoofRidgeComponentExecutor {
     public static ExecutionResult lastExecution(String roofId) {
         if (roofId == null) return null;
         return LAST_RESULTS.get().get(roofId);
+    }
+
+    /**
+     * Task 0.2: Real Minecraft VoxelShape connectivity audit over placed ridge component voxels ONLY
+     * (never bridges via roof blocks or unrelated decor). Two component voxels are connected iff:
+     * <ul>
+     *   <li>6-neighbor adjacent with positive {@code sharedFaceArea > 1e-4}, OR</li>
+     *   <li>same-Y diagonal ({@code |dx|==1 && |dz|==1 && dy==0}, 45° hip ridge) with overlapping Y interval.</li>
+     * </ul>
+     */
+    public static ConnectivityReport inspectConnectivity(List<BlockPatch> ridgePatches) {
+        if (ridgePatches == null || ridgePatches.isEmpty()) {
+            return new ConnectivityReport(0, 0, 0, 0);
+        }
+        Map<BlockPos, List<Box>> boxesByPos = new LinkedHashMap<>();
+        for (BlockPatch p : ridgePatches) {
+            if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
+            BlockState st = BlockPatchTargetResolver.resolve(p);
+            if (st == null) continue;
+            var shape = st.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+            if (shape.isEmpty()) continue;
+            boxesByPos.putIfAbsent(new BlockPos(p.dx(), p.dy(), p.dz()), shape.getBoundingBoxes());
+        }
+        if (boxesByPos.isEmpty()) return new ConnectivityReport(0, 0, 0, 0);
+
+        Map<BlockPos, List<BlockPos>> adj = new HashMap<>();
+        for (BlockPos p : boxesByPos.keySet()) adj.put(p, new ArrayList<>());
+        int faceEdges = 0, diagEdges = 0;
+
+        for (var e : boxesByPos.entrySet()) {
+            BlockPos p = e.getKey();
+            List<Box> boxesA = e.getValue();
+            // 6-neighbor positive-area face contacts (count each undirected edge once using positive dirs).
+            for (Direction dir : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.UP}) {
+                BlockPos nb = p.offset(dir);
+                List<Box> boxesB = boxesByPos.get(nb);
+                if (boxesB == null) continue;
+                double area = dir == Direction.UP
+                        ? verticalContactArea(boxesA, p.getY(), boxesB, nb.getY())
+                        : RoofSurfaceVoxelizer.sharedFaceArea(boxesA, boxesB, dir);
+                if (area > EPS) {
+                    adj.get(p).add(nb);
+                    adj.get(nb).add(p);
+                    faceEdges++;
+                }
+            }
+            // Same-Y diagonal hip step (only check positive dx=1 to count each undirected edge once).
+            for (int dz : new int[]{-1, 1}) {
+                BlockPos nb = p.add(1, 0, dz);
+                List<Box> boxesB = boxesByPos.get(nb);
+                if (boxesB == null) continue;
+                if (verticalIntervalOverlap(boxesA, boxesB) > EPS) {
+                    adj.get(p).add(nb);
+                    adj.get(nb).add(p);
+                    diagEdges++;
+                }
+            }
+        }
+
+        Set<BlockPos> visited = new HashSet<>();
+        int comps = 0;
+        for (BlockPos start : boxesByPos.keySet()) {
+            if (!visited.add(start)) continue;
+            comps++;
+            Deque<BlockPos> q = new ArrayDeque<>();
+            q.add(start);
+            while (!q.isEmpty()) {
+                BlockPos cur = q.poll();
+                for (BlockPos next : adj.getOrDefault(cur, List.of())) {
+                    if (visited.add(next)) q.add(next);
+                }
+            }
+        }
+        return new ConnectivityReport(boxesByPos.size(), comps, faceEdges, diagEdges);
     }
 
     public static ExecutionResult execute(
@@ -132,9 +229,9 @@ public final class RoofRidgeComponentExecutor {
         if (boundTopology == null) {
             ExecutionResult res = new ExecutionResult(List.of(), List.of(), new CapabilityGap(
                     "E_ROOF_COMPONENT_UNSUPPORTED",
-                    "roof_ridge_components requires a supported single-layer rectangular GABLE/HIP/PYRAMID topology; roof=" + roofId,
+                    "roof_ridge_components requires a supported roof topology; roof=" + roofId,
                     "components[].params.roof_ridge_components",
-                    List.of("Use single-layer rectangular GABLE/HIP/PYRAMID or omit roof_ridge_components")),
+                    List.of("Use a supported GABLE/HIP/PYRAMID/XIESHAN/CROSS_GABLE/L-HIP/COURTYARD roof or omit roof_ridge_components")),
                     List.of());
             recordAudit(roofId, res);
             return res;
@@ -142,6 +239,7 @@ public final class RoofRidgeComponentExecutor {
 
         Map<Long, SupportSurface> supportByXz = indexSurface(roofSurfacePatches, occludedColumns);
         Map<Long, BlockPatch> placed = new LinkedHashMap<>();
+        Map<Long, BlockState> placedStateByKey = new HashMap<>();
         Map<Long, String> placedRoleByKey = new HashMap<>();
         List<String> warnings = new ArrayList<>();
         List<RoleTrace> traces = new ArrayList<>();
@@ -152,10 +250,10 @@ public final class RoofRidgeComponentExecutor {
 
         for (RoofRidgeComponentContract.Spec spec : ordered) {
             RoleOutcome outcome = switch (spec.role()) {
-                case APEX_FINIAL -> executeApexFinial(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, placed, placedRoleByKey, warnings);
-                case RIDGE_TERMINAL -> executeRidgeTerminals(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, placed, placedRoleByKey, warnings);
-                case RIDGE_CREST -> executeMainRidgeCrest(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, placed, placedRoleByKey, warnings);
-                case HIP_RIDGE -> executeHipRidges(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, placed, placedRoleByKey, warnings);
+                case APEX_FINIAL -> executeApexFinial(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, placed, placedStateByKey, placedRoleByKey, warnings);
+                case RIDGE_TERMINAL -> executeRidgeTerminals(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, placed, placedStateByKey, placedRoleByKey, warnings);
+                case RIDGE_CREST -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.MAIN_RIDGE, supportByXz, occupancy, protectedVoids, placed, placedStateByKey, placedRoleByKey, warnings);
+                case HIP_RIDGE -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.HIP_RIDGE, supportByXz, occupancy, protectedVoids, placed, placedStateByKey, placedRoleByKey, warnings);
             };
             if (outcome.trace() != null) traces.add(outcome.trace());
             if (outcome.gap() != null) {
@@ -184,181 +282,50 @@ public final class RoofRidgeComponentExecutor {
         };
     }
 
-    // ── Task 3: Main Ridge Crest ──────────────────────────────────────────────────────────────────
-
-    private static RoleOutcome executeMainRidgeCrest(
-            String roofId,
-            RoofRidgeComponentContract.Spec spec,
+    /** Task 6: Select target edges by explicit target_edges / target_edge_kinds or role default. */
+    private static List<RoofTopology.RoofEdge> selectTargetEdges(
             RoofTopology.RoofTopologyNetwork topo,
-            Map<Long, SupportSurface> supportByXz,
-            PatchOccupancyIndex occupancy,
-            ProtectedVoidIndex.Snapshot voids,
-            Map<Long, BlockPatch> placed,
-            Map<Long, String> placedRoleByKey,
-            List<String> warnings
+            RoofRidgeComponentContract.Spec spec,
+            RoofTopology.EdgeKind defaultKind
     ) {
-        String roleId = spec.role().name().toLowerCase(Locale.ROOT);
-        List<RoofTopology.RoofEdge> mainRidges = topo.edgesOfKind(RoofTopology.EdgeKind.MAIN_RIDGE);
-        if (mainRidges.isEmpty() || topo.degenerateApex()) {
-            String msg = "roof " + roofId + " has no MAIN_RIDGE (degenerate APEX); skipped ridge_crest";
-            warnings.add(msg);
-            return new RoleOutcome(null, new RoleTrace(roleId, "SKIPPED", 0, 0, "no_main_ridge_degenerate_apex", List.of(), List.of()));
-        }
-
-        List<Map<String, Object>> supportEvidence = new ArrayList<>();
-        List<Map<String, Object>> voxelEvidence = new ArrayList<>();
-        int placedCount = 0;
-        int omittedCount = 0;
-        String lastOmitReason = "";
-
-        for (RoofTopology.RoofEdge edge : mainRidges) {
-            var samples = RoofRidgeCurveSampler.sample(edge, spec.placementMode(), spec.spacing());
-            // Track previous placed column per transverse offset for continuous vertical step bridging (Task 5).
-            Map<Integer, BlockPos> prevColByLane = new HashMap<>();
-            Map<Integer, Integer> prevBaseYByLane = new HashMap<>();
-
-            for (var sample : samples) {
-                List<BlockPos> baseCols = sample.footprintColumns();
-                WidthResolution widthRes = resolveLinearWidth(roofId, roleId, baseCols, sample.tangent(), spec);
-                if (widthRes.gap() != null) {
-                    return new RoleOutcome(widthRes.gap(), new RoleTrace(roleId, "FAILED", placedCount, omittedCount,
-                            widthRes.gap().code(), supportEvidence, voxelEvidence));
-                }
-                List<BlockPos> targetCols = widthRes.columns();
-                boolean isArray = spec.placementMode() == RoofRidgeComponentContract.PlacementMode.ARRAY;
-
-                if (isArray) {
-                    // Atomic per array instance: all targetCols x all layers must be valid.
-                    List<CandidateVoxel> candidates = new ArrayList<>();
-                    String failReason = buildLinearUnitCandidates(
-                            spec, sample, baseCols, targetCols, supportByXz, placed, placedRoleByKey,
-                            false, candidates, supportEvidence);
-                    if (failReason != null) {
-                        if ("yielded_to_higher_priority".equals(failReason)) continue;
-                        if (spec.strictAttachment()) {
-                            return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), failReason),
-                                    new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, failReason, supportEvidence, voxelEvidence));
-                        }
-                        omittedCount++;
-                        lastOmitReason = failReason;
-                        warnings.add("omitted ridge_crest array instance on " + edge.id() + ": " + failReason);
-                        continue;
-                    }
-                    String blockReason = validateUnit(candidates, roleId, occupancy, voids, placed, placedRoleByKey);
-                    if (blockReason != null) {
-                        if (spec.strictAttachment()) {
-                            return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), blockReason),
-                                    new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
-                        }
-                        omittedCount++;
-                        lastOmitReason = blockReason;
-                        warnings.add("omitted ridge_crest array instance on " + edge.id() + ": " + blockReason);
-                        continue;
-                    }
-                    commitUnit(candidates, roleId, placed, placedRoleByKey, voxelEvidence);
-                    placedCount += candidates.size();
-                } else {
-                    // CONTINUOUS mode: atomic per column lane + vertical step bridging.
-                    for (int lane = 0; lane < targetCols.size(); lane++) {
-                        BlockPos col = targetCols.get(lane);
-                        boolean isBase = baseCols.contains(col);
-                        boolean isCenter = isBase;
-                        double lx = isBase ? clamp01(sample.continuousPoint().x() - col.getX() + 0.5) : 0.5;
-                        double lz = isBase ? clamp01(sample.continuousPoint().z() - col.getZ() + 0.5) : 0.5;
-                        SupportSurface sup = supportByXz.get(MassBooleanComposition.pack2(col.getX(), col.getZ()));
-                        if (sup == null) {
-                            if (spec.strictAttachment()) {
-                                return new RoleOutcome(unattachableGap(roofId, roleId, col.toShortString(), "missing_or_occluded_support"),
-                                        new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, "missing_or_occluded_support", supportEvidence, voxelEvidence));
-                            }
-                            omittedCount++;
-                            lastOmitReason = "missing_or_occluded_support";
-                            warnings.add("omitted ridge_crest column " + col.toShortString() + ": missing_or_occluded_support");
-                            prevColByLane.remove(lane);
-                            prevBaseYByLane.remove(lane);
-                            continue;
-                        }
-                        if (!sup.canSeatBlockAtLocal(lx, lz)) {
-                            String reason = "half_block_unsupported_top";
-                            if (spec.strictAttachment()) {
-                                return new RoleOutcome(unattachableGap(roofId, roleId, col.toShortString(), reason),
-                                        new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, reason, supportEvidence, voxelEvidence));
-                            }
-                            omittedCount++;
-                            lastOmitReason = reason;
-                            warnings.add("omitted ridge_crest column " + col.toShortString() + ": " + reason);
-                            prevColByLane.remove(lane);
-                            prevBaseYByLane.remove(lane);
-                            continue;
-                        }
-                        int baseY = sup.seatY();
-                        // Yield gracefully if a higher-priority role already owns the junction column.
-                        if (isOwnedByHigherPriority(col.getX(), baseY, col.getZ(), roleId, placed, placedRoleByKey)) {
-                            prevColByLane.put(lane, col);
-                            prevBaseYByLane.put(lane, baseY);
-                            continue;
-                        }
-                        // Deduplicate if same (x,z) already emitted by this role earlier on the edge.
-                        if (placed.containsKey(MassBooleanComposition.pack3(col.getX(), baseY, col.getZ()))) {
-                            continue;
-                        }
-                        List<CandidateVoxel> candidates = new ArrayList<>();
-                        int colHeight = steppedColumnHeight(spec, isCenter, targetCols.size() > baseCols.size());
-                        for (int dy = 0; dy < colHeight; dy++) {
-                            String block = blockForLayer(spec, dy, colHeight, null, targetCols.size() > baseCols.size());
-                            candidates.add(new CandidateVoxel(col.getX(), baseY + dy, col.getZ(), block));
-                        }
-                        // Task 5: Vertical step bridge if |baseY - prevBaseY| > 1.
-                        BlockPos prevCol = prevColByLane.get(lane);
-                        Integer prevBaseY = prevBaseYByLane.get(lane);
-                        if (prevCol != null && prevBaseY != null && Math.abs(baseY - prevBaseY) > 1) {
-                            addVerticalBridgeCandidates(candidates, prevCol, prevBaseY, col, baseY, spec);
-                        }
-                        String blockReason = validateUnit(candidates, roleId, occupancy, voids, placed, placedRoleByKey);
-                        if (blockReason != null) {
-                            if (spec.strictAttachment()) {
-                                return new RoleOutcome(unattachableGap(roofId, roleId, col.toShortString(), blockReason),
-                                        new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
-                            }
-                            omittedCount++;
-                            lastOmitReason = blockReason;
-                            warnings.add("omitted ridge_crest column " + col.toShortString() + ": " + blockReason);
-                            prevColByLane.remove(lane);
-                            prevBaseYByLane.remove(lane);
-                            continue;
-                        }
-                        supportEvidence.add(supportCellMap(sup));
-                        commitUnit(candidates, roleId, placed, placedRoleByKey, voxelEvidence);
-                        placedCount += candidates.size();
-                        prevColByLane.put(lane, col);
-                        prevBaseYByLane.put(lane, baseY);
-                    }
-                }
+        if (!spec.targetEdges().isEmpty() || !spec.targetEdgeKinds().isEmpty()) {
+            Set<String> idFilter = new HashSet<>(spec.targetEdges());
+            Set<String> kindFilter = new HashSet<>();
+            for (String k : spec.targetEdgeKinds()) kindFilter.add(k.trim().toUpperCase(Locale.ROOT));
+            List<RoofTopology.RoofEdge> selected = new ArrayList<>();
+            for (RoofTopology.RoofEdge e : topo.edges()) {
+                boolean idMatch = !idFilter.isEmpty() && idFilter.contains(e.id());
+                boolean kindMatch = !kindFilter.isEmpty() && kindFilter.contains(e.kind().name());
+                if (idMatch || kindMatch) selected.add(e);
             }
+            return selected;
         }
-        String status = placedCount > 0 ? "PLACED" : (omittedCount > 0 ? "OMITTED" : "SKIPPED");
-        return new RoleOutcome(null, new RoleTrace(roleId, status, placedCount, omittedCount, lastOmitReason, supportEvidence, voxelEvidence));
+        return topo.edgesOfKind(defaultKind);
     }
 
-    // ── Task 4 & 5: Hip Ridges ────────────────────────────────────────────────────────────────────
+    // ── Unified Linear Edge Executor (RIDGE_CREST & HIP_RIDGE) ────────────────────────────────────
 
-    private static RoleOutcome executeHipRidges(
+    private static RoleOutcome executeLinearEdges(
             String roofId,
             RoofRidgeComponentContract.Spec spec,
             RoofTopology.RoofTopologyNetwork topo,
+            RoofTopology.EdgeKind defaultKind,
             Map<Long, SupportSurface> supportByXz,
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Map<Long, BlockPatch> placed,
+            Map<Long, BlockState> placedStateByKey,
             Map<Long, String> placedRoleByKey,
             List<String> warnings
     ) {
         String roleId = spec.role().name().toLowerCase(Locale.ROOT);
-        List<RoofTopology.RoofEdge> hips = topo.edgesOfKind(RoofTopology.EdgeKind.HIP_RIDGE);
-        if (hips.isEmpty()) {
-            String msg = "roof " + roofId + " has no HIP_RIDGE edges; skipped hip_ridge";
-            warnings.add(msg);
-            return new RoleOutcome(null, new RoleTrace(roleId, "SKIPPED", 0, 0, "no_hip_ridge_edges", List.of(), List.of()));
+        List<RoofTopology.RoofEdge> edges = selectTargetEdges(topo, spec, defaultKind);
+        if (edges.isEmpty() || (defaultKind == RoofTopology.EdgeKind.MAIN_RIDGE && spec.targetEdges().isEmpty()
+                && spec.targetEdgeKinds().isEmpty() && topo.degenerateApex())) {
+            String reason = defaultKind == RoofTopology.EdgeKind.MAIN_RIDGE
+                    ? "no_main_ridge_degenerate_apex" : "no_matching_edges";
+            warnings.add("roof " + roofId + " has no target edges for " + roleId + " (" + reason + "); skipped");
+            return new RoleOutcome(null, new RoleTrace(roleId, "SKIPPED", 0, 0, reason, List.of(), List.of()));
         }
 
         List<Map<String, Object>> supportEvidence = new ArrayList<>();
@@ -367,19 +334,31 @@ public final class RoofRidgeComponentExecutor {
         int omittedCount = 0;
         String lastOmitReason = "";
         boolean isArray = spec.placementMode() == RoofRidgeComponentContract.PlacementMode.ARRAY;
+        boolean expandWidthAllowed = spec.role() == RoofRidgeComponentContract.Role.RIDGE_CREST;
 
-        for (RoofTopology.RoofEdge edge : hips) {
+        for (RoofTopology.RoofEdge edge : edges) {
             var samples = RoofRidgeCurveSampler.sample(edge, spec.placementMode(), spec.spacing());
-            BlockPos prevCol = null;
-            Integer prevBaseY = null;
+            Map<Integer, BlockPos> prevColByLane = new HashMap<>();
+            Map<Integer, Integer> prevBaseYByLane = new HashMap<>();
 
             for (var sample : samples) {
-                List<BlockPos> cols = sample.footprintColumns();
+                List<BlockPos> baseCols = sample.footprintColumns();
+                WidthResolution widthRes = expandWidthAllowed
+                        ? resolveLinearWidth(roofId, roleId, baseCols, sample.tangent(), spec)
+                        : new WidthResolution(baseCols, null);
+                if (widthRes.gap() != null) {
+                    return new RoleOutcome(widthRes.gap(), new RoleTrace(roleId, "FAILED", placedCount, omittedCount,
+                            widthRes.gap().code(), supportEvidence, voxelEvidence));
+                }
+                List<BlockPos> targetCols = widthRes.columns();
+                boolean expanded = targetCols.size() > baseCols.size();
+
                 if (isArray) {
                     List<CandidateVoxel> candidates = new ArrayList<>();
-                    String failReason = buildLinearUnitCandidates(
-                            spec, sample, cols, cols, supportByXz, placed, placedRoleByKey,
-                            false, candidates, supportEvidence);
+                    List<Map<String, Object>> unitSupports = new ArrayList<>();
+                    String failReason = buildSliceCandidates(
+                            spec, sample, baseCols, targetCols, expanded, supportByXz,
+                            placed, placedRoleByKey, null, null, candidates, unitSupports);
                     if (failReason != null) {
                         if ("yielded_to_higher_priority".equals(failReason)) continue;
                         if (spec.strictAttachment()) {
@@ -388,10 +367,11 @@ public final class RoofRidgeComponentExecutor {
                         }
                         omittedCount++;
                         lastOmitReason = failReason;
-                        warnings.add("omitted hip_ridge array instance on " + edge.id() + ": " + failReason);
+                        warnings.add("omitted " + roleId + " array instance on " + edge.id() + ": " + failReason);
                         continue;
                     }
-                    String blockReason = validateUnit(candidates, roleId, occupancy, voids, placed, placedRoleByKey);
+                    String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids,
+                            placed, placedStateByKey, placedRoleByKey, false);
                     if (blockReason != null) {
                         if (spec.strictAttachment()) {
                             return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), blockReason),
@@ -399,78 +379,119 @@ public final class RoofRidgeComponentExecutor {
                         }
                         omittedCount++;
                         lastOmitReason = blockReason;
-                        warnings.add("omitted hip_ridge array instance on " + edge.id() + ": " + blockReason);
+                        warnings.add("omitted " + roleId + " array instance on " + edge.id() + ": " + blockReason);
                         continue;
                     }
-                    commitUnit(candidates, roleId, placed, placedRoleByKey, voxelEvidence);
-                    placedCount += candidates.size();
+                    supportEvidence.addAll(unitSupports);
+                    placedCount += commitUnit(candidates, roleId, placed, placedStateByKey, placedRoleByKey, voxelEvidence);
                 } else {
-                    for (BlockPos col : cols) {
-                        double lx = clamp01(sample.continuousPoint().x() - col.getX() + 0.5);
-                        double lz = clamp01(sample.continuousPoint().z() - col.getZ() + 0.5);
+                    // CONTINUOUS mode: atomic cross-section slice (preserves symmetry for width=2/3 in non-strict mode, Task 0.5).
+                    List<CandidateVoxel> sliceCandidates = new ArrayList<>();
+                    List<Map<String, Object>> sliceSupports = new ArrayList<>();
+                    Map<Integer, BlockPos> nextCols = new HashMap<>();
+                    Map<Integer, Integer> nextBaseYs = new HashMap<>();
+                    String sliceFail = null;
+                    boolean allAlreadyPresent = true;
+
+                    for (int lane = 0; lane < targetCols.size(); lane++) {
+                        BlockPos col = targetCols.get(lane);
+                        boolean isBase = baseCols.contains(col);
+                        double lx = isBase ? clamp01(sample.continuousPoint().x() - col.getX() + 0.5) : 0.5;
+                        double lz = isBase ? clamp01(sample.continuousPoint().z() - col.getZ() + 0.5) : 0.5;
                         SupportSurface sup = supportByXz.get(MassBooleanComposition.pack2(col.getX(), col.getZ()));
                         if (sup == null) {
-                            if (spec.strictAttachment()) {
-                                return new RoleOutcome(unattachableGap(roofId, roleId, col.toShortString(), "missing_or_occluded_support"),
-                                        new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, "missing_or_occluded_support", supportEvidence, voxelEvidence));
-                            }
-                            omittedCount++;
-                            lastOmitReason = "missing_or_occluded_support";
-                            warnings.add("omitted hip_ridge column " + col.toShortString() + ": missing_or_occluded_support");
-                            prevCol = null;
-                            prevBaseY = null;
-                            continue;
+                            sliceFail = "missing_or_occluded_support";
+                            break;
                         }
                         if (!sup.canSeatBlockAtLocal(lx, lz)) {
-                            String reason = "half_block_unsupported_top";
-                            if (spec.strictAttachment()) {
-                                return new RoleOutcome(unattachableGap(roofId, roleId, col.toShortString(), reason),
-                                        new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, reason, supportEvidence, voxelEvidence));
-                            }
-                            omittedCount++;
-                            lastOmitReason = reason;
-                            warnings.add("omitted hip_ridge column " + col.toShortString() + ": " + reason);
-                            prevCol = null;
-                            prevBaseY = null;
-                            continue;
+                            sliceFail = "half_block_unsupported_top";
+                            break;
                         }
                         int baseY = sup.seatY();
+                        nextCols.put(lane, col);
+                        nextBaseYs.put(lane, baseY);
+                        BlockPos prevCol = prevColByLane.get(lane);
+                        Integer prevBaseY = prevBaseYByLane.get(lane);
+                        if ((prevCol == null || Math.abs(prevCol.getX() - col.getX()) > 1 || Math.abs(prevCol.getZ() - col.getZ()) > 1)
+                                && !prevColByLane.isEmpty()) {
+                            // Diagonal samples can fluctuate in column count; always pair with an adjacent prior column.
+                            prevCol = null;
+                            prevBaseY = null;
+                            for (var pe : prevColByLane.entrySet()) {
+                                BlockPos cand = pe.getValue();
+                                if (Math.abs(cand.getX() - col.getX()) <= 1 && Math.abs(cand.getZ() - col.getZ()) <= 1) {
+                                    prevCol = cand;
+                                    prevBaseY = prevBaseYByLane.get(pe.getKey());
+                                    break;
+                                }
+                            }
+                        }
                         if (isOwnedByHigherPriority(col.getX(), baseY, col.getZ(), roleId, placed, placedRoleByKey)) {
-                            prevCol = col;
-                            prevBaseY = baseY;
+                            if (prevCol != null && prevBaseY != null && !prevCol.equals(col) && baseY > prevBaseY) {
+                                addVerticalBridgeCandidates(sliceCandidates, prevCol, prevBaseY, col, baseY, spec);
+                                allAlreadyPresent = false;
+                            }
                             continue;
                         }
                         if (placed.containsKey(MassBooleanComposition.pack3(col.getX(), baseY, col.getZ()))) {
-                            continue;
-                        }
-                        List<CandidateVoxel> candidates = new ArrayList<>();
-                        for (int dy = 0; dy < spec.height(); dy++) {
-                            String block = blockForLayer(spec, dy, spec.height(), null, false);
-                            candidates.add(new CandidateVoxel(col.getX(), baseY + dy, col.getZ(), block));
-                        }
-                        // Task 5: Continuous 3D vertical step bridge when |baseY - prevBaseY| > 1.
-                        if (prevCol != null && prevBaseY != null && Math.abs(baseY - prevBaseY) > 1) {
-                            addVerticalBridgeCandidates(candidates, prevCol, prevBaseY, col, baseY, spec);
-                        }
-                        String blockReason = validateUnit(candidates, roleId, occupancy, voids, placed, placedRoleByKey);
-                        if (blockReason != null) {
-                            if (spec.strictAttachment()) {
-                                return new RoleOutcome(unattachableGap(roofId, roleId, col.toShortString(), blockReason),
-                                        new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
+                            if (prevCol != null && prevBaseY != null && !prevCol.equals(col) && Math.abs(baseY - prevBaseY) >= 1) {
+                                addVerticalBridgeCandidates(sliceCandidates, prevCol, prevBaseY, col, baseY, spec);
+                                allAlreadyPresent = false;
                             }
-                            omittedCount++;
-                            lastOmitReason = blockReason;
-                            warnings.add("omitted hip_ridge column " + col.toShortString() + ": " + blockReason);
-                            prevCol = null;
-                            prevBaseY = null;
                             continue;
                         }
-                        supportEvidence.add(supportCellMap(sup));
-                        commitUnit(candidates, roleId, placed, placedRoleByKey, voxelEvidence);
-                        placedCount += candidates.size();
-                        prevCol = col;
-                        prevBaseY = baseY;
+                        allAlreadyPresent = false;
+                        sliceSupports.add(supportCellMap(sup));
+                        int colHeight = steppedColumnHeight(spec, isBase, expanded);
+                        for (int dy = 0; dy < colHeight; dy++) {
+                            String block = blockForLayer(spec, dy, colHeight, null, expanded);
+                            sliceCandidates.add(new CandidateVoxel(col.getX(), baseY + dy, col.getZ(), block));
+                        }
+                        // Task 0.2: Bridge vertical step (including |dy| >= 1!) up to curBaseY for real positive-area contact.
+                        if (prevCol != null && prevBaseY != null && !prevCol.equals(col) && Math.abs(baseY - prevBaseY) >= 1) {
+                            addVerticalBridgeCandidates(sliceCandidates, prevCol, prevBaseY, col, baseY, spec);
+                        }
                     }
+
+                    if (sliceFail != null) {
+                        if (spec.strictAttachment()) {
+                            return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), sliceFail),
+                                    new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, sliceFail, supportEvidence, voxelEvidence));
+                        }
+                        omittedCount++;
+                        lastOmitReason = sliceFail;
+                        warnings.add("omitted " + roleId + " slice on " + edge.id() + ": " + sliceFail);
+                        prevColByLane.clear();
+                        prevBaseYByLane.clear();
+                        continue;
+                    }
+                    if (allAlreadyPresent || sliceCandidates.isEmpty()) {
+                        prevColByLane.clear();
+                        prevColByLane.putAll(nextCols);
+                        prevBaseYByLane.clear();
+                        prevBaseYByLane.putAll(nextBaseYs);
+                        continue;
+                    }
+                    String blockReason = validateUnit(sliceCandidates, roleId, supportByXz, occupancy, voids,
+                            placed, placedStateByKey, placedRoleByKey, false);
+                    if (blockReason != null) {
+                        if (spec.strictAttachment()) {
+                            return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), blockReason),
+                                    new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
+                        }
+                        omittedCount++;
+                        lastOmitReason = blockReason;
+                        warnings.add("omitted " + roleId + " slice on " + edge.id() + ": " + blockReason);
+                        prevColByLane.clear();
+                        prevBaseYByLane.clear();
+                        continue;
+                    }
+                    supportEvidence.addAll(sliceSupports);
+                    placedCount += commitUnit(sliceCandidates, roleId, placed, placedStateByKey, placedRoleByKey, voxelEvidence);
+                    prevColByLane.clear();
+                    prevColByLane.putAll(nextCols);
+                    prevBaseYByLane.clear();
+                    prevBaseYByLane.putAll(nextBaseYs);
                 }
             }
         }
@@ -478,7 +499,7 @@ public final class RoofRidgeComponentExecutor {
         return new RoleOutcome(null, new RoleTrace(roleId, status, placedCount, omittedCount, lastOmitReason, supportEvidence, voxelEvidence));
     }
 
-    // ── Task 2 & 3: Ridge Terminals ───────────────────────────────────────────────────────────────
+    // ── Ridge Terminals ───────────────────────────────────────────────────────────────────────────
 
     private static RoleOutcome executeRidgeTerminals(
             String roofId,
@@ -488,12 +509,13 @@ public final class RoofRidgeComponentExecutor {
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Map<Long, BlockPatch> placed,
+            Map<Long, BlockState> placedStateByKey,
             Map<Long, String> placedRoleByKey,
             List<String> warnings
     ) {
         String roleId = spec.role().name().toLowerCase(Locale.ROOT);
-        List<RoofTopology.RoofEdge> mainRidges = topo.edgesOfKind(RoofTopology.EdgeKind.MAIN_RIDGE);
-        if (mainRidges.isEmpty() || topo.degenerateApex()) {
+        List<RoofTopology.RoofEdge> mainRidges = selectTargetEdges(topo, spec, RoofTopology.EdgeKind.MAIN_RIDGE);
+        if (mainRidges.isEmpty() || (spec.targetEdges().isEmpty() && topo.degenerateApex())) {
             if (spec.strictAttachment()) {
                 return new RoleOutcome(unattachableGap(roofId, roleId, "main_ridge", "no_main_ridge_terminals"),
                         new RoleTrace(roleId, "FAILED", 0, 1, "no_main_ridge_terminals", List.of(), List.of()));
@@ -506,8 +528,21 @@ public final class RoofRidgeComponentExecutor {
 
         Set<String> terminalIds = new LinkedHashSet<>();
         for (var edge : mainRidges) {
-            if (edge.startVertexId() != null) terminalIds.add(edge.startVertexId());
-            if (edge.endVertexId() != null) terminalIds.add(edge.endVertexId());
+            if (edge.startVertexId() != null) {
+                RoofTopology.RoofVertex v = vertexById.get(edge.startVertexId());
+                if (v != null && v.kind() != RoofTopology.VertexKind.JUNCTION) terminalIds.add(edge.startVertexId());
+            }
+            if (edge.endVertexId() != null) {
+                RoofTopology.RoofVertex v = vertexById.get(edge.endVertexId());
+                if (v != null && v.kind() != RoofTopology.VertexKind.JUNCTION) terminalIds.add(edge.endVertexId());
+            }
+        }
+        if (terminalIds.isEmpty()) {
+            // Fallback to all endpoints of selected edges if all endpoints are junctions (e.g. XIESHAN hip-meets-ridge).
+            for (var edge : mainRidges) {
+                if (edge.startVertexId() != null) terminalIds.add(edge.startVertexId());
+                if (edge.endVertexId() != null) terminalIds.add(edge.endVertexId());
+            }
         }
 
         List<Map<String, Object>> supportEvidence = new ArrayList<>();
@@ -574,26 +609,28 @@ public final class RoofRidgeComponentExecutor {
                 }
             }
 
-            // Task 3: end_style=STEPPED adds a 1-block inward step along -outwardDir when supported.
+            // Task 0.5: end_style=STEPPED inward step is part of the atomic terminal unit (never silently dropped!).
             if (supportFail == null && spec.endStyle() == RoofRidgeComponentContract.EndStyle.STEPPED) {
                 int inDx = -cardinalStepX(v.tangent());
                 int inDz = -cardinalStepZ(v.tangent());
                 for (BlockPos baseCol : baseCols) {
                     BlockPos inwardCol = baseCol.add(inDx, 0, inDz);
                     SupportSurface inSup = supportByXz.get(MassBooleanComposition.pack2(inwardCol.getX(), inwardCol.getZ()));
-                    if (inSup != null && inSup.canSeatBlockAtLocal(0.5, 0.5)) {
-                        int inBaseY = inSup.seatY();
-                        if (terminalH >= 2) {
-                            for (int dy = 0; dy < terminalH - 1; dy++) {
-                                String block = blockForLayer(spec, dy, terminalH - 1, facing, false);
-                                candidates.add(new CandidateVoxel(inwardCol.getX(), inBaseY + dy, inwardCol.getZ(), block));
-                            }
-                        } else {
-                            String stepBlock = steppedCapBlock(spec.material());
-                            candidates.add(new CandidateVoxel(inwardCol.getX(), inBaseY, inwardCol.getZ(), stepBlock));
-                        }
-                        unitSupports.add(supportCellMap(inSup));
+                    if (inSup == null || !inSup.canSeatBlockAtLocal(0.5, 0.5)) {
+                        supportFail = "stepped_terminal_inward_unsupported";
+                        break;
                     }
+                    int inBaseY = inSup.seatY();
+                    if (terminalH >= 2) {
+                        for (int dy = 0; dy < terminalH - 1; dy++) {
+                            String block = blockForLayer(spec, dy, terminalH - 1, facing, false);
+                            candidates.add(new CandidateVoxel(inwardCol.getX(), inBaseY + dy, inwardCol.getZ(), block));
+                        }
+                    } else {
+                        String stepBlock = steppedCapBlock(spec.material());
+                        candidates.add(new CandidateVoxel(inwardCol.getX(), inBaseY, inwardCol.getZ(), stepBlock));
+                    }
+                    unitSupports.add(supportCellMap(inSup));
                 }
             }
 
@@ -608,8 +645,8 @@ public final class RoofRidgeComponentExecutor {
                 continue;
             }
 
-            // Atomic validation of ALL candidate voxels in this terminal before committing ANY.
-            String blockReason = validateUnit(candidates, roleId, occupancy, voids, placed, placedRoleByKey);
+            String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids,
+                    placed, placedStateByKey, placedRoleByKey, true);
             if (blockReason != null) {
                 if (spec.strictAttachment()) {
                     return new RoleOutcome(unattachableGap(roofId, roleId, vid, blockReason),
@@ -621,14 +658,13 @@ public final class RoofRidgeComponentExecutor {
                 continue;
             }
             supportEvidence.addAll(unitSupports);
-            commitUnit(candidates, roleId, placed, placedRoleByKey, voxelEvidence);
-            placedCount += candidates.size();
+            placedCount += commitUnit(candidates, roleId, placed, placedStateByKey, placedRoleByKey, voxelEvidence);
         }
         String status = placedCount > 0 ? "PLACED" : (omittedCount > 0 ? "OMITTED" : "SKIPPED");
         return new RoleOutcome(null, new RoleTrace(roleId, status, placedCount, omittedCount, lastOmitReason, supportEvidence, voxelEvidence));
     }
 
-    // ── Task 2 & 3: Apex Finial ───────────────────────────────────────────────────────────────────
+    // ── Apex Finial ───────────────────────────────────────────────────────────────────────────────
 
     private static RoleOutcome executeApexFinial(
             String roofId,
@@ -638,6 +674,7 @@ public final class RoofRidgeComponentExecutor {
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Map<Long, BlockPatch> placed,
+            Map<Long, BlockState> placedStateByKey,
             Map<Long, String> placedRoleByKey,
             List<String> warnings
     ) {
@@ -713,8 +750,8 @@ public final class RoofRidgeComponentExecutor {
             }
         }
 
-        // Atomic validation of EVERY layer & cell of the finial before committing ANY voxel.
-        String blockReason = validateUnit(candidates, roleId, occupancy, voids, placed, placedRoleByKey);
+        String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids,
+                placed, placedStateByKey, placedRoleByKey, true);
         if (blockReason != null) {
             if (spec.strictAttachment()) {
                 return new RoleOutcome(unattachableGap(roofId, roleId, apex.id(), blockReason),
@@ -725,26 +762,27 @@ public final class RoofRidgeComponentExecutor {
         }
 
         List<Map<String, Object>> voxelEvidence = new ArrayList<>();
-        commitUnit(candidates, roleId, placed, placedRoleByKey, voxelEvidence);
-        return new RoleOutcome(null, new RoleTrace(roleId, "PLACED", candidates.size(), 0, "", supportEvidence, voxelEvidence));
+        int committed = commitUnit(candidates, roleId, placed, placedStateByKey, placedRoleByKey, voxelEvidence);
+        return new RoleOutcome(null, new RoleTrace(roleId, "PLACED", committed, 0, "", supportEvidence, voxelEvidence));
     }
 
-    // ── Shared Atomic Pipeline & Geometry Helpers ─────────────────────────────────────────────────
+    // ── Shared Atomic Pipeline, Physical Shape Validation & Geometry Helpers ──────────────────────
 
-    private static String buildLinearUnitCandidates(
+    private static String buildSliceCandidates(
             RoofRidgeComponentContract.Spec spec,
             RoofRidgeCurveSampler.CurveSample sample,
             List<BlockPos> baseCols,
             List<BlockPos> targetCols,
+            boolean expanded,
             Map<Long, SupportSurface> supportByXz,
             Map<Long, BlockPatch> placed,
             Map<Long, String> placedRoleByKey,
-            boolean allowPartialSkip,
+            BlockPos prevCol,
+            Integer prevBaseY,
             List<CandidateVoxel> outCandidates,
             List<Map<String, Object>> outSupports
     ) {
         String roleId = spec.role().name().toLowerCase(Locale.ROOT);
-        boolean expanded = targetCols.size() > baseCols.size();
         for (BlockPos col : targetCols) {
             boolean isBase = baseCols.contains(col);
             double lx = isBase ? clamp01(sample.continuousPoint().x() - col.getX() + 0.5) : 0.5;
@@ -767,10 +805,10 @@ public final class RoofRidgeComponentExecutor {
     }
 
     /**
-     * Task 5: When a continuous 3D ridge steps vertically by more than 1 block between consecutive
-     * columns (e.g. steep curved slope or high corner lift), insert vertical bridge voxels in the
-     * lower column so consecutive voxels maintain 3D connectivity (|dy| <= 1) without overwriting
-     * any roof block.
+     * Task 0.2: Bridges vertical steps ({@code |curBaseY - prevBaseY| >= 1}) in continuous ridges
+     * up to {@code endY = maxBaseY} so consecutive columns achieve real positive-area vertical face
+     * contact (for orthogonal steps) or same-Y diagonal contact (for 45° hip ridges), without ever
+     * overwriting roof blocks.
      */
     private static void addVerticalBridgeCandidates(
             List<CandidateVoxel> candidates,
@@ -779,42 +817,51 @@ public final class RoofRidgeComponentExecutor {
             RoofRidgeComponentContract.Spec spec
     ) {
         String bridgeBlock = blockForLayer(spec, 0, Math.max(2, spec.height()), null, false);
-        if (curBaseY > prevBaseY + 1) {
-            // Rising step: bridge upward in prevCol from prevBaseY + spec.height() up to curBaseY - 1.
+        if (curBaseY > prevBaseY) {
             int startY = prevBaseY + spec.height();
-            int endY = curBaseY - 1;
-            for (int y = startY; y <= endY; y++) {
+            for (int y = startY; y <= curBaseY; y++) {
                 candidates.add(new CandidateVoxel(prevCol.getX(), y, prevCol.getZ(), bridgeBlock));
             }
-        } else if (prevBaseY > curBaseY + 1) {
-            // Descending step: bridge upward in curCol from curBaseY + spec.height() up to prevBaseY - 1.
+        } else if (prevBaseY > curBaseY) {
             int startY = curBaseY + spec.height();
-            int endY = prevBaseY - 1;
-            for (int y = startY; y <= endY; y++) {
+            for (int y = startY; y <= prevBaseY; y++) {
                 candidates.add(new CandidateVoxel(curCol.getX(), y, curCol.getZ(), bridgeBlock));
             }
         }
     }
 
-    /** Validates EVERY voxel of an atomic unit BEFORE any voxel is committed. */
+    /**
+     * Task 0.1 &amp; 0.3: Validates EVERY voxel of an atomic unit BEFORE any voxel is committed:
+     * <ol>
+     *   <li>Bounds, deduplication, higher-priority role ownership, ProtectedVoidIndex, PatchOccupancyIndex.</li>
+     *   <li>Real Minecraft {@link BlockState} &amp; non-empty {@code OutlineShape} resolution.</li>
+     *   <li>Real bottom-to-top horizontal intersection contact area against either a lower voxel in
+     *       the unit / already-placed ridge, or the roof {@link SupportSurface} below (rejects top-slab
+     *       floating at {@code dy=0}, multi-layer bottom-slab air gaps, and zero-area narrow misses).</li>
+     * </ol>
+     */
     private static String validateUnit(
             List<CandidateVoxel> candidates,
             String roleId,
+            Map<Long, SupportSurface> supportByXz,
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Map<Long, BlockPatch> placed,
-            Map<Long, String> placedRoleByKey
+            Map<Long, BlockState> placedStateByKey,
+            Map<Long, String> placedRoleByKey,
+            boolean isPointRole
     ) {
         if (candidates.isEmpty()) return "empty_candidate_unit";
-        Set<Long> seenInUnit = new HashSet<>();
+        Map<Long, BlockState> unitStates = new LinkedHashMap<>();
+        List<CandidateVoxel> uniqueCandidates = new ArrayList<>(candidates.size());
+
         for (CandidateVoxel c : candidates) {
             if (!MassBooleanComposition.inPackRange3(c.x(), c.y(), c.z())) {
                 return "out_of_pack_bounds";
             }
             long key = MassBooleanComposition.pack3(c.x(), c.y(), c.z());
-            if (!seenInUnit.add(key)) continue;
+            if (unitStates.containsKey(key)) continue;
             if (placed.containsKey(key)) {
-                // Converging edges of the SAME role (e.g. 4 hip ridges meeting at apex/junction) deduplicate cleanly.
                 if (roleId.equals(placedRoleByKey.get(key))) continue;
                 return "occupied_by_higher_priority_role";
             }
@@ -824,23 +871,100 @@ public final class RoofRidgeComponentExecutor {
             if (occupancy != null && occupancy.placeAt(new BlockPos(c.x(), c.y(), c.z())) != null) {
                 return "blocked_by_occupancy";
             }
+            // Task 0.1: Strict Minecraft registry ID + property + OutlineShape validation.
+            if (!RoofRidgeComponentContract.isRegisteredBlockState(c.blockState())) {
+                return "invalid_block_state:" + c.blockState();
+            }
+            BlockState st = BlockPatchTargetResolver.resolve(new BlockPatch(BlockPatch.PLACE, c.x(), c.y(), c.z(), c.blockState()));
+            if (st == null) {
+                return "invalid_block_state:" + c.blockState();
+            }
+            var shape = st.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+            if (shape.isEmpty()) {
+                return "empty_outline_shape:" + c.blockState();
+            }
+            unitStates.put(key, st);
+            uniqueCandidates.add(c);
+        }
+
+        // Verify physical vertical contact for every candidate in ascending Y order.
+        uniqueCandidates.sort(Comparator.comparingInt(CandidateVoxel::y));
+        double minContact = isPointRole ? MIN_POINT_CONTACT_AREA : EPS;
+        for (CandidateVoxel c : uniqueCandidates) {
+            long key = MassBooleanComposition.pack3(c.x(), c.y(), c.z());
+            BlockState curState = unitStates.get(key);
+            List<Box> curBoxes = curState.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBoxes();
+
+            long belowKey = MassBooleanComposition.pack3(c.x(), c.y() - 1, c.z());
+            BlockState belowState = unitStates.get(belowKey);
+            if (belowState == null) belowState = placedStateByKey.get(belowKey);
+            boolean supportedByRoof = false;
+            if (belowState == null) {
+                SupportSurface sup = supportByXz.get(MassBooleanComposition.pack2(c.x(), c.z()));
+                if (sup != null && sup.blockPos().getY() == c.y() - 1) {
+                    belowState = sup.state();
+                    supportedByRoof = true;
+                }
+            }
+            if (belowState == null) {
+                return "unsupported_floating_candidate";
+            }
+            List<Box> belowBoxes = belowState.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBoxes();
+            double contactArea = verticalContactArea(belowBoxes, c.y() - 1, curBoxes, c.y());
+            if (contactArea <= minContact) {
+                return supportedByRoof
+                        ? "candidate_bottom_floating_or_insufficient_contact"
+                        : "candidate_vertical_air_gap";
+            }
         }
         return null;
     }
 
-    private static void commitUnit(
+    /** Computes actual 2D horizontal contact area between {@code lowerBoxes} top face and {@code upperBoxes} bottom face. */
+    public static double verticalContactArea(List<Box> lowerBoxes, int lowerY, List<Box> upperBoxes, int upperY) {
+        double total = 0.0;
+        for (Box lb : lowerBoxes) {
+            double topY = lowerY + lb.maxY;
+            for (Box ub : upperBoxes) {
+                double botY = upperY + ub.minY;
+                if (Math.abs(topY - botY) > EPS) continue;
+                double ox = Math.max(0.0, Math.min(lb.maxX, ub.maxX) - Math.max(lb.minX, ub.minX));
+                double oz = Math.max(0.0, Math.min(lb.maxZ, ub.maxZ) - Math.max(lb.minZ, ub.minZ));
+                total += ox * oz;
+            }
+        }
+        return Math.min(1.0, total);
+    }
+
+    private static double verticalIntervalOverlap(List<Box> boxesA, List<Box> boxesB) {
+        double maxOv = 0.0;
+        for (Box a : boxesA) {
+            for (Box b : boxesB) {
+                double ov = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+                if (ov > maxOv) maxOv = ov;
+            }
+        }
+        return maxOv;
+    }
+
+    private static int commitUnit(
             List<CandidateVoxel> candidates,
             String roleId,
             Map<Long, BlockPatch> placed,
+            Map<Long, BlockState> placedStateByKey,
             Map<Long, String> placedRoleByKey,
             List<Map<String, Object>> voxelEvidence
     ) {
+        int newlyCommitted = 0;
         for (CandidateVoxel c : candidates) {
             long key = MassBooleanComposition.pack3(c.x(), c.y(), c.z());
             if (placed.containsKey(key)) continue;
             BlockPatch patch = new BlockPatch(BlockPatch.PLACE, c.x(), c.y(), c.z(), c.blockState());
+            BlockState st = BlockPatchTargetResolver.resolve(patch);
             placed.put(key, patch);
+            if (st != null) placedStateByKey.put(key, st);
             placedRoleByKey.put(key, roleId);
+            newlyCommitted++;
             Map<String, Object> vm = new LinkedHashMap<>();
             vm.put("x", c.x());
             vm.put("y", c.y());
@@ -848,6 +972,7 @@ public final class RoofRidgeComponentExecutor {
             vm.put("block", c.blockState());
             voxelEvidence.add(vm);
         }
+        return newlyCommitted;
     }
 
     private static boolean isOwnedByHigherPriority(
@@ -861,17 +986,11 @@ public final class RoofRidgeComponentExecutor {
         return owner != null && !owner.equals(currentRole);
     }
 
-    /**
-     * Task 3: Exact odd/even width parity resolution for linear roles ({@code ridge_crest},
-     * {@code ridge_terminal}).
-     */
     private static WidthResolution resolveLinearWidth(
             String roofId, String roleId, List<BlockPos> baseCols,
             RoofTopology.Vec3d tangent, RoofRidgeComponentContract.Spec spec
     ) {
-        if (baseCols.isEmpty()) return new WidthResolution(baseCols, null);
-        if (!spec.widthAuthored()) return new WidthResolution(baseCols, null);
-
+        if (baseCols.isEmpty() || !spec.widthAuthored()) return new WidthResolution(baseCols, null);
         int w = spec.width();
         int baseCount = baseCols.size();
         if (baseCount == 1) {
@@ -904,7 +1023,7 @@ public final class RoofRidgeComponentExecutor {
         return new WidthResolution(baseCols, null);
     }
 
-    /** Task 3: Exact odd/even width parity resolution for {@code apex_finial}. */
+    /** Task 0.5: Supports odd 1×1, even 2×2, AND mixed odd×even 1×2 / 2×1 apex plateaus! */
     private static WidthResolution resolveApexWidth(
             String roofId, String roleId, List<BlockPos> baseCells, RoofRidgeComponentContract.Spec spec
     ) {
@@ -929,6 +1048,16 @@ public final class RoofRidgeComponentExecutor {
                     "components[].params.roof_ridge_components[].width",
                     List.of("Use width=1 or width=3 on odd-span apex, or omit width")));
         }
+        if (baseCells.size() == 2) {
+            // Mixed odd x even rectangular pyramid plateau (1x2 or 2x1): only width=2 or omitted width fits symmetrically.
+            if (w == 2) return new WidthResolution(baseCells, null);
+            return new WidthResolution(List.of(), new CapabilityGap(
+                    "E_ROOF_PARAMETER_UNSUPPORTED",
+                    "Explicit width=" + w + " on " + roleId + " (roof=" + roofId
+                            + ") cannot be centered symmetrically on a mixed odd/even 1x2 apex plateau (use width=2 or omit width)",
+                    "components[].params.roof_ridge_components[].width",
+                    List.of("Use width=2 or omit width on mixed odd/even apex")));
+        }
         if (baseCells.size() == 4) {
             if (w == 2) return new WidthResolution(baseCells, null);
             return new WidthResolution(List.of(), new CapabilityGap(
@@ -941,11 +1070,6 @@ public final class RoofRidgeComponentExecutor {
         return new WidthResolution(baseCells, null);
     }
 
-    /**
-     * Task 4: For {@code STEPPED} profile with expanded footprint (width=3 on odd center),
-     * outer columns only populate the base layer ({@code dy=0}) while center column(s) rise to
-     * full {@code spec.height()}, creating true stepped narrowing.
-     */
     private static int steppedColumnHeight(RoofRidgeComponentContract.Spec spec, boolean isCenter, boolean hasOuterShoulder) {
         if (spec.profile() == RoofRidgeComponentContract.Profile.STEPPED && hasOuterShoulder && !isCenter) {
             return 1;
@@ -953,31 +1077,24 @@ public final class RoofRidgeComponentExecutor {
         return spec.height();
     }
 
-    /**
-     * Task 4: Resolves block state for a given vertical layer while strictly preserving locked
-     * {@code [...]} BlockStates verbatim.
-     */
     private static String blockForLayer(
             RoofRidgeComponentContract.Spec spec, int dy, int totalHeight, String facing, boolean hasSteppedShoulder
     ) {
         boolean isTop = (dy == totalHeight - 1);
         String raw = (isTop && spec.capMaterial() != null) ? spec.capMaterial() : spec.material();
-        // Locked BlockState fidelity: NEVER rewrite properties or block ID when [...] is explicitly authored.
         if (raw.contains("[")) {
             return raw;
         }
         if (spec.profile() == RoofRidgeComponentContract.Profile.WALL_CREST) {
             if (!(isTop && spec.capMaterial() != null)) {
-                String wall = RoofRidgeComponentContract.resolveWallVariant(raw);
+                String wall = RoofRidgeComponentContract.resolveRegisteredWallVariant(raw);
                 if (wall != null) return wall;
             }
         }
         if (isTop && spec.profile() == RoofRidgeComponentContract.Profile.SLAB_CAP && !raw.contains("_slab")) {
-            String slab = MaterialBlockFamily.slab(raw);
+            String slab = RoofRidgeComponentContract.resolveRegisteredSlabVariant(raw);
             if (slab != null) return BlockStateStringUtil.withProperty(slab, "type", "bottom");
         }
-        // On STEPPED profile without an outer width=3 shoulder, narrow/step the top layer via slab cap
-        // (when capMaterial wasn't explicitly set) so STEPPED is geometrically distinct from RECTANGULAR.
         if (isTop && spec.profile() == RoofRidgeComponentContract.Profile.STEPPED
                 && !hasSteppedShoulder && spec.capMaterial() == null && totalHeight >= 2) {
             return steppedCapBlock(raw);
@@ -991,9 +1108,9 @@ public final class RoofRidgeComponentExecutor {
 
     private static String steppedCapBlock(String raw) {
         if (raw.contains("[")) return raw;
-        String slab = MaterialBlockFamily.slab(raw);
+        String slab = RoofRidgeComponentContract.resolveRegisteredSlabVariant(raw);
         if (slab != null) return BlockStateStringUtil.withProperty(slab, "type", "bottom");
-        String wall = RoofRidgeComponentContract.resolveWallVariant(raw);
+        String wall = RoofRidgeComponentContract.resolveRegisteredWallVariant(raw);
         if (wall != null) return wall;
         return raw;
     }
@@ -1025,7 +1142,7 @@ public final class RoofRidgeComponentExecutor {
                 "E_ROOF_COMPONENT_UNATTACHABLE",
                 "Cannot attach " + role + " at " + anchorId + " on roof " + roofId + " (" + reason + ")",
                 "components[].params.roof_ridge_components",
-                List.of("Ensure the roof anchor has a flush full-height top surface and is unoccluded/unblocked, or set strict_attachment=false"));
+                List.of("Ensure the roof anchor has a flush full-height top surface and valid candidate contact, or set strict_attachment=false"));
     }
 
     private static Map<String, Object> supportCellMap(SupportSurface sup) {
@@ -1042,11 +1159,6 @@ public final class RoofRidgeComponentExecutor {
     private record RoleOutcome(CapabilityGap gap, RoleTrace trace) {}
 
     private record SupportSurface(BlockPos blockPos, BlockState state, double maxY) {
-        /**
-         * Task 1: Verifies actual local VoxelShape top surface at sub-block (lx, lz) meets the
-         * integer seating plane {@code blockPos.y + 1.0} with zero air gap. Rejects bottom slabs
-         * (y + 0.5) and lower stair steps (y + 0.5).
-         */
         boolean canSeatBlockAtLocal(double lx, double lz) {
             double topY = RoofTopologyExtractor.localVoxelShapeTopY(state, blockPos.getY(), lx, lz);
             if (!Double.isFinite(topY)) return false;

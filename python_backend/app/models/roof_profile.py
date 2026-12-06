@@ -9,6 +9,7 @@ MAX_CORNER_LIFT_EXPONENT = 16.0
 MAX_RIDGE_COMPONENT_SPECS = 8
 MAX_RIDGE_HEIGHT = 8
 MAX_RIDGE_WIDTH = 3
+MIN_RIDGE_SPACING = 1.0
 MAX_RIDGE_SPACING = 32.0
 _RIDGE_ROLES = ("ridge_crest", "hip_ridge", "ridge_terminal", "apex_finial")
 _RIDGE_POINT_ROLES = ("ridge_terminal", "apex_finial")
@@ -19,13 +20,30 @@ _RIDGE_SPEC_KEYS = frozenset({
     "role", "material", "cap_material", "capMaterial",
     "placement_mode", "placementMode", "spacing", "height", "width",
     "profile", "end_style", "endStyle", "strict_attachment", "strictAttachment",
+    "target_edges", "targetEdges", "target_edge_kinds", "targetEdgeKinds",
 })
 _RIDGE_SPEC_ALIAS_PAIRS = (
     ("cap_material", "capMaterial"),
     ("placement_mode", "placementMode"),
     ("end_style", "endStyle"),
     ("strict_attachment", "strictAttachment"),
+    ("target_edges", "targetEdges"),
+    ("target_edge_kinds", "targetEdgeKinds"),
 )
+_WALL_CAPABLE_BASES = frozenset({
+    "minecraft:cobblestone", "minecraft:mossy_cobblestone",
+    "minecraft:andesite", "minecraft:diorite", "minecraft:granite",
+    "minecraft:sandstone", "minecraft:red_sandstone", "minecraft:prismarine",
+    "minecraft:blackstone", "minecraft:polished_blackstone",
+    "minecraft:cobbled_deepslate", "minecraft:polished_deepslate",
+    "minecraft:deepslate_tiles", "minecraft:tuff", "minecraft:polished_tuff",
+})
+_NON_SLAB_BLOCKS = frozenset({
+    "minecraft:gold_block", "minecraft:iron_block", "minecraft:diamond_block",
+    "minecraft:emerald_block", "minecraft:netherite_block", "minecraft:lapis_block",
+    "minecraft:redstone_block", "minecraft:coal_block", "minecraft:glass",
+    "minecraft:obsidian", "minecraft:glowstone", "minecraft:sea_lantern", "minecraft:bedrock",
+})
 PROFILE_FIELDS = (
     "roof_slope_profile", "roof_profile_exponent", "roof_profile_knots",
     "corner_lift", "corner_lift_extent", "corner_lift_exponent",
@@ -234,9 +252,15 @@ def validate_roof_ridge_components(params):
             raise ValueError(f"params.{prefix}.role: duplicate role '{role}'")
         seen_roles.add(role)
 
-        mat_raw = item.get("material")
-        if mat_raw is not None and (not isinstance(mat_raw, str) or not mat_raw.strip()):
-            raise ValueError(f"params.{prefix}.material: must be a non-empty block id string")
+        if "material" in item:
+            mat_raw = item["material"]
+            if not isinstance(mat_raw, str) or not mat_raw.strip():
+                raise ValueError(f"params.{prefix}.material: must be a non-empty block id string")
+            material = mat_raw.strip()
+            if ":" not in material:
+                material = f"minecraft:{material}"
+        else:
+            material = None
         cap_raw = _ridge_spec_alias(item, "cap_material", "capMaterial", i)
         if cap_raw is not None and (not isinstance(cap_raw, str) or not cap_raw.strip()):
             raise ValueError(f"params.{prefix}.cap_material: must be a non-empty block id string")
@@ -255,8 +279,8 @@ def validate_roof_ridge_components(params):
             if mode == "continuous":
                 raise ValueError(f"params.{prefix}.spacing: requires placement_mode='array'")
             sp = _number(item["spacing"], f"{prefix}.spacing")
-            if not 0.0 < sp <= MAX_RIDGE_SPACING:
-                raise ValueError(f"params.{prefix}.spacing: must be in (0, {MAX_RIDGE_SPACING}]")
+            if not MIN_RIDGE_SPACING <= sp <= MAX_RIDGE_SPACING:
+                raise ValueError(f"params.{prefix}.spacing: must be in [{MIN_RIDGE_SPACING}, {MAX_RIDGE_SPACING}]")
 
         height = 1
         if "height" in item and item["height"] is not None:
@@ -277,6 +301,27 @@ def validate_roof_ridge_components(params):
             raise ValueError(f"params.{prefix}.profile: must be one of {_RIDGE_PROFILES}")
         if profile == "stepped" and height < 2:
             raise ValueError(f"params.{prefix}.profile: 'stepped' requires height >= 2")
+
+        if material is not None:
+            locked = "[" in material
+            base_lower = (material.split("[", 1)[0] if locked else material).lower()
+            if profile == "wall_crest":
+                if locked and not base_lower.endswith("_wall"):
+                    raise ValueError(f"params.{prefix}.profile: locked BlockState conflicts with profile='wall_crest'")
+                if not base_lower.endswith("_wall") and not base_lower.endswith("_bricks") and base_lower not in _WALL_CAPABLE_BASES:
+                    raise ValueError(f"params.{prefix}.profile: material '{material}' has no wall variant for profile='wall_crest'")
+            if profile == "slab_cap" and cap_raw is None:
+                if locked and not base_lower.endswith("_slab"):
+                    raise ValueError(f"params.{prefix}.profile: locked BlockState conflicts with profile='slab_cap'")
+                if not base_lower.endswith("_slab") and base_lower in _NON_SLAB_BLOCKS:
+                    raise ValueError(f"params.{prefix}.profile: material '{material}' has no slab variant for profile='slab_cap'")
+
+        for list_key in ("target_edges", "target_edge_kinds"):
+            camel = "targetEdges" if list_key == "target_edges" else "targetEdgeKinds"
+            lv = _ridge_spec_alias(item, list_key, camel, i)
+            if lv is not None:
+                if not isinstance(lv, list) or any(not isinstance(e, str) or not e.strip() for e in lv):
+                    raise ValueError(f"params.{prefix}.{list_key}: must be a list of non-blank strings")
 
         end_raw = _ridge_spec_alias(item, "end_style", "endStyle", i)
         if end_raw is not None:
@@ -371,12 +416,14 @@ def profile_json_properties():
                             "material": {"type": "string"},
                             "cap_material": {"type": "string"},
                             "placement_mode": {"type": "string", "enum": list(_RIDGE_PLACEMENT_MODES)},
-                            "spacing": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_RIDGE_SPACING},
+                            "spacing": {"type": "number", "minimum": MIN_RIDGE_SPACING, "maximum": MAX_RIDGE_SPACING},
                             "height": {"type": "integer", "minimum": 1, "maximum": MAX_RIDGE_HEIGHT},
                             "width": {"type": "integer", "minimum": 1, "maximum": MAX_RIDGE_WIDTH},
                             "profile": {"type": "string", "enum": list(_RIDGE_PROFILES)},
                             "end_style": {"type": "string", "enum": list(_RIDGE_END_STYLES)},
                             "strict_attachment": {"type": "boolean"},
+                            "target_edges": {"type": "array", "items": {"type": "string"}},
+                            "target_edge_kinds": {"type": "array", "items": {"type": "string"}},
                         },
                     },
                 },

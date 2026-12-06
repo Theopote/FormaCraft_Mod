@@ -50,7 +50,7 @@ public final class MaterialFallbackPolicy {
     private static Object normalizeValue(String key, Object value) {
         // FBD has its own typed roles and expressions. Treat its AST as opaque:
         // e.g. floor="floor" is a role, not an unresolved Minecraft block ID.
-        if ("fbd_program".equals(key)) return value;
+        if ("fbd_program".equals(key) || "roof_ridge_components".equals(key) || "roofRidgeComponents".equals(key)) return value;
         // Provenance maps use param names as keys (including "stairs") with source tags,
         // not block ids — never run material fallback on them.
         if ("design_sources".equals(key) || "_param_sources".equals(key)

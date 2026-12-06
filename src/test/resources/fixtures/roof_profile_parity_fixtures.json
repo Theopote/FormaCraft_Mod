@@ -316,5 +316,105 @@
     },
     "accept": false,
     "errorField": "width"
+  },
+  {
+    "id": "ridge_components_spacing_below_min_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "hip_ridge", "material": "minecraft:deepslate_bricks", "placement_mode": "array", "spacing": 0.5}
+      ]
+    },
+    "accept": false,
+    "errorField": "spacing"
+  },
+  {
+    "id": "ridge_components_map_object_reject",
+    "params": {
+      "roof_ridge_components": {
+        "role": "ridge_crest",
+        "material": "minecraft:stone_bricks"
+      }
+    },
+    "accept": false,
+    "errorField": "roof_ridge_components"
+  },
+  {
+    "id": "ridge_components_role_alias_crest_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "crest", "material": "minecraft:stone_bricks"}
+      ]
+    },
+    "accept": false,
+    "errorField": "role"
+  },
+  {
+    "id": "ridge_components_profile_alias_box_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:stone_bricks", "profile": "box"}
+      ]
+    },
+    "accept": false,
+    "errorField": "profile"
+  },
+  {
+    "id": "ridge_components_mode_alias_sweep_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:stone_bricks", "placement_mode": "sweep"}
+      ]
+    },
+    "accept": false,
+    "errorField": "placement_mode"
+  },
+  {
+    "id": "ridge_components_material_null_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": null}
+      ]
+    },
+    "accept": false,
+    "errorField": "material"
+  },
+  {
+    "id": "ridge_components_wall_crest_gold_block_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:gold_block", "profile": "wall_crest"}
+      ]
+    },
+    "accept": false,
+    "errorField": "profile"
+  },
+  {
+    "id": "ridge_components_slab_cap_gold_block_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "apex_finial", "material": "minecraft:gold_block", "profile": "slab_cap", "height": 2}
+      ]
+    },
+    "accept": false,
+    "errorField": "profile"
+  },
+  {
+    "id": "ridge_components_locked_blockstate_profile_conflict_reject",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_terminal", "material": "minecraft:deepslate_brick_stairs[facing=east,half=top]", "profile": "slab_cap"}
+      ]
+    },
+    "accept": false,
+    "errorField": "profile"
+  },
+  {
+    "id": "ridge_components_case_equivalent_nested_alias_accept",
+    "params": {
+      "roof_ridge_components": [
+        {"role": "ridge_crest", "material": "minecraft:stone_bricks", "placement_mode": "continuous", "placementMode": " CONTINUOUS "}
+      ]
+    },
+    "accept": true
   }
 ]

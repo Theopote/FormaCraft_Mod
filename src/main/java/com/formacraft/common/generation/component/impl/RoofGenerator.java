@@ -424,6 +424,28 @@ public class RoofGenerator implements ComponentGenerator {
                     roofId, com.formacraft.common.generation.component.util.RoofTopology.TopologyStatus.UNSUPPORTED_DOUBLE_EAVE);
             return;
         }
+        String hostId = com.formacraft.common.generation.component.util.ComponentParamParsers
+                .stringOrNull(rawParams, "host_id", "hostId");
+        if (hostId == null) hostId = "";
+        // Phase 02.4.3-C.3 Tasks 3–5: composite topology extraction (XIESHAN, CROSS_GABLE, L-HIP, COURTYARD).
+        if (width >= 3 && depth >= 3 && height >= 2) {
+            try {
+                var profile = com.formacraft.common.generation.component.util.RoofProfile.parse(
+                        com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(rawParams));
+                int secH = roofType == RoofTypeKind.CROSS_GABLE ? crossGableSecondaryHeight(rawParams, height) : height;
+                var compositeOpt = com.formacraft.common.generation.component.util.CompositeRoofTopologyExtractor.extractUnbound(
+                        roofId, hostId, roofType, baseX, baseY, baseZ, width, depth, height,
+                        overhang, ridgeAlongDepth, secH, profile, footprint, false);
+                if (compositeOpt.isPresent()) {
+                    com.formacraft.common.generation.component.util.RoofCompositionAudit.recordUnboundTopology(compositeOpt.get());
+                    return;
+                }
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                com.formacraft.common.generation.component.util.RoofCompositionAudit.recordTopologyStatus(
+                        roofId, com.formacraft.common.generation.component.util.RoofTopology.TopologyStatus.EXTRACTION_FAILED);
+                return;
+            }
+        }
         if (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.DOUBLE_GABLE
                 && roofType != RoofTypeKind.XUANSHAN && roofType != RoofTypeKind.HIP
                 && roofType != RoofTypeKind.PYRAMID) {
@@ -445,9 +467,6 @@ public class RoofGenerator implements ComponentGenerator {
                 return;
             }
         }
-        String hostId = com.formacraft.common.generation.component.util.ComponentParamParsers
-                .stringOrNull(rawParams, "host_id", "hostId");
-        if (hostId == null) hostId = "";
         try {
             var profile = com.formacraft.common.generation.component.util.RoofProfile.parse(
                     com.formacraft.common.generation.component.util.RoofGeometryContract.parameters(rawParams));

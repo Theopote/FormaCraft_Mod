@@ -209,7 +209,8 @@ public final class RoofSurfaceContinuityAudit {
         if (rec == null || rec.owner() == null) return false;
         String writer = rec.writerType() == null ? "" : rec.writerType().toUpperCase(Locale.ROOT);
         if (writer.contains("DECOR") || writer.contains("ENTRANCE") || writer.contains("POSTPROCESS")
-                || writer.contains("FURNITURE") || writer.contains("CHIMNEY") || writer.contains("WINDOW")) {
+                || writer.contains("FURNITURE") || writer.contains("CHIMNEY") || writer.contains("WINDOW")
+                || writer.equals("ROOF_RIDGE_COMPONENT")) {
             return false;
         }
         var ownerParams = rec.owner().params();

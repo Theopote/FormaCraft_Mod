@@ -55,7 +55,10 @@ public final class RoofTopology {
         HIP_RIDGE,
         VALLEY,
         EAVE,
+        INNER_EAVE,
         GABLE_EDGE,
+        TRANSITION_EDGE,
+        OCCLUDED_INTERSECTION,
         APEX,
         JUNCTION
     }
@@ -66,7 +69,9 @@ public final class RoofTopology {
         APEX,
         JUNCTION,
         EAVE_CORNER,
-        GABLE_CORNER
+        CONCAVE_CORNER,
+        GABLE_CORNER,
+        TRUNCATED_END
     }
 
     /** Explicit topology derivation status so unsupported domains and failures are never silently swallowed (C.2 Task 0.4). */
