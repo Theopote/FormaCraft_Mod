@@ -598,5 +598,72 @@
     },
     "accept": false,
     "errorField": "upper_host_ids"
+  },
+  {
+    "id": "inter_tier_attachments_opt_out_none_accept",
+    "params": {
+      "inter_tier_attachments": "none"
+    },
+    "accept": true
+  },
+  {
+    "id": "inter_tier_attachments_colonnade_valid_accept",
+    "params": {
+      "inter_tier_attachments": [
+        {"kind": "colonnade", "material": "minecraft:spruce_log", "spacing": 4, "height": 4, "outward_offset": -1, "open_sides": ["south"], "strict_attachment": true},
+        {"kind": "beam_ring", "material": "minecraft:dark_oak_planks", "height": 4, "outward_offset": -1, "strict_attachment": true}
+      ]
+    },
+    "accept": true
+  },
+  {
+    "id": "inter_tier_attachments_colonnade_asset_id_reject",
+    "params": {
+      "inter_tier_attachments": [
+        {"kind": "colonnade", "asset_id": "corbel_bracket", "spacing": 4, "height": 4}
+      ]
+    },
+    "accept": false,
+    "errorField": "asset_id"
+  },
+  {
+    "id": "inter_tier_attachments_colonnade_spacing_1_reject",
+    "params": {
+      "inter_tier_attachments": [
+        {"kind": "colonnade", "material": "minecraft:spruce_log", "spacing": 1, "height": 4}
+      ]
+    },
+    "accept": false,
+    "errorField": "spacing"
+  },
+  {
+    "id": "inter_tier_attachments_railing_invalid_open_side_reject",
+    "params": {
+      "inter_tier_attachments": [
+        {"kind": "terrace_railing", "material": "minecraft:oak_fence", "open_sides": ["northeast"]}
+      ]
+    },
+    "accept": false,
+    "errorField": "open_sides"
+  },
+  {
+    "id": "inter_tier_attachments_under_eave_height_reject",
+    "params": {
+      "inter_tier_attachments": [
+        {"kind": "under_eave_array", "asset_id": "corbel_bracket", "height": 3}
+      ]
+    },
+    "accept": false,
+    "errorField": "height"
+  },
+  {
+    "id": "inter_tier_attachments_non_string_material_reject",
+    "params": {
+      "inter_tier_attachments": [
+        {"kind": "junction_molding", "material": 123}
+      ]
+    },
+    "accept": false,
+    "errorField": "material"
   }
 ]

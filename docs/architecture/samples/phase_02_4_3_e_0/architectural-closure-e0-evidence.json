@@ -1,0 +1,145 @@
+{
+  "phase": "phase_02_4_3_e_0",
+  "cases": {
+    "EA07_continuous_junction_molding_segments": {
+      "finalVoxels": 1405,
+      "placedVoxels": 24,
+      "segmentCount": 7,
+      "ownershipScope": "host\u003dm_upper,roof\u003dr_lower,allowed\u003d[m_upper#inter_tier, m_upper, r_lower]"
+    },
+    "EA10_live_player_session_snapshot_binding": {
+      "finalVoxels": 460,
+      "crossThreadDigest": "5b8c2d4382ed7179",
+      "postMutationStable": true,
+      "playerIsolated": true,
+      "snapshotFingerprintA": "71a2cb2a6f81cabf1d2e1cdd0fc1f7b08778dfaab354a6fd77a79745f2b8c582"
+    },
+    "EA04_under_eave_array_follows_real_roof_topology": {
+      "finalVoxels": 926,
+      "placedVoxels": 75,
+      "followsOverhang": true,
+      "instanceCount": 15,
+      "domainKind": "UNDER_EAVE",
+      "underEaveEdgeCount": 4
+    },
+    "EA06_foreign_host_cannot_provide_support": {
+      "finalVoxels": 0,
+      "failureMessage": "Strict inter_tier_attachment \u0027terrace_railing\u0027 on m_owner failed: foreign_support_owner_rejected",
+      "failureCode": "E_ROOF_COMPONENT_UNATTACHABLE"
+    },
+    "EA01_lshape_terrace_full_real_boundary": {
+      "finalVoxels": 472,
+      "interiorConcaveStepFences": 6,
+      "terraceEdgeRunCount": 6
+    },
+    "EA03_multi_elevation_stepped_terrace": {
+      "finalVoxels": 539,
+      "highRailingVoxels": 32,
+      "terraceElevations": [
+        4,
+        8
+      ],
+      "lowRailingVoxels": 25
+    },
+    "EA16_no_inter_tier_attachments_zero_overhead_invariance": {
+      "finalVoxels": 677,
+      "domainEdgesExtracted": 0
+    },
+    "EA13_shared_edge_both_compatible_layers_execute": {
+      "finalVoxels": 1835,
+      "ridgeVoxelsA": 8,
+      "topoVoxelsB": 76
+    },
+    "EA14_preview_and_apply_single_artifact_identity": {
+      "finalVoxels": 651,
+      "snapshotFingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+      "structureDigest": "dde0035d66da2c861fe11c927e7f598c45a1af6553a538eb63786ce69d2b8aab",
+      "patchDigest": "de999b82f130bf66"
+    },
+    "EA09_negative_coords_and_restricted_allowed_facing": {
+      "finalVoxels": 0,
+      "failureCode": "E_ROOF_COMPONENT_UNSUPPORTED",
+      "allowedFacings": [
+        "NORTH",
+        "SOUTH"
+      ],
+      "anchorFacing": "SOUTH"
+    },
+    "EA05_lshape_colonnade_and_beam_ring_order_independent": {
+      "finalVoxels": 540,
+      "traces": [
+        {
+          "kind": "colonnade",
+          "domainKind": "COLUMN_GRID",
+          "status": "PLACED",
+          "placedCount": 68,
+          "omittedCount": 0,
+          "instanceCount": 17,
+          "segmentCount": 6,
+          "targetEdgeIds": [
+            "m_l#terrace_north_y4_0",
+            "m_l#terrace_north_y4_1",
+            "m_l#terrace_south_y4",
+            "m_l#terrace_west_y4",
+            "m_l#terrace_east_y4_0",
+            "m_l#terrace_east_y4_1"
+          ],
+          "ownershipScope": "host\u003dm_l,allowed\u003d[m_l, m_l#inter_tier]"
+        },
+        {
+          "kind": "beam_ring",
+          "domainKind": "BEAM_SPAN",
+          "status": "PLACED",
+          "placedCount": 47,
+          "omittedCount": 0,
+          "instanceCount": 1,
+          "segmentCount": 6,
+          "targetEdgeIds": [
+            "m_l#terrace_north_y4_0",
+            "m_l#terrace_north_y4_1",
+            "m_l#terrace_south_y4",
+            "m_l#terrace_west_y4",
+            "m_l#terrace_east_y4_0",
+            "m_l#terrace_east_y4_1"
+          ],
+          "ownershipScope": "host\u003dm_l,allowed\u003d[m_l, m_l#inter_tier]"
+        }
+      ],
+      "beamVoxels": 47,
+      "columnCount": 17,
+      "orderIndependentIdentical": true
+    },
+    "EA12_invalid_params_and_strict_missing_target_never_degrade": {
+      "finalVoxels": 0,
+      "missingTargetCode": "E_ROOF_COMPONENT_UNATTACHABLE",
+      "invalidMaterialCode": "E_ROOF_GEOMETRY_INVALID"
+    },
+    "EA08_asymmetric_non_center_anchor_captured_component": {
+      "finalVoxels": 0,
+      "blockCount": 3,
+      "anchor": "ORIGIN",
+      "executionFingerprint": "372a3aae4a5c672846f46513edd0a11236cc151eb119fd5b019b3963ffd855e5"
+    },
+    "EA11_inter_tier_capability_matrix_strict_validation": {
+      "finalVoxels": 0,
+      "matrixValidated": true
+    },
+    "EA02_courtyard_outer_and_inner_railing": {
+      "finalVoxels": 658,
+      "centerOpen": true,
+      "innerFences": 20,
+      "outerEdgeCount": 4,
+      "innerEdgeCount": 4,
+      "outerFences": 56
+    },
+    "EA15_ai_receives_structured_capability_gap": {
+      "finalVoxels": 0,
+      "path": "components[].params.roof_tier_*",
+      "code": "E_ROOF_TIER_INVALID",
+      "suggestions": [
+        "Fix roof_tier_order, roof_tier_relation, or upper_host_id consistency across tiers"
+      ],
+      "message": "Roof \u0027r_lower\u0027 references unknown or non-structural upper_host_id\u003d\u0027nonexistent_tower\u0027"
+    }
+  }
+}

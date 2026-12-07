@@ -570,11 +570,100 @@ def validate_multi_tier_roof_contract(params):
         raise ValueError("params.upper_host_id: not allowed when roof_tier_relation='independent'")
 
 
+_INTER_TIER_ALLOWED_KEYS_BY_KIND = {
+    "colonnade": frozenset({"kind", "material", "spacing", "height", "vertical_offset", "outward_offset", "open_sides", "strict_attachment"}),
+    "beam_ring": frozenset({"kind", "material", "height", "vertical_offset", "outward_offset", "open_sides", "strict_attachment"}),
+    "junction_molding": frozenset({"kind", "material", "height", "vertical_offset", "outward_offset", "strict_attachment"}),
+    "terrace_railing": frozenset({"kind", "material", "height", "vertical_offset", "outward_offset", "open_sides", "strict_attachment"}),
+    "wall_cornice": frozenset({"kind", "material", "spacing", "vertical_offset", "outward_offset", "asset_id", "material_overrides", "rotation_steps", "mirror_x", "strict_attachment"}),
+    "under_eave_array": frozenset({"kind", "material", "spacing", "vertical_offset", "outward_offset", "asset_id", "material_overrides", "rotation_steps", "mirror_x", "strict_attachment"}),
+}
+_INTER_TIER_VALID_CARDINALS = frozenset({"north", "south", "east", "west"})
+MAX_INTER_TIER_ATTACHMENT_SPECS = 16
+
+
+def validate_inter_tier_attachments(params):
+    """Phase 02.4.3-E.0 Task 0.7: Strict per-kind capability matrix for params.inter_tier_attachments."""
+    if "inter_tier_attachments" not in params:
+        return
+    raw = params["inter_tier_attachments"]
+    if raw is None:
+        raise ValueError("params.inter_tier_attachments: must be a list of attachment objects or 'none', not null")
+    if isinstance(raw, str):
+        if raw.strip().lower() in ("none", ""):
+            return
+        raise ValueError("params.inter_tier_attachments: must be a list of attachment objects or 'none'")
+    if not isinstance(raw, list):
+        raise ValueError("params.inter_tier_attachments: must be a list of attachment objects")
+    if len(raw) > MAX_INTER_TIER_ATTACHMENT_SPECS:
+        raise ValueError(f"params.inter_tier_attachments: at most {MAX_INTER_TIER_ATTACHMENT_SPECS} specs allowed")
+    for idx, item in enumerate(raw):
+        prefix = f"inter_tier_attachments[{idx}]"
+        if not isinstance(item, dict):
+            raise ValueError(f"params.{prefix}: must be an object")
+        kind_raw = item.get("kind")
+        if not isinstance(kind_raw, str) or not kind_raw.strip():
+            raise ValueError(f"params.{prefix}.kind: must be a non-empty string")
+        kind = kind_raw.strip().lower()
+        if kind not in _INTER_TIER_ALLOWED_KEYS_BY_KIND:
+            raise ValueError(f"params.{prefix}.kind: unsupported kind '{kind_raw}'")
+        allowed = _INTER_TIER_ALLOWED_KEYS_BY_KIND[kind]
+        for k, v in item.items():
+            if k not in allowed:
+                raise ValueError(f"params.{prefix}.{k}: key '{k}' is not supported for attachment kind '{kind}'")
+            if v is None:
+                raise ValueError(f"params.{prefix}.{k}: must not be null")
+        if "material" in item and (not isinstance(item["material"], str) or not item["material"].strip()):
+            raise ValueError(f"params.{prefix}.material: must be a non-empty string")
+        if "asset_id" in item and (not isinstance(item["asset_id"], str) or not item["asset_id"].strip()):
+            raise ValueError(f"params.{prefix}.asset_id: must be a non-empty string")
+        if "spacing" in item:
+            sp = item["spacing"]
+            min_sp = 2 if kind == "colonnade" else 1
+            if isinstance(sp, bool) or not isinstance(sp, int) or not (min_sp <= sp <= 16):
+                raise ValueError(f"params.{prefix}.spacing: must be an integer in [{min_sp}, 16]")
+        if "height" in item:
+            h = item["height"]
+            max_h = 4 if kind in ("junction_molding", "terrace_railing") else 12
+            if isinstance(h, bool) or not isinstance(h, int) or not (1 <= h <= max_h):
+                raise ValueError(f"params.{prefix}.height: must be an integer in [1, {max_h}]")
+        if "vertical_offset" in item:
+            vo = item["vertical_offset"]
+            if isinstance(vo, bool) or not isinstance(vo, int) or not (-4 <= vo <= 4):
+                raise ValueError(f"params.{prefix}.vertical_offset: must be an integer in [-4, 4]")
+        if "outward_offset" in item:
+            oo = item["outward_offset"]
+            if isinstance(oo, bool) or not isinstance(oo, int) or not (-2 <= oo <= 2):
+                raise ValueError(f"params.{prefix}.outward_offset: must be an integer in [-2, 2]")
+        if "rotation_steps" in item:
+            rs = item["rotation_steps"]
+            if isinstance(rs, bool) or not isinstance(rs, int) or not (0 <= rs <= 3):
+                raise ValueError(f"params.{prefix}.rotation_steps: must be an integer in [0, 3]")
+        for bkey in ("mirror_x", "strict_attachment"):
+            if bkey in item and not isinstance(item[bkey], bool):
+                raise ValueError(f"params.{prefix}.{bkey}: must be a boolean")
+        if "material_overrides" in item:
+            mo = item["material_overrides"]
+            if not isinstance(mo, dict):
+                raise ValueError(f"params.{prefix}.material_overrides: must be an object")
+            for mk, mv in mo.items():
+                if not isinstance(mk, str) or not mk.strip() or not isinstance(mv, str) or not mv.strip():
+                    raise ValueError(f"params.{prefix}.material_overrides: keys and values must be non-empty strings")
+        if "open_sides" in item:
+            os_list = item["open_sides"]
+            if not isinstance(os_list, list):
+                raise ValueError(f"params.{prefix}.open_sides: must be a list of cardinal directions")
+            for s in os_list:
+                if not isinstance(s, str) or s.strip().lower() not in _INTER_TIER_VALID_CARDINALS:
+                    raise ValueError(f"params.{prefix}.open_sides: invalid cardinal direction '{s}'")
+
+
 def validate_roof_profile(params):
     validate_roof_corner_lift(params)
     validate_roof_ridge_components(params)
     validate_roof_topology_components(params)
     validate_multi_tier_roof_contract(params)
+    validate_inter_tier_attachments(params)
     if any(k in params for k in ("roof_voxel_resolution", "roofVoxelResolution")):
         _selected(params, "roof_voxel_resolution")
     if any(k in params for k in ("roof_seam_fill", "roofSeamFill")):
@@ -723,5 +812,34 @@ def profile_json_properties():
             "type": "array",
             "items": {"type": "string"},
             "description": "Optional list of structural upper mass host IDs penetrating this lower roof (supports multi-tower penetration)",
+        },
+        "inter_tier_attachments": {
+            "description": "Optional explicit inter-tier architectural attachments (colonnade, beam_ring, junction_molding, terrace_railing, wall_cornice, under_eave_array; never auto-inserted; pass 'none' or omit when not needed)",
+            "oneOf": [
+                {"type": "string", "enum": ["none"]},
+                {
+                    "type": "array",
+                    "maxItems": MAX_INTER_TIER_ATTACHMENT_SPECS,
+                    "items": {
+                        "type": "object",
+                        "required": ["kind"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "kind": {"type": "string", "enum": sorted(_INTER_TIER_ALLOWED_KEYS_BY_KIND.keys())},
+                            "material": {"type": "string"},
+                            "spacing": {"type": "integer", "minimum": 1, "maximum": 16},
+                            "height": {"type": "integer", "minimum": 1, "maximum": 12},
+                            "vertical_offset": {"type": "integer", "minimum": -4, "maximum": 4},
+                            "outward_offset": {"type": "integer", "minimum": -2, "maximum": 2},
+                            "asset_id": {"type": "string"},
+                            "material_overrides": {"type": "object", "additionalProperties": {"type": "string"}},
+                            "open_sides": {"type": "array", "items": {"type": "string", "enum": ["north", "south", "east", "west"]}},
+                            "rotation_steps": {"type": "integer", "minimum": 0, "maximum": 3},
+                            "mirror_x": {"type": "boolean"},
+                            "strict_attachment": {"type": "boolean"},
+                        },
+                    },
+                },
+            ],
         },
     }

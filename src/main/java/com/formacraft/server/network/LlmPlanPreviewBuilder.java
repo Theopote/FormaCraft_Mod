@@ -49,21 +49,34 @@ public final class LlmPlanPreviewBuilder {
     /**
      * components[] BUILD compile produced off the server thread (world=null).
      * Passed explicitly into {@link #tryBuildPreview} on the main thread (no ThreadLocal).
+     * Phase 02.4.3-E.0 Task 3: carries {@code snapshotFingerprint} so Preview/Apply bind to the
+     * exact immutable {@link com.formacraft.server.asset.ComponentLibrarySnapshot} version.
      */
     record CompiledBuildArtifact(
             ComponentPlanCompiler.Compilation compilation,
             com.formacraft.common.llm.dto.CapabilityGap gap,
             List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> softWarnings,
             BlockPos planOrigin,
-            String constraintFingerprint
+            String constraintFingerprint,
+            String snapshotFingerprint
     ) {
+        CompiledBuildArtifact(
+                ComponentPlanCompiler.Compilation compilation,
+                com.formacraft.common.llm.dto.CapabilityGap gap,
+                List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> softWarnings,
+                BlockPos planOrigin,
+                String constraintFingerprint
+        ) {
+            this(compilation, gap, softWarnings, planOrigin, constraintFingerprint, "");
+        }
+
         CompiledBuildArtifact(
                 ComponentPlanCompiler.Compilation compilation,
                 com.formacraft.common.llm.dto.CapabilityGap gap,
                 List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> softWarnings,
                 BlockPos planOrigin
         ) {
-            this(compilation, gap, softWarnings, planOrigin, "");
+            this(compilation, gap, softWarnings, planOrigin, "", "");
         }
 
         boolean matchesOrigin(BlockPos expected) {
@@ -77,6 +90,74 @@ public final class LlmPlanPreviewBuilder {
                     constraintFingerprint == null ? "" : constraintFingerprint,
                     expectedFingerprint == null ? "" : expectedFingerprint);
         }
+    }
+
+    /**
+     * Immutable compiled session preview artifact binding a plan to a single frozen
+     * {@link com.formacraft.server.asset.ComponentLibrarySnapshot} version and deterministic
+     * patch digest (Phase 02.4.3-E.0 Tasks 3 &amp; 6).
+     */
+    public record CompiledSessionPreview(
+            List<com.formacraft.common.patch.BlockPatch> patches,
+            CapabilityGap gap,
+            List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> softWarnings,
+            String snapshotFingerprint,
+            String patchDigest
+    ) {
+        public boolean failed() { return gap != null; }
+    }
+
+    /**
+     * Phase 02.4.3-E.0 Task 3: Captures an immutable executable snapshot for a player session from
+     * {@link com.formacraft.common.component.ComponentStorage} BEFORE off-thread or main-thread
+     * compilation. Pure geometry compilation never reads mutable disk storage directly.
+     */
+    public static com.formacraft.server.asset.ComponentLibrarySnapshot capturePlayerSessionSnapshot(
+            java.nio.file.Path worldDir,
+            java.util.UUID playerId
+    ) {
+        if (worldDir == null) {
+            return com.formacraft.server.asset.ComponentLibrarySnapshot.fromBuiltinAssetLibrary();
+        }
+        return com.formacraft.server.asset.ComponentLibrarySnapshot.captureFromStorage(worldDir, playerId);
+    }
+
+    private static com.formacraft.server.asset.ComponentLibrarySnapshot captureSessionSnapshot(
+            ServerWorld world,
+            ServerPlayerEntity player
+    ) {
+        if (world == null || world.getServer() == null) {
+            return com.formacraft.server.asset.ComponentLibrarySnapshot.fromBuiltinAssetLibrary();
+        }
+        java.nio.file.Path worldDir = world.getServer().getSavePath(net.minecraft.util.WorldSavePath.ROOT);
+        return capturePlayerSessionSnapshot(worldDir, player != null ? player.getUuid() : null);
+    }
+
+    /**
+     * Phase 02.4.3-E.0 Tasks 3 &amp; 6: Compiles an {@link LlmPlan} against an explicit immutable
+     * {@link com.formacraft.server.asset.ComponentLibrarySnapshot} (safe on any worker thread) and
+     * computes a deterministic patch digest shared by Preview and Apply.
+     */
+    public static CompiledSessionPreview compileWithSessionSnapshot(
+            LlmPlan plan,
+            BlockPos origin,
+            com.formacraft.server.asset.ComponentLibrarySnapshot snapshot
+    ) {
+        var activeSnap = snapshot == null
+                ? com.formacraft.server.asset.ComponentLibrarySnapshot.fromBuiltinAssetLibrary()
+                : snapshot;
+        return ComponentPlanCompiler.withLibrarySnapshot(activeSnap, () -> {
+            com.formacraft.server.assembly.AssemblyCompileDiagnostics.clear();
+            var sampler = new com.formacraft.common.terrain.TerrainStrategySampler();
+            var compilation = ComponentPlanCompiler.compileWithCirculation(
+                    plan, origin == null ? BlockPos.ORIGIN : origin, null, sampler, false);
+            var gap = com.formacraft.server.assembly.AssemblyCompileDiagnostics.get();
+            var softs = com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings();
+            List<com.formacraft.common.patch.BlockPatch> patches =
+                    (compilation == null || compilation.patches() == null) ? List.of() : List.copyOf(compilation.patches());
+            String digest = com.formacraft.common.patch.ConfirmedPlanIdentity.patchHash(patches);
+            return new CompiledSessionPreview(patches, gap, softs, activeSnap.catalogFingerprint(), digest);
+        });
     }
 
     private LlmPlanPreviewBuilder() {}
@@ -147,11 +228,13 @@ public final class LlmPlanPreviewBuilder {
             }
 
             BlockPos planOrigin = resolveBuildPlanOrigin(req, normalizedPlan, origin, serverWorld);
+            final var sessionSnapshot = captureSessionSnapshot(serverWorld, player);
+            final String snapFp = sessionSnapshot.catalogFingerprint();
             var compileCtx = com.formacraft.server.generation.GenerationCompileContext.fromPlan(normalizedPlan, false);
             if (!PlanCompileWorkers.trySubmit(() -> {
                 try {
                     CompiledBuildArtifact artifact = com.formacraft.server.generation.GenerationCompileContext.runWith(
-                            compileCtx, () -> {
+                            compileCtx, () -> ComponentPlanCompiler.withLibrarySnapshot(sessionSnapshot, () -> {
                                 com.formacraft.server.assembly.AssemblyCompileDiagnostics.clear();
                                 var sampler = new com.formacraft.common.terrain.TerrainStrategySampler();
                                 var compilation = ComponentPlanCompiler.compileWithCirculation(
@@ -160,7 +243,7 @@ public final class LlmPlanPreviewBuilder {
                                 var softs = com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings();
                                 if (gap != null) {
                                     // Deterministic capability gap — do not recompile on the main thread.
-                                    return new CompiledBuildArtifact(null, gap, softs, planOrigin, constraintFp);
+                                    return new CompiledBuildArtifact(null, gap, softs, planOrigin, constraintFp, snapFp);
                                 }
                                 if (compilation == null
                                         || compilation.patches() == null
@@ -174,11 +257,12 @@ public final class LlmPlanPreviewBuilder {
                                                     List.of("Simplify the plan or retry.")),
                                             softs,
                                             planOrigin,
-                                            constraintFp);
+                                            constraintFp,
+                                            snapFp);
                                 }
                                 return new CompiledBuildArtifact(
-                                        compilation, null, softs, planOrigin, constraintFp);
-                            });
+                                        compilation, null, softs, planOrigin, constraintFp, snapFp);
+                            }));
                     server.execute(() -> {
                         if (gateTicket != null && !BuildRequestGate.mayDeliverPreview(gateTicket)) {
                             LOG.warn("skipping compiled preview delivery; ticket stale/cancelled");
@@ -470,8 +554,10 @@ public final class LlmPlanPreviewBuilder {
                 BlockPos patchOrigin = resolvePatchOrigin(player, req, origin, patchPlan);
                 com.formacraft.common.terrain.TerrainStrategySampler terrainSampler =
                         new com.formacraft.common.terrain.TerrainStrategySampler();
-                var compilation = ComponentPlanCompiler.compileWithCirculation(
-                        patchPlan, patchOrigin, serverWorld, terrainSampler, false);
+                var sessionSnap = captureSessionSnapshot(serverWorld, player);
+                var compilation = ComponentPlanCompiler.withLibrarySnapshot(sessionSnap, () ->
+                        ComponentPlanCompiler.compileWithCirculation(
+                                patchPlan, patchOrigin, serverWorld, terrainSampler, false));
                 var compileFailure = com.formacraft.server.assembly.AssemblyCompileDiagnostics.get();
                 if (compileFailure != null) {
                     reportCapabilityGap(player, req, hbAlive, compileFailure);
@@ -529,8 +615,12 @@ public final class LlmPlanPreviewBuilder {
                                 "LlmPlan PlanProgram/Skeleton has unsupported schema or empty zones; explicitly degrading to components[]");
                         com.formacraft.common.terrain.TerrainStrategySampler terrainSampler =
                                 new com.formacraft.common.terrain.TerrainStrategySampler();
-                        var compilation = ComponentPlanCompiler.compileWithCirculation(
-                                llmPlan, planOrigin, serverWorld, terrainSampler, false);
+                        var sessionSnap = captureSessionSnapshot(serverWorld, player);
+                        final LlmPlan compilePlan = llmPlan;
+                        final BlockPos compileOrigin = planOrigin;
+                        var compilation = ComponentPlanCompiler.withLibrarySnapshot(sessionSnap, () ->
+                                ComponentPlanCompiler.compileWithCirculation(
+                                        compilePlan, compileOrigin, serverWorld, terrainSampler, false));
                         patches = compilation.patches();
                         buildingAssets = compilation.assetUses();
                         circulation.addAll(compilation.circulation());
@@ -596,8 +686,12 @@ public final class LlmPlanPreviewBuilder {
                 } else {
                     com.formacraft.common.terrain.TerrainStrategySampler terrainSampler =
                             new com.formacraft.common.terrain.TerrainStrategySampler();
-                    var compilation = ComponentPlanCompiler.compileWithCirculation(
-                            llmPlan, planOrigin, serverWorld, terrainSampler, false);
+                    var sessionSnap = captureSessionSnapshot(serverWorld, player);
+                    final LlmPlan compilePlan = llmPlan;
+                    final BlockPos compileOrigin = planOrigin;
+                    var compilation = ComponentPlanCompiler.withLibrarySnapshot(sessionSnap, () ->
+                            ComponentPlanCompiler.compileWithCirculation(
+                                    compilePlan, compileOrigin, serverWorld, terrainSampler, false));
                     patches = compilation.patches();
                     buildingAssets = compilation.assetUses();
                     circulation.addAll(compilation.circulation());

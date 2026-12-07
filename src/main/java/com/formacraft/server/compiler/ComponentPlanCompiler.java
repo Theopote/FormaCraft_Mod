@@ -1240,50 +1240,68 @@ public final class ComponentPlanCompiler {
             }
         }
 
-        // Phase 02.4.3-D.2 Tasks 2–5: Extract real inter-tier architectural domains (ROOF_HOST_JUNCTION,
-        // TERRACE_EDGE) and execute explicit opt-in params.inter_tier_attachments (zero auto-insertion).
-        Map<String, List<BlockPatch>> roofPatchesByIdForDomain = new java.util.LinkedHashMap<>();
-        for (var job : deferredRidgeJobs) {
-            if (job.roofIdentity() != null && job.roofSurfacePatches() != null) {
-                roofPatchesByIdForDomain.put(job.roofIdentity(), job.roofSurfacePatches());
+        // Phase 02.4.3-D.2 Tasks 2–5 / Phase 02.4.3-E.0 Tasks 0.1–0.2: Lazily extract real inter-tier
+        // architectural domains (ROOF_HOST_JUNCTION, multi-elevation TERRACE_EDGE, HOST_WALL_BAND,
+        // real roof UNDER_EAVE) ONLY when at least one component declares params.inter_tier_attachments.
+        boolean hasInterTierAttachments = false;
+        for (var c : components) {
+            if (c.params() != null
+                    && c.params().containsKey(com.formacraft.common.generation.component.util.InterTierArchitecturalDomain.PARAM_KEY)) {
+                hasInterTierAttachments = true;
+                break;
             }
         }
-        var interTierDomainGraph = com.formacraft.common.generation.component.util.InterTierArchitecturalDomain
-                .extract(hostDomainsById, multiTierLayout.penetratingHostIdsByRoof(), roofPatchesByIdForDomain);
-        GeneralArchitecturalAttachmentExecutor.recordDomainGraph(interTierDomainGraph);
-        for (var c : components) {
-            if (c.params() == null
-                    || !c.params().containsKey(com.formacraft.common.generation.component.util.InterTierArchitecturalDomain.PARAM_KEY)) {
-                continue;
+        if (hasInterTierAttachments) {
+            Map<String, List<BlockPatch>> roofPatchesByIdForDomain = new java.util.LinkedHashMap<>();
+            Map<String, String> roofHostByIdForDomain = new java.util.LinkedHashMap<>();
+            for (var job : deferredRidgeJobs) {
+                if (job.roofIdentity() != null) {
+                    if (job.roofSurfacePatches() != null) {
+                        roofPatchesByIdForDomain.put(job.roofIdentity(), job.roofSurfacePatches());
+                    }
+                    if (job.roofHost() != null) {
+                        roofHostByIdForDomain.put(job.roofIdentity(), job.roofHost());
+                    }
+                }
             }
-            String ownerId = getParamString(c.params(), "component_id");
-            var hostDom = ownerId == null ? null : hostDomainsById.get(ownerId);
-            if (hostDom == null) {
-                String hid = getParamString(c.params(), "host_id");
-                if (hid != null) hostDom = hostDomainsById.get(hid);
-            }
-            var attachExec = GeneralArchitecturalAttachmentExecutor.execute(
-                    c, ownerId, hostDom, interTierDomainGraph, patchOccupancy, voidSnapshot, activeSnapshot);
-            for (String warn : attachExec.softWarnings()) {
-                AssemblyCompileDiagnostics.addSoftWarning("INTER_TIER_ATTACHMENT_SKIP", warn,
-                        GeneralArchitecturalAttachmentExecutor.WRITER_TYPE, ownerId);
-            }
-            if (attachExec.failed()) {
-                AssemblyCompileDiagnostics.set(attachExec.failureGap());
-                return List.of();
-            }
-            if (!attachExec.patches().isEmpty()) {
-                result.addAll(attachExec.patches());
-                if (patchOccupancy != null) {
-                    var attachOwner = new Component(
-                            GeneralArchitecturalAttachmentExecutor.WRITER_TYPE,
-                            c.slotId(),
-                            c.relativePosition(),
-                            c.dimensions(),
-                            List.of(),
-                            Map.of("component_id", ownerId == null ? "inter_tier#attach" : ownerId + "#attach",
-                                    "host_id", ownerId == null ? "" : ownerId));
-                    patchOccupancy.commit(attachOwner, attachExec.patches());
+            var interTierDomainGraph = com.formacraft.common.generation.component.util.InterTierArchitecturalDomain
+                    .extract(hostDomainsById, multiTierLayout.penetratingHostIdsByRoof(),
+                            roofPatchesByIdForDomain, boundRoofTopologiesByOwner, roofHostByIdForDomain);
+            GeneralArchitecturalAttachmentExecutor.recordDomainGraph(interTierDomainGraph);
+            for (var c : components) {
+                if (c.params() == null
+                        || !c.params().containsKey(com.formacraft.common.generation.component.util.InterTierArchitecturalDomain.PARAM_KEY)) {
+                    continue;
+                }
+                String ownerId = getParamString(c.params(), "component_id");
+                var hostDom = ownerId == null ? null : hostDomainsById.get(ownerId);
+                if (hostDom == null) {
+                    String hid = getParamString(c.params(), "host_id");
+                    if (hid != null) hostDom = hostDomainsById.get(hid);
+                }
+                var attachExec = GeneralArchitecturalAttachmentExecutor.execute(
+                        c, ownerId, hostDom, interTierDomainGraph, patchOccupancy, voidSnapshot, activeSnapshot);
+                for (String warn : attachExec.softWarnings()) {
+                    AssemblyCompileDiagnostics.addSoftWarning("INTER_TIER_ATTACHMENT_SKIP", warn,
+                            GeneralArchitecturalAttachmentExecutor.WRITER_TYPE, ownerId);
+                }
+                if (attachExec.failed()) {
+                    AssemblyCompileDiagnostics.set(attachExec.failureGap());
+                    return List.of();
+                }
+                if (!attachExec.patches().isEmpty()) {
+                    result.addAll(attachExec.patches());
+                    if (patchOccupancy != null) {
+                        var attachOwner = new Component(
+                                GeneralArchitecturalAttachmentExecutor.WRITER_TYPE,
+                                c.slotId(),
+                                c.relativePosition(),
+                                c.dimensions(),
+                                List.of(),
+                                Map.of("component_id", ownerId == null ? "inter_tier#inter_tier" : ownerId + "#inter_tier",
+                                        "host_id", ownerId == null ? "" : ownerId));
+                        patchOccupancy.commit(attachOwner, attachExec.patches());
+                    }
                 }
             }
         }

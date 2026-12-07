@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "1.1",
+  "phase": "phase_02_4_3_e_0",
+  "title": "Architectural Capability Closure & AI Design Readiness",
+  "baselineCommit": "74811f48317146c6a1ca0ebd11a20cd21cf55b6c",
+  "exportCommit": "74811f48317146c6a1ca0ebd11a20cd21cf55b6c",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "7b38e403da85b1875c32773fcc48ce1f060c88613d17a79aff8727216aed9ccb",
+  "evidenceInputFingerprint": "088f806ec612b496946237dbe6a9c70b6b6099d62c85c8e18863b8375818b3d0",
+  "rendererFingerprint": "5a29bd9723487faa98bcefa5a2ef05730756d77f0d8ce7ecb28db1b787b467c2",
+  "manifestFingerprint": "2b03519de0bafbca2f45010852466f1159eb2e568bac81766b94eee05648c35f",
+  "canonicalFinalGeometryFingerprint": "dca158f01a423e13ecfacc6d08b5fd067195f5a36ec1c757e252b4cdca11f95d",
+  "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
+  "historicalSamples": {
+    "total": 66,
+    "phase_02_4_2_5_b_identical": "18/18",
+    "phase_02_4_3_b_0_identical": "35/35",
+    "phase_02_4_3_b_1_identical": "45/45",
+    "phase_02_4_3_d_2_identical": "66/66"
+  },
+  "notExecuted": [
+    "Live in-game Minecraft client/server visual screenshot session",
+    "Live online LLM API generation evaluation"
+  ],
+  "multiTierBuildingRenders": [
+    {
+      "id": "ea01_lshape_terrace_railing",
+      "title": "EA01 L-Shape Full Real Terrace Boundary",
+      "voxelCount": 472,
+      "png": "ea01_lshape_terrace_railing.png",
+      "canonicalFinalGeometryFingerprint": null
+    },
+    {
+      "id": "ea02_courtyard_dual_railing",
+      "title": "EA02 Courtyard Outer + Inner Terrace Railing",
+      "voxelCount": 658,
+      "png": "ea02_courtyard_dual_railing.png",
+      "canonicalFinalGeometryFingerprint": null
+    },
+    {
+      "id": "ea04_under_eave_real_topology",
+      "title": "EA04 Real Roof Under-Eave Asset Array",
+      "voxelCount": 926,
+      "png": "ea04_under_eave_real_topology.png",
+      "canonicalFinalGeometryFingerprint": null
+    },
+    {
+      "id": "ea05_lshape_colonnade_beam",
+      "title": "EA05 L-Shape Colonnade + Connected Beam Ring",
+      "voxelCount": 540,
+      "png": "ea05_lshape_colonnade_beam.png",
+      "canonicalFinalGeometryFingerprint": null
+    }
+  ]
+}

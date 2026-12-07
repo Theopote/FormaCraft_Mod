@@ -2,6 +2,7 @@ package com.formacraft.server.asset;
 
 import com.formacraft.common.component.ComponentDefinition;
 import com.formacraft.common.component.ComponentStorage;
+import net.minecraft.util.math.Direction;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -110,10 +111,21 @@ public final class ComponentLibrarySnapshot {
     /** Immutable frozen asset carrying both metadata AND executable block geometry. */
     public record ExecutableAsset(
             AssetCatalogEntry metadata,
-            List<FrozenBlock> blocks
+            List<FrozenBlock> blocks,
+            Direction anchorFacing,
+            Set<Direction> allowedFacings,
+            List<String> socketIds
     ) {
+        public ExecutableAsset(AssetCatalogEntry metadata, List<FrozenBlock> blocks) {
+            this(metadata, blocks, Direction.NORTH, Set.of(), List.of());
+        }
+
         public ExecutableAsset {
             blocks = blocks == null ? List.of() : List.copyOf(blocks);
+            anchorFacing = (anchorFacing == null || !anchorFacing.getAxis().isHorizontal())
+                    ? Direction.NORTH : anchorFacing;
+            allowedFacings = allowedFacings == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(allowedFacings));
+            socketIds = socketIds == null ? List.of() : List.copyOf(socketIds);
         }
 
         public String assetId() { return metadata.assetId(); }
@@ -121,6 +133,48 @@ public final class ComponentLibrarySnapshot {
         public int[] sizeArray() {
             List<Integer> sz = metadata.size();
             return new int[]{sz.get(0), sz.get(1), sz.get(2)};
+        }
+
+        /**
+         * Phase 02.4.3-E.0 Task 0.6: Enforces exact {@code allowed_facing} set when present,
+         * otherwise falls back to {@code supportsRotation} relative to {@link #anchorFacing()}.
+         */
+        public boolean isFacingAllowed(Direction targetFacing) {
+            Direction tgt = (targetFacing == null || !targetFacing.getAxis().isHorizontal())
+                    ? Direction.NORTH : targetFacing;
+            if (!allowedFacings.isEmpty()) {
+                return allowedFacings.contains(tgt);
+            }
+            if (!metadata.supportsRotation()) {
+                return tgt == anchorFacing;
+            }
+            return true;
+        }
+
+        /**
+         * Returns the relative horizontal rotation direction (where {@link Direction#NORTH} = 0°,
+         * {@link Direction#EAST} = 90° CW, {@link Direction#SOUTH} = 180°, {@link Direction#WEST} = 270° CW)
+         * needed to rotate this asset from its captured {@link #anchorFacing()} to {@code targetFacing}.
+         */
+        public Direction relativeFacingFor(Direction targetFacing) {
+            Direction tgt = (targetFacing == null || !targetFacing.getAxis().isHorizontal())
+                    ? Direction.NORTH : targetFacing;
+            int steps = Math.floorMod(cwIndex(tgt) - cwIndex(anchorFacing), 4);
+            return switch (steps) {
+                case 1 -> Direction.EAST;
+                case 2 -> Direction.SOUTH;
+                case 3 -> Direction.WEST;
+                default -> Direction.NORTH;
+            };
+        }
+
+        private static int cwIndex(Direction d) {
+            return switch (d) {
+                case EAST -> 1;
+                case SOUTH -> 2;
+                case WEST -> 3;
+                default -> 0;
+            };
         }
     }
 
@@ -278,29 +332,85 @@ public final class ComponentLibrarySnapshot {
         return frozen.isEmpty() ? this : withPlayerExecutableAssets(frozen);
     }
 
-    /** Converts a single persisted {@link ComponentDefinition} into an immutable {@link ExecutableAsset}. */
+    /**
+     * Converts a single persisted {@link ComponentDefinition} into an immutable {@link ExecutableAsset}.
+     *
+     * <p>Phase 02.4.3-E.0 Task 0.6: {@link ComponentDefinition#blocks} are ALREADY relative to
+     * {@code anchor} (may contain negative local coordinates). We normalize by subtracting only
+     * {@code anchor.dx/dy/dz} and store {@code anchor="ORIGIN"} so placement never applies a
+     * spurious second size-based anchor offset. Preserves {@code anchor.facing}, exact
+     * {@code allowed_facing}, {@code placement_rules.allow_mirror}, and {@code sockets}.
+     */
     public static ExecutableAsset freezeComponentDefinition(ComponentDefinition def, String source) {
         int sx = (def.size != null && def.size.w > 0) ? def.size.w : 1;
         int sy = (def.size != null && def.size.h > 0) ? def.size.h : 1;
         int sz = (def.size != null && def.size.d > 0) ? def.size.d : 1;
+        int adx = def.anchor != null ? def.anchor.dx : 0;
+        int ady = def.anchor != null ? def.anchor.dy : 0;
+        int adz = def.anchor != null ? def.anchor.dz : 0;
+        Direction anchorFacing = parseCardinalOrDefault(def.anchor != null ? def.anchor.facing : null, Direction.NORTH);
+
+        Set<Direction> allowedFacings = new LinkedHashSet<>();
+        if (def.allowed_facing != null && !def.allowed_facing.isEmpty()) {
+            for (String f : def.allowed_facing) {
+                Direction d = parseCardinalOrDefault(f, null);
+                if (d != null) allowedFacings.add(d);
+            }
+        }
+        boolean supportsRot = allowedFacings.isEmpty() || allowedFacings.size() > 1;
+        boolean supportsMirror = def.placement_rules == null || def.placement_rules.allow_mirror;
+
         List<FrozenBlock> blocks = new ArrayList<>();
         if (def.blocks != null) {
             for (var be : def.blocks) {
                 if (be == null || be.block == null || be.block.isBlank()) continue;
-                blocks.add(new FrozenBlock(List.of(be.dx, be.dy, be.dz), be.block, Map.of()));
+                blocks.add(new FrozenBlock(
+                        List.of(be.dx - adx, be.dy - ady, be.dz - adz),
+                        be.block,
+                        Map.of()));
             }
         }
-        boolean supportsRot = def.allowed_facing == null || def.allowed_facing.size() != 1;
-        return createExecutableAsset(
+        List<String> socketIds = new ArrayList<>();
+        if (def.sockets != null) {
+            for (var sock : def.sockets) {
+                if (sock != null && sock.id != null && !sock.id.isBlank()) {
+                    socketIds.add(sock.id);
+                }
+            }
+        }
+        List<Integer> size = List.of(sx, sy, sz);
+        String src = source == null ? SOURCE_PLAYER_SNAPSHOT : source;
+        String geomFp = computeFrozenFingerprint(def.id, "ORIGIN", new int[]{sx, sy, sz}, blocks);
+        String execFp = sha256Hex(computeExecutionFingerprint(
+                def.id, "ORIGIN", size, Map.of(), supportsRot, supportsMirror, src, true, geomFp)
+                + "|af=" + anchorFacing.name()
+                + "|allowed=" + allowedFacings.stream().map(Direction::name).sorted().toList()
+                + "|sockets=" + socketIds);
+        AssetCatalogEntry meta = new AssetCatalogEntry(
                 def.id,
                 def.category == null ? "GENERIC" : def.category.name(),
-                List.of(sx, sy, sz),
-                "BOTTOM_CENTER",
+                size,
+                "ORIGIN",
                 Map.of(),
-                blocks,
+                blocks.size(),
                 supportsRot,
-                true,
-                source == null ? SOURCE_PLAYER_SNAPSHOT : source);
+                supportsMirror,
+                geomFp,
+                execFp,
+                src,
+                true);
+        return new ExecutableAsset(meta, blocks, anchorFacing, allowedFacings, socketIds);
+    }
+
+    private static Direction parseCardinalOrDefault(String raw, Direction fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
+            case "NORTH" -> Direction.NORTH;
+            case "SOUTH" -> Direction.SOUTH;
+            case "EAST" -> Direction.EAST;
+            case "WEST" -> Direction.WEST;
+            default -> fallback;
+        };
     }
 
     /** Freezes an {@link AssetDefinition} into an immutable {@link ExecutableAsset}. */
@@ -438,6 +548,16 @@ public final class ComponentLibrarySnapshot {
                 md.update((e.assetId() + ":" + e.executionFingerprint() + "\n")
                         .getBytes(StandardCharsets.UTF_8));
             }
+            return hex(md.digest());
+        } catch (Exception e) {
+            return "err";
+        }
+    }
+
+    private static String sha256Hex(String s) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            md.update((s == null ? "" : s).getBytes(StandardCharsets.UTF_8));
             return hex(md.digest());
         } catch (Exception e) {
             return "err";

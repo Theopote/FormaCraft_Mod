@@ -53,9 +53,13 @@ Core rules:
   (auto|independent|stacked|composite|penetrated_by_upper_host), upper_host_id / upper_host_ids
   (must reference structural mass hosts; carves real 3D rectangular, L-shape, or CSG host footprints
   within host [minY..maxY] and clips lower-tier ridges while preserving original edge lineage).
-  Optional inter-tier attachments on structural hosts (never auto-inserted): params.inter_tier_attachments=
-  [{kind: colonnade|beam_ring|junction_molding|terrace_railing|wall_cornice|under_eave_array, material?,
-  spacing?, height?, vertical_offset?, outward_offset?, asset_id?, open_sides?, strict_attachment?}].
+  Optional inter-tier attachments on structural hosts (never auto-inserted; per-kind capability matrix):
+  params.inter_tier_attachments=[{kind, ...}] where:
+  - colonnade: material?, spacing(2..16)?, height(1..12)?, vertical_offset?, outward_offset?, open_sides(north|south|east|west)?, strict_attachment?
+  - beam_ring: material?, height(1..12)?, vertical_offset?, outward_offset?, open_sides?, strict_attachment? (auto-connects surviving colonnade tops regardless of array order)
+  - junction_molding: material?, height(1..4)?, vertical_offset?, outward_offset?, strict_attachment? (binds to 3D roof-to-penetrating-host junction)
+  - terrace_railing: material?, height(1..4)?, vertical_offset?, outward_offset?, open_sides?, strict_attachment? (binds to real multi-elevation outer/inner terrace edges)
+  - wall_cornice (host wall contour) / under_eave_array (real roof eave topology): material?, spacing(1..16)?, vertical_offset?, outward_offset?, asset_id?, material_overrides?, rotation_steps?, mirror_x?, strict_attachment?
   Omit all tier/attachment params for bare single-tier roofs.
 - Coordinate system: X/Z = horizontal plane, Y = vertical height.
 - For build components, relative_position is local to the top-level slot_id's anchor.

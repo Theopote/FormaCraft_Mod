@@ -801,15 +801,15 @@ public final class RoofTopologyComponentExecutor {
 
                 int[] outDir = resolveEdgeOutwardUnitStep(edge, pt, sample.tangent(), surface);
                 Direction facing = rotateCardinal(directionFromStep(outDir[0], outDir[1]), spec.rotationSteps());
-                // Phase D.2 Task 0.6: Check FINAL computed asset facing against supportsRotation!
-                if (execAsset != null && !execAsset.metadata().supportsRotation() && facing != Direction.NORTH) {
+                // Phase D.2 Task 0.6 / Phase E.0 Task 0.6: Check FINAL computed asset facing against exact allowedFacings & supportsRotation!
+                if (execAsset != null && !execAsset.isFacingAllowed(facing)) {
                     return new ExecOutcome(new CapabilityGap(
                             "E_ROOF_COMPONENT_UNSUPPORTED",
                             "Asset '" + spec.assetId() + "' on roof " + roofId
-                                    + " has supportsRotation=false but edge '" + edge.id()
-                                    + "' requires final facing=" + facing,
+                                    + " does not allow final facing=" + facing
+                                    + (execAsset.allowedFacings().isEmpty() ? " (supportsRotation=false)" : " (allowed=" + execAsset.allowedFacings() + ")"),
                             "components[].params.roof_topology_components",
-                            List.of("Target only north-facing edges or use an asset with supportsRotation=true")),
+                            List.of("Target only allowed facings or use an asset with supportsRotation=true")),
                             new ComponentTrace(kindId, "FAILED", placedInstances, placedVoxels, omittedCount + 1,
                                     "asset_final_rotation_unsupported:" + facing, usedIds, voxelEvidence));
                 }
@@ -986,14 +986,15 @@ public final class RoofTopologyComponentExecutor {
             Map<String, String> overrides
     ) {
         int[] offset = AssetBlockTransform.computeAnchorOffset(asset.anchor(), asset.sizeArray());
+        Direction relFacing = asset.relativeFacingFor(facing);
         List<CandidateVoxel> out = new ArrayList<>(asset.blocks().size());
         for (ComponentLibrarySnapshot.FrozenBlock b : asset.blocks()) {
             int dx = b.pos().get(0) - offset[0];
             int dy = b.pos().get(1) - offset[1];
             int dz = b.pos().get(2) - offset[2];
-            int[] transformed = AssetBlockTransform.transformOffset(dx, dy, dz, facing, mirrorX);
+            int[] transformed = AssetBlockTransform.transformOffset(dx, dy, dz, relFacing, mirrorX);
             String baseBlock = resolveAssetBlockType(b.type(), primaryMaterial, overrides);
-            String stateStr = AssetBlockTransform.applyAndTransformStateString(baseBlock, b.state(), facing, mirrorX, false);
+            String stateStr = AssetBlockTransform.applyAndTransformStateString(baseBlock, b.state(), relFacing, mirrorX, false);
             out.add(new CandidateVoxel(anchor.getX() + transformed[0], anchor.getY() + transformed[1], anchor.getZ() + transformed[2], stateStr));
         }
         return out;
