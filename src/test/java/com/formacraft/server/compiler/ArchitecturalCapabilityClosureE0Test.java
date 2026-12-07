@@ -50,8 +50,14 @@ public class ArchitecturalCapabilityClosureE0Test {
         com.formacraft.server.asset.AssetLibrary.loadAssets();
     }
 
+    @org.junit.jupiter.api.AfterEach
+    void clearThreadLocals() {
+        AssemblyCompileDiagnostics.clear();
+    }
+
     @AfterAll
     static void writeEvidence() throws Exception {
+        AssemblyCompileDiagnostics.clear();
         Files.createDirectories(REPORT_DIR);
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("phase", "phase_02_4_3_e_0");

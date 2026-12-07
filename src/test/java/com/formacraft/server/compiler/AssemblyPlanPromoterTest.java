@@ -194,6 +194,7 @@ class AssemblyPlanPromoterTest {
 
     @SuppressWarnings("unchecked")
     private static List<Component> invokePrepareComponents(LlmPlan plan) throws Exception {
+        com.formacraft.server.assembly.AssemblyCompileDiagnostics.clear();
         Method m = ComponentPlanCompiler.class.getDeclaredMethod(
                 "prepareComponents",
                 LlmPlan.class,
