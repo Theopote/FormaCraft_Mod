@@ -541,12 +541,18 @@ _MULTI_TIER_RELATIONS = ("auto", "independent", "stacked", "composite", "penetra
 
 
 def validate_multi_tier_roof_contract(params):
-    """Phase 02.4.3-D.0/D.1: Validate optional multi-tier roof relationship metadata."""
+    """Phase 02.4.3-D.0/D.1/D.2: Validate optional multi-tier roof relationship metadata."""
     for skey in ("roof_tier_id", "upper_host_id"):
         if skey in params:
             v = params[skey]
             if not isinstance(v, str) or not v.strip():
                 raise ValueError(f"params.{skey}: must be a non-empty string")
+    has_upper_list = False
+    if "upper_host_ids" in params:
+        ul = params["upper_host_ids"]
+        if not isinstance(ul, list) or not ul or any(not isinstance(x, str) or not x.strip() for x in ul):
+            raise ValueError("params.upper_host_ids: must be a non-empty list of non-empty strings")
+        has_upper_list = True
     if "roof_tier_order" in params:
         v = params["roof_tier_order"]
         if isinstance(v, bool) or not isinstance(v, int) or not (1 <= v <= 16):
@@ -557,7 +563,7 @@ def validate_multi_tier_roof_contract(params):
         if not isinstance(v, str) or v.strip().lower() not in _MULTI_TIER_RELATIONS:
             raise ValueError(f"params.roof_tier_relation: must be one of {_MULTI_TIER_RELATIONS}")
         mode = v.strip().lower()
-    has_upper_host = isinstance(params.get("upper_host_id"), str) and bool(params["upper_host_id"].strip())
+    has_upper_host = (isinstance(params.get("upper_host_id"), str) and bool(params["upper_host_id"].strip())) or has_upper_list
     if mode == "penetrated_by_upper_host" and not has_upper_host:
         raise ValueError("params.upper_host_id: required when roof_tier_relation='penetrated_by_upper_host'")
     if mode == "independent" and has_upper_host:
@@ -711,6 +717,11 @@ def profile_json_properties():
         },
         "upper_host_id": {
             "type": "string",
-            "description": "Optional component_id of the upper MASS_MAIN host penetrating this lower roof (required when roof_tier_relation='penetrated_by_upper_host')",
+            "description": "Optional component_id of the structural upper mass host penetrating this lower roof (required when roof_tier_relation='penetrated_by_upper_host')",
+        },
+        "upper_host_ids": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Optional list of structural upper mass host IDs penetrating this lower roof (supports multi-tower penetration)",
         },
     }

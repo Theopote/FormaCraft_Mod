@@ -2667,26 +2667,35 @@ final class ComponentEmitPass {
                 .findFirst().orElse(null);
         if (body == null || !java.util.Objects.equals(body.slotId(), roof.slotId())) return;
         int before = patches.size();
-        var foreignBodies = roofOccluders(roof, components, slotMap);
-        // Phase 02.4.3-D.1 Task 2: Real inter-tier penetration carving against explicit upper_host_id
-        // (clips BOTH perimeter walls AND hollow interior of the penetrating upper host, centered or off-center).
-        String upperHostId = ComponentPlanTypes.getParamString(roof.params(),
-                com.formacraft.common.generation.component.util.MultiTierRoofContract.PARAM_UPPER_HOST_ID);
-        ComponentFootprintUtil.Bounds upperHostBounds = null;
-        com.formacraft.common.generation.component.util.ResolvedFootprint upperHostFootprint = null;
-        if (upperHostId != null && !upperHostId.isBlank()) {
-            Component upperHost = components.stream()
-                    .filter(c -> upperHostId.equals(ComponentPlanTypes.getParamString(c.params(), "component_id")))
-                    .findFirst().orElse(null);
-            if (upperHost != null) {
-                Component framedUpper = ComponentPlanCompiler.inSlotFrame(upperHost, roof.slotId(), slotMap);
-                upperHostBounds = ComponentFootprintUtil.bounds(framedUpper);
-                upperHostFootprint = com.formacraft.common.generation.component.util.ResolvedBuildingGeometry
-                        .resolve(framedUpper).footprint();
+        List<com.formacraft.common.generation.component.util.MultiTierRoofContract.ResolvedPenetrationDomain> penDomains =
+                new java.util.ArrayList<>();
+        Set<String> penHostIdSet = new java.util.HashSet<>();
+        try {
+            var tSpec = com.formacraft.common.generation.component.util.MultiTierRoofContract.parse(roof.params());
+            for (String uhId : tSpec.upperHostIds()) {
+                penHostIdSet.add(uhId);
+                Component upperHost = components.stream()
+                        .filter(c -> com.formacraft.common.generation.component.util.MassComponentKinds.isCirculationMass(c)
+                                && uhId.equals(ComponentPlanTypes.getParamString(c.params(), "component_id")))
+                        .findFirst().orElse(null);
+                if (upperHost != null) {
+                    Component framedUpper = ComponentPlanCompiler.inSlotFrame(upperHost, roof.slotId(), slotMap);
+                    var b = ComponentFootprintUtil.bounds(framedUpper);
+                    if (b != null) {
+                        penDomains.add(com.formacraft.common.generation.component.util.MultiTierRoofContract.ResolvedPenetrationDomain
+                                .fromHostComponent(uhId, framedUpper,
+                                        b.minX(), b.minY(), b.minZ(),
+                                        b.maxX() - b.minX(), b.maxY() - b.minY(), b.maxZ() - b.minZ()));
+                    }
+                }
             }
-        }
-        final var penBounds = upperHostBounds;
-        final var penFootprint = upperHostFootprint;
+        } catch (Exception ignored) {}
+        // Exclude penetrating upper hosts from generic AABB/footprint foreignBodies because penDomains
+        // already applies the exact post-CSG 3D penetration domain (preserving CSG-subtracted voids!).
+        List<Component> nonPenComponents = penHostIdSet.isEmpty() ? components : components.stream()
+                .filter(c -> !penHostIdSet.contains(ComponentPlanTypes.getParamString(c.params(), "component_id")))
+                .toList();
+        var foreignBodies = roofOccluders(roof, nonPenComponents, slotMap);
         var hostOrigin = ComponentPlanCompiler.resolveMassOrigin(body);
         var hostDims = body.dimensions();
         patches.removeIf(p -> {
@@ -2714,12 +2723,10 @@ final class ComponentEmitPass {
                 }
                 return false;
             }
-            if (penBounds != null
-                    && x >= penBounds.minX() && x < penBounds.maxX()
-                    && y >= penBounds.minY()
-                    && z >= penBounds.minZ() && z < penBounds.maxZ()
-                    && (penFootprint == null || penFootprint.contains(x - penBounds.minX(), z - penBounds.minZ()))) {
-                return true;
+            for (var pd : penDomains) {
+                if (pd.containsVoxel(x, y, z)) {
+                    return true;
+                }
             }
             if (inHostCore && !foreignSolid) return false;
             if (foreignSolid) return true;

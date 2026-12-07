@@ -1173,7 +1173,8 @@ def _normalize_llm_plan_output(
                                             "roof_ridge_components", "roofRidgeComponents",
                                             "roof_topology_components", "roofTopologyComponents",
                                             "roof_tier_id", "roof_tier_order",
-                                            "roof_tier_relation", "upper_host_id")
+                                            "roof_tier_relation", "upper_host_id",
+                                            "upper_host_ids", "inter_tier_attachments")
             if ctype in _MASS_COMPONENT_TYPES:
                 _tag_present_param_as_ai_planned(params, "floor_height", "floorHeight")
                 authored_dims = comp.get("dimensions")

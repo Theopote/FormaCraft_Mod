@@ -211,7 +211,7 @@ public final class RoofTopology {
         }
     }
 
-    /** Immutable topology edge carrying continuous 3D curve samples, tangents, face adjacency, and surface bindings. */
+    /** Immutable topology edge carrying continuous 3D curve samples, tangents, face adjacency, surface bindings, and original design-edge lineage. */
     public record RoofEdge(
             String id,
             EdgeKind kind,
@@ -220,17 +220,37 @@ public final class RoofTopology {
             List<Point3d> continuousCurve,
             List<Vec3d> tangents,
             List<String> adjacentFaceIds,
-            List<SurfaceBinding> sampleBindings
+            List<SurfaceBinding> sampleBindings,
+            String sourceEdgeId
     ) {
+        public RoofEdge(
+                String id,
+                EdgeKind kind,
+                String startVertexId,
+                String endVertexId,
+                List<Point3d> continuousCurve,
+                List<Vec3d> tangents,
+                List<String> adjacentFaceIds,
+                List<SurfaceBinding> sampleBindings
+        ) {
+            this(id, kind, startVertexId, endVertexId, continuousCurve, tangents, adjacentFaceIds, sampleBindings, id);
+        }
+
         public RoofEdge {
             continuousCurve = continuousCurve == null ? List.of() : List.copyOf(continuousCurve);
             tangents = tangents == null ? List.of() : List.copyOf(tangents);
             adjacentFaceIds = adjacentFaceIds == null ? List.of() : List.copyOf(adjacentFaceIds);
             sampleBindings = sampleBindings == null ? List.of() : List.copyOf(sampleBindings);
+            sourceEdgeId = (sourceEdgeId == null || sourceEdgeId.isBlank()) ? id : sourceEdgeId;
+        }
+
+        /** Original unsplit design edge ID (equals {@link #id()} when unsplit; preserved across penetration splits). */
+        public String effectiveSourceEdgeId() {
+            return (sourceEdgeId == null || sourceEdgeId.isBlank()) ? id : sourceEdgeId;
         }
 
         public RoofEdge withSampleBindings(List<SurfaceBinding> nextBindings) {
-            return new RoofEdge(id, kind, startVertexId, endVertexId, continuousCurve, tangents, adjacentFaceIds, nextBindings);
+            return new RoofEdge(id, kind, startVertexId, endVertexId, continuousCurve, tangents, adjacentFaceIds, nextBindings, effectiveSourceEdgeId());
         }
 
         /** Discrete integer BlockPos sampling derived from the continuous 3D curve. */
@@ -245,6 +265,9 @@ public final class RoofTopology {
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", id);
+            if (!effectiveSourceEdgeId().equals(id)) {
+                m.put("sourceEdgeId", effectiveSourceEdgeId());
+            }
             m.put("kind", kind.name());
             m.put("startVertexId", startVertexId);
             m.put("endVertexId", endVertexId);

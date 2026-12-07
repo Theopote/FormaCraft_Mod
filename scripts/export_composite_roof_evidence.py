@@ -200,9 +200,9 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1"), default="a")
+    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1", "d2"), default="a")
     args = parser.parse_args()
-    expected = B3_CASES if args.phase in ("b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1") else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
+    expected = B3_CASES if args.phase in ("b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1", "d2") else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
     if args.phase == "a1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a_1"
     if args.phase == "b0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
     if args.phase == "b1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
@@ -219,19 +219,20 @@ if __name__ == "__main__":
     if args.phase == "c41": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_4_1"
     if args.phase == "d0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_d_0"
     if args.phase == "d1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_d_1"
+    if args.phase == "d2": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_d_2"
     OUTPUT.mkdir(parents=True, exist_ok=True)
     paths = require_cases(SOURCE, OUTPUT, expected)
-    if args.phase in ("a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1"):
+    if args.phase in ("a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1", "d2"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
         if len(list(baseline.glob("*.json.gz"))) != 18:
             raise ValueError("frozen baseline must contain all 18 original samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1"):
+    if args.phase in ("b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1", "d2"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
         if len(list(baseline.glob("*.json.gz"))) != 35:
             raise ValueError("B.1/B.2/B.3 requires all 35 frozen B.0 samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1"):
+    if args.phase in ("b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1", "d2"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
         if len(list(baseline.glob("*.json.gz"))) != 45:
             raise ValueError("B.2/B.3 requires all 45 frozen B.1 samples")
@@ -243,8 +244,8 @@ if __name__ == "__main__":
     if evidence_input_fingerprint() != batch_input_fingerprint:
         raise ValueError("production evidence inputs changed during rendering")
     (OUTPUT / "manifest.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
-    # Task 9 (D.0 / D.1): Fixed versioned verification.json with 5 distinct fingerprints + workingTreeUncommitted.
-    if args.phase in ("d0", "d1"):
+    # Task 9 (D.0 / D.1 / D.2): Fixed versioned verification.json with 5 distinct fingerprints + workingTreeUncommitted.
+    if args.phase in ("d0", "d1", "d2"):
         def _canonical_geo_sha(gz_path: Path) -> str:
             d = json.loads(gzip.decompress(gz_path.read_bytes()))
             rows = sorted(json.dumps(r, sort_keys=True) for r in d["finalVoxels"])
@@ -267,8 +268,9 @@ if __name__ == "__main__":
             return h.hexdigest()
 
         is_d1 = (args.phase == "d1")
-        prior_name = "phase_02_4_3_d_0" if is_d1 else "phase_02_4_3_c_4_1"
-        cur_name = "phase_02_4_3_d_1" if is_d1 else "phase_02_4_3_d_0"
+        is_d2 = (args.phase == "d2")
+        prior_name = "phase_02_4_3_d_1" if is_d2 else ("phase_02_4_3_d_0" if is_d1 else "phase_02_4_3_c_4_1")
+        cur_name = "phase_02_4_3_d_2" if is_d2 else ("phase_02_4_3_d_1" if is_d1 else "phase_02_4_3_d_0")
         prior = ROOT / "docs/architecture/samples" / prior_name
         comp = []
         identical = 0
@@ -284,7 +286,7 @@ if __name__ == "__main__":
             agg_geo.update(f"{gz.name[:-8]}:{h_cur}\n".encode("utf-8"))
 
         (OUTPUT / "regression-comparison.json").write_text(json.dumps({
-            "schemaVersion": "1.1" if is_d1 else "1.0",
+            "schemaVersion": "1.1" if (is_d1 or is_d2) else "1.0",
             "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
             "priorPhase": prior_name,
             "currentPhase": cur_name,
@@ -294,15 +296,21 @@ if __name__ == "__main__":
             "cases": comp,
         }, indent=2) + "\n", encoding="utf-8")
 
-        # Phase D.1: Render real axonometric PNGs for exported 2-tier and 3-tier multi-tier buildings.
+        # Phase D.1 / D.2: Render real axonometric PNGs for exported multi-tier buildings.
         multi_tier_renders = []
-        if is_d1:
-            for bjson_name in (
+        if is_d1 or is_d2:
+            render_targets = (
+                "it01_lshape_upper_host.json",
+                "it04_off_center_split_ridge.json",
+                "it08_double_tier_pavilion.json",
+                "it12_three_tier_under_eave.json",
+            ) if is_d2 else (
                 "dt03_double_eave_hip.json",
                 "dt05_two_tier_double_hip.json",
                 "dt06_lower_hip_upper_xieshan.json",
                 "dt07_three_tier_tower.json",
-            ):
+            )
+            for bjson_name in render_targets:
                 bpath = SOURCE / bjson_name
                 if not bpath.exists():
                     continue
@@ -361,10 +369,10 @@ if __name__ == "__main__":
         manifest_fp = hashlib.sha256((OUTPUT / "manifest.json").read_bytes()).hexdigest()
         canonical_geo_fp = agg_geo.hexdigest()
         ver_payload = {
-            "schemaVersion": "1.1" if is_d1 else "1.0",
+            "schemaVersion": "1.1" if (is_d1 or is_d2) else "1.0",
             "phase": cur_name,
-            "title": "Independent Multi-Tier Roof & Double-Eave Production" if is_d1 else "Multi-Tier Roof Architecture & Component Execution Closure",
-            "baselineCommit": "3ab1b69bb87f0c94bb7b98831260d81f20214a77" if is_d1 else "e0bc3a40017cafb13409a65d6b276a09941358ce",
+            "title": "Inter-Tier Architectural Organization & General Component Attachment" if is_d2 else ("Independent Multi-Tier Roof & Double-Eave Production" if is_d1 else "Multi-Tier Roof Architecture & Component Execution Closure"),
+            "baselineCommit": "cf3138aac860889712f27407dd7514878b4d80b0" if is_d2 else ("3ab1b69bb87f0c94bb7b98831260d81f20214a77" if is_d1 else "e0bc3a40017cafb13409a65d6b276a09941358ce"),
             "exportCommit": head_sha,
             "workingTreeUncommitted": dirty,
             "sourceFingerprint": source_fp,
@@ -385,7 +393,7 @@ if __name__ == "__main__":
                 "Live online LLM API generation evaluation",
             ],
         }
-        if is_d1:
+        if is_d1 or is_d2:
             ver_payload["multiTierBuildingRenders"] = multi_tier_renders
         (OUTPUT / "verification.json").write_text(json.dumps(ver_payload, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))

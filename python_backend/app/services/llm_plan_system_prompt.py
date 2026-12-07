@@ -48,10 +48,15 @@ Core rules:
   Multi-tier / double-eave roofs (optional explicit multi-component composition; never auto-inserted):
   Compose each roof tier as an independent ROOF component with its own host_id, elevation, roof_type,
   roof_slope_profile, corner_lift, material, and optional roof_ridge_components / roof_topology_components.
-  Optional tier params: roof_tier_id, roof_tier_order (1..16, increasing with elevation),
-  roof_tier_relation (auto|independent|stacked|composite|penetrated_by_upper_host), upper_host_id
-  (required for penetrated_by_upper_host — carves the upper host footprint and clips lower-tier ridges
-  into an annular lower eave without needing plan_type="courtyard"). Omit all tier params for single roofs.
+  Optional tier params: roof_tier_id, roof_tier_order (1..16, increasing with elevation within each
+  connected building group; independent towers have independent sequences), roof_tier_relation
+  (auto|independent|stacked|composite|penetrated_by_upper_host), upper_host_id / upper_host_ids
+  (must reference structural mass hosts; carves real 3D rectangular, L-shape, or CSG host footprints
+  within host [minY..maxY] and clips lower-tier ridges while preserving original edge lineage).
+  Optional inter-tier attachments on structural hosts (never auto-inserted): params.inter_tier_attachments=
+  [{kind: colonnade|beam_ring|junction_molding|terrace_railing|wall_cornice|under_eave_array, material?,
+  spacing?, height?, vertical_offset?, outward_offset?, asset_id?, open_sides?, strict_attachment?}].
+  Omit all tier/attachment params for bare single-tier roofs.
 - Coordinate system: X/Z = horizontal plane, Y = vertical height.
 - For build components, relative_position is local to the top-level slot_id's anchor.
   Slot anchors are offsets from the plan anchor; do not include that offset again in

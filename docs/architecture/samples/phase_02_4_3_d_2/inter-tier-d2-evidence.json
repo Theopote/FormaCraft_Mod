@@ -1,0 +1,2083 @@
+{
+  "IT12_under_eave_multi_block_asset_array": {
+    "case": "IT12_under_eave_multi_block_asset_array",
+    "totalPatches": 4622,
+    "finalVoxelCount": 2095,
+    "canonicalFinalGeometryFingerprint": "c99ec2368eeff538cdb0884e20c3cbde19a7a218545b6b0624ab42962e3db118",
+    "tierEnvelopes": {
+      "r_t1": {
+        "roofId": "r_t1",
+        "hostId": "m_t1",
+        "roofType": "HIP",
+        "tier": {
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_t2",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 18,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 18,
+          "maxY": 5
+        },
+        "voxelCount": 417,
+        "occludedColumnCount": 169,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_t2"
+        ]
+      },
+      "r_t2": {
+        "roofId": "r_t2",
+        "hostId": "m_t2",
+        "roofType": "HIP",
+        "tier": {
+          "tierOrder": 2,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_t3",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 3,
+          "maxZ": 15,
+          "minX": 3,
+          "minY": 12,
+          "maxX": 15,
+          "maxY": 13
+        },
+        "voxelCount": 241,
+        "occludedColumnCount": 49,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_t3"
+        ]
+      },
+      "r_t3": {
+        "roofId": "r_t3",
+        "hostId": "m_t3",
+        "roofType": "PYRAMID",
+        "tier": {
+          "tierOrder": 3,
+          "relationMode": "STACKED",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 6,
+          "maxZ": 12,
+          "minX": 6,
+          "minY": 20,
+          "maxX": 12,
+          "maxY": 23
+        },
+        "voxelCount": 74,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 20,
+      "edges": [
+        {
+          "id": "m_t1#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t1",
+          "relatedId": "north",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_t1#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t1",
+          "relatedId": "south",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_t1#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t1",
+          "relatedId": "west",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_t1#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t1",
+          "relatedId": "east",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_t2#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t2",
+          "relatedId": "north",
+          "cellCount": 13,
+          "baseY": 12
+        },
+        {
+          "id": "m_t2#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t2",
+          "relatedId": "south",
+          "cellCount": 13,
+          "baseY": 12
+        },
+        {
+          "id": "m_t2#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t2",
+          "relatedId": "west",
+          "cellCount": 13,
+          "baseY": 12
+        },
+        {
+          "id": "m_t2#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t2",
+          "relatedId": "east",
+          "cellCount": 13,
+          "baseY": 12
+        },
+        {
+          "id": "m_t3#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t3",
+          "relatedId": "north",
+          "cellCount": 7,
+          "baseY": 20
+        },
+        {
+          "id": "m_t3#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t3",
+          "relatedId": "south",
+          "cellCount": 7,
+          "baseY": 20
+        },
+        {
+          "id": "m_t3#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t3",
+          "relatedId": "west",
+          "cellCount": 7,
+          "baseY": 20
+        },
+        {
+          "id": "m_t3#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_t3",
+          "relatedId": "east",
+          "cellCount": 7,
+          "baseY": 20
+        },
+        {
+          "id": "r_t1#m_t2#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_t2",
+          "relatedId": "r_t1",
+          "cellCount": 13,
+          "baseY": 5
+        },
+        {
+          "id": "r_t1#m_t2#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_t2",
+          "relatedId": "r_t1",
+          "cellCount": 13,
+          "baseY": 5
+        },
+        {
+          "id": "r_t1#m_t2#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_t2",
+          "relatedId": "r_t1",
+          "cellCount": 13,
+          "baseY": 5
+        },
+        {
+          "id": "r_t1#m_t2#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_t2",
+          "relatedId": "r_t1",
+          "cellCount": 13,
+          "baseY": 5
+        },
+        {
+          "id": "r_t2#m_t3#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_t3",
+          "relatedId": "r_t2",
+          "cellCount": 7,
+          "baseY": 13
+        },
+        {
+          "id": "r_t2#m_t3#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_t3",
+          "relatedId": "r_t2",
+          "cellCount": 7,
+          "baseY": 13
+        },
+        {
+          "id": "r_t2#m_t3#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_t3",
+          "relatedId": "r_t2",
+          "cellCount": 7,
+          "baseY": 13
+        },
+        {
+          "id": "r_t2#m_t3#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_t3",
+          "relatedId": "r_t2",
+          "cellCount": 7,
+          "baseY": 13
+        }
+      ]
+    },
+    "underEaveAssetVoxels": 80
+  },
+  "IT10_setback_terrace_railing_and_opening": {
+    "case": "IT10_setback_terrace_railing_and_opening",
+    "totalPatches": 1637,
+    "finalVoxelCount": 872,
+    "canonicalFinalGeometryFingerprint": "1e8b50c6820c74e83dc9ef8bfeda36c9eb00cf3697ee212dac0db09d8f65c2bc",
+    "tierEnvelopes": {
+      "r_upper": {
+        "roofId": "r_upper",
+        "hostId": "m_upper",
+        "roofType": "PYRAMID",
+        "tier": {
+          "relationMode": "AUTO",
+          "explicitlyAuthored": false
+        },
+        "bounds": {
+          "minZ": 4,
+          "maxZ": 10,
+          "minX": 4,
+          "minY": 10,
+          "maxX": 10,
+          "maxY": 13
+        },
+        "voxelCount": 74,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 8,
+      "edges": [
+        {
+          "id": "m_lower#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "north",
+          "cellCount": 15,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "south",
+          "cellCount": 15,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "west",
+          "cellCount": 15,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "east",
+          "cellCount": 15,
+          "baseY": 4
+        },
+        {
+          "id": "m_upper#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "north",
+          "cellCount": 7,
+          "baseY": 10
+        },
+        {
+          "id": "m_upper#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "south",
+          "cellCount": 7,
+          "baseY": 10
+        },
+        {
+          "id": "m_upper#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "west",
+          "cellCount": 7,
+          "baseY": 10
+        },
+        {
+          "id": "m_upper#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "east",
+          "cellCount": 7,
+          "baseY": 10
+        }
+      ]
+    },
+    "railingVoxels": 43,
+    "southOpeningClear": true
+  },
+  "IT14_supports_rotation_false_rejects_auto_oriented_edge": {
+    "case": "IT14_supports_rotation_false_rejects_auto_oriented_edge",
+    "tierEnvelopes": {
+      "r0": {
+        "roofId": "r0",
+        "hostId": "m0",
+        "roofType": "HIP",
+        "tier": {
+          "relationMode": "AUTO",
+          "explicitlyAuthored": false
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 10,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 10,
+          "maxY": 7
+        },
+        "voxelCount": 228,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      }
+    },
+    "failureMessage": "Asset \u0027fixed_north_ornament\u0027 on roof r0 has supportsRotation\u003dfalse but edge \u0027eave_south\u0027 requires final facing\u003dsouth",
+    "failureCode": "E_ROOF_COMPONENT_UNSUPPORTED"
+  },
+  "IT01_lshape_upper_host_preserves_cutout_roof": {
+    "case": "IT01_lshape_upper_host_preserves_cutout_roof",
+    "totalPatches": 4057,
+    "finalVoxelCount": 1810,
+    "canonicalFinalGeometryFingerprint": "219b57edb1fd682ffd5fa4d96a8b59a695f7d3e9df1167497c3c6824dbdeb25d",
+    "tierEnvelopes": {
+      "r_lower": {
+        "roofId": "r_lower",
+        "hostId": "m_lower",
+        "roofType": "HIP",
+        "tier": {
+          "tierId": "tier_1",
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_upper_l",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 20,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 20,
+          "maxY": 7
+        },
+        "voxelCount": 676,
+        "occludedColumnCount": 112,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_upper_l"
+        ]
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 12,
+      "edges": [
+        {
+          "id": "m_lower#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "north",
+          "cellCount": 21,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "south",
+          "cellCount": 21,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "west",
+          "cellCount": 21,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "east",
+          "cellCount": 21,
+          "baseY": 4
+        },
+        {
+          "id": "m_upper_l#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper_l",
+          "relatedId": "north",
+          "cellCount": 8,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper_l#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper_l",
+          "relatedId": "south",
+          "cellCount": 11,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper_l#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper_l",
+          "relatedId": "west",
+          "cellCount": 11,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper_l#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper_l",
+          "relatedId": "east",
+          "cellCount": 8,
+          "baseY": 12
+        },
+        {
+          "id": "r_lower#m_upper_l#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper_l",
+          "relatedId": "r_lower",
+          "cellCount": 11,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper_l#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper_l",
+          "relatedId": "r_lower",
+          "cellCount": 11,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper_l#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper_l",
+          "relatedId": "r_lower",
+          "cellCount": 11,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper_l#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper_l",
+          "relatedId": "r_lower",
+          "cellCount": 11,
+          "baseY": 6
+        }
+      ]
+    },
+    "debrisInSolidArm": 0,
+    "preservedCutoutRoofVoxels": 19
+  },
+  "IT16_no_unauthorized_inter_tier_attachments_preserves_history": {
+    "case": "IT16_no_unauthorized_inter_tier_attachments_preserves_history",
+    "totalPatches": 935,
+    "finalVoxelCount": 461,
+    "canonicalFinalGeometryFingerprint": "7508c0728492d89b9472414a1e63b18ea5157fe9913fb8d1adfc360bf1a8808d",
+    "tierEnvelopes": {
+      "r0": {
+        "roofId": "r0",
+        "hostId": "m0",
+        "roofType": "HIP",
+        "tier": {
+          "relationMode": "AUTO",
+          "explicitlyAuthored": false
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 10,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 10,
+          "maxY": 7
+        },
+        "voxelCount": 228,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 4,
+      "edges": [
+        {
+          "id": "m0#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "north",
+          "cellCount": 11,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "south",
+          "cellCount": 11,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "west",
+          "cellCount": 11,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "east",
+          "cellCount": 11,
+          "baseY": 4
+        }
+      ]
+    },
+    "unauthorizedAttachmentsInserted": false
+  },
+  "IT03_finite_height_upper_host_preserves_roof_above_maxy": {
+    "case": "IT03_finite_height_upper_host_preserves_roof_above_maxy",
+    "totalPatches": 2410,
+    "finalVoxelCount": 1199,
+    "canonicalFinalGeometryFingerprint": "79ff8f06952979f63fe53daefe270c9524b5e806b24d3cbd284b9fab3518188b",
+    "tierEnvelopes": {
+      "r_lower": {
+        "roofId": "r_lower",
+        "hostId": "m_lower",
+        "roofType": "HIP",
+        "tier": {
+          "tierId": "tier_1",
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_short",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 16,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 16,
+          "maxY": 9
+        },
+        "voxelCount": 642,
+        "occludedColumnCount": 25,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_short"
+        ]
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 12,
+      "edges": [
+        {
+          "id": "m_lower#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "north",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "south",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "west",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "east",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_short#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_short",
+          "relatedId": "north",
+          "cellCount": 5,
+          "baseY": 8
+        },
+        {
+          "id": "m_short#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_short",
+          "relatedId": "south",
+          "cellCount": 5,
+          "baseY": 8
+        },
+        {
+          "id": "m_short#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_short",
+          "relatedId": "west",
+          "cellCount": 5,
+          "baseY": 8
+        },
+        {
+          "id": "m_short#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_short",
+          "relatedId": "east",
+          "cellCount": 5,
+          "baseY": 8
+        },
+        {
+          "id": "r_lower#m_short#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_short",
+          "relatedId": "r_lower",
+          "cellCount": 5,
+          "baseY": 7
+        },
+        {
+          "id": "r_lower#m_short#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_short",
+          "relatedId": "r_lower",
+          "cellCount": 5,
+          "baseY": 7
+        },
+        {
+          "id": "r_lower#m_short#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_short",
+          "relatedId": "r_lower",
+          "cellCount": 5,
+          "baseY": 7
+        },
+        {
+          "id": "r_lower#m_short#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_short",
+          "relatedId": "r_lower",
+          "cellCount": 5,
+          "baseY": 7
+        }
+      ]
+    },
+    "roofVoxelsPreservedAboveHostMaxY": 1
+  },
+  "IT08_inter_tier_open_colonnade_and_beam_ring": {
+    "case": "IT08_inter_tier_open_colonnade_and_beam_ring",
+    "totalPatches": 2430,
+    "finalVoxelCount": 1205,
+    "canonicalFinalGeometryFingerprint": "6742ebbf28ed53977b828fefb705d0cc4757ba5acf291c5543a883f8b0b0b597",
+    "tierEnvelopes": {
+      "r_upper": {
+        "roofId": "r_upper",
+        "hostId": "m_upper",
+        "roofType": "HIP",
+        "tier": {
+          "tierOrder": 2,
+          "relationMode": "STACKED",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 5,
+          "maxZ": 11,
+          "minX": 5,
+          "minY": 9,
+          "maxX": 11,
+          "maxY": 12
+        },
+        "voxelCount": 74,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      },
+      "r_lower": {
+        "roofId": "r_lower",
+        "hostId": "m_lower",
+        "roofType": "HIP",
+        "tier": {
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_upper",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 16,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 16,
+          "maxY": 5
+        },
+        "voxelCount": 409,
+        "occludedColumnCount": 49,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_upper"
+        ]
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 12,
+      "edges": [
+        {
+          "id": "m_lower#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "north",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "south",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "west",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "east",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_upper#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "north",
+          "cellCount": 7,
+          "baseY": 9
+        },
+        {
+          "id": "m_upper#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "south",
+          "cellCount": 7,
+          "baseY": 9
+        },
+        {
+          "id": "m_upper#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "west",
+          "cellCount": 7,
+          "baseY": 9
+        },
+        {
+          "id": "m_upper#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "east",
+          "cellCount": 7,
+          "baseY": 9
+        },
+        {
+          "id": "r_lower#m_upper#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 7,
+          "baseY": 5
+        },
+        {
+          "id": "r_lower#m_upper#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 7,
+          "baseY": 5
+        },
+        {
+          "id": "r_lower#m_upper#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 7,
+          "baseY": 5
+        },
+        {
+          "id": "r_lower#m_upper#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 7,
+          "baseY": 5
+        }
+      ]
+    },
+    "galleryOpenAir": true,
+    "attachmentPlacedCount": 120
+  },
+  "IT02_csg_subtract_upper_host_preserves_void_roof": {
+    "case": "IT02_csg_subtract_upper_host_preserves_void_roof",
+    "totalPatches": 2983,
+    "finalVoxelCount": 1478,
+    "canonicalFinalGeometryFingerprint": "7bce3e73cbd284441eebf4d957f109ffec303e06ced2126d2eb76050fcf97198",
+    "tierEnvelopes": {
+      "r_lower": {
+        "roofId": "r_lower",
+        "hostId": "m_lower",
+        "roofType": "HIP",
+        "tier": {
+          "tierId": "tier_1",
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_upper_csg",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 18,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 18,
+          "maxY": 8
+        },
+        "voxelCount": 615,
+        "occludedColumnCount": 56,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_upper_csg"
+        ]
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 12,
+      "edges": [
+        {
+          "id": "m_lower#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "north",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "south",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "west",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "east",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_upper_csg#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper_csg",
+          "relatedId": "north",
+          "cellCount": 9,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper_csg#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper_csg",
+          "relatedId": "south",
+          "cellCount": 4,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper_csg#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper_csg",
+          "relatedId": "west",
+          "cellCount": 9,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper_csg#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper_csg",
+          "relatedId": "east",
+          "cellCount": 4,
+          "baseY": 12
+        },
+        {
+          "id": "r_lower#m_upper_csg#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper_csg",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper_csg#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper_csg",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper_csg#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper_csg",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper_csg#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper_csg",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        }
+      ]
+    },
+    "debrisInSolid": 0,
+    "csgSubtractExcludedFromDomain": true,
+    "preservedInCsgConcaveQuadrant": 42
+  },
+  "IT11_continuous_junction_molding_along_roof_host_interface": {
+    "case": "IT11_continuous_junction_molding_along_roof_host_interface",
+    "totalPatches": 3476,
+    "finalVoxelCount": 1606,
+    "canonicalFinalGeometryFingerprint": "1a8ca5649fad7522eeea9a69097e6493c98310b606d5506f88f2c1c6f286f1e8",
+    "tierEnvelopes": {
+      "r_upper": {
+        "roofId": "r_upper",
+        "hostId": "m_upper",
+        "roofType": "HIP",
+        "tier": {
+          "tierOrder": 2,
+          "relationMode": "STACKED",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 5,
+          "maxZ": 13,
+          "minX": 5,
+          "minY": 12,
+          "maxX": 13,
+          "maxY": 15
+        },
+        "voxelCount": 156,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      },
+      "r_lower": {
+        "roofId": "r_lower",
+        "hostId": "m_lower",
+        "roofType": "HIP",
+        "tier": {
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_upper",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 18,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 18,
+          "maxY": 6
+        },
+        "voxelCount": 545,
+        "occludedColumnCount": 81,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_upper"
+        ]
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 12,
+      "edges": [
+        {
+          "id": "m_lower#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "north",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "south",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "west",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "east",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_upper#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "north",
+          "cellCount": 9,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "south",
+          "cellCount": 9,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "west",
+          "cellCount": 9,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "east",
+          "cellCount": 9,
+          "baseY": 12
+        },
+        {
+          "id": "r_lower#m_upper#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        }
+      ]
+    },
+    "moldingVoxels": 36,
+    "junctionEdgeCount": 4
+  },
+  "IT15_captured_component_storage_snapshot_execution": {
+    "case": "IT15_captured_component_storage_snapshot_execution",
+    "totalPatches": 952,
+    "finalVoxelCount": 506,
+    "canonicalFinalGeometryFingerprint": "62fdbd8499dbc021afa3b2cad54a9d981c709fc70bd3e6d2e80d472fd5fd0dc3",
+    "interTierDomain": {
+      "edgeCount": 4,
+      "edges": [
+        {
+          "id": "m0#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "north",
+          "cellCount": 13,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "south",
+          "cellCount": 13,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "west",
+          "cellCount": 13,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "east",
+          "cellCount": 13,
+          "baseY": 4
+        }
+      ]
+    },
+    "capturedAssetId": "player_bracket_d2",
+    "playerDiskStorageBound": true,
+    "placedCapturedVoxels": 32
+  },
+  "IT05_two_independent_towers_own_tier_orders": {
+    "case": "IT05_two_independent_towers_own_tier_orders",
+    "totalPatches": 3233,
+    "finalVoxelCount": 1390,
+    "canonicalFinalGeometryFingerprint": "afdbc737d89d8918f4ed2b42a2e467a892e4605c34fc20c30b64870a9088c8bb",
+    "tierEnvelopes": {
+      "r_tow2": {
+        "roofId": "r_tow2",
+        "hostId": "m_tow2",
+        "roofType": "PYRAMID",
+        "tier": {
+          "tierId": "tow_t2",
+          "tierOrder": 2,
+          "relationMode": "STACKED",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 2,
+          "maxZ": 8,
+          "minX": 20,
+          "minY": 10,
+          "maxX": 26,
+          "maxY": 13
+        },
+        "voxelCount": 74,
+        "occludedColumnCount": 121,
+        "incompleteIntersection": false
+      },
+      "r_hall": {
+        "roofId": "r_hall",
+        "hostId": "m_hall",
+        "roofType": "HIP",
+        "tier": {
+          "tierId": "hall_t1",
+          "tierOrder": 1,
+          "relationMode": "INDEPENDENT",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 10,
+          "minX": 0,
+          "minY": 12,
+          "maxX": 10,
+          "maxY": 15
+        },
+        "voxelCount": 228,
+        "occludedColumnCount": 9,
+        "incompleteIntersection": false
+      },
+      "r_tow1": {
+        "roofId": "r_tow1",
+        "hostId": "m_tow1",
+        "roofType": "HIP",
+        "tier": {
+          "tierId": "tow_t1",
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_tow2",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 10,
+          "minX": 18,
+          "minY": 4,
+          "maxX": 28,
+          "maxY": 5
+        },
+        "voxelCount": 153,
+        "occludedColumnCount": 170,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_tow2"
+        ]
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 16,
+      "edges": [
+        {
+          "id": "m_hall#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_hall",
+          "relatedId": "north",
+          "cellCount": 11,
+          "baseY": 12
+        },
+        {
+          "id": "m_hall#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_hall",
+          "relatedId": "south",
+          "cellCount": 11,
+          "baseY": 12
+        },
+        {
+          "id": "m_hall#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_hall",
+          "relatedId": "west",
+          "cellCount": 11,
+          "baseY": 12
+        },
+        {
+          "id": "m_hall#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_hall",
+          "relatedId": "east",
+          "cellCount": 11,
+          "baseY": 12
+        },
+        {
+          "id": "m_tow1#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow1",
+          "relatedId": "north",
+          "cellCount": 11,
+          "baseY": 4
+        },
+        {
+          "id": "m_tow1#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow1",
+          "relatedId": "south",
+          "cellCount": 11,
+          "baseY": 4
+        },
+        {
+          "id": "m_tow1#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow1",
+          "relatedId": "west",
+          "cellCount": 11,
+          "baseY": 4
+        },
+        {
+          "id": "m_tow1#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow1",
+          "relatedId": "east",
+          "cellCount": 11,
+          "baseY": 4
+        },
+        {
+          "id": "m_tow2#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow2",
+          "relatedId": "north",
+          "cellCount": 7,
+          "baseY": 10
+        },
+        {
+          "id": "m_tow2#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow2",
+          "relatedId": "south",
+          "cellCount": 7,
+          "baseY": 10
+        },
+        {
+          "id": "m_tow2#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow2",
+          "relatedId": "west",
+          "cellCount": 7,
+          "baseY": 10
+        },
+        {
+          "id": "m_tow2#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow2",
+          "relatedId": "east",
+          "cellCount": 7,
+          "baseY": 10
+        },
+        {
+          "id": "r_tow1#m_tow2#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow2",
+          "relatedId": "r_tow1",
+          "cellCount": 7,
+          "baseY": 5
+        },
+        {
+          "id": "r_tow1#m_tow2#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow2",
+          "relatedId": "r_tow1",
+          "cellCount": 7,
+          "baseY": 5
+        },
+        {
+          "id": "r_tow1#m_tow2#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow2",
+          "relatedId": "r_tow1",
+          "cellCount": 7,
+          "baseY": 5
+        },
+        {
+          "id": "r_tow1#m_tow2#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow2",
+          "relatedId": "r_tow1",
+          "cellCount": 7,
+          "baseY": 5
+        }
+      ]
+    },
+    "independentRoofsCompiled": 3
+  },
+  "IT04_main_ridge_split_lineage_preserved": {
+    "case": "IT04_main_ridge_split_lineage_preserved",
+    "totalPatches": 2622,
+    "finalVoxelCount": 1310,
+    "canonicalFinalGeometryFingerprint": "058dbd6576ad6fe1e7ce0f16fed4efa29494d3e8f43645364eebecc448134fcc",
+    "tierEnvelopes": {
+      "r_upper": {
+        "roofId": "r_upper",
+        "hostId": "m_upper",
+        "roofType": "PYRAMID",
+        "tier": {
+          "tierId": "tier_2",
+          "tierOrder": 2,
+          "relationMode": "STACKED",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 4,
+          "maxZ": 8,
+          "minX": 9,
+          "minY": 12,
+          "maxX": 13,
+          "maxY": 14
+        },
+        "voxelCount": 34,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      },
+      "r_lower": {
+        "roofId": "r_lower",
+        "hostId": "m_lower",
+        "roofType": "HIP",
+        "tier": {
+          "tierId": "tier_1",
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_upper",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 12,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 22,
+          "maxY": 8
+        },
+        "voxelCount": 655,
+        "occludedColumnCount": 25,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_upper"
+        ]
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 12,
+      "edges": [
+        {
+          "id": "m_lower#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "north",
+          "cellCount": 23,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "south",
+          "cellCount": 23,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "west",
+          "cellCount": 13,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "east",
+          "cellCount": 13,
+          "baseY": 4
+        },
+        {
+          "id": "m_upper#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "north",
+          "cellCount": 5,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "south",
+          "cellCount": 5,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "west",
+          "cellCount": 5,
+          "baseY": 12
+        },
+        {
+          "id": "m_upper#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "east",
+          "cellCount": 5,
+          "baseY": 12
+        },
+        {
+          "id": "r_lower#m_upper#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 5,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 5,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 5,
+          "baseY": 7
+        },
+        {
+          "id": "r_lower#m_upper#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 5,
+          "baseY": 7
+        }
+      ]
+    },
+    "buriedTerminalsPlaced": 0,
+    "matchedBothSegments": true,
+    "splitMainRidgeCount": 2,
+    "sourceEdgeIds": [
+      "main_ridge",
+      "main_ridge"
+    ]
+  },
+  "IT06_single_lower_host_multiple_upper_hosts": {
+    "case": "IT06_single_lower_host_multiple_upper_hosts",
+    "totalPatches": 3976,
+    "finalVoxelCount": 1933,
+    "canonicalFinalGeometryFingerprint": "d59ba6a963aeb4e22e7e6dcc2ac500573ec49db04105bac4c73d1feda92dbdf3",
+    "tierEnvelopes": {
+      "r_podium": {
+        "roofId": "r_podium",
+        "hostId": "m_podium",
+        "roofType": "HIP",
+        "tier": {
+          "tierId": "podium_t1",
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_tow_w",
+          "upperHostIds": [
+            "m_tow_w",
+            "m_tow_e"
+          ],
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 14,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 26,
+          "maxY": 8
+        },
+        "voxelCount": 753,
+        "occludedColumnCount": 98,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_tow_w",
+          "m_tow_e"
+        ]
+      },
+      "r_tow_e": {
+        "roofId": "r_tow_e",
+        "hostId": "m_tow_e",
+        "roofType": "PYRAMID",
+        "tier": {
+          "tierOrder": 2,
+          "relationMode": "STACKED",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 4,
+          "maxZ": 10,
+          "minX": 16,
+          "minY": 12,
+          "maxX": 22,
+          "maxY": 15
+        },
+        "voxelCount": 74,
+        "occludedColumnCount": 49,
+        "incompleteIntersection": false
+      },
+      "r_tow_w": {
+        "roofId": "r_tow_w",
+        "hostId": "m_tow_w",
+        "roofType": "PYRAMID",
+        "tier": {
+          "tierOrder": 2,
+          "relationMode": "STACKED",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 4,
+          "maxZ": 10,
+          "minX": 4,
+          "minY": 12,
+          "maxX": 10,
+          "maxY": 15
+        },
+        "voxelCount": 74,
+        "occludedColumnCount": 49,
+        "incompleteIntersection": false
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 20,
+      "edges": [
+        {
+          "id": "m_podium#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_podium",
+          "relatedId": "north",
+          "cellCount": 27,
+          "baseY": 4
+        },
+        {
+          "id": "m_podium#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_podium",
+          "relatedId": "south",
+          "cellCount": 27,
+          "baseY": 4
+        },
+        {
+          "id": "m_podium#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_podium",
+          "relatedId": "west",
+          "cellCount": 15,
+          "baseY": 4
+        },
+        {
+          "id": "m_podium#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_podium",
+          "relatedId": "east",
+          "cellCount": 15,
+          "baseY": 4
+        },
+        {
+          "id": "m_tow_w#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow_w",
+          "relatedId": "north",
+          "cellCount": 7,
+          "baseY": 12
+        },
+        {
+          "id": "m_tow_w#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow_w",
+          "relatedId": "south",
+          "cellCount": 7,
+          "baseY": 12
+        },
+        {
+          "id": "m_tow_w#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow_w",
+          "relatedId": "west",
+          "cellCount": 7,
+          "baseY": 12
+        },
+        {
+          "id": "m_tow_w#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow_w",
+          "relatedId": "east",
+          "cellCount": 7,
+          "baseY": 12
+        },
+        {
+          "id": "m_tow_e#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow_e",
+          "relatedId": "north",
+          "cellCount": 7,
+          "baseY": 12
+        },
+        {
+          "id": "m_tow_e#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow_e",
+          "relatedId": "south",
+          "cellCount": 7,
+          "baseY": 12
+        },
+        {
+          "id": "m_tow_e#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow_e",
+          "relatedId": "west",
+          "cellCount": 7,
+          "baseY": 12
+        },
+        {
+          "id": "m_tow_e#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_tow_e",
+          "relatedId": "east",
+          "cellCount": 7,
+          "baseY": 12
+        },
+        {
+          "id": "r_podium#m_tow_w#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow_w",
+          "relatedId": "r_podium",
+          "cellCount": 7,
+          "baseY": 6
+        },
+        {
+          "id": "r_podium#m_tow_w#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow_w",
+          "relatedId": "r_podium",
+          "cellCount": 7,
+          "baseY": 6
+        },
+        {
+          "id": "r_podium#m_tow_w#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow_w",
+          "relatedId": "r_podium",
+          "cellCount": 7,
+          "baseY": 6
+        },
+        {
+          "id": "r_podium#m_tow_w#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow_w",
+          "relatedId": "r_podium",
+          "cellCount": 7,
+          "baseY": 6
+        },
+        {
+          "id": "r_podium#m_tow_e#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow_e",
+          "relatedId": "r_podium",
+          "cellCount": 7,
+          "baseY": 6
+        },
+        {
+          "id": "r_podium#m_tow_e#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow_e",
+          "relatedId": "r_podium",
+          "cellCount": 7,
+          "baseY": 6
+        },
+        {
+          "id": "r_podium#m_tow_e#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow_e",
+          "relatedId": "r_podium",
+          "cellCount": 7,
+          "baseY": 6
+        },
+        {
+          "id": "r_podium#m_tow_e#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_tow_e",
+          "relatedId": "r_podium",
+          "cellCount": 7,
+          "baseY": 6
+        }
+      ]
+    },
+    "penetratedByHostIds": [
+      "m_tow_w",
+      "m_tow_e"
+    ]
+  },
+  "IT09_enclosed_inter_tier_walls_and_windows": {
+    "case": "IT09_enclosed_inter_tier_walls_and_windows",
+    "totalPatches": 3316,
+    "finalVoxelCount": 1547,
+    "canonicalFinalGeometryFingerprint": "9ae5accec06d47b13f1ff88dff564b5f7d274ea327714a1e9386a8f0c9e81b3a",
+    "tierEnvelopes": {
+      "r_upper": {
+        "roofId": "r_upper",
+        "hostId": "m_upper",
+        "roofType": "HIP",
+        "tier": {
+          "tierOrder": 2,
+          "relationMode": "STACKED",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 4,
+          "maxZ": 12,
+          "minX": 4,
+          "minY": 11,
+          "maxX": 14,
+          "maxY": 14
+        },
+        "voxelCount": 200,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      },
+      "r_lower": {
+        "roofId": "r_lower",
+        "hostId": "m_lower",
+        "roofType": "HIP",
+        "tier": {
+          "tierOrder": 1,
+          "relationMode": "PENETRATED_BY_UPPER_HOST",
+          "upperHostId": "m_upper",
+          "explicitlyAuthored": true
+        },
+        "bounds": {
+          "minZ": 0,
+          "maxZ": 16,
+          "minX": 0,
+          "minY": 4,
+          "maxX": 18,
+          "maxY": 6
+        },
+        "voxelCount": 523,
+        "occludedColumnCount": 99,
+        "incompleteIntersection": false,
+        "penetratedByHostIds": [
+          "m_upper"
+        ]
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 12,
+      "edges": [
+        {
+          "id": "m_lower#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "north",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "south",
+          "cellCount": 19,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "west",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_lower#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_lower",
+          "relatedId": "east",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m_upper#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "north",
+          "cellCount": 11,
+          "baseY": 11
+        },
+        {
+          "id": "m_upper#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "south",
+          "cellCount": 11,
+          "baseY": 11
+        },
+        {
+          "id": "m_upper#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "west",
+          "cellCount": 9,
+          "baseY": 11
+        },
+        {
+          "id": "m_upper#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m_upper",
+          "relatedId": "east",
+          "cellCount": 9,
+          "baseY": 11
+        },
+        {
+          "id": "r_lower#m_upper#junction_north",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 11,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper#junction_south",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 11,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper#junction_west",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        },
+        {
+          "id": "r_lower#m_upper#junction_east",
+          "kind": "ROOF_HOST_JUNCTION",
+          "ownerHostId": "m_upper",
+          "relatedId": "r_lower",
+          "cellCount": 9,
+          "baseY": 6
+        }
+      ]
+    },
+    "hasInterTierWindows": true
+  },
+  "IT13_compatible_shared_edge_ridge_and_sweep_coexist": {
+    "case": "IT13_compatible_shared_edge_ridge_and_sweep_coexist",
+    "totalPatches": 2874,
+    "finalVoxelCount": 1841,
+    "canonicalFinalGeometryFingerprint": "1a7a89e5e7b857dd25a5b5fc5b549ccc9666815fdd8b9b746f1da784867f1dd5",
+    "tierEnvelopes": {
+      "r_b": {
+        "roofId": "r_b",
+        "hostId": "m0",
+        "roofType": "GABLE",
+        "tier": {
+          "relationMode": "AUTO",
+          "explicitlyAuthored": false
+        },
+        "bounds": {
+          "minZ": -1,
+          "maxZ": 17,
+          "minX": 1,
+          "minY": 4,
+          "maxX": 15,
+          "maxY": 10
+        },
+        "voxelCount": 524,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      },
+      "r_a": {
+        "roofId": "r_a",
+        "hostId": "m0",
+        "roofType": "GABLE",
+        "tier": {
+          "relationMode": "AUTO",
+          "explicitlyAuthored": false
+        },
+        "bounds": {
+          "minZ": 1,
+          "maxZ": 15,
+          "minX": -1,
+          "minY": 4,
+          "maxX": 17,
+          "maxY": 10
+        },
+        "voxelCount": 726,
+        "occludedColumnCount": 0,
+        "incompleteIntersection": false
+      }
+    },
+    "interTierDomain": {
+      "edgeCount": 4,
+      "edges": [
+        {
+          "id": "m0#terrace_north",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "north",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_south",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "south",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_west",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "west",
+          "cellCount": 17,
+          "baseY": 4
+        },
+        {
+          "id": "m0#terrace_east",
+          "kind": "TERRACE_EDGE",
+          "ownerHostId": "m0",
+          "relatedId": "east",
+          "cellCount": 17,
+          "baseY": 4
+        }
+      ]
+    },
+    "coexistedWithoutFalseConflict": true
+  },
+  "IT07_decor_component_rejected_as_upper_host": {
+    "case": "IT07_decor_component_rejected_as_upper_host",
+    "failureMessage": "Roof \u0027r_lower\u0027 references unknown or non-structural upper_host_id\u003d\u0027d_lantern\u0027",
+    "failureCode": "E_ROOF_TIER_INVALID"
+  }
+}

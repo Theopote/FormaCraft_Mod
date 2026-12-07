@@ -581,5 +581,22 @@
     },
     "accept": false,
     "errorField": "upper_host_id"
+  },
+  {
+    "id": "multi_tier_upper_host_ids_valid_accept",
+    "params": {
+      "roof_tier_relation": "penetrated_by_upper_host",
+      "upper_host_ids": ["m_tower_a", "m_tower_b"]
+    },
+    "accept": true
+  },
+  {
+    "id": "multi_tier_upper_host_ids_empty_reject",
+    "params": {
+      "roof_tier_relation": "penetrated_by_upper_host",
+      "upper_host_ids": []
+    },
+    "accept": false,
+    "errorField": "upper_host_ids"
   }
 ]

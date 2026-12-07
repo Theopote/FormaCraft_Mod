@@ -117,6 +117,7 @@ public final class ComponentPlanCompiler {
         com.formacraft.common.generation.component.util.RoofSurfaceRegistry.clearPairFacts();
         com.formacraft.common.generation.component.util.RoofHighLowRelation.clearAudit();
         com.formacraft.common.generation.component.util.LowerRoofToWallExecutor.clearProductionOutcomes();
+        GeneralArchitecturalAttachmentExecutor.clearAudit();
         ComponentEmitPass.clearWallAbutmentIntents();
 
         if (plan == null) {
@@ -585,13 +586,13 @@ public final class ComponentPlanCompiler {
                                 List<String> penetratedByHostIds) {}
         List<DeferredRidgeJob> deferredRidgeJobs = new java.util.ArrayList<>();
 
-        // Phase 02.4.3-D.1 Tasks 1–2: Collect structural host bounds & pre-parse multi-tier metadata
-        // so building-level ResolvedMultiTierLayout validation and real upper-host penetration run
-        // BEFORE per-roof topology binding and composite intersection.
-        Map<String, com.formacraft.common.generation.component.util.MultiTierRoofContract.HostBounds> hostBoundsById =
+        // Phase 02.4.3-D.2 Tasks 0.1–0.4: Collect validated structural host 3D penetration domains
+        // (ONLY real circulation masses via MassComponentKinds.isCirculationMass — never decor/non-mass!)
+        // so emission clipping, post-emission carving, occlusion, and topology clipping share ONE 3D domain.
+        Map<String, com.formacraft.common.generation.component.util.MultiTierRoofContract.ResolvedPenetrationDomain> hostDomainsById =
                 new java.util.LinkedHashMap<>();
         for (var c : components) {
-            if ("ROOF".equals(normalizeType(c.componentType()))) continue;
+            if (!com.formacraft.common.generation.component.util.MassComponentKinds.isCirculationMass(c)) continue;
             String cid = getParamString(c.params(), "component_id");
             if (cid == null || cid.isBlank()) continue;
             var cSlot = slotMap.get(c.slotId());
@@ -603,14 +604,10 @@ public final class ComponentPlanCompiler {
             var cPos = resolveMassOrigin(c);
             var cDim = c.dimensions();
             if (cPos != null && cDim != null) {
-                int minX = cPos.x() + ox;
-                int minY = cPos.y() + oy;
-                int minZ = cPos.z() + oz;
-                hostBoundsById.put(cid, new com.formacraft.common.generation.component.util.MultiTierRoofContract.HostBounds(
-                        cid,
-                        minX, minX + Math.max(1, cDim.width()) - 1,
-                        minY, minY + Math.max(1, cDim.height()) - 1,
-                        minZ, minZ + Math.max(1, cDim.depth()) - 1));
+                hostDomainsById.put(cid, com.formacraft.common.generation.component.util.MultiTierRoofContract.ResolvedPenetrationDomain
+                        .fromHostComponent(cid, c,
+                                cPos.x() + ox, cPos.y() + oy, cPos.z() + oz,
+                                cDim.width(), cDim.height(), cDim.depth()));
             }
         }
         Map<String, com.formacraft.common.generation.component.util.MultiTierRoofContract.TierSpec> tierSpecByRoofId =
@@ -674,7 +671,7 @@ public final class ComponentPlanCompiler {
                     minX, maxX, minY, maxY, minZ, maxZ));
         }
         var multiTierLayout = com.formacraft.common.generation.component.util.MultiTierRoofContract
-                .resolveLayout(roofLayoutInputs, hostBoundsById);
+                .resolveLayoutDomains(roofLayoutInputs, hostDomainsById);
         if (!multiTierLayout.valid()) {
             AssemblyCompileDiagnostics.set(new CapabilityGap(
                     multiTierLayout.errorCode(),
@@ -683,8 +680,8 @@ public final class ComponentPlanCompiler {
                     List.of("Fix roof_tier_order, roof_tier_relation, or upper_host_id consistency across tiers")));
             return List.of();
         }
-        // Phase 02.4.3-D.1 Task 2: Real post-emission penetration carve for any lower-roof patches still
-        // sitting inside an authorized penetrating upper host's footprint (covers non-host-clipped paths too).
+        // Phase 02.4.3-D.2 Task 0.1: Post-emission penetration carve using the EXACT SAME 3D
+        // ResolvedPenetrationDomain (respects L-shape cutouts, CSG subtract voids, AND finite maxY!).
         for (var roof : components) {
             if (!"ROOF".equals(normalizeType(roof.componentType()))) continue;
             String rid = getParamString(roof.params(), "component_id");
@@ -698,13 +695,11 @@ public final class ComponentPlanCompiler {
             int roofBaseY = roof.relativePosition().y() + oy;
             List<BlockPatch> carveRemoves = new java.util.ArrayList<>();
             for (String penHostId : penHosts) {
-                var hb = hostBoundsById.get(penHostId);
-                if (hb == null) continue;
+                var dom = hostDomainsById.get(penHostId);
+                if (dom == null) continue;
                 for (var p : preAuditFinalPatches) {
                     if (!belongsToRoofSurface(p, rid, roofBaseY, patchOccupancy)) continue;
-                    if (p.dx() >= hb.minX() && p.dx() <= hb.maxX()
-                            && p.dz() >= hb.minZ() && p.dz() <= hb.maxZ()
-                            && p.dy() >= hb.minY()) {
+                    if (dom.containsVoxel(p.dx(), p.dy(), p.dz())) {
                         carveRemoves.add(new BlockPatch(BlockPatch.REMOVE, p.dx(), p.dy(), p.dz(), "minecraft:air"));
                     }
                 }
@@ -776,16 +771,26 @@ public final class ComponentPlanCompiler {
                 roofActualMinY = roofBaseY;
                 roofActualMaxY = roofBaseY + Math.max(1, roof.dimensions().height());
             }
-            // Task 2 (D.1): Add XZ columns of verified penetrating upper hosts to occludedColumns.
+            // Task 0.1 (D.2): Add ONLY real 3D penetrated XZ columns (respecting L-shape, CSG voids & maxY)
+            // to occludedColumns!
             List<String> actualPenHosts = roofIdentity == null
                     ? List.of()
                     : multiTierLayout.penetratingHostIdsByRoof().getOrDefault(roofIdentity, List.of());
             for (String penHostId : actualPenHosts) {
-                var hb = hostBoundsById.get(penHostId);
-                if (hb == null) continue;
-                for (int px = hb.minX(); px <= hb.maxX(); px++) {
-                    for (int pz = hb.minZ(); pz <= hb.maxZ(); pz++) {
-                        occludedColumns.add(new BlockPos(px, 0, pz));
+                var dom = hostDomainsById.get(penHostId);
+                if (dom == null) continue;
+                int yLo = Math.max(dom.minY(), roofActualMinY);
+                int yHi = Math.min(dom.maxY(), roofActualMaxY);
+                if (yLo > yHi) continue;
+                for (int px = dom.minX(); px <= dom.maxX(); px++) {
+                    for (int pz = dom.minZ(); pz <= dom.maxZ(); pz++) {
+                        boolean hit3d = false;
+                        for (int py = yLo; py <= yHi; py++) {
+                            if (dom.containsVoxel(px, py, pz)) { hit3d = true; break; }
+                        }
+                        if (hit3d) {
+                            occludedColumns.add(new BlockPos(px, 0, pz));
+                        }
                     }
                 }
             }
@@ -833,7 +838,7 @@ public final class ComponentPlanCompiler {
                     String otherRoofId = getParamString(owner.params(), "component_id");
                     String otherRoofHostId = getParamString(owner.params(), "host_id");
                     int[] otherYr = otherRoofId == null ? null : roofYRangeByOwner.get(otherRoofId);
-                    var otherHostHb = otherRoofHostId == null ? null : hostBoundsById.get(otherRoofHostId);
+                    var otherHostHb = otherRoofHostId == null ? null : hostDomainsById.get(otherRoofHostId);
                     var thisTs = roofIdentity == null
                             ? com.formacraft.common.generation.component.util.MultiTierRoofContract.TierSpec.DEFAULT
                             : tierSpecByRoofId.getOrDefault(roofIdentity,
@@ -856,7 +861,7 @@ public final class ComponentPlanCompiler {
                     if (implicitDisjointTier) continue;
                 } else {
                     String massId = getParamString(owner.params(), "component_id");
-                    var mHb = massId == null ? null : hostBoundsById.get(massId);
+                    var mHb = massId == null ? null : hostDomainsById.get(massId);
                     if (mHb != null && (mHb.minY() > roofActualMaxY + 1 || mHb.maxY() < roofActualMinY)) {
                         continue;
                     }
@@ -871,10 +876,10 @@ public final class ComponentPlanCompiler {
                 if (unboundTopo != null) {
                     var planUnbound = unboundTopo.translated(offset.getX(), offset.getY(), offset.getZ());
                     for (String penHostId : actualPenHosts) {
-                        var hb = hostBoundsById.get(penHostId);
-                        if (hb != null) {
+                        var dom = hostDomainsById.get(penHostId);
+                        if (dom != null) {
                             planUnbound = com.formacraft.common.generation.component.util.MultiTierRoofContract
-                                    .clipTopologyByExclusionBox(planUnbound, hb);
+                                    .clipTopologyByPenetrationDomain(planUnbound, dom);
                         }
                     }
                     var finalBound = com.formacraft.common.generation.component.util.RoofTopologyExtractor
@@ -1082,8 +1087,10 @@ public final class ComponentPlanCompiler {
                 if (!pairSurfs.isEmpty()) sharedEdgeSurfaces.put(se.getKey(), List.copyOf(pairSurfs));
             }
         }
-        // Task 7 (C.4.1): Shared-edge design-authority arbitration across participating roofs.
-        Map<String, Set<String>> suppressedSharedEdgesByRoof = new java.util.HashMap<>();
+        // Task 0.5 (D.2): Per-claim-layer shared-edge design-authority arbitration so compatible
+        // roof_ridge_components and roof_topology_components can coexist cleanly across roofs!
+        Map<String, Set<String>> suppressedRidgeEdgesByRoof = new java.util.HashMap<>();
+        Map<String, Set<String>> suppressedTopoEdgesByRoof = new java.util.HashMap<>();
         if (groupSolved != null && groupSolved.sharedEdgeParticipants() != null
                 && !groupSolved.sharedEdgeParticipants().isEmpty()) {
             Map<String, Component> roofCompById = new java.util.LinkedHashMap<>();
@@ -1093,7 +1100,8 @@ public final class ComponentPlanCompiler {
                 }
             }
             var arbGap = arbitrateSharedEdgeAuthority(
-                    roofCompById, groupSolved, boundRoofTopologiesByOwner, suppressedSharedEdgesByRoof);
+                    roofCompById, groupSolved, boundRoofTopologiesByOwner,
+                    suppressedRidgeEdgesByRoof, suppressedTopoEdgesByRoof);
             if (arbGap != null) {
                 AssemblyCompileDiagnostics.set(arbGap);
                 return List.of();
@@ -1148,11 +1156,13 @@ public final class ComponentPlanCompiler {
                     return List.of();
                 }
             }
-            Set<String> suppressedEdges = job.roofIdentity() == null
+            Set<String> suppressedRidgeEdges = job.roofIdentity() == null
                     ? Set.of()
-                    : suppressedSharedEdgesByRoof.getOrDefault(job.roofIdentity(), Set.of());
-            // Tasks 0.2 & 0.3 (D.1): Shared per-roof support ownership scope & suppressed shared edges
-            // enforced uniformly across BOTH RoofRidgeComponentExecutor AND RoofTopologyComponentExecutor!
+                    : suppressedRidgeEdgesByRoof.getOrDefault(job.roofIdentity(), Set.of());
+            Set<String> suppressedTopoEdges = job.roofIdentity() == null
+                    ? Set.of()
+                    : suppressedTopoEdgesByRoof.getOrDefault(job.roofIdentity(), Set.of());
+            // Tasks 0.2 & 0.3 (D.1) + 0.5 (D.2): Shared per-roof support ownership scope & per-layer suppressed edges.
             Set<String> allowedPeers = new java.util.LinkedHashSet<>();
             if (groupSolved != null && groupSolved.sharedEdgeParticipants() != null && job.roofIdentity() != null) {
                 for (List<String> ps : groupSolved.sharedEdgeParticipants().values()) {
@@ -1171,7 +1181,7 @@ public final class ComponentPlanCompiler {
                     job.occludedColumns(),
                     patchOccupancy,
                     voidSnapshot,
-                    suppressedEdges,
+                    suppressedRidgeEdges,
                     supportScope);
             for (String warn : ridgeExec.softWarnings()) {
                 AssemblyCompileDiagnostics.addSoftWarning("ROOF_RIDGE_COMPONENT_SKIP", warn,
@@ -1203,7 +1213,7 @@ public final class ComponentPlanCompiler {
                     job.occludedColumns(),
                     patchOccupancy,
                     voidSnapshot,
-                    suppressedEdges,
+                    suppressedTopoEdges,
                     activeSnapshot,
                     supportScope);
             for (String warn : topoCompExec.softWarnings()) {
@@ -1226,6 +1236,54 @@ public final class ComponentPlanCompiler {
                             Map.of("component_id", job.roofIdentity() == null ? "roof#topo_comp" : job.roofIdentity() + "#topo_comp",
                                     "host_id", job.roofHost() == null ? "" : job.roofHost()));
                     patchOccupancy.commit(topoCompOwner, topoCompExec.patches());
+                }
+            }
+        }
+
+        // Phase 02.4.3-D.2 Tasks 2–5: Extract real inter-tier architectural domains (ROOF_HOST_JUNCTION,
+        // TERRACE_EDGE) and execute explicit opt-in params.inter_tier_attachments (zero auto-insertion).
+        Map<String, List<BlockPatch>> roofPatchesByIdForDomain = new java.util.LinkedHashMap<>();
+        for (var job : deferredRidgeJobs) {
+            if (job.roofIdentity() != null && job.roofSurfacePatches() != null) {
+                roofPatchesByIdForDomain.put(job.roofIdentity(), job.roofSurfacePatches());
+            }
+        }
+        var interTierDomainGraph = com.formacraft.common.generation.component.util.InterTierArchitecturalDomain
+                .extract(hostDomainsById, multiTierLayout.penetratingHostIdsByRoof(), roofPatchesByIdForDomain);
+        GeneralArchitecturalAttachmentExecutor.recordDomainGraph(interTierDomainGraph);
+        for (var c : components) {
+            if (c.params() == null
+                    || !c.params().containsKey(com.formacraft.common.generation.component.util.InterTierArchitecturalDomain.PARAM_KEY)) {
+                continue;
+            }
+            String ownerId = getParamString(c.params(), "component_id");
+            var hostDom = ownerId == null ? null : hostDomainsById.get(ownerId);
+            if (hostDom == null) {
+                String hid = getParamString(c.params(), "host_id");
+                if (hid != null) hostDom = hostDomainsById.get(hid);
+            }
+            var attachExec = GeneralArchitecturalAttachmentExecutor.execute(
+                    c, ownerId, hostDom, interTierDomainGraph, patchOccupancy, voidSnapshot, activeSnapshot);
+            for (String warn : attachExec.softWarnings()) {
+                AssemblyCompileDiagnostics.addSoftWarning("INTER_TIER_ATTACHMENT_SKIP", warn,
+                        GeneralArchitecturalAttachmentExecutor.WRITER_TYPE, ownerId);
+            }
+            if (attachExec.failed()) {
+                AssemblyCompileDiagnostics.set(attachExec.failureGap());
+                return List.of();
+            }
+            if (!attachExec.patches().isEmpty()) {
+                result.addAll(attachExec.patches());
+                if (patchOccupancy != null) {
+                    var attachOwner = new Component(
+                            GeneralArchitecturalAttachmentExecutor.WRITER_TYPE,
+                            c.slotId(),
+                            c.relativePosition(),
+                            c.dimensions(),
+                            List.of(),
+                            Map.of("component_id", ownerId == null ? "inter_tier#attach" : ownerId + "#attach",
+                                    "host_id", ownerId == null ? "" : ownerId));
+                    patchOccupancy.commit(attachOwner, attachExec.patches());
                 }
             }
         }
@@ -1848,7 +1906,8 @@ public final class ComponentPlanCompiler {
             Map<String, Component> roofById,
             com.formacraft.common.generation.component.util.CompositeRoofIntersectionSolver.GroupIntersectionResult groupSolved,
             Map<String, com.formacraft.common.generation.component.util.RoofTopology.RoofTopologyNetwork> boundTopos,
-            Map<String, Set<String>> suppressedOut
+            Map<String, Set<String>> suppressedRidgeOut,
+            Map<String, Set<String>> suppressedTopoOut
     ) {
         // Parse each roof's topology component specs once (invalid specs are surfaced by RoofTopologyComponentExecutor).
         Map<String, List<com.formacraft.common.generation.component.util.RoofTopologyComponentContract.Spec>> specsByRoof = new HashMap<>();
@@ -1871,11 +1930,13 @@ public final class ComponentPlanCompiler {
             List<String> participants = entry.getValue();
             if (participants == null || participants.size() < 2) continue;
 
-            // Phase 02.4.3-D.0 Task 0.3: Collect BOTH roof_topology_components AND roof_ridge_components
-            // targeting this shared edge, PLUS explicit "none" opt-out intent with provenance!
+            // Phase 02.4.3-D.2 Task 0.5: Arbitrate roof_topology_components and roof_ridge_components
+            // as INDEPENDENT claim layers (never promoting AI_PLANNED via an unrelated USER_EXPLICIT layer,
+            // and allowing compatible ridge + edge-sweep declarations to coexist on the same shared edge!).
             record AuthClaim(String roofId, int authorityRank, boolean explicitNone,
                              List<Map<String, Object>> normalizedSpecs) {}
-            List<AuthClaim> claims = new ArrayList<>();
+            List<AuthClaim> topoClaims = new ArrayList<>();
+            List<AuthClaim> ridgeClaims = new ArrayList<>();
 
             for (String pid : participants) {
                 var topo = boundTopos.get(pid);
@@ -1887,107 +1948,122 @@ public final class ComponentPlanCompiler {
                 if (edge == null) continue;
                 Component rc = roofById.get(pid);
                 Map<String, Object> rParams = rc == null ? null : rc.params();
+
+                // Layer 1: roof_topology_components (including explicit "none" opt-out)
                 if (com.formacraft.common.generation.component.util.RoofTopologyComponentContract.isExplicitNone(rParams)) {
                     int rank = roofComponentAuthorityRank(rParams, "roof_topology_components");
-                    claims.add(new AuthClaim(pid, rank, true, List.of()));
+                    topoClaims.add(new AuthClaim(pid, rank, true, List.of()));
+                } else {
+                    List<com.formacraft.common.generation.component.util.RoofTopologyComponentContract.Spec> specs =
+                            specsByRoof.getOrDefault(pid, List.of());
+                    List<Map<String, Object>> matchingTopo = new ArrayList<>();
+                    for (var sp : specs) {
+                        if (specTargetsSharedEdge(sp, edge)) {
+                            matchingTopo.add(sp.toMap());
+                        }
+                    }
+                    if (!matchingTopo.isEmpty()) {
+                        int rank = roofComponentAuthorityRank(rParams, "roof_topology_components");
+                        topoClaims.add(new AuthClaim(pid, rank, false, matchingTopo));
+                    }
+                }
+
+                // Layer 2: roof_ridge_components (exact AND semantics matching RoofRidgeComponentExecutor.selectTargetEdges)
+                if (rParams != null && (rParams.containsKey("roof_ridge_components") || rParams.containsKey("roofRidgeComponents"))) {
+                    Object rawRidge = rParams.containsKey("roof_ridge_components")
+                            ? rParams.get("roof_ridge_components") : rParams.get("roofRidgeComponents");
+                    if (Boolean.FALSE.equals(rawRidge)
+                            || (rawRidge instanceof String rs && "none".equalsIgnoreCase(rs.trim()))) {
+                        int rank = roofComponentAuthorityRank(rParams, "roof_ridge_components");
+                        ridgeClaims.add(new AuthClaim(pid, rank, true, List.of()));
+                    } else {
+                        try {
+                            String fb = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily
+                                    .rawAuthoredRoofBlock(rParams);
+                            var ridgeSpecs = com.formacraft.common.generation.component.util.RoofRidgeComponentContract
+                                    .parse(rParams, fb);
+                            List<Map<String, Object>> matchingRidge = new ArrayList<>();
+                            for (var rsp : ridgeSpecs) {
+                                boolean hasIds = !rsp.targetEdges().isEmpty();
+                                boolean hasKinds = !rsp.targetEdgeKinds().isEmpty();
+                                boolean targetsEdge;
+                                if (hasIds || hasKinds) {
+                                    boolean idOk = !hasIds || rsp.targetEdges().contains(edgeId)
+                                            || rsp.targetEdges().contains(edge.effectiveSourceEdgeId());
+                                    boolean kindOk = !hasKinds || rsp.targetEdgeKinds().contains(edge.kind().name());
+                                    targetsEdge = idOk && kindOk;
+                                } else {
+                                    targetsEdge = rsp.role() == com.formacraft.common.generation.component.util.RoofRidgeComponentContract.Role.HIP_RIDGE
+                                            && edge.kind() == com.formacraft.common.generation.component.util.RoofTopology.EdgeKind.HIP_RIDGE;
+                                }
+                                if (targetsEdge) {
+                                    Map<String, Object> rm = new LinkedHashMap<>();
+                                    rm.put("_source", "roof_ridge_components");
+                                    rm.put("role", rsp.role().name());
+                                    rm.put("material", rsp.material());
+                                    rm.put("capMaterial", rsp.capMaterial());
+                                    rm.put("width", rsp.width());
+                                    rm.put("widthAuthored", rsp.widthAuthored());
+                                    rm.put("height", rsp.height());
+                                    rm.put("profile", rsp.profile().name());
+                                    rm.put("placementMode", rsp.placementMode().name());
+                                    rm.put("spacing", rsp.spacing());
+                                    rm.put("endStyle", rsp.endStyle().name());
+                                    rm.put("strictAttachment", rsp.strictAttachment());
+                                    matchingRidge.add(rm);
+                                }
+                            }
+                            if (!matchingRidge.isEmpty()) {
+                                int rank = roofComponentAuthorityRank(rParams, "roof_ridge_components");
+                                ridgeClaims.add(new AuthClaim(pid, rank, false, matchingRidge));
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+
+            // Arbitrate each claim layer independently.
+            for (int layer = 0; layer < 2; layer++) {
+                List<AuthClaim> claims = (layer == 0) ? topoClaims : ridgeClaims;
+                Map<String, Set<String>> targetSuppressed = (layer == 0) ? suppressedTopoOut : suppressedRidgeOut;
+                String paramPath = (layer == 0)
+                        ? "components[].params.roof_topology_components"
+                        : "components[].params.roof_ridge_components";
+                if (claims.size() <= 1) continue;
+
+                claims.sort(java.util.Comparator.comparingInt(AuthClaim::authorityRank).reversed()
+                        .thenComparing(AuthClaim::roofId));
+                AuthClaim top = claims.get(0);
+                boolean allIdentical = claims.stream().allMatch(c ->
+                        c.explicitNone() == top.explicitNone() && c.normalizedSpecs().equals(top.normalizedSpecs()));
+                if (allIdentical) {
+                    String canonical = claims.stream().map(AuthClaim::roofId).min(String::compareTo).orElse(top.roofId());
+                    for (AuthClaim c : claims) {
+                        if (!c.roofId().equals(canonical)) {
+                            targetSuppressed.computeIfAbsent(c.roofId(), k -> new HashSet<>()).add(edgeId);
+                        }
+                    }
                     continue;
                 }
-                List<com.formacraft.common.generation.component.util.RoofTopologyComponentContract.Spec> specs =
-                        specsByRoof.getOrDefault(pid, List.of());
-                List<Map<String, Object>> matching = new ArrayList<>();
-                boolean matchedTopo = false;
-                boolean matchedRidge = false;
-                for (var sp : specs) {
-                    if (specTargetsSharedEdge(sp, edge)) {
-                        matching.add(sp.toMap());
-                        matchedTopo = true;
-                    }
-                }
-                // Task 0.3 (D.1): Inspect ALL consumed RoofRidgeComponentContract.Spec fields and compute
-                // per-matched-source authority rank (never mixing unrelated parameter provenance).
-                if (rParams != null && (rParams.containsKey("roof_ridge_components") || rParams.containsKey("roofRidgeComponents"))) {
-                    try {
-                        String fb = com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.MaterialFamily
-                                .rawAuthoredRoofBlock(rParams);
-                        var ridgeSpecs = com.formacraft.common.generation.component.util.RoofRidgeComponentContract
-                                .parse(rParams, fb);
-                        for (var rsp : ridgeSpecs) {
-                            boolean targetsEdge = (!rsp.targetEdges().isEmpty() && rsp.targetEdges().contains(edgeId))
-                                    || (!rsp.targetEdgeKinds().isEmpty() && rsp.targetEdgeKinds().contains(edge.kind().name()))
-                                    || (rsp.targetEdges().isEmpty() && rsp.targetEdgeKinds().isEmpty()
-                                            && rsp.role() == com.formacraft.common.generation.component.util.RoofRidgeComponentContract.Role.HIP_RIDGE
-                                            && edge.kind() == com.formacraft.common.generation.component.util.RoofTopology.EdgeKind.HIP_RIDGE);
-                            if (targetsEdge) {
-                                Map<String, Object> rm = new LinkedHashMap<>();
-                                rm.put("_source", "roof_ridge_components");
-                                rm.put("role", rsp.role().name());
-                                rm.put("material", rsp.material());
-                                rm.put("capMaterial", rsp.capMaterial());
-                                rm.put("width", rsp.width());
-                                rm.put("widthAuthored", rsp.widthAuthored());
-                                rm.put("height", rsp.height());
-                                rm.put("profile", rsp.profile().name());
-                                rm.put("placementMode", rsp.placementMode().name());
-                                rm.put("spacing", rsp.spacing());
-                                rm.put("endStyle", rsp.endStyle().name());
-                                rm.put("strictAttachment", rsp.strictAttachment());
-                                matching.add(rm);
-                                matchedRidge = true;
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-                if (!matching.isEmpty()) {
-                    int rank;
-                    if (matchedTopo && matchedRidge) {
-                        rank = Math.max(
-                                roofComponentAuthorityRank(rParams, "roof_topology_components"),
-                                roofComponentAuthorityRank(rParams, "roof_ridge_components"));
-                    } else if (matchedTopo) {
-                        rank = roofComponentAuthorityRank(rParams, "roof_topology_components");
-                    } else {
-                        rank = roofComponentAuthorityRank(rParams, "roof_ridge_components");
-                    }
-                    claims.add(new AuthClaim(pid, rank, false, matching));
-                }
-            }
 
-            if (claims.size() <= 1) {
-                continue;
-            }
-
-            claims.sort(java.util.Comparator.comparingInt(AuthClaim::authorityRank).reversed()
-                    .thenComparing(AuthClaim::roofId));
-            AuthClaim top = claims.get(0);
-            boolean allIdentical = claims.stream().allMatch(c ->
-                    c.explicitNone() == top.explicitNone() && c.normalizedSpecs().equals(top.normalizedSpecs()));
-            if (allIdentical) {
-                String canonical = claims.stream().map(AuthClaim::roofId).min(String::compareTo).orElse(top.roofId());
-                for (AuthClaim c : claims) {
-                    if (!c.roofId().equals(canonical)) {
-                        suppressedOut.computeIfAbsent(c.roofId(), k -> new HashSet<>()).add(edgeId);
+                AuthClaim second = claims.get(1);
+                if (top.authorityRank() > second.authorityRank()) {
+                    for (int i = 1; i < claims.size(); i++) {
+                        targetSuppressed.computeIfAbsent(claims.get(i).roofId(), k -> new HashSet<>()).add(edgeId);
                     }
+                } else {
+                    String detail = (top.explicitNone() || second.explicitNone())
+                            ? "Explicit 'none' opt-out conflicts with component declaration on shared edge '" + edgeId
+                                    + "' between roofs " + top.roofId() + " and " + second.roofId()
+                            : "Conflicting component declarations on shared edge '" + edgeId
+                                    + "' between roofs " + top.roofId() + " and " + second.roofId()
+                                    + " at equal design authority";
+                    return new CapabilityGap(
+                            "E_ROOF_COMPONENT_CONFLICT",
+                            detail,
+                            paramPath,
+                            List.of("Author the shared edge component on one roof, align both declarations identically, or mark the authoritative one USER_EXPLICIT"));
                 }
-                continue;
-            }
-
-            AuthClaim second = claims.get(1);
-            if (top.authorityRank() > second.authorityRank()) {
-                for (int i = 1; i < claims.size(); i++) {
-                    suppressedOut.computeIfAbsent(claims.get(i).roofId(), k -> new HashSet<>()).add(edgeId);
-                }
-            } else {
-                String detail = (top.explicitNone() || second.explicitNone())
-                        ? "Explicit 'none' opt-out conflicts with component declaration on shared edge '" + edgeId
-                                + "' between roofs " + top.roofId() + " and " + second.roofId()
-                        : "Conflicting component declarations on shared edge '" + edgeId
-                                + "' between roofs " + top.roofId() + " and " + second.roofId()
-                                + " at equal design authority";
-                return new CapabilityGap(
-                        "E_ROOF_COMPONENT_CONFLICT",
-                        detail,
-                        "components[].params.roof_topology_components",
-                        List.of("Author the shared edge component on one roof, align both declarations identically, or mark the authoritative one USER_EXPLICIT"));
             }
         }
         return null;

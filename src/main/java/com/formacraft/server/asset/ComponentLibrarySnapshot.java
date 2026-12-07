@@ -1,6 +1,10 @@
 package com.formacraft.server.asset;
 
+import com.formacraft.common.component.ComponentDefinition;
+import com.formacraft.common.component.ComponentStorage;
+
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.*;
 
@@ -232,6 +236,71 @@ public final class ComponentLibrarySnapshot {
                 added || playerDiskStorageBound,
                 "Metadata-only player entries merged (executable=false); use withPlayerExecutableAssets(...) for executable player geometry."
         );
+    }
+
+    /**
+     * Phase 02.4.3-D.2 Task 6: Pre-captures real persisted {@link ComponentDefinition}s from
+     * {@link ComponentStorage} into an immutable executable snapshot BEFORE geometry compilation
+     * (pure {@code ComponentPlanCompiler.compile} never touches disk directly).
+     */
+    public static ComponentLibrarySnapshot captureFromStorage(Path worldDir, UUID playerId) {
+        ComponentLibrarySnapshot base = fromBuiltinAssetLibrary();
+        List<ComponentDefinition> defs = new ArrayList<>();
+        try {
+            var catalog = playerId != null
+                    ? ComponentStorage.loadCatalog(worldDir, playerId)
+                    : ComponentStorage.loadCatalog(worldDir);
+            if (catalog != null && catalog.components != null) {
+                for (var entry : catalog.components) {
+                    if (entry == null || entry.id == null || entry.id.isBlank()) continue;
+                    ComponentDefinition def = ComponentStorage.loadComponent(worldDir, entry.id, playerId);
+                    if (def != null && def.blocks != null && !def.blocks.isEmpty()) {
+                        defs.add(def);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            return base;
+        }
+        return base.withCapturedComponentDefinitions(defs);
+    }
+
+    /** Freezes a list of pre-captured {@link ComponentDefinition}s into immutable {@link ExecutableAsset}s. */
+    public ComponentLibrarySnapshot withCapturedComponentDefinitions(List<ComponentDefinition> definitions) {
+        if (definitions == null || definitions.isEmpty()) return this;
+        List<ExecutableAsset> frozen = new ArrayList<>(definitions.size());
+        for (ComponentDefinition def : definitions) {
+            if (def == null || def.id == null || def.id.isBlank() || def.blocks == null || def.blocks.isEmpty()) {
+                continue;
+            }
+            frozen.add(freezeComponentDefinition(def, SOURCE_PLAYER_SNAPSHOT));
+        }
+        return frozen.isEmpty() ? this : withPlayerExecutableAssets(frozen);
+    }
+
+    /** Converts a single persisted {@link ComponentDefinition} into an immutable {@link ExecutableAsset}. */
+    public static ExecutableAsset freezeComponentDefinition(ComponentDefinition def, String source) {
+        int sx = (def.size != null && def.size.w > 0) ? def.size.w : 1;
+        int sy = (def.size != null && def.size.h > 0) ? def.size.h : 1;
+        int sz = (def.size != null && def.size.d > 0) ? def.size.d : 1;
+        List<FrozenBlock> blocks = new ArrayList<>();
+        if (def.blocks != null) {
+            for (var be : def.blocks) {
+                if (be == null || be.block == null || be.block.isBlank()) continue;
+                blocks.add(new FrozenBlock(List.of(be.dx, be.dy, be.dz), be.block, Map.of()));
+            }
+        }
+        boolean supportsRot = def.allowed_facing == null || def.allowed_facing.size() != 1;
+        return createExecutableAsset(
+                def.id,
+                def.category == null ? "GENERIC" : def.category.name(),
+                List.of(sx, sy, sz),
+                "BOTTOM_CENTER",
+                Map.of(),
+                blocks,
+                supportsRot,
+                true,
+                source == null ? SOURCE_PLAYER_SNAPSHOT : source);
     }
 
     /** Freezes an {@link AssetDefinition} into an immutable {@link ExecutableAsset}. */

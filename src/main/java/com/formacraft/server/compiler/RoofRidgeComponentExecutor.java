@@ -362,7 +362,10 @@ public final class RoofRidgeComponentExecutor {
         boolean hasKinds = !spec.targetEdgeKinds().isEmpty();
         if (hasIds || hasKinds) {
             Set<String> allIds = new HashSet<>();
-            for (RoofTopology.RoofEdge e : topo.edges()) allIds.add(e.id());
+            for (RoofTopology.RoofEdge e : topo.edges()) {
+                allIds.add(e.id());
+                allIds.add(e.effectiveSourceEdgeId());
+            }
             List<String> missing = new ArrayList<>();
             Set<String> idFilter = new LinkedHashSet<>();
             for (String reqId : spec.targetEdges()) {
@@ -374,7 +377,7 @@ public final class RoofRidgeComponentExecutor {
             List<RoofTopology.RoofEdge> selected = new ArrayList<>();
             for (RoofTopology.RoofEdge e : topo.edges()) {
                 if (suppressed.contains(e.id())) continue;
-                boolean idOk = !hasIds || idFilter.contains(e.id());
+                boolean idOk = !hasIds || idFilter.contains(e.id()) || idFilter.contains(e.effectiveSourceEdgeId());
                 boolean kindOk = !hasKinds || kindFilter.contains(e.kind().name());
                 if (idOk && kindOk) selected.add(e);
             }
@@ -696,6 +699,8 @@ public final class RoofRidgeComponentExecutor {
                 if (vid == null) continue;
                 RoofTopology.RoofVertex v = vertexById.get(vid);
                 if (v == null) continue;
+                // Phase D.2 Task 0.2: Never auto-place ridge terminals on buried penetration-truncated ends!
+                if (vid.startsWith("pen_trunc_")) continue;
                 boolean explicitTerminalKind = v.kind() == RoofTopology.VertexKind.RIDGE_END
                         || v.kind() == RoofTopology.VertexKind.TRUNCATED_END;
                 boolean openDegreeOneEnd = ridgeDegree.getOrDefault(vid, 0) == 1;

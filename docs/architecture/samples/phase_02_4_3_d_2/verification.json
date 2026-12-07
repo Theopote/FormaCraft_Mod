@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "1.1",
+  "phase": "phase_02_4_3_d_2",
+  "title": "Inter-Tier Architectural Organization & General Component Attachment",
+  "baselineCommit": "cf3138aac860889712f27407dd7514878b4d80b0",
+  "exportCommit": "cf3138aac860889712f27407dd7514878b4d80b0",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "bce1fd9d0ed5afb20f06a1b05ad75a0d182c0b0b07a12a1038a60697ac9adcbe",
+  "evidenceInputFingerprint": "e36580442d4e9c7123a50db6fb81f39faab20b3de76e501c0815f2bd93d67514",
+  "rendererFingerprint": "88df9f9d8393b87afc29abf39057b2ff1717daf87b7f802606bd96ac5c1372cd",
+  "manifestFingerprint": "2b03519de0bafbca2f45010852466f1159eb2e568bac81766b94eee05648c35f",
+  "canonicalFinalGeometryFingerprint": "dca158f01a423e13ecfacc6d08b5fd067195f5a36ec1c757e252b4cdca11f95d",
+  "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
+  "historicalSamples": {
+    "total": 66,
+    "phase_02_4_2_5_b_identical": "18/18",
+    "phase_02_4_3_b_0_identical": "35/35",
+    "phase_02_4_3_b_1_identical": "45/45",
+    "phase_02_4_3_d_1_identical": "66/66"
+  },
+  "notExecuted": [
+    "Live in-game Minecraft client/server visual screenshot session",
+    "Live online LLM API generation evaluation"
+  ],
+  "multiTierBuildingRenders": [
+    {
+      "id": "it01_lshape_upper_host",
+      "title": "IT01 L-Shape Upper Host Penetration",
+      "voxelCount": 1810,
+      "png": "it01_lshape_upper_host.png",
+      "canonicalFinalGeometryFingerprint": "219b57edb1fd682ffd5fa4d96a8b59a695f7d3e9df1167497c3c6824dbdeb25d"
+    },
+    {
+      "id": "it04_off_center_split_ridge",
+      "title": "IT04 Split Main Ridge Lineage Preservation",
+      "voxelCount": 1310,
+      "png": "it04_off_center_split_ridge.png",
+      "canonicalFinalGeometryFingerprint": "058dbd6576ad6fe1e7ce0f16fed4efa29494d3e8f43645364eebecc448134fcc"
+    },
+    {
+      "id": "it08_double_tier_pavilion",
+      "title": "IT08 Double-Tier Open Colonnade Pavilion",
+      "voxelCount": 1205,
+      "png": "it08_double_tier_pavilion.png",
+      "canonicalFinalGeometryFingerprint": "6742ebbf28ed53977b828fefb705d0cc4757ba5acf291c5543a883f8b0b0b597"
+    },
+    {
+      "id": "it12_three_tier_under_eave",
+      "title": "IT12 3-Tier Tower with Under-Eave Asset Array",
+      "voxelCount": 2095,
+      "png": "it12_three_tier_under_eave.png",
+      "canonicalFinalGeometryFingerprint": "c99ec2368eeff538cdb0884e20c3cbde19a7a218545b6b0624ab42962e3db118"
+    }
+  ]
+}
