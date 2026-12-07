@@ -823,13 +823,17 @@ public final class ComponentPlanCompiler {
                 }
                 // Task 0.1 (D.1): True 3D Y-range overlap check for multi-tier roofs!
                 // - Explicitly stacked/independent vertically disjoint tiers NEVER occlude each other.
-                // - Implicitly vertically separated non-sibling roofs (otherMinY > roofActualMaxY + 2)
-                //   NEVER occlude intact columns of a lower roof.
+                // - Unannotated vertically separated upper roofs whose OWN host sits above this roof
+                //   (otherHostMinY > roofActualMaxY) NEVER occlude intact columns of a lower roof,
+                //   while ground-based abutting taller halls/towers (otherHostMinY <= roofActualMaxY)
+                //   retain overhang abutment occlusion for RoofShapeAudit (FB01, oct17_late_5, oct18_final_4, 232144).
                 int[] colBounds = roofColYBounds.get(
                         com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx(), p.dz()));
                 if (writerType.startsWith("ROOF")) {
                     String otherRoofId = getParamString(owner.params(), "component_id");
+                    String otherRoofHostId = getParamString(owner.params(), "host_id");
                     int[] otherYr = otherRoofId == null ? null : roofYRangeByOwner.get(otherRoofId);
+                    var otherHostHb = otherRoofHostId == null ? null : hostBoundsById.get(otherRoofHostId);
                     var thisTs = roofIdentity == null
                             ? com.formacraft.common.generation.component.util.MultiTierRoofContract.TierSpec.DEFAULT
                             : tierSpecByRoofId.getOrDefault(roofIdentity,
@@ -841,9 +845,11 @@ public final class ComponentPlanCompiler {
                     boolean explicitDisjointTier = (thisTs.blocksCompositeSubtraction() || otherTs.blocksCompositeSubtraction())
                             && otherYr != null && (otherYr[0] > roofActualMaxY + 1 || otherYr[1] < roofActualMinY);
                     if (explicitDisjointTier) continue;
+                    boolean upperTierHostAbove = otherHostHb != null && otherHostHb.minY() > roofActualMaxY;
                     boolean implicitDisjointTier = otherYr != null
                             && otherYr[0] > roofActualMaxY + 2
                             && colBounds != null
+                            && upperTierHostAbove
                             && (roofIdentity == null || otherRoofId == null
                                     || !com.formacraft.common.generation.component.util.RoofCompositionAudit
                                             .areComposedSiblings(roofIdentity, otherRoofId));
@@ -852,9 +858,6 @@ public final class ComponentPlanCompiler {
                     String massId = getParamString(owner.params(), "component_id");
                     var mHb = massId == null ? null : hostBoundsById.get(massId);
                     if (mHb != null && (mHb.minY() > roofActualMaxY + 1 || mHb.maxY() < roofActualMinY)) {
-                        continue;
-                    }
-                    if (colBounds != null && p.dy() > colBounds[1] + 1 && mHb != null && mHb.minY() > roofActualMaxY) {
                         continue;
                     }
                 }
