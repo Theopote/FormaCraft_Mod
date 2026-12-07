@@ -253,6 +253,23 @@ public final class RoofRidgeComponentExecutor {
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot protectedVoids
     ) {
+        return execute(roof, boundTopology, roofSurfacePatches, occludedColumns, occupancy, protectedVoids,
+                Set.of(), RoofComponentSupportUtil.SupportOwnershipScope.UNRESTRICTED);
+    }
+
+    public static ExecutionResult execute(
+            Component roof,
+            RoofTopology.RoofTopologyNetwork boundTopology,
+            List<BlockPatch> roofSurfacePatches,
+            Set<BlockPos> occludedColumns,
+            PatchOccupancyIndex occupancy,
+            ProtectedVoidIndex.Snapshot protectedVoids,
+            Set<String> suppressedEdgeIds,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope
+    ) {
+        Set<String> suppressed = suppressedEdgeIds == null ? Set.of() : suppressedEdgeIds;
+        RoofComponentSupportUtil.SupportOwnershipScope scope = ownershipScope == null
+                ? RoofComponentSupportUtil.SupportOwnershipScope.UNRESTRICTED : ownershipScope;
         if (roof == null || roof.params() == null) return ExecutionResult.EMPTY;
         String roofId = ComponentPlanTypes.paramIdentity(roof);
         String fallbackMat = RoofSurfaceVoxelizer.MaterialFamily.rawAuthoredRoofBlock(roof.params());
@@ -294,10 +311,10 @@ public final class RoofRidgeComponentExecutor {
 
         for (RoofRidgeComponentContract.Spec spec : ordered) {
             RoleOutcome outcome = switch (spec.role()) {
-                case APEX_FINIAL -> executeApexFinial(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, placed, placedStateByKey, placedRoleByKey, warnings);
-                case RIDGE_TERMINAL -> executeRidgeTerminals(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, placed, placedStateByKey, placedRoleByKey, warnings);
-                case RIDGE_CREST -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.MAIN_RIDGE, supportByXz, occupancy, protectedVoids, placed, placedStateByKey, placedRoleByKey, warnings);
-                case HIP_RIDGE -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.HIP_RIDGE, supportByXz, occupancy, protectedVoids, placed, placedStateByKey, placedRoleByKey, warnings);
+                case APEX_FINIAL -> executeApexFinial(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, scope, placed, placedStateByKey, placedRoleByKey, warnings);
+                case RIDGE_TERMINAL -> executeRidgeTerminals(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, suppressed, scope, placed, placedStateByKey, placedRoleByKey, warnings);
+                case RIDGE_CREST -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.MAIN_RIDGE, supportByXz, occupancy, protectedVoids, suppressed, scope, placed, placedStateByKey, placedRoleByKey, warnings);
+                case HIP_RIDGE -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.HIP_RIDGE, supportByXz, occupancy, protectedVoids, suppressed, scope, placed, placedStateByKey, placedRoleByKey, warnings);
             };
             if (outcome.trace() != null) traces.add(outcome.trace());
             if (outcome.gap() != null) {
@@ -337,8 +354,10 @@ public final class RoofRidgeComponentExecutor {
     private static TargetEdgeSelection selectTargetEdges(
             RoofTopology.RoofTopologyNetwork topo,
             RoofRidgeComponentContract.Spec spec,
-            RoofTopology.EdgeKind defaultKind
+            RoofTopology.EdgeKind defaultKind,
+            Set<String> suppressedEdgeIds
     ) {
+        Set<String> suppressed = suppressedEdgeIds == null ? Set.of() : suppressedEdgeIds;
         boolean hasIds = !spec.targetEdges().isEmpty();
         boolean hasKinds = !spec.targetEdgeKinds().isEmpty();
         if (hasIds || hasKinds) {
@@ -354,13 +373,18 @@ public final class RoofRidgeComponentExecutor {
             for (String k : spec.targetEdgeKinds()) kindFilter.add(k.trim().toUpperCase(Locale.ROOT));
             List<RoofTopology.RoofEdge> selected = new ArrayList<>();
             for (RoofTopology.RoofEdge e : topo.edges()) {
+                if (suppressed.contains(e.id())) continue;
                 boolean idOk = !hasIds || idFilter.contains(e.id());
                 boolean kindOk = !hasKinds || kindFilter.contains(e.kind().name());
                 if (idOk && kindOk) selected.add(e);
             }
             return new TargetEdgeSelection(selected, missing);
         }
-        return new TargetEdgeSelection(topo.edgesOfKind(defaultKind), List.of());
+        List<RoofTopology.RoofEdge> defaults = new ArrayList<>();
+        for (RoofTopology.RoofEdge e : topo.edgesOfKind(defaultKind)) {
+            if (!suppressed.contains(e.id())) defaults.add(e);
+        }
+        return new TargetEdgeSelection(defaults, List.of());
     }
 
     // ── Unified Linear Edge Executor (RIDGE_CREST & HIP_RIDGE) ────────────────────────────────────
@@ -373,13 +397,15 @@ public final class RoofRidgeComponentExecutor {
             Map<Long, SupportSurface> supportByXz,
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
+            Set<String> suppressedEdgeIds,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
             Map<Long, String> placedRoleByKey,
             List<String> warnings
     ) {
         String roleId = spec.role().name().toLowerCase(Locale.ROOT);
-        TargetEdgeSelection selection = selectTargetEdges(topo, spec, defaultKind);
+        TargetEdgeSelection selection = selectTargetEdges(topo, spec, defaultKind, suppressedEdgeIds);
         if (!selection.missingExplicitIds().isEmpty()) {
             String reason = "missing_target_edges:" + String.join(",", selection.missingExplicitIds());
             if (spec.strictAttachment()) {
@@ -442,7 +468,7 @@ public final class RoofRidgeComponentExecutor {
                         warnings.add("omitted " + roleId + " array instance on " + edge.id() + ": " + failReason);
                         continue;
                     }
-                    String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids,
+                    String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids, ownershipScope,
                             placed, placedStateByKey, placedRoleByKey, false);
                     if (blockReason != null) {
                         if (spec.strictAttachment()) {
@@ -545,7 +571,7 @@ public final class RoofRidgeComponentExecutor {
                         prevBaseYByLane.putAll(nextBaseYs);
                         continue;
                     }
-                    String blockReason = validateUnit(sliceCandidates, roleId, supportByXz, occupancy, voids,
+                    String blockReason = validateUnit(sliceCandidates, roleId, supportByXz, occupancy, voids, ownershipScope,
                             placed, placedStateByKey, placedRoleByKey, false);
                     if (blockReason != null) {
                         if (spec.strictAttachment()) {
@@ -627,13 +653,15 @@ public final class RoofRidgeComponentExecutor {
             Map<Long, SupportSurface> supportByXz,
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
+            Set<String> suppressedEdgeIds,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
             Map<Long, String> placedRoleByKey,
             List<String> warnings
     ) {
         String roleId = spec.role().name().toLowerCase(Locale.ROOT);
-        TargetEdgeSelection selection = selectTargetEdges(topo, spec, RoofTopology.EdgeKind.MAIN_RIDGE);
+        TargetEdgeSelection selection = selectTargetEdges(topo, spec, RoofTopology.EdgeKind.MAIN_RIDGE, suppressedEdgeIds);
         if (!selection.missingExplicitIds().isEmpty()) {
             String reason = "missing_target_edges:" + String.join(",", selection.missingExplicitIds());
             if (spec.strictAttachment()) {
@@ -786,7 +814,7 @@ public final class RoofRidgeComponentExecutor {
                 continue;
             }
 
-            String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids,
+            String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids, ownershipScope,
                     placed, placedStateByKey, placedRoleByKey, true);
             if (blockReason != null) {
                 if (spec.strictAttachment()) {
@@ -814,6 +842,7 @@ public final class RoofRidgeComponentExecutor {
             Map<Long, SupportSurface> supportByXz,
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
             Map<Long, String> placedRoleByKey,
@@ -891,7 +920,7 @@ public final class RoofRidgeComponentExecutor {
             }
         }
 
-        String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids,
+        String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids, ownershipScope,
                 placed, placedStateByKey, placedRoleByKey, true);
         if (blockReason != null) {
             if (spec.strictAttachment()) {
@@ -987,6 +1016,7 @@ public final class RoofRidgeComponentExecutor {
             Map<Long, SupportSurface> supportByXz,
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
+            RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
             Map<Long, String> placedRoleByKey,
@@ -1043,6 +1073,12 @@ public final class RoofRidgeComponentExecutor {
             if (belowState == null) {
                 SupportSurface sup = supportByXz.get(MassBooleanComposition.pack2(c.x(), c.z()));
                 if (sup != null && sup.blockPos().getY() == c.y() - 1) {
+                    if (occupancy != null && ownershipScope != null && ownershipScope.isRestricted()) {
+                        var rec = occupancy.placeAt(new BlockPos(c.x(), c.y() - 1, c.z()));
+                        if (rec != null && !ownershipScope.allows(rec)) {
+                            return "foreign_support_owner";
+                        }
+                    }
                     belowState = sup.state();
                     supportedByRoof = true;
                 }

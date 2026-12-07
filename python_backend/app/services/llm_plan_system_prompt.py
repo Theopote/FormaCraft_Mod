@@ -45,6 +45,13 @@ Core rules:
   - library_instance (domain=vertex|edge; requires asset_id; keys: target_ids?, material?, vertical_offset?,
     outward_offset?, mirror_x?, rotation_steps?, material_overrides?, strict_attachment?, plus
     target_edge_kinds/spacing/endpoint_policy only when attachment_domain="edge").
+  Multi-tier / double-eave roofs (optional explicit multi-component composition; never auto-inserted):
+  Compose each roof tier as an independent ROOF component with its own host_id, elevation, roof_type,
+  roof_slope_profile, corner_lift, material, and optional roof_ridge_components / roof_topology_components.
+  Optional tier params: roof_tier_id, roof_tier_order (1..16, increasing with elevation),
+  roof_tier_relation (auto|independent|stacked|composite|penetrated_by_upper_host), upper_host_id
+  (required for penetrated_by_upper_host — carves the upper host footprint and clips lower-tier ridges
+  into an annular lower eave without needing plan_type="courtyard"). Omit all tier params for single roofs.
 - Coordinate system: X/Z = horizontal plane, Y = vertical height.
 - For build components, relative_position is local to the top-level slot_id's anchor.
   Slot anchors are offsets from the plan anchor; do not include that offset again in

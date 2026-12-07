@@ -48,9 +48,23 @@ public final class ComponentLibrarySnapshot {
             boolean supportsRotation,
             boolean supportsMirror,
             String geometryFingerprint,
+            String executionFingerprint,
             String source,
             boolean executable
     ) {
+        public AssetCatalogEntry(
+                String assetId, String category, List<Integer> size, String anchor,
+                Map<String, String> materialVariables, int blockCount,
+                boolean supportsRotation, boolean supportsMirror,
+                String geometryFingerprint, String source, boolean executable
+        ) {
+            this(assetId, category, size, anchor, materialVariables, blockCount,
+                    supportsRotation, supportsMirror, geometryFingerprint,
+                    computeExecutionFingerprint(assetId, anchor, size, materialVariables,
+                            supportsRotation, supportsMirror, source, executable, geometryFingerprint),
+                    source, executable);
+        }
+
         public AssetCatalogEntry(
                 String assetId, String category, List<Integer> size, String anchor,
                 Map<String, String> materialVariables, int blockCount,
@@ -65,6 +79,10 @@ public final class ComponentLibrarySnapshot {
             size = size == null ? List.of(1, 1, 1) : List.copyOf(size);
             materialVariables = materialVariables == null
                     ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(materialVariables));
+            executionFingerprint = (executionFingerprint == null || executionFingerprint.isBlank())
+                    ? computeExecutionFingerprint(assetId, anchor, size, materialVariables,
+                            supportsRotation, supportsMirror, source, executable, geometryFingerprint)
+                    : executionFingerprint;
         }
 
         public Map<String, Object> toMap() {
@@ -78,6 +96,7 @@ public final class ComponentLibrarySnapshot {
             m.put("supportsRotation", supportsRotation);
             m.put("supportsMirror", supportsMirror);
             m.put("geometryFingerprint", geometryFingerprint);
+            m.put("executionFingerprint", executionFingerprint);
             m.put("source", source);
             m.put("executable", executable);
             return m;
@@ -163,6 +182,15 @@ public final class ComponentLibrarySnapshot {
         if (playerAssets != null) {
             for (ExecutableAsset asset : playerAssets) {
                 if (asset == null || asset.assetId() == null || asset.assetId().isBlank()) continue;
+                AssetCatalogEntry existing = entriesById.get(asset.assetId());
+                if (existing != null && SOURCE_BUILTIN.equals(existing.source())) {
+                    throw new IllegalArgumentException(
+                            "Player executable asset_id '" + asset.assetId() + "' collides with built-in asset");
+                }
+                if (asset.blocks().isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Player executable asset '" + asset.assetId() + "' must contain at least one frozen block");
+                }
                 mergedMeta.put(asset.assetId(), asset.metadata());
                 mergedExec.put(asset.assetId(), asset);
                 added = true;
@@ -183,7 +211,18 @@ public final class ComponentLibrarySnapshot {
         if (playerEntries != null) {
             for (AssetCatalogEntry entry : playerEntries) {
                 if (entry == null || entry.assetId() == null || entry.assetId().isBlank()) continue;
-                merged.put(entry.assetId(), entry);
+                AssetCatalogEntry existing = entriesById.get(entry.assetId());
+                if (existing != null && SOURCE_BUILTIN.equals(existing.source())) {
+                    throw new IllegalArgumentException(
+                            "Player metadata entry asset_id '" + entry.assetId() + "' collides with built-in asset");
+                }
+                // Metadata-only entries can NEVER masquerade as executable.
+                AssetCatalogEntry nonExec = new AssetCatalogEntry(
+                        entry.assetId(), entry.category(), entry.size(), entry.anchor(),
+                        entry.materialVariables(), entry.blockCount(),
+                        entry.supportsRotation(), entry.supportsMirror(),
+                        entry.geometryFingerprint(), entry.source(), false);
+                merged.put(entry.assetId(), nonExec);
                 added = true;
             }
         }
@@ -289,7 +328,7 @@ public final class ComponentLibrarySnapshot {
     private static String computeFrozenFingerprint(String id, String anchor, int[] size, List<FrozenBlock> blocks) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            md.update((id + "|" + anchor + "|" + Arrays.toString(size) + "\n").getBytes(StandardCharsets.UTF_8));
+            md.update((Arrays.toString(size) + "\n").getBytes(StandardCharsets.UTF_8));
             List<String> lines = new ArrayList<>(blocks.size());
             for (FrozenBlock b : blocks) {
                 lines.add(b.pos() + "=" + b.type() + b.state());
@@ -302,11 +341,32 @@ public final class ComponentLibrarySnapshot {
         }
     }
 
+    private static String computeExecutionFingerprint(
+            String id, String anchor, List<Integer> size, Map<String, String> materialVars,
+            boolean supportsRotation, boolean supportsMirror, String source, boolean executable,
+            String geometryFingerprint
+    ) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            String payload = (id == null ? "" : id) + "|" + (anchor == null ? "" : anchor)
+                    + "|" + (size == null ? "[]" : size)
+                    + "|" + (materialVars == null ? "{}" : new TreeMap<>(materialVars))
+                    + "|rot=" + supportsRotation + "|mir=" + supportsMirror
+                    + "|src=" + (source == null ? "" : source)
+                    + "|exec=" + executable
+                    + "|geom=" + (geometryFingerprint == null ? "" : geometryFingerprint);
+            md.update(payload.getBytes(StandardCharsets.UTF_8));
+            return hex(md.digest());
+        } catch (Exception e) {
+            return "err";
+        }
+    }
+
     private static String computeCatalogFingerprint(Collection<AssetCatalogEntry> entries) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             for (AssetCatalogEntry e : entries) {
-                md.update((e.assetId() + ":" + e.geometryFingerprint() + ":" + e.source() + ":" + e.executable() + "\n")
+                md.update((e.assetId() + ":" + e.executionFingerprint() + "\n")
                         .getBytes(StandardCharsets.UTF_8));
             }
             return hex(md.digest());

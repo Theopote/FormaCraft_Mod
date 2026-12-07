@@ -442,15 +442,20 @@ public final class RoofTopologyComponentExecutor {
         String lastReason = "";
         List<String> usedIds = new ArrayList<>();
         List<Map<String, Object>> voxelEvidence = new ArrayList<>();
+        Set<Long> specCreatedKeys = new LinkedHashSet<>();
 
         for (RoofTopology.RoofEdge edge : sel.edges()) {
             usedIds.add(edge.id());
             var samples = RoofRidgeCurveSampler.sample(edge, RoofRidgeComponentContract.PlacementMode.CONTINUOUS, 1.0);
-            // Task 0.1: Track ALL columns from previous sample (for diagonal 45-deg valleys) and
-            // split retained voxels into contiguous segments delimited by omitted/clipped gaps.
+            // Task 0.1 + D.1 Task 0.5: Track ALL columns from previous sample and split retained voxels into
+            // contiguous segments, recording ONLY keys newly created by THIS segment (createdKeys) alongside
+            // per-lane keys so rollback NEVER deletes shared corners owned by prior edges or specs AND rolls
+            // back all lanes of a multi-width segment atomically!
+            record SweepSegment(Map<Integer, List<Long>> laneKeys, List<Long> createdKeys) {}
             Map<Integer, List<int[]>> prevColsByLane = new HashMap<>(); // lane -> list of [x, baseY, z, colH]
-            List<Map<Integer, List<Long>>> retainedSegments = new ArrayList<>();
+            List<SweepSegment> retainedSegments = new ArrayList<>();
             Map<Integer, List<Long>> currentSegmentByLane = new LinkedHashMap<>();
+            List<Long> currentSegmentCreated = new ArrayList<>();
             int edgeVoxels = 0;
             int edgeOmitted = 0;
 
@@ -475,8 +480,9 @@ public final class RoofTopologyComponentExecutor {
                         edgeOmitted++;
                         lastReason = reason;
                         if (!currentSegmentByLane.isEmpty()) {
-                            retainedSegments.add(currentSegmentByLane);
+                            retainedSegments.add(new SweepSegment(currentSegmentByLane, currentSegmentCreated));
                             currentSegmentByLane = new LinkedHashMap<>();
+                            currentSegmentCreated = new ArrayList<>();
                         }
                         prevColsByLane.clear();
                         continue;
@@ -524,13 +530,28 @@ public final class RoofTopologyComponentExecutor {
                         edgeOmitted++;
                         lastReason = phys.failureReason();
                         if (!currentSegmentByLane.isEmpty()) {
-                            retainedSegments.add(currentSegmentByLane);
+                            retainedSegments.add(new SweepSegment(currentSegmentByLane, currentSegmentCreated));
                             currentSegmentByLane = new LinkedHashMap<>();
+                            currentSegmentCreated = new ArrayList<>();
                         }
                         prevColsByLane.clear();
                         continue;
                     }
+                    // Record which keys are newly created (not pre-existing in placed) BEFORE committing.
+                    List<Long> sliceNewlyCreated = new ArrayList<>(slice.size());
+                    for (var cv : slice) {
+                        long k = MassBooleanComposition.pack3(cv.x(), cv.y(), cv.z());
+                        if (!placed.containsKey(k)) {
+                            sliceNewlyCreated.add(k);
+                        }
+                    }
                     int committed = commitPhysicalUnit(slice, placed, placedStateByKey, voxelEvidence);
+                    for (long k : sliceNewlyCreated) {
+                        if (placed.containsKey(k)) {
+                            currentSegmentCreated.add(k);
+                            specCreatedKeys.add(k);
+                        }
+                    }
                     placedVoxels += committed;
                     edgeVoxels += committed;
 
@@ -558,65 +579,67 @@ public final class RoofTopologyComponentExecutor {
                 }
             }
             if (!currentSegmentByLane.isEmpty()) {
-                retainedSegments.add(currentSegmentByLane);
+                retainedSegments.add(new SweepSegment(currentSegmentByLane, currentSegmentCreated));
             }
 
-            // Task 0.1: Validate EVERY retained segment (NEVER bypass because edgeOmitted > 0!).
-            // Rollback isolated 1-block debris fragments or illegally broken segments in non-strict mode.
-            for (var segByLane : retainedSegments) {
-                for (var laneEntry : segByLane.entrySet()) {
+            // Task 0.1 + D.1 Task 0.5: Validate EVERY retained segment; on failure, roll back ONLY
+            // createdKeys (never deleting shared corners owned by prior edges/specs) and roll back
+            // ALL lanes of the segment atomically!
+            boolean rolledBackAny = false;
+            for (var seg : retainedSegments) {
+                String segFailReason = null;
+                boolean segIsolated = false;
+                for (var laneEntry : seg.laneKeys().entrySet()) {
                     List<Long> keys = laneEntry.getValue();
                     List<BlockPatch> lanePatches = new ArrayList<>(keys.size());
                     for (long k : keys) {
                         BlockPatch bp = placed.get(k);
                         if (bp != null) lanePatches.add(bp);
                     }
-                    // Degenerate isolated 1-block stub between blocked neighbors on a multi-sample edge:
                     boolean isolatedDebris = edgeOmitted > 0 && samples.size() >= 3 && lanePatches.size() == 1;
                     if (isolatedDebris && !spec.strictAttachment()) {
-                        for (long k : keys) {
-                            if (placed.remove(k) != null) {
-                                placedStateByKey.remove(k);
-                                placedVoxels--;
-                                edgeVoxels--;
-                                omittedCount++;
-                            }
-                        }
-                        lastReason = "omitted_isolated_fragment:" + edge.id();
-                        continue;
+                        segIsolated = true;
+                        segFailReason = "omitted_isolated_fragment:" + edge.id();
+                        break;
                     }
                     if (lanePatches.size() < 2) continue;
                     var conn = RoofRidgeComponentExecutor.inspectConnectivity(lanePatches);
                     if (!conn.isSingleConnectedNetwork()) {
-                        String reason = "discontinuous_sweep:" + edge.id() + ":lane" + laneEntry.getKey()
+                        segFailReason = "discontinuous_sweep:" + edge.id() + ":lane" + laneEntry.getKey()
                                 + "(visual=" + conn.visualConnectedComponents()
                                 + ",physical=" + conn.physicalConnectedComponents() + ")";
-                        if (spec.strictAttachment()) {
-                            return new ExecOutcome(unattachableGap(roofId, kindId, edge.id(), reason),
-                                    new ComponentTrace(kindId, "FAILED", placedEdges, placedVoxels, omittedCount + 1,
-                                            reason, usedIds, voxelEvidence));
-                        }
-                        // Non-strict: rollback the broken segment instead of leaving scattered debris.
-                        for (long k : keys) {
-                            if (placed.remove(k) != null) {
-                                placedStateByKey.remove(k);
-                                placedVoxels--;
-                                edgeVoxels--;
-                                omittedCount++;
-                            }
-                        }
-                        warnings.add("rolled back discontinuous sweep segment on " + edge.id() + ": " + reason);
-                        lastReason = reason;
+                        break;
                     }
+                }
+                if (segFailReason != null) {
+                    if (spec.strictAttachment() && !segIsolated) {
+                        return new ExecOutcome(unattachableGap(roofId, kindId, edge.id(), segFailReason),
+                                new ComponentTrace(kindId, "FAILED", placedEdges, placedVoxels, omittedCount + 1,
+                                        segFailReason, usedIds, voxelEvidence));
+                    }
+                    for (long k : seg.createdKeys()) {
+                        if (placed.remove(k) != null) {
+                            placedStateByKey.remove(k);
+                            specCreatedKeys.remove(k);
+                            placedVoxels--;
+                            edgeVoxels--;
+                            omittedCount++;
+                            rolledBackAny = true;
+                        }
+                    }
+                    if (!segIsolated) {
+                        warnings.add("rolled back discontinuous sweep segment on " + edge.id() + ": " + segFailReason);
+                    }
+                    lastReason = segFailReason;
                 }
             }
             if (edgeVoxels > 0) placedEdges++;
-        }
-        // Keep voxelEvidence synchronized with final committed placed map (after any segment rollback).
-        if (placedVoxels < voxelEvidence.size()) {
-            voxelEvidence.clear();
-            for (BlockPatch bp : placed.values()) {
-                voxelEvidence.add(voxelMap(bp.dx(), bp.dy(), bp.dz(), bp.targetBlock()));
+            if (rolledBackAny) {
+                voxelEvidence.clear();
+                for (long k : specCreatedKeys) {
+                    BlockPatch bp = placed.get(k);
+                    if (bp != null) voxelEvidence.add(voxelMap(bp.dx(), bp.dy(), bp.dz(), bp.targetBlock()));
+                }
             }
         }
         String status = placedVoxels > 0 ? "PLACED" : (omittedCount > 0 ? "OMITTED" : "SKIPPED");
@@ -713,6 +736,8 @@ public final class RoofTopologyComponentExecutor {
                         List.of("Use an executable asset_id from ComponentLibrarySnapshot or omit asset_id")),
                         new ComponentTrace(kindId, "FAILED", 0, 0, 1, "unknown_asset_id:" + spec.assetId(), List.of(), List.of()));
             }
+            ExecOutcome capFail = validateAssetTransformCapabilities(roofId, kindId, spec, execAsset);
+            if (capFail != null) return capFail;
         }
 
         int placedInstances = 0;
@@ -802,6 +827,8 @@ public final class RoofTopologyComponentExecutor {
                     List.of("Use an executable asset_id from ComponentLibrarySnapshot such as chinese_dougong_small or chinese_eave_detail")),
                     new ComponentTrace(kindId, "FAILED", 0, 0, 1, "unknown_asset_id:" + spec.assetId(), List.of(), List.of()));
         }
+        ExecOutcome capFail = validateAssetTransformCapabilities(roofId, kindId, spec, execAsset);
+        if (capFail != null) return capFail;
 
         // Task 5: Actually execute attachment_domain="edge" on library_instance!
         if (spec.attachmentDomain() == RoofTopologyComponentContract.AttachmentDomain.EDGE) {
@@ -1187,6 +1214,31 @@ public final class RoofTopologyComponentExecutor {
             }
         }
         return false;
+    }
+
+    private static ExecOutcome validateAssetTransformCapabilities(
+            String roofId,
+            String kindId,
+            RoofTopologyComponentContract.Spec spec,
+            ComponentLibrarySnapshot.ExecutableAsset execAsset
+    ) {
+        if (spec.rotationSteps() != 0 && !execAsset.metadata().supportsRotation()) {
+            return new ExecOutcome(new CapabilityGap(
+                    "E_ROOF_COMPONENT_UNSUPPORTED",
+                    "Asset '" + spec.assetId() + "' on roof " + roofId + " does not support rotation (rotation_steps=" + spec.rotationSteps() + ")",
+                    "components[].params.roof_topology_components",
+                    List.of("Set rotation_steps=0 or choose an asset with supportsRotation=true")),
+                    new ComponentTrace(kindId, "FAILED", 0, 0, 1, "asset_rotation_unsupported:" + spec.assetId(), List.of(), List.of()));
+        }
+        if (spec.mirrorX() && !execAsset.metadata().supportsMirror()) {
+            return new ExecOutcome(new CapabilityGap(
+                    "E_ROOF_COMPONENT_UNSUPPORTED",
+                    "Asset '" + spec.assetId() + "' on roof " + roofId + " does not support mirror_x=true",
+                    "components[].params.roof_topology_components",
+                    List.of("Set mirror_x=false or choose an asset with supportsMirror=true")),
+                    new ComponentTrace(kindId, "FAILED", 0, 0, 1, "asset_mirror_unsupported:" + spec.assetId(), List.of(), List.of()));
+        }
+        return null;
     }
 
     private record EdgeSelection(List<RoofTopology.RoofEdge> edges, List<String> missingIds) {}

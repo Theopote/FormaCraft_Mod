@@ -2668,6 +2668,25 @@ final class ComponentEmitPass {
         if (body == null || !java.util.Objects.equals(body.slotId(), roof.slotId())) return;
         int before = patches.size();
         var foreignBodies = roofOccluders(roof, components, slotMap);
+        // Phase 02.4.3-D.1 Task 2: Real inter-tier penetration carving against explicit upper_host_id
+        // (clips BOTH perimeter walls AND hollow interior of the penetrating upper host, centered or off-center).
+        String upperHostId = ComponentPlanTypes.getParamString(roof.params(),
+                com.formacraft.common.generation.component.util.MultiTierRoofContract.PARAM_UPPER_HOST_ID);
+        ComponentFootprintUtil.Bounds upperHostBounds = null;
+        com.formacraft.common.generation.component.util.ResolvedFootprint upperHostFootprint = null;
+        if (upperHostId != null && !upperHostId.isBlank()) {
+            Component upperHost = components.stream()
+                    .filter(c -> upperHostId.equals(ComponentPlanTypes.getParamString(c.params(), "component_id")))
+                    .findFirst().orElse(null);
+            if (upperHost != null) {
+                Component framedUpper = ComponentPlanCompiler.inSlotFrame(upperHost, roof.slotId(), slotMap);
+                upperHostBounds = ComponentFootprintUtil.bounds(framedUpper);
+                upperHostFootprint = com.formacraft.common.generation.component.util.ResolvedBuildingGeometry
+                        .resolve(framedUpper).footprint();
+            }
+        }
+        final var penBounds = upperHostBounds;
+        final var penFootprint = upperHostFootprint;
         var hostOrigin = ComponentPlanCompiler.resolveMassOrigin(body);
         var hostDims = body.dimensions();
         patches.removeIf(p -> {
@@ -2694,6 +2713,13 @@ final class ComponentEmitPass {
                     return true; // yield to foreign ROOF / other solids
                 }
                 return false;
+            }
+            if (penBounds != null
+                    && x >= penBounds.minX() && x < penBounds.maxX()
+                    && y >= penBounds.minY()
+                    && z >= penBounds.minZ() && z < penBounds.maxZ()
+                    && (penFootprint == null || penFootprint.contains(x - penBounds.minX(), z - penBounds.minZ()))) {
+                return true;
             }
             if (inHostCore && !foreignSolid) return false;
             if (foreignSolid) return true;

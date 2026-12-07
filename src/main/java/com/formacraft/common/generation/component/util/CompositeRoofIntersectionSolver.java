@@ -264,6 +264,15 @@ public final class CompositeRoofIntersectionSolver {
             List<RoofEntry> entries,
             java.util.function.BiPredicate<String, String> compositeAuthorized
     ) {
+        return solveGroup(entries, compositeAuthorized, MAX_COMPILE_INTERSECTION_SAMPLES);
+    }
+
+    public static GroupIntersectionResult solveGroup(
+            List<RoofEntry> entries,
+            java.util.function.BiPredicate<String, String> compositeAuthorized,
+            int maxCompileSamples
+    ) {
+        int effectiveCompileBudget = maxCompileSamples > 0 ? maxCompileSamples : MAX_COMPILE_INTERSECTION_SAMPLES;
         long t0 = System.nanoTime();
         if (entries == null || entries.isEmpty()) {
             var empty = new RoofTopology.RoofTopologyNetwork(
@@ -403,7 +412,7 @@ public final class CompositeRoofIntersectionSolver {
                 double iz1 = Math.min(sA.maxZ(), sB.maxZ());
                 if (ix1 < ix0 - EPS || iz1 < iz0 - EPS) continue;
 
-                int remainingCompileBudget = MAX_COMPILE_INTERSECTION_SAMPLES - totalGridCells;
+                int remainingCompileBudget = effectiveCompileBudget - totalGridCells;
                 if (remainingCompileBudget < 16) {
                     compileBudgetReached = true;
                     incompleteRoofIds.add(sA.roofId());

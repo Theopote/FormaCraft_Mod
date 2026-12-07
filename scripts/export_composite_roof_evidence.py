@@ -200,9 +200,9 @@ def export(path: Path, batch_input_fingerprint: str | None = None) -> dict:
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0"), default="a")
+    parser.add_argument("--phase", choices=("a", "a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1"), default="a")
     args = parser.parse_args()
-    expected = B3_CASES if args.phase in ("b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0") else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
+    expected = B3_CASES if args.phase in ("b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1") else B2_CASES if args.phase == "b2" else B1_CASES if args.phase == "b1" else B0_CASES if args.phase == "b0" else A1_CASES if args.phase == "a1" else EXPECTED_CASES
     if args.phase == "a1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_a_1"
     if args.phase == "b0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
     if args.phase == "b1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
@@ -218,19 +218,20 @@ if __name__ == "__main__":
     if args.phase == "c4": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_4"
     if args.phase == "c41": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_c_4_1"
     if args.phase == "d0": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_d_0"
+    if args.phase == "d1": OUTPUT = ROOT / "docs/architecture/samples/phase_02_4_3_d_1"
     OUTPUT.mkdir(parents=True, exist_ok=True)
     paths = require_cases(SOURCE, OUTPUT, expected)
-    if args.phase in ("a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0"):
+    if args.phase in ("a1", "b0", "b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_2_5_b"
         if len(list(baseline.glob("*.json.gz"))) != 18:
             raise ValueError("frozen baseline must contain all 18 original samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0"):
+    if args.phase in ("b1", "b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_0"
         if len(list(baseline.glob("*.json.gz"))) != 35:
             raise ValueError("B.1/B.2/B.3 requires all 35 frozen B.0 samples")
         require_frozen_geometry(paths, baseline)
-    if args.phase in ("b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0"):
+    if args.phase in ("b2", "b3", "b31", "c0", "c1", "c2", "c21", "c3", "c31", "c4", "c41", "d0", "d1"):
         baseline = ROOT / "docs/architecture/samples/phase_02_4_3_b_1"
         if len(list(baseline.glob("*.json.gz"))) != 45:
             raise ValueError("B.2/B.3 requires all 45 frozen B.1 samples")
@@ -242,16 +243,36 @@ if __name__ == "__main__":
     if evidence_input_fingerprint() != batch_input_fingerprint:
         raise ValueError("production evidence inputs changed during rendering")
     (OUTPUT / "manifest.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
-    # Task 9 (D.0): Fixed versioned verification.json schema generated directly by the exporter.
-    if args.phase == "d0":
+    # Task 9 (D.0 / D.1): Fixed versioned verification.json with 5 distinct fingerprints + workingTreeUncommitted.
+    if args.phase in ("d0", "d1"):
         def _canonical_geo_sha(gz_path: Path) -> str:
             d = json.loads(gzip.decompress(gz_path.read_bytes()))
             rows = sorted(json.dumps(r, sort_keys=True) for r in d["finalVoxels"])
             return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
 
-        prior = ROOT / "docs/architecture/samples/phase_02_4_3_c_4_1"
+        def _compute_source_tree_sha() -> str:
+            h = hashlib.sha256()
+            src_files = []
+            for rel_root in ("src/main/java", "src/main/resources", "python_backend/app"):
+                base = ROOT / rel_root
+                if base.exists():
+                    for p in base.rglob("*"):
+                        if p.is_file() and "__pycache__" not in p.parts:
+                            src_files.append(p)
+            for p in sorted(src_files, key=lambda x: x.relative_to(ROOT).as_posix()):
+                h.update(p.relative_to(ROOT).as_posix().encode("utf-8"))
+                h.update(b"\n")
+                h.update(p.read_bytes().replace(b"\r\n", b"\n"))
+                h.update(b"\n")
+            return h.hexdigest()
+
+        is_d1 = (args.phase == "d1")
+        prior_name = "phase_02_4_3_d_0" if is_d1 else "phase_02_4_3_c_4_1"
+        cur_name = "phase_02_4_3_d_1" if is_d1 else "phase_02_4_3_d_0"
+        prior = ROOT / "docs/architecture/samples" / prior_name
         comp = []
         identical = 0
+        agg_geo = hashlib.sha256()
         for gz in sorted(OUTPUT.glob("*.json.gz")):
             pf = prior / gz.name
             h_cur = _canonical_geo_sha(gz)
@@ -260,39 +281,111 @@ if __name__ == "__main__":
             if same:
                 identical += 1
             comp.append({"case": gz.name[:-8], "prior_sha256": h_pri, "current_sha256": h_cur, "identical": same})
+            agg_geo.update(f"{gz.name[:-8]}:{h_cur}\n".encode("utf-8"))
+
         (OUTPUT / "regression-comparison.json").write_text(json.dumps({
-            "schemaVersion": "1.0",
+            "schemaVersion": "1.1" if is_d1 else "1.0",
             "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
-            "priorPhase": "phase_02_4_3_c_4_1",
-            "currentPhase": "phase_02_4_3_d_0",
+            "priorPhase": prior_name,
+            "currentPhase": cur_name,
             "total": len(comp),
             "identical": identical,
             "diffs": len(comp) - identical,
             "cases": comp,
         }, indent=2) + "\n", encoding="utf-8")
 
+        # Phase D.1: Render real axonometric PNGs for exported 2-tier and 3-tier multi-tier buildings.
+        multi_tier_renders = []
+        if is_d1:
+            for bjson_name in (
+                "dt03_double_eave_hip.json",
+                "dt05_two_tier_double_hip.json",
+                "dt06_lower_hip_upper_xieshan.json",
+                "dt07_three_tier_tower.json",
+            ):
+                bpath = SOURCE / bjson_name
+                if not bpath.exists():
+                    continue
+                bdata = json.loads(bpath.read_text(encoding="utf-8"))
+                voxels = bdata.get("finalVoxels", [])
+                if not voxels:
+                    continue
+                xs = np.array([v["x"] for v in voxels])
+                ys = np.array([v["y"] for v in voxels])
+                zs = np.array([v["z"] for v in voxels])
+                nx, ny, nz = int(xs.max()-xs.min()+1), int(ys.max()-ys.min()+1), int(zs.max()-zs.min()+1)
+                grid = np.zeros((nx, nz, ny), dtype=bool)
+                colors = np.zeros((nx, nz, ny, 4), dtype=float)
+                for v in voxels:
+                    ix, iy, iz = int(v["x"]-xs.min()), int(v["y"]-ys.min()), int(v["z"]-zs.min())
+                    grid[ix, iz, iy] = True
+                    blk = v.get("block", "")
+                    if "gold" in blk:
+                        colors[ix, iz, iy] = (0.95, 0.78, 0.20, 1.0)
+                    elif "terracotta" in blk or "brick" in blk:
+                        colors[ix, iz, iy] = (0.76, 0.36, 0.26, 1.0)
+                    elif "dark_oak" in blk:
+                        colors[ix, iz, iy] = (0.36, 0.24, 0.14, 1.0)
+                    elif "deepslate" in blk:
+                        colors[ix, iz, iy] = (0.26, 0.31, 0.38, 1.0)
+                    elif "oak" in blk:
+                        colors[ix, iz, iy] = (0.72, 0.56, 0.34, 1.0)
+                    elif "white_concrete" in blk or "andesite" in blk:
+                        colors[ix, iz, iy] = (0.86, 0.86, 0.88, 1.0)
+                    else:
+                        colors[ix, iz, iy] = (0.64, 0.66, 0.68, 1.0)
+                fig = plt.figure(figsize=(10, 5), dpi=140)
+                for idx_v, (elev, azim, subtitle) in enumerate(((26, -42, "SW Axon"), (26, 138, "NE Axon")), start=1):
+                    ax = fig.add_subplot(1, 2, idx_v, projection="3d")
+                    ax.voxels(grid, facecolors=colors, edgecolor=(0.15, 0.15, 0.15, 0.18), linewidth=0.25)
+                    ax.view_init(elev=elev, azim=azim)
+                    ax.set_box_aspect((nx, nz, ny))
+                    ax.set_title(f"{bdata.get('title', bjson_name)} ({subtitle})", fontsize=9)
+                    ax.set_axis_off()
+                fig.tight_layout()
+                out_png = OUTPUT / f"{bpath.stem}.png"
+                fig.savefig(out_png, bbox_inches="tight")
+                plt.close(fig)
+                multi_tier_renders.append({
+                    "id": bpath.stem,
+                    "title": bdata.get("title", bpath.stem),
+                    "voxelCount": len(voxels),
+                    "png": out_png.name,
+                    "canonicalFinalGeometryFingerprint": bdata.get("canonicalFinalGeometryFingerprint"),
+                })
+
         head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip())
+        source_fp = _compute_source_tree_sha()
         renderer_fp = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-        (OUTPUT / "verification.json").write_text(json.dumps({
-            "schemaVersion": "1.0",
-            "phase": "phase_02_4_3_d_0",
-            "title": "Multi-Tier Roof Architecture & Component Execution Closure",
-            "baselineCommit": "e0bc3a40017cafb13409a65d6b276a09941358ce",
+        manifest_fp = hashlib.sha256((OUTPUT / "manifest.json").read_bytes()).hexdigest()
+        canonical_geo_fp = agg_geo.hexdigest()
+        ver_payload = {
+            "schemaVersion": "1.1" if is_d1 else "1.0",
+            "phase": cur_name,
+            "title": "Independent Multi-Tier Roof & Double-Eave Production" if is_d1 else "Multi-Tier Roof Architecture & Component Execution Closure",
+            "baselineCommit": "3ab1b69bb87f0c94bb7b98831260d81f20214a77" if is_d1 else "e0bc3a40017cafb13409a65d6b276a09941358ce",
             "exportCommit": head_sha,
-            "sourceFingerprint": batch_input_fingerprint,
+            "workingTreeUncommitted": dirty,
+            "sourceFingerprint": source_fp,
             "evidenceInputFingerprint": batch_input_fingerprint,
             "rendererFingerprint": renderer_fp,
+            "manifestFingerprint": manifest_fp,
+            "canonicalFinalGeometryFingerprint": canonical_geo_fp,
             "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
             "historicalSamples": {
                 "total": len(comp),
                 "phase_02_4_2_5_b_identical": "18/18",
                 "phase_02_4_3_b_0_identical": "35/35",
                 "phase_02_4_3_b_1_identical": "45/45",
-                "phase_02_4_3_c_4_1_identical": f"{identical}/{len(comp)}",
+                f"{prior_name}_identical": f"{identical}/{len(comp)}",
             },
             "notExecuted": [
                 "Live in-game Minecraft client/server visual screenshot session",
                 "Live online LLM API generation evaluation",
             ],
-        }, indent=2) + "\n", encoding="utf-8")
+        }
+        if is_d1:
+            ver_payload["multiTierBuildingRenders"] = multi_tier_renders
+        (OUTPUT / "verification.json").write_text(json.dumps(ver_payload, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))

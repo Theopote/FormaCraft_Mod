@@ -541,7 +541,7 @@ _MULTI_TIER_RELATIONS = ("auto", "independent", "stacked", "composite", "penetra
 
 
 def validate_multi_tier_roof_contract(params):
-    """Phase 02.4.3-D.0 Task 7: Validate optional multi-tier roof relationship metadata."""
+    """Phase 02.4.3-D.0/D.1: Validate optional multi-tier roof relationship metadata."""
     for skey in ("roof_tier_id", "upper_host_id"):
         if skey in params:
             v = params[skey]
@@ -551,10 +551,17 @@ def validate_multi_tier_roof_contract(params):
         v = params["roof_tier_order"]
         if isinstance(v, bool) or not isinstance(v, int) or not (1 <= v <= 16):
             raise ValueError("params.roof_tier_order: must be an integer in [1, 16]")
+    mode = None
     if "roof_tier_relation" in params:
         v = params["roof_tier_relation"]
         if not isinstance(v, str) or v.strip().lower() not in _MULTI_TIER_RELATIONS:
             raise ValueError(f"params.roof_tier_relation: must be one of {_MULTI_TIER_RELATIONS}")
+        mode = v.strip().lower()
+    has_upper_host = isinstance(params.get("upper_host_id"), str) and bool(params["upper_host_id"].strip())
+    if mode == "penetrated_by_upper_host" and not has_upper_host:
+        raise ValueError("params.upper_host_id: required when roof_tier_relation='penetrated_by_upper_host'")
+    if mode == "independent" and has_upper_host:
+        raise ValueError("params.upper_host_id: not allowed when roof_tier_relation='independent'")
 
 
 def validate_roof_profile(params):
@@ -686,5 +693,24 @@ def profile_json_properties():
                     },
                 },
             ],
+        },
+        "roof_tier_id": {
+            "type": "string",
+            "description": "Optional identifier for a roof tier in an explicit multi-tier composition (never auto-inserted)",
+        },
+        "roof_tier_order": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16,
+            "description": "Optional 1-based vertical tier order (increasing with elevation; lower tier < upper tier)",
+        },
+        "roof_tier_relation": {
+            "type": "string",
+            "enum": list(_MULTI_TIER_RELATIONS),
+            "description": "Optional relationship of this roof to other tiers: auto|independent|stacked|composite|penetrated_by_upper_host",
+        },
+        "upper_host_id": {
+            "type": "string",
+            "description": "Optional component_id of the upper MASS_MAIN host penetrating this lower roof (required when roof_tier_relation='penetrated_by_upper_host')",
         },
     }

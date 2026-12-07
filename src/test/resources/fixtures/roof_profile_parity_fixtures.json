@@ -552,5 +552,34 @@
     },
     "accept": false,
     "errorField": "roof_tier_order"
+  },
+  {
+    "id": "multi_tier_penetrated_valid_accept",
+    "params": {
+      "roof_tier_id": "tier_lower",
+      "roof_tier_order": 1,
+      "roof_tier_relation": "penetrated_by_upper_host",
+      "upper_host_id": "m_upper"
+    },
+    "accept": true
+  },
+  {
+    "id": "multi_tier_penetrated_missing_upper_host_reject",
+    "params": {
+      "roof_tier_id": "tier_lower",
+      "roof_tier_order": 1,
+      "roof_tier_relation": "penetrated_by_upper_host"
+    },
+    "accept": false,
+    "errorField": "upper_host_id"
+  },
+  {
+    "id": "multi_tier_independent_with_upper_host_reject",
+    "params": {
+      "roof_tier_relation": "independent",
+      "upper_host_id": "m_upper"
+    },
+    "accept": false,
+    "errorField": "upper_host_id"
   }
 ]

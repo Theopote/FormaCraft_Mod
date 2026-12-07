@@ -86,7 +86,11 @@ public final class RoofComponentSupportUtil {
             }
             if (ownerHost != null && !ownerHost.isBlank() && hostId != null && !hostId.isBlank()
                     && ownerHost.equalsIgnoreCase(hostId)) {
-                // Allow same-host structural elements (walls/floors/columns/same-host roofs), never foreign decor (filtered above).
+                // Phase D.1 Task 0.2: Allow same-host structural elements (walls/floors/columns/mass),
+                // NEVER a different sibling ROOF unless explicitly authorized in allowedOwnerIds (composite peer).
+                if (wt.startsWith("ROOF")) {
+                    return false;
+                }
                 return true;
             }
             return false;
