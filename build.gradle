@@ -219,3 +219,25 @@ publishing {
 		// retrieving dependencies.
 	}
 }
+
+tasks.register('compilePlanHeadless', Test) {
+	group = 'verification'
+	description = 'Compiles a Canonical Building Plan JSON via headless Java ComponentPlanCompiler (Phase 02.4.3-E.1.1).'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = tasks.named('test').get().classpath
+	useJUnitPlatform()
+	outputs.upToDateWhen { false }
+	filter {
+		includeTestsMatching 'com.formacraft.server.compiler.HeadlessPlanCompileCli'
+	}
+	doFirst {
+		def planFile = project.findProperty('planFile')
+		def outFile = project.findProperty('outFile')
+		if (planFile) {
+			systemProperty 'formacraft.headless.planFile', planFile.toString()
+		}
+		if (outFile) {
+			systemProperty 'formacraft.headless.outFile', outFile.toString()
+		}
+	}
+}

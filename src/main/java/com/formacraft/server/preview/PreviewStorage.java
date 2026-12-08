@@ -39,19 +39,22 @@ public class PreviewStorage {
     /** Sanitized FBD source plan JSON pending confirm (cleared with structure). */
     private static final Map<UUID, String> sourcePlans = new HashMap<>();
 
-    /** Optional immutable asset snapshot fingerprint bound to the active preview (Phase 02.4.3-E.1 Task 0.6). */
-    private static final Map<UUID, String> snapshotFingerprints = new HashMap<>();
-
     public record PreviewMeta(
             Identifier dimension,
             BlockPos origin,
             String structureDigest,
             long createdAtMs,
             long generation,
-            String snapshotFingerprint
+            String snapshotFingerprint,
+            boolean requireSnapshotIdentity
     ) {
         public PreviewMeta(Identifier dimension, BlockPos origin, String structureDigest, long createdAtMs, long generation) {
-            this(dimension, origin, structureDigest, createdAtMs, generation, "");
+            this(dimension, origin, structureDigest, createdAtMs, generation, "", false);
+        }
+
+        public PreviewMeta(Identifier dimension, BlockPos origin, String structureDigest, long createdAtMs, long generation, String snapshotFingerprint) {
+            this(dimension, origin, structureDigest, createdAtMs, generation, snapshotFingerprint == null ? "" : snapshotFingerprint,
+                    snapshotFingerprint != null && !snapshotFingerprint.isBlank());
         }
     }
 
@@ -65,58 +68,165 @@ public class PreviewStorage {
             long generation,
             String fbdSourcePlanJson,
             BuildingSpec buildingSpec,
-            String snapshotFingerprint
+            String snapshotFingerprint,
+            boolean requireSnapshotIdentity
     ) {
         public PreviewSnapshot(
                 GeneratedStructure structure, String digest, BlockPos origin, long generation,
                 String fbdSourcePlanJson, BuildingSpec buildingSpec
         ) {
-            this(structure, digest, origin, generation, fbdSourcePlanJson, buildingSpec, "");
+            this(structure, digest, origin, generation, fbdSourcePlanJson, buildingSpec, "", false);
+        }
+
+        public PreviewSnapshot(
+                GeneratedStructure structure, String digest, BlockPos origin, long generation,
+                String fbdSourcePlanJson, BuildingSpec buildingSpec, String snapshotFingerprint
+        ) {
+            this(structure, digest, origin, generation, fbdSourcePlanJson, buildingSpec,
+                    snapshotFingerprint == null ? "" : snapshotFingerprint,
+                    snapshotFingerprint != null && !snapshotFingerprint.isBlank());
         }
 
         public boolean matchesMeta(PreviewMeta meta) {
             if (meta == null || structure == null || digest == null || digest.isEmpty()) return false;
             if (meta.generation() != generation) return false;
             if (meta.structureDigest() != null && !meta.structureDigest().equals(digest)) return false;
-            if (snapshotFingerprint != null && !snapshotFingerprint.isEmpty()
-                    && meta.snapshotFingerprint() != null && !meta.snapshotFingerprint().isEmpty()
-                    && !snapshotFingerprint.equals(meta.snapshotFingerprint())) {
-                return false;
+            String snapFp = snapshotFingerprint == null ? "" : snapshotFingerprint.trim();
+            String metaFp = meta.snapshotFingerprint() == null ? "" : meta.snapshotFingerprint().trim();
+            if (meta.requireSnapshotIdentity() || requireSnapshotIdentity) {
+                if (snapFp.isEmpty() || metaFp.isEmpty() || !snapFp.equals(metaFp)) {
+                    return false;
+                }
+            } else if (!snapFp.isEmpty() || !metaFp.isEmpty()) {
+                if (!snapFp.equals(metaFp)) {
+                    return false;
+                }
             }
             return meta.origin() == null || origin == null || meta.origin().equals(origin);
         }
     }
 
-    public static void setSnapshotFingerprint(UUID playerId, String fingerprint) {
-        if (playerId == null) return;
-        if (fingerprint == null || fingerprint.isBlank()) snapshotFingerprints.remove(playerId);
-        else snapshotFingerprints.put(playerId, fingerprint);
-    }
-
     public static String getSnapshotFingerprint(UUID playerId) {
-        return playerId == null ? "" : snapshotFingerprints.getOrDefault(playerId, "");
+        if (playerId == null) return "";
+        PreviewMeta meta = metas.get(playerId);
+        return meta != null && meta.snapshotFingerprint() != null ? meta.snapshotFingerprint() : "";
     }
 
     /**
-     * 存储玩家的建筑结构（记录维度与 digest）。
-     * Clears prior BuildingSpec / FBD source plan / quality report / skeleton —
-     * callers that have replacements must store them after this call.
+     * 存储玩家的建筑结构（旧式兼容入口，不强制 snapshotFingerprint）。
      */
     public static void storeStructure(ServerPlayerEntity player, GeneratedStructure structure) {
+        storeStructure(player, structure, "", false);
+    }
+
+    /**
+     * Phase 02.4.3-E.1.1 Task 7: Atomically stores preview structure alongside its
+     * {@code snapshotFingerprint} and {@code requireSnapshotIdentity} policy.
+     */
+    public static void storeStructure(
+            ServerPlayerEntity player,
+            GeneratedStructure structure,
+            String snapshotFingerprint,
+            boolean requireSnapshotIdentity
+    ) {
         if (player != null && structure != null) {
-            UUID uuid = player.getUuid();
-            lastStructures.put(uuid, structure);
-            hasPreview.put(uuid, false);
-            skeletonLayouts.remove(uuid);
-            buildingSpecs.remove(uuid);
-            sourcePlans.remove(uuid);
-            qualityReports.remove(uuid);
-            metas.put(uuid, buildMeta(player, structure, nextGeneration(uuid)));
-            FormacraftMod.LOGGER.debug("Stored preview structure for player {}: {} blocks at {}",
+            Identifier dim = (player.getEntityWorld() instanceof ServerWorld sw)
+                    ? sw.getRegistryKey().getValue() : null;
+            storeStructureAtomic(player.getUuid(), dim, structure, snapshotFingerprint, requireSnapshotIdentity);
+            FormacraftMod.LOGGER.debug("Stored preview structure for player {}: {} blocks at {} (snapFp={})",
                     player.getName().getString(),
                     structure.getBlocks() != null ? structure.getBlocks().size() : 0,
-                    structure.getOrigin());
+                    structure.getOrigin(),
+                    snapshotFingerprint == null || snapshotFingerprint.isBlank() ? "legacy" : snapshotFingerprint.substring(0, Math.min(8, snapshotFingerprint.length())));
         }
+    }
+
+    /**
+     * Atomic UUID-level preview store used by both live server players and headless integration tests.
+     */
+    public static PreviewMeta storeStructureAtomic(
+            UUID uuid,
+            Identifier dimension,
+            GeneratedStructure structure,
+            String snapshotFingerprint,
+            boolean requireSnapshotIdentity
+    ) {
+        if (uuid == null || structure == null) return null;
+        lastStructures.put(uuid, structure);
+        hasPreview.put(uuid, false);
+        skeletonLayouts.remove(uuid);
+        buildingSpecs.remove(uuid);
+        sourcePlans.remove(uuid);
+        qualityReports.remove(uuid);
+        String fp = snapshotFingerprint == null ? "" : snapshotFingerprint.trim();
+        PreviewMeta meta = new PreviewMeta(
+                dimension,
+                structure.getOrigin() == null ? null : structure.getOrigin().toImmutable(),
+                digestStructure(structure),
+                System.currentTimeMillis(),
+                nextGeneration(uuid),
+                fp,
+                requireSnapshotIdentity
+        );
+        metas.put(uuid, meta);
+        return meta;
+    }
+
+    /**
+     * Real confirm/consume entrypoint usable by both ServerPlayerEntity and headless integration tests.
+     * Enforces dimension, digest, origin, generation CAS, and mandatory snapshotFingerprint for AI previews.
+     */
+    public static GeneratedStructure confirmAndConsumeAtomic(
+            UUID uuid,
+            Identifier currentDim,
+            PreviewSnapshot expectedSnapshot
+    ) {
+        if (uuid == null || expectedSnapshot == null) return null;
+        GeneratedStructure structure = lastStructures.get(uuid);
+        PreviewMeta meta = metas.get(uuid);
+        if (structure == null || meta == null) return null;
+        if (structure.getBlocks() == null || structure.getBlocks().isEmpty() || structure.getOrigin() == null) {
+            return null;
+        }
+        if (meta.requireSnapshotIdentity() && (meta.snapshotFingerprint() == null || meta.snapshotFingerprint().isBlank())) {
+            return null;
+        }
+        if (currentDim != null && meta.dimension() != null && !meta.dimension().equals(currentDim)) {
+            return null;
+        }
+        String currentDigest = digestStructure(structure);
+        if (meta.structureDigest() != null && !meta.structureDigest().equals(currentDigest)) {
+            return null;
+        }
+        long liveGen = previewGenerations.getOrDefault(uuid, 0L);
+        if (meta.generation() != liveGen || !expectedSnapshot.matchesMeta(meta)) {
+            return null;
+        }
+        return consumeValidated(uuid);
+    }
+
+    /** Captures an immutable confirm snapshot directly by player UUID (shared by live confirm &amp; tests). */
+    public static PreviewSnapshot captureSnapshotByUuid(UUID uuid) {
+        if (uuid == null) return null;
+        GeneratedStructure live = lastStructures.get(uuid);
+        if (live == null) return null;
+        PreviewMeta meta = metas.get(uuid);
+        GeneratedStructure copy = copyStructure(live);
+        String digest = digestStructure(copy);
+        BlockPos origin = copy.getOrigin() != null ? copy.getOrigin().toImmutable() : null;
+        long generation = meta != null ? meta.generation() : previewGenerations.getOrDefault(uuid, 0L);
+        String snapFp = meta != null && meta.snapshotFingerprint() != null ? meta.snapshotFingerprint() : "";
+        boolean reqSnap = meta != null && meta.requireSnapshotIdentity();
+        return new PreviewSnapshot(
+                copy,
+                digest,
+                origin,
+                generation,
+                sourcePlans.get(uuid),
+                buildingSpecs.get(uuid),
+                snapFp,
+                reqSnap
+        );
     }
 
     /** Retain the BuildingSpec that participated in preview quality (null clears). */
@@ -173,21 +283,7 @@ public class PreviewStorage {
      */
     public static PreviewSnapshot captureSnapshot(ServerPlayerEntity player) {
         if (player == null) return null;
-        GeneratedStructure live = getStructure(player);
-        if (live == null) return null;
-        PreviewMeta meta = getMeta(player);
-        GeneratedStructure copy = copyStructure(live);
-        String digest = digestStructure(copy);
-        BlockPos origin = copy.getOrigin() != null ? copy.getOrigin().toImmutable() : null;
-        long generation = meta != null ? meta.generation() : previewGenerations.getOrDefault(player.getUuid(), 0L);
-        return new PreviewSnapshot(
-                copy,
-                digest,
-                origin,
-                generation,
-                peekSourcePlan(player),
-                getBuildingSpec(player)
-        );
+        return captureSnapshotByUuid(player.getUuid());
     }
 
     /**
@@ -224,7 +320,8 @@ public class PreviewStorage {
         }
         lastStructures.put(uuid, snapshot.structure());
         hasPreview.put(uuid, true);
-        metas.put(uuid, buildMeta(player, snapshot.structure(), snapshot.generation()));
+        metas.put(uuid, buildMeta(player, snapshot.structure(), snapshot.generation(),
+                snapshot.snapshotFingerprint(), snapshot.requireSnapshotIdentity()));
         // Keep counter monotonic: never rewind below the restored generation.
         previewGenerations.put(uuid, Math.max(currentGen, snapshot.generation()));
         if (snapshot.buildingSpec() != null) {
@@ -287,6 +384,12 @@ public class PreviewStorage {
         if (meta == null) {
             FormacraftMod.LOGGER.warn(
                     "Player {} preview missing PreviewMeta; reject confirm (no auto-backfill)",
+                    player.getName().getString());
+            return false;
+        }
+        if (meta.requireSnapshotIdentity() && (meta.snapshotFingerprint() == null || meta.snapshotFingerprint().isBlank())) {
+            FormacraftMod.LOGGER.warn(
+                    "Player {} AI preview missing required snapshotFingerprint; reject confirm",
                     player.getName().getString());
             return false;
         }
@@ -456,6 +559,19 @@ public class PreviewStorage {
     }
 
     private static PreviewMeta buildMeta(ServerPlayerEntity player, GeneratedStructure structure, long generation) {
+        PreviewMeta prev = player == null ? null : metas.get(player.getUuid());
+        String fp = prev != null && prev.snapshotFingerprint() != null ? prev.snapshotFingerprint() : "";
+        boolean req = prev != null && prev.requireSnapshotIdentity();
+        return buildMeta(player, structure, generation, fp, req);
+    }
+
+    private static PreviewMeta buildMeta(
+            ServerPlayerEntity player,
+            GeneratedStructure structure,
+            long generation,
+            String snapshotFingerprint,
+            boolean requireSnapshotIdentity
+    ) {
         Identifier dim = null;
         if (player.getEntityWorld() instanceof ServerWorld sw) {
             dim = sw.getRegistryKey().getValue();
@@ -466,7 +582,9 @@ public class PreviewStorage {
                 origin,
                 digestStructure(structure),
                 System.currentTimeMillis(),
-                generation
+                generation,
+                snapshotFingerprint == null ? "" : snapshotFingerprint,
+                requireSnapshotIdentity
         );
     }
 

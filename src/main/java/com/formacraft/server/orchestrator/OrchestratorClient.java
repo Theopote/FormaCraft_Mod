@@ -308,6 +308,51 @@ public class OrchestratorClient {
                 com.formacraft.server.compiler.FlatRoofRepairGuard.Proposal.class);
     }
 
+    /**
+     * Phase 02.4.3-E.1.1 Task 4: General bounded geometry feedback repair request.
+     * Sends the structured {@link com.formacraft.server.compiler.GeometryFeedbackGuard.FeedbackContext}
+     * payload alongside the request/plan/diagnostic to {@code /components/geometry-feedback/repair}.
+     */
+    public CompletableFuture<LlmPlan> requestGeometryFeedbackRepair(
+            FormaRequest req,
+            LlmPlan plan,
+            com.formacraft.common.llm.dto.CapabilityGap diagnostic,
+            java.util.Map<String, Object> feedbackPayload,
+            int attemptNumber
+    ) {
+        try {
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            var body = mapper.createObjectNode();
+            body.set("request", req == null ? mapper.createObjectNode() : mapper.readTree(JsonUtil.toJson(req)));
+            body.set("plan", mapper.valueToTree(plan));
+            body.set("diagnostic", mapper.valueToTree(diagnostic));
+            body.set("feedback", mapper.valueToTree(feedbackPayload == null ? java.util.Map.of() : feedbackPayload));
+            body.put("round", attemptNumber);
+            var repairBuilder = HttpRequest.newBuilder()
+                    .uri(URI.create(endpoint + "/components/geometry-feedback/repair"))
+                    .header("Content-Type", "application/json")
+                    .timeout(Duration.ofSeconds(50))
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
+            applySecret(repairBuilder);
+            FormacraftMod.LOGGER.info("Geometry feedback repair round {}: code={}, path={}",
+                    attemptNumber, diagnostic.code(), diagnostic.path());
+            return httpClient.sendAsync(repairBuilder.build(), HttpResponse.BodyHandlers.ofString())
+                    .orTimeout(50, TimeUnit.SECONDS)
+                    .thenApply(response -> {
+                        if (response.statusCode() != 200 || response.body().length() > 131_072) {
+                            throw new IllegalArgumentException("Geometry feedback repair unavailable or response too large");
+                        }
+                        try {
+                            return mapper.readValue(response.body(), LlmPlan.class);
+                        } catch (Exception e) {
+                            throw new IllegalArgumentException("Invalid geometry feedback repair plan", e);
+                        }
+                    });
+        } catch (Exception e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
     private <T> CompletableFuture<T> requestRepair(
             FormaRequest req, LlmPlan plan, com.formacraft.common.llm.dto.CapabilityGap diagnostic,
             int round, String path, Class<T> responseType) {

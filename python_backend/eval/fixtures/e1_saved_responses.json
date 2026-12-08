@@ -1,0 +1,204 @@
+{
+  "schema": "formacraft.e1_saved_responses.v1",
+  "note": "Deterministic saved model-response fixtures for OFFLINE_REPLAY verification through production JSON parsing, _normalize_llm_plan_output, and Java ComponentPlanCompiler (NOT live online LLM results).",
+  "responses": {
+    "L1_01": {
+      "model": "saved-replay-fixture",
+      "raw_response": {
+        "mode": "build",
+        "style_profile": "modern_minimalist",
+        "anchor": {"x": 0, "y": 0, "z": 0},
+        "components": [
+          {
+            "component_type": "MASS_MAIN",
+            "slot_id": "main",
+            "relative_position": {"x": 0, "y": 0, "z": 0},
+            "dimensions": {"width": 15, "depth": 11, "height": 8},
+            "features": ["modern_residence"],
+            "params": {
+              "component_id": "m_main",
+              "anchor_mode": "min_corner",
+              "wall_block": "minecraft:white_concrete",
+              "floor_block": "minecraft:smooth_stone",
+              "hollow": true,
+              "floor_count": 2,
+              "floor_height": 4,
+              "roof_type": "flat"
+            }
+          },
+          {
+            "component_type": "FACADE_WINDOWS",
+            "slot_id": "main",
+            "relative_position": {"x": 0, "y": 0, "z": 0},
+            "dimensions": {"width": 15, "depth": 11, "height": 8},
+            "features": ["large_south_windows"],
+            "params": {
+              "component_id": "w_south",
+              "host_id": "m_main",
+              "glass_block": "minecraft:glass_pane",
+              "window_sides": ["south"]
+            }
+          },
+          {
+            "component_type": "ENTRANCE",
+            "slot_id": "main",
+            "relative_position": {"x": 7, "y": 0, "z": 10},
+            "dimensions": {"width": 3, "depth": 1, "height": 3},
+            "features": ["main_entry"],
+            "params": {
+              "component_id": "ent_main",
+              "host_id": "m_main",
+              "side": "south"
+            }
+          },
+          {
+            "component_type": "ROOF",
+            "slot_id": "main",
+            "relative_position": {"x": 0, "y": 8, "z": 0},
+            "dimensions": {"width": 15, "depth": 11, "height": 1},
+            "features": ["flat_roof"],
+            "params": {
+              "component_id": "r_flat",
+              "host_id": "m_main",
+              "anchor_mode": "min_corner",
+              "roof_type": "flat",
+              "roof_block": "minecraft:white_concrete"
+            }
+          }
+        ]
+      }
+    },
+    "L4_01": {
+      "model": "saved-replay-fixture",
+      "raw_response": {
+        "mode": "build",
+        "style_profile": "medieval_classic",
+        "anchor": {"x": 0, "y": 0, "z": 0},
+        "plan_meta": {
+          "design_requirements": {
+            "FACADE_WINDOWS": "OMITTED",
+            "ROOF": "OMITTED"
+          }
+        },
+        "components": [
+          {
+            "component_type": "MASS_MAIN",
+            "slot_id": "main",
+            "relative_position": {"x": 0, "y": 0, "z": 0},
+            "dimensions": {"width": 13, "depth": 9, "height": 6},
+            "features": ["archive_hall"],
+            "params": {
+              "component_id": "m_archive",
+              "anchor_mode": "min_corner",
+              "wall_block": "minecraft:stone_bricks",
+              "floor_block": "minecraft:stone_bricks",
+              "hollow": true,
+              "roof_type": "none",
+              "design_sources": {
+                "width": "USER_EXPLICIT",
+                "depth": "USER_EXPLICIT",
+                "roof_type": "USER_EXPLICIT"
+              }
+            }
+          },
+          {
+            "component_type": "ENTRANCE",
+            "slot_id": "main",
+            "relative_position": {"x": 6, "y": 0, "z": 8},
+            "dimensions": {"width": 3, "depth": 1, "height": 3},
+            "features": ["archive_entry"],
+            "params": {
+              "component_id": "ent_archive",
+              "host_id": "m_archive",
+              "side": "south"
+            }
+          }
+        ]
+      }
+    },
+    "L4_03": {
+      "model": "saved-replay-fixture",
+      "raw_response": {
+        "mode": "build",
+        "style_profile": "east_asian_classical",
+        "anchor": {"x": 0, "y": 0, "z": 0},
+        "plan_meta": {
+          "design_requirements": {
+            "FACADE_WINDOWS": "OPTIONAL",
+            "ENTRANCE": "OPTIONAL"
+          }
+        },
+        "components": [
+          {
+            "component_type": "MASS_MAIN",
+            "slot_id": "main",
+            "relative_position": {"x": 0, "y": 0, "z": 0},
+            "dimensions": {"width": 17, "depth": 17, "height": 5},
+            "features": ["lower_tier"],
+            "params": {
+              "component_id": "m_lower",
+              "anchor_mode": "min_corner",
+              "wall_block": "minecraft:polished_andesite",
+              "floor_block": "minecraft:oak_planks",
+              "hollow": true,
+              "roof_type": "none",
+              "design_sources": {"wall_block": "USER_EXPLICIT"}
+            }
+          },
+          {
+            "component_type": "MASS_MAIN",
+            "slot_id": "main",
+            "relative_position": {"x": 5, "y": 5, "z": 5},
+            "dimensions": {"width": 7, "depth": 7, "height": 6},
+            "features": ["upper_tier"],
+            "params": {
+              "component_id": "m_upper",
+              "anchor_mode": "min_corner",
+              "wall_block": "minecraft:polished_andesite",
+              "floor_block": "minecraft:oak_planks",
+              "hollow": true,
+              "roof_type": "none"
+            }
+          },
+          {
+            "component_type": "ROOF",
+            "slot_id": "main",
+            "relative_position": {"x": 0, "y": 4, "z": 0},
+            "dimensions": {"width": 17, "depth": 17, "height": 5},
+            "features": ["lower_eave"],
+            "params": {
+              "component_id": "r_lower",
+              "host_id": "m_lower",
+              "anchor_mode": "min_corner",
+              "roof_type": "hip",
+              "roof_height": 5,
+              "roof_block": "minecraft:deepslate_tiles",
+              "overhang": 1,
+              "roof_tier_order": 1,
+              "roof_tier_relation": "penetrated_by_upper_host",
+              "upper_host_id": "m_upper"
+            }
+          },
+          {
+            "component_type": "ROOF",
+            "slot_id": "main",
+            "relative_position": {"x": 5, "y": 10, "z": 5},
+            "dimensions": {"width": 7, "depth": 7, "height": 5},
+            "features": ["upper_roof"],
+            "params": {
+              "component_id": "r_upper",
+              "host_id": "m_upper",
+              "anchor_mode": "min_corner",
+              "roof_type": "hip",
+              "roof_height": 4,
+              "roof_block": "minecraft:deepslate_tiles",
+              "overhang": 1,
+              "roof_tier_order": 2,
+              "roof_tier_relation": "independent"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

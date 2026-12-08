@@ -38,11 +38,13 @@ public final class BuildPromptContextEnricher {
         if (req == null || player == null) {
             return;
         }
-        if (blank(req.getComponentCatalogSummary())) {
-            String summary = requestSnapshot != null
-                    ? catalogSummaryFromSnapshot(requestSnapshot)
-                    : catalogSummary(player);
-            req.setComponentCatalogSummary(truncate(summary, MAX_SUMMARY_CHARS));
+        // Phase 02.4.3-E.1.1 Task 6: When the server has frozen a request-level ComponentLibrarySnapshot,
+        // it is the SOLE asset authority for this request — never allow a pre-populated client summary
+        // to bypass or drift from the frozen server snapshot.
+        if (requestSnapshot != null) {
+            req.setComponentCatalogSummary(truncate(catalogSummaryFromSnapshot(requestSnapshot), MAX_SUMMARY_CHARS));
+        } else if (blank(req.getComponentCatalogSummary())) {
+            req.setComponentCatalogSummary(truncate(catalogSummary(player), MAX_SUMMARY_CHARS));
         }
         if (blank(req.getComponentGroupSummary())) {
             req.setComponentGroupSummary(truncate(ComponentGroupRegistry.summary(), MAX_SUMMARY_CHARS));

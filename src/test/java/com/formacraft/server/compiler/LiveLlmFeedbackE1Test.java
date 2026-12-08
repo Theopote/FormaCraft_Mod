@@ -365,7 +365,7 @@ public class LiveLlmFeedbackE1Test {
         Map<String, Object> payload = fb.toPromptPayload();
         assertEquals("E_ROOF_TIER_INVALID", payload.get("diagnostic_code"));
         assertEquals("r_lower", payload.get("failed_component_id"));
-        assertEquals(List.of("m_lower", "m_upper"), payload.get("succeeded_components"));
+        assertEquals(List.of(), payload.get("succeeded_components"));
 
         // EI10: Repair attempt cap (= 1) enforced
         assertFalse(GeometryFeedbackGuard.canRequestRepair(badPlan, gap, 2), "Attempt 2 must be blocked by MAX_REPAIR_ATTEMPTS=1");

@@ -1,0 +1,1491 @@
+{
+  "schema": "formacraft.e1_eval_report.v2",
+  "execution_mode": "OFFLINE_REPLAY",
+  "requested_mode": "offline-replay",
+  "live_online_executed": false,
+  "dataset_total_cases": 48,
+  "planned_cases": 3,
+  "executed_cases": 3,
+  "provider_calls": 3,
+  "accumulated_cost_usd": 0.0,
+  "budget_stopped": false,
+  "prompt_version_sha": "65b9f0caff3aab41",
+  "capability_catalog_sha": "e3543fadc52b4223",
+  "architectural_capabilities_count": 8,
+  "records": [
+    {
+      "case_id": "L1_01",
+      "level": "L1",
+      "category": "modern_residence",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "建造一座宽15格、深11格、两层高的现代白色混凝土平顶住宅，南侧开大面积落地窗。",
+      "model": "saved-replay-fixture",
+      "prompt_version_sha": "65b9f0caff3aab41",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "snapshot_fingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+      "raw_response": "{\"mode\": \"build\", \"style_profile\": \"modern_minimalist\", \"anchor\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"components\": [{\"component_type\": \"MASS_MAIN\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"dimensions\": {\"width\": 15, \"depth\": 11, \"height\": 8}, \"features\": [\"modern_residence\"], \"params\": {\"component_id\": \"m_main\", \"anchor_mode\": \"min_corner\", \"wall_block\": \"minecraft:white_concrete\", \"floor_block\": \"minecraft:smooth_stone\", \"hollow\": true, \"floor_count\": 2, \"floor_height\": 4, \"roof_type\": \"flat\"}}, {\"component_type\": \"FACADE_WINDOWS\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"dimensions\": {\"width\": 15, \"depth\": 11, \"height\": 8}, \"features\": [\"large_south_windows\"], \"params\": {\"component_id\": \"w_south\", \"host_id\": \"m_main\", \"glass_block\": \"minecraft:glass_pane\", \"window_sides\": [\"south\"]}}, {\"component_type\": \"ENTRANCE\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 7, \"y\": 0, \"z\": 10}, \"dimensions\": {\"width\": 3, \"depth\": 1, \"height\": 3}, \"features\": [\"main_entry\"], \"params\": {\"component_id\": \"ent_main\", \"host_id\": \"m_main\", \"side\": \"south\"}}, {\"component_type\": \"ROOF\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 0, \"y\": 8, \"z\": 0}, \"dimensions\": {\"width\": 15, \"depth\": 11, \"height\": 1}, \"features\": [\"flat_roof\"], \"params\": {\"component_id\": \"r_flat\", \"host_id\": \"m_main\", \"anchor_mode\": \"min_corner\", \"roof_type\": \"flat\", \"roof_block\": \"minecraft:white_concrete\"}}]}",
+      "normalized_plan": {
+        "mode": "build",
+        "style_profile": "modern_minimalist",
+        "anchor": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "components": [
+          {
+            "component_type": "MASS_MAIN",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "dimensions": {
+              "width": 15,
+              "depth": 11,
+              "height": 8
+            },
+            "features": [
+              "modern_residence"
+            ],
+            "params": {
+              "component_id": "m_main",
+              "anchor_mode": "min_corner",
+              "wall_block": "minecraft:white_concrete",
+              "floor_block": "minecraft:smooth_stone",
+              "hollow": true,
+              "floor_count": 2,
+              "floor_height": 4,
+              "roof_type": "flat",
+              "design_sources": {
+                "floor_height": "AI_PLANNED",
+                "dimensions.height": "AI_PLANNED",
+                "roof_type": "AI_PLANNED"
+              },
+              "shape": "rectangle",
+              "window_ratio": 0.35,
+              "void_ratio": 0.15,
+              "building_id": "m_main"
+            }
+          },
+          {
+            "component_type": "FACADE_WINDOWS",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "dimensions": {
+              "width": 15,
+              "depth": 11,
+              "height": 8
+            },
+            "features": [
+              "large_south_windows"
+            ],
+            "params": {
+              "component_id": "w_south",
+              "host_id": "m_main",
+              "glass_block": "minecraft:glass_pane",
+              "window_sides": [
+                "south"
+              ],
+              "window_ratio": 0.5,
+              "building_id": "m_main"
+            }
+          },
+          {
+            "component_type": "ENTRANCE",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 7,
+              "y": 0,
+              "z": 10
+            },
+            "dimensions": {
+              "width": 3,
+              "depth": 1,
+              "height": 3
+            },
+            "features": [
+              "main_entry"
+            ],
+            "params": {
+              "component_id": "ent_main",
+              "host_id": "m_main",
+              "side": "south",
+              "door_width": 2,
+              "door_height": 3,
+              "building_id": "m_main"
+            }
+          },
+          {
+            "component_type": "ROOF",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 0,
+              "y": 8,
+              "z": 0
+            },
+            "dimensions": {
+              "width": 15,
+              "depth": 11,
+              "height": 1
+            },
+            "features": [
+              "flat_roof"
+            ],
+            "params": {
+              "component_id": "r_flat",
+              "host_id": "m_main",
+              "anchor_mode": "min_corner",
+              "roof_type": "flat",
+              "roof_block": "minecraft:white_concrete",
+              "roof_height": 2,
+              "overhang": 2,
+              "design_sources": {
+                "roof_type": "AI_PLANNED"
+              },
+              "building_id": "m_main"
+            }
+          }
+        ],
+        "genome": {
+          "genomeVersion": "1.0",
+          "archetype": {
+            "id": "generic",
+            "confidence": 0.0
+          },
+          "topology": {
+            "layout": "rectangular",
+            "composition": "single",
+            "axis": "none",
+            "levels": "mixed"
+          },
+          "structure": {
+            "type": "hybrid",
+            "massiveness": null,
+            "voidRatio": null,
+            "supports": null
+          },
+          "form": {
+            "repetition": null,
+            "progression": null,
+            "curvature": null,
+            "rhythm": null
+          },
+          "symmetry": {
+            "type": "none",
+            "order": null,
+            "mirror": null
+          },
+          "modules": [],
+          "materials": {
+            "primary": null,
+            "secondary": null,
+            "accent": null,
+            "textureBias": null,
+            "extra": null
+          },
+          "culturalStyle": {
+            "region": null,
+            "era": null,
+            "keywords": null
+          },
+          "constraints": {
+            "maxHeight": null,
+            "respectTerrain": null,
+            "insideSelectionOnly": null,
+            "noModifyZones": null
+          },
+          "aiHints": {
+            "reference": null,
+            "priority": null,
+            "avoid": null,
+            "extra": null
+          }
+        },
+        "proportion_hints": {
+          "building_contract": {
+            "schema": "formacraft.building_contract.v1",
+            "requirements": [],
+            "diagnostics": [],
+            "validation_stage": "plan",
+            "scope_bindings": {
+              "named_main_body": [
+                "m_main"
+              ]
+            },
+            "resolved_buildings": [
+              {
+                "component_id": "m_main",
+                "slot_id": "main",
+                "local_origin": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "plan_origin": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "dimensions": {
+                  "width": 15,
+                  "depth": 11,
+                  "height": 8
+                },
+                "floor_ys_local": [
+                  0,
+                  4
+                ],
+                "roof_y_local": 7,
+                "floor_layout_fits": true,
+                "floor_layout_path": "components[0]",
+                "available_floor_layout_height": 8,
+                "required_floor_layout_height": 8,
+                "coordinate_stage": "plan",
+                "geometry_status": "parameters_only",
+                "multi_mass": {
+                  "parts": [
+                    {
+                      "part_id": "m_main",
+                      "local_origin": {
+                        "x": 0,
+                        "y": 0,
+                        "z": 0
+                      },
+                      "dimensions": {
+                        "width": 15,
+                        "depth": 11,
+                        "height": 8
+                      },
+                      "roof_y_local": 7
+                    }
+                  ],
+                  "envelope_local": {
+                    "min_x": 0,
+                    "min_z": 0,
+                    "max_x": 15,
+                    "max_z": 11,
+                    "min_y": 0,
+                    "max_y": 8
+                  },
+                  "footprint_status": "rectangular_union",
+                  "outline_local": [
+                    {
+                      "direction": "EAST",
+                      "plane": 15,
+                      "start": 0,
+                      "end": 11
+                    },
+                    {
+                      "direction": "NORTH",
+                      "plane": 0,
+                      "start": 0,
+                      "end": 15
+                    },
+                    {
+                      "direction": "SOUTH",
+                      "plane": 11,
+                      "start": 0,
+                      "end": 15
+                    },
+                    {
+                      "direction": "WEST",
+                      "plane": 0,
+                      "start": 0,
+                      "end": 11
+                    }
+                  ],
+                  "direction_convention": "minecraft_world",
+                  "coverage_status": "parameters_only"
+                }
+              }
+            ]
+          },
+          "architecture_intent": {
+            "schema": "formacraft.architecture_intent.v1",
+            "stage": "request_observation",
+            "precedence": [
+              "explicit_request",
+              "purpose_rules",
+              "style_defaults",
+              "material_defaults"
+            ],
+            "style_identities": [],
+            "scopes": [
+              {
+                "scope": "global",
+                "text": "",
+                "purposes": [],
+                "styles": [],
+                "structures": []
+              }
+            ],
+            "original_text": "",
+            "scope_binding": "lexical_not_component_binding",
+            "unrecognized_text_preserved": true,
+            "limits": [
+              "Alias coverage is finite.",
+              "Observations do not certify generated style or functional rooms."
+            ],
+            "materials": []
+          },
+          "window_language_report": {
+            "schema": "formacraft.window_language.v1",
+            "requirements": []
+          },
+          "building_use_intent": {
+            "schema": "formacraft.building_use.v1",
+            "detected_uses": [],
+            "scope_status": "unspecified",
+            "bindings": [],
+            "verification_level": "intent_only",
+            "geometry_verified": false
+          },
+          "building_use_audit": {
+            "schema": "formacraft.building_use_audit.v1",
+            "verification_level": "plan_components_only",
+            "blocking": false,
+            "buildings": []
+          },
+          "emissive_contract": {
+            "schema": "formacraft.emissive_contract.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          },
+          "gothic_building_contract": {
+            "schema": "formacraft.gothic_building.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          },
+          "huizhou_gable_contract": {
+            "schema": "formacraft.huizhou_gable_contract.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          }
+        },
+        "plan_meta": {
+          "request_intent": {
+            "schema": "formacraft.request_intent.v1",
+            "source": "keyword_hint",
+            "original_text": "",
+            "building_class": "generic",
+            "confidence": 0.0,
+            "composition": "single",
+            "tower_subtype": null,
+            "markers": [],
+            "roof_type": null,
+            "roof_explicit": false,
+            "roof_forbids": [],
+            "footprint": null,
+            "forbids": [],
+            "materials": {},
+            "refuse_residential_autofill": false,
+            "scaffold_eligible": false
+          },
+          "request_intent_text": "",
+          "building_class": "generic",
+          "allow_compiler_satellites": false,
+          "compiler_satellites_policy": "ai_owned"
+        }
+      },
+      "java_compile_result": {
+        "compiled": true,
+        "patch_count": 1614,
+        "voxel_count": 989,
+        "bounds": {
+          "minX": -2,
+          "maxX": 16,
+          "minY": 0,
+          "maxY": 7,
+          "minZ": -2,
+          "maxZ": 12,
+          "width": 19,
+          "height": 8,
+          "depth": 15
+        },
+        "has_glass": true,
+        "has_stairs": true,
+        "has_railing": true,
+        "has_wood": false,
+        "block_counts": {
+          "minecraft:black_concrete": 28,
+          "minecraft:end_rod": 12,
+          "minecraft:glass": 25,
+          "minecraft:glass_pane": 27,
+          "minecraft:iron_block": 2,
+          "minecraft:light_gray_concrete": 5,
+          "minecraft:smooth_stone": 234,
+          "minecraft:stone_brick_slab": 88,
+          "minecraft:stone_brick_stairs": 16,
+          "minecraft:white_concrete": 552
+        },
+        "snapshot_fingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+        "patch_digest": "e00abc818f5edde65b84393d7a853c24c61979d80ee54495d6a70f5898bd9d34",
+        "soft_warnings": [
+          "SoftWarning[code=WINDOWS_CLIPPED_TO_WALL, message=窗户已避让宿主屋顶或入口，跳过 8 条操作, componentType=FACADE_WINDOWS, componentId=w_south]"
+        ],
+        "capability_gap": null
+      },
+      "capability_gap": null,
+      "hard_passed": true,
+      "hard_status": "PASSED",
+      "hard_errors": [],
+      "unimplemented_constraints": [],
+      "hard_constraints_detail": {
+        "plan_level": [
+          {
+            "constraint": "width",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "width: expected=15 actual=15"
+          },
+          {
+            "constraint": "depth",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "depth: expected=11 actual=11"
+          },
+          {
+            "constraint": "roof_type",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "roof_type: expected=flat found=['flat', '', '', 'flat']"
+          },
+          {
+            "constraint": "no_fallback",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "no_fallback: fallback_used=False"
+          }
+        ],
+        "final_geometry": [
+          {
+            "check": "java_compiled",
+            "passed": true,
+            "detail": "voxels=989"
+          }
+        ]
+      },
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 92.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 25.0,
+          "spatial_functional_rationality": 20.0,
+          "massing_proportion_composition": 15.0,
+          "facade_roof_detail": 10.0,
+          "material_harmony": 10.0,
+          "component_composition_creativity": 7.0,
+          "generation_efficiency": 5.0
+        },
+        "basis": {
+          "user_intent_fidelity": "all 4 hard constraints passed",
+          "spatial_functional_rationality": "compiled voxels=989, has_stairs=True",
+          "massing_proportion_composition": "components=4, bounds={'minX': -2, 'maxX': 16, 'minY': 0, 'maxY': 7, 'minZ': -2, 'maxZ': 12, 'width': 19, 'height': 8, 'depth': 15}",
+          "facade_roof_detail": "has_glass=True, attachments=0",
+          "material_harmony": "distinct_final_blocks=10",
+          "component_composition_creativity": "components=4, attachments=0",
+          "generation_efficiency": "repairs_used=0"
+        }
+      },
+      "latency_ms": 62111.42,
+      "token_usage": null,
+      "cost_usd": null,
+      "cost_status": "NO_TOKEN_USAGE"
+    },
+    {
+      "case_id": "L4_01",
+      "level": "L4",
+      "category": "spatial_constraint",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "建造一座精确13x9格、不要任何窗户、不要屋顶（平顶无坡面）的石砖档案馆。",
+      "model": "saved-replay-fixture",
+      "prompt_version_sha": "65b9f0caff3aab41",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "snapshot_fingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+      "raw_response": "{\"mode\": \"build\", \"style_profile\": \"medieval_classic\", \"anchor\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"plan_meta\": {\"design_requirements\": {\"FACADE_WINDOWS\": \"OMITTED\", \"ROOF\": \"OMITTED\"}}, \"components\": [{\"component_type\": \"MASS_MAIN\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"dimensions\": {\"width\": 13, \"depth\": 9, \"height\": 6}, \"features\": [\"archive_hall\"], \"params\": {\"component_id\": \"m_archive\", \"anchor_mode\": \"min_corner\", \"wall_block\": \"minecraft:stone_bricks\", \"floor_block\": \"minecraft:stone_bricks\", \"hollow\": true, \"roof_type\": \"none\", \"design_sources\": {\"width\": \"USER_EXPLICIT\", \"depth\": \"USER_EXPLICIT\", \"roof_type\": \"USER_EXPLICIT\"}}}, {\"component_type\": \"ENTRANCE\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 6, \"y\": 0, \"z\": 8}, \"dimensions\": {\"width\": 3, \"depth\": 1, \"height\": 3}, \"features\": [\"archive_entry\"], \"params\": {\"component_id\": \"ent_archive\", \"host_id\": \"m_archive\", \"side\": \"south\"}}]}",
+      "normalized_plan": {
+        "mode": "build",
+        "style_profile": "medieval_classic",
+        "anchor": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "plan_meta": {
+          "design_requirements": {
+            "FACADE_WINDOWS": "OMITTED",
+            "ROOF": "OMITTED"
+          },
+          "request_intent": {
+            "schema": "formacraft.request_intent.v1",
+            "source": "keyword_hint",
+            "original_text": "",
+            "building_class": "generic",
+            "confidence": 0.0,
+            "composition": "single",
+            "tower_subtype": null,
+            "markers": [],
+            "roof_type": null,
+            "roof_explicit": false,
+            "roof_forbids": [],
+            "footprint": null,
+            "forbids": [],
+            "materials": {},
+            "refuse_residential_autofill": false,
+            "scaffold_eligible": false
+          },
+          "request_intent_text": "",
+          "building_class": "generic",
+          "allow_compiler_satellites": false,
+          "compiler_satellites_policy": "ai_owned"
+        },
+        "components": [
+          {
+            "component_type": "MASS_MAIN",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "dimensions": {
+              "width": 13,
+              "depth": 9,
+              "height": 6
+            },
+            "features": [
+              "archive_hall"
+            ],
+            "params": {
+              "component_id": "m_archive",
+              "anchor_mode": "min_corner",
+              "wall_block": "minecraft:stone_bricks",
+              "floor_block": "minecraft:stone_bricks",
+              "hollow": true,
+              "roof_type": "none",
+              "design_sources": {
+                "width": "AI_PLANNED",
+                "depth": "AI_PLANNED",
+                "roof_type": "AI_PLANNED",
+                "dimensions.height": "AI_PLANNED"
+              },
+              "shape": "rectangle",
+              "window_ratio": 0.35,
+              "void_ratio": 0.15,
+              "floor_height": 3,
+              "building_id": "m_archive"
+            }
+          },
+          {
+            "component_type": "ENTRANCE",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 6,
+              "y": 0,
+              "z": 8
+            },
+            "dimensions": {
+              "width": 3,
+              "depth": 1,
+              "height": 3
+            },
+            "features": [
+              "archive_entry"
+            ],
+            "params": {
+              "component_id": "ent_archive",
+              "host_id": "m_archive",
+              "side": "south",
+              "door_width": 2,
+              "door_height": 3,
+              "building_id": "m_archive"
+            }
+          }
+        ],
+        "genome": {
+          "genomeVersion": "1.0",
+          "archetype": {
+            "id": "generic",
+            "confidence": 0.0
+          },
+          "topology": {
+            "layout": "rectangular",
+            "composition": "single",
+            "axis": "none",
+            "levels": "mixed"
+          },
+          "structure": {
+            "type": "hybrid",
+            "massiveness": null,
+            "voidRatio": null,
+            "supports": null
+          },
+          "form": {
+            "repetition": null,
+            "progression": null,
+            "curvature": null,
+            "rhythm": null
+          },
+          "symmetry": {
+            "type": "none",
+            "order": null,
+            "mirror": null
+          },
+          "modules": [],
+          "materials": {
+            "primary": null,
+            "secondary": null,
+            "accent": null,
+            "textureBias": null,
+            "extra": null
+          },
+          "culturalStyle": {
+            "region": null,
+            "era": null,
+            "keywords": null
+          },
+          "constraints": {
+            "maxHeight": null,
+            "respectTerrain": null,
+            "insideSelectionOnly": null,
+            "noModifyZones": null
+          },
+          "aiHints": {
+            "reference": null,
+            "priority": null,
+            "avoid": null,
+            "extra": null
+          }
+        },
+        "proportion_hints": {
+          "building_contract": {
+            "schema": "formacraft.building_contract.v1",
+            "requirements": [],
+            "diagnostics": [],
+            "validation_stage": "plan",
+            "scope_bindings": {
+              "named_main_body": [
+                "m_archive"
+              ]
+            },
+            "resolved_buildings": [
+              {
+                "component_id": "m_archive",
+                "slot_id": "main",
+                "local_origin": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "plan_origin": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "dimensions": {
+                  "width": 13,
+                  "depth": 9,
+                  "height": 6
+                },
+                "floor_ys_local": [],
+                "roof_y_local": 5,
+                "floor_layout_fits": true,
+                "floor_layout_path": "components[0]",
+                "available_floor_layout_height": 6,
+                "required_floor_layout_height": 0,
+                "coordinate_stage": "plan",
+                "geometry_status": "parameters_only",
+                "multi_mass": {
+                  "parts": [
+                    {
+                      "part_id": "m_archive",
+                      "local_origin": {
+                        "x": 0,
+                        "y": 0,
+                        "z": 0
+                      },
+                      "dimensions": {
+                        "width": 13,
+                        "depth": 9,
+                        "height": 6
+                      },
+                      "roof_y_local": 5
+                    }
+                  ],
+                  "envelope_local": {
+                    "min_x": 0,
+                    "min_z": 0,
+                    "max_x": 13,
+                    "max_z": 9,
+                    "min_y": 0,
+                    "max_y": 6
+                  },
+                  "footprint_status": "rectangular_union",
+                  "outline_local": [
+                    {
+                      "direction": "EAST",
+                      "plane": 13,
+                      "start": 0,
+                      "end": 9
+                    },
+                    {
+                      "direction": "NORTH",
+                      "plane": 0,
+                      "start": 0,
+                      "end": 13
+                    },
+                    {
+                      "direction": "SOUTH",
+                      "plane": 9,
+                      "start": 0,
+                      "end": 13
+                    },
+                    {
+                      "direction": "WEST",
+                      "plane": 0,
+                      "start": 0,
+                      "end": 9
+                    }
+                  ],
+                  "direction_convention": "minecraft_world",
+                  "coverage_status": "parameters_only"
+                }
+              }
+            ]
+          },
+          "architecture_intent": {
+            "schema": "formacraft.architecture_intent.v1",
+            "stage": "request_observation",
+            "precedence": [
+              "explicit_request",
+              "purpose_rules",
+              "style_defaults",
+              "material_defaults"
+            ],
+            "style_identities": [],
+            "scopes": [
+              {
+                "scope": "global",
+                "text": "",
+                "purposes": [],
+                "styles": [],
+                "structures": []
+              }
+            ],
+            "original_text": "",
+            "scope_binding": "lexical_not_component_binding",
+            "unrecognized_text_preserved": true,
+            "limits": [
+              "Alias coverage is finite.",
+              "Observations do not certify generated style or functional rooms."
+            ],
+            "materials": []
+          },
+          "window_language_report": {
+            "schema": "formacraft.window_language.v1",
+            "requirements": []
+          },
+          "building_use_intent": {
+            "schema": "formacraft.building_use.v1",
+            "detected_uses": [],
+            "scope_status": "unspecified",
+            "bindings": [],
+            "verification_level": "intent_only",
+            "geometry_verified": false
+          },
+          "building_use_audit": {
+            "schema": "formacraft.building_use_audit.v1",
+            "verification_level": "plan_components_only",
+            "blocking": false,
+            "buildings": []
+          },
+          "emissive_contract": {
+            "schema": "formacraft.emissive_contract.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          },
+          "gothic_building_contract": {
+            "schema": "formacraft.gothic_building.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          },
+          "huizhou_gable_contract": {
+            "schema": "formacraft.huizhou_gable_contract.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          }
+        }
+      },
+      "java_compile_result": {
+        "compiled": false,
+        "patch_count": 0,
+        "voxel_count": 0,
+        "bounds": {},
+        "has_glass": false,
+        "has_stairs": false,
+        "has_railing": false,
+        "has_wood": false,
+        "block_counts": {},
+        "snapshot_fingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+        "patch_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "soft_warnings": [],
+        "capability_gap": {
+          "code": "E_DESIGN_INCOMPLETE",
+          "message": "建筑计划缺少必要设计构件：FACADE_WINDOWS。请在计划中显式规划，设置 plan_meta.design_requirements，或 allow_compiler_satellites=true（过渡）。",
+          "path": "components[]",
+          "suggestions": [
+            "Add explicit components or mark elements OMITTED/OPTIONAL in plan_meta.design_requirements.",
+            "Or set plan_meta.allow_compiler_satellites=true during migration."
+          ],
+          "details": null
+        }
+      },
+      "capability_gap": {
+        "code": "E_DESIGN_INCOMPLETE",
+        "message": "建筑计划缺少必要设计构件：FACADE_WINDOWS。请在计划中显式规划，设置 plan_meta.design_requirements，或 allow_compiler_satellites=true（过渡）。",
+        "path": "components[]",
+        "suggestions": [
+          "Add explicit components or mark elements OMITTED/OPTIONAL in plan_meta.design_requirements.",
+          "Or set plan_meta.allow_compiler_satellites=true during migration."
+        ],
+        "details": null
+      },
+      "hard_passed": false,
+      "hard_status": "FAILED",
+      "hard_errors": [
+        "java_compile_failed:E_DESIGN_INCOMPLETE"
+      ],
+      "unimplemented_constraints": [],
+      "hard_constraints_detail": {
+        "plan_level": [
+          {
+            "constraint": "width",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "width: expected=13 actual=13"
+          },
+          {
+            "constraint": "depth",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "depth: expected=9 actual=9"
+          },
+          {
+            "constraint": "no_windows",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "no_windows: has_win=False geom_glass=False"
+          },
+          {
+            "constraint": "roof_type",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "roof_type=none: has_roof_comp=False has_sloped=False"
+          }
+        ],
+        "final_geometry": [
+          {
+            "check": "java_compiled",
+            "passed": false,
+            "detail": "voxels=0"
+          }
+        ]
+      },
+      "failure_category": "E",
+      "quality": {
+        "eligible": false,
+        "total_score": null,
+        "scoring_source": "NOT_EVALUATED",
+        "dimensions": {
+          "user_intent_fidelity": null,
+          "spatial_functional_rationality": null,
+          "massing_proportion_composition": null,
+          "facade_roof_detail": null,
+          "material_harmony": null,
+          "component_composition_creativity": null,
+          "generation_efficiency": null
+        },
+        "basis": {},
+        "note": "Hard constraint gate did not pass (status=FAILED); soft quality score withheld."
+      },
+      "latency_ms": 46543.08,
+      "token_usage": null,
+      "cost_usd": null,
+      "cost_status": "NO_TOKEN_USAGE"
+    },
+    {
+      "case_id": "L4_03",
+      "level": "L4",
+      "category": "double_eave_pavilion",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "设计一座双层建筑，但明确不要使用重檐单生成器，必须用两个独立屋面组件分别表达，且墙体锁定为磨制安山岩。",
+      "model": "saved-replay-fixture",
+      "prompt_version_sha": "65b9f0caff3aab41",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "snapshot_fingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+      "raw_response": "{\"mode\": \"build\", \"style_profile\": \"east_asian_classical\", \"anchor\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"plan_meta\": {\"design_requirements\": {\"FACADE_WINDOWS\": \"OPTIONAL\", \"ENTRANCE\": \"OPTIONAL\"}}, \"components\": [{\"component_type\": \"MASS_MAIN\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"dimensions\": {\"width\": 17, \"depth\": 17, \"height\": 5}, \"features\": [\"lower_tier\"], \"params\": {\"component_id\": \"m_lower\", \"anchor_mode\": \"min_corner\", \"wall_block\": \"minecraft:polished_andesite\", \"floor_block\": \"minecraft:oak_planks\", \"hollow\": true, \"roof_type\": \"none\", \"design_sources\": {\"wall_block\": \"USER_EXPLICIT\"}}}, {\"component_type\": \"MASS_MAIN\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 5, \"y\": 5, \"z\": 5}, \"dimensions\": {\"width\": 7, \"depth\": 7, \"height\": 6}, \"features\": [\"upper_tier\"], \"params\": {\"component_id\": \"m_upper\", \"anchor_mode\": \"min_corner\", \"wall_block\": \"minecraft:polished_andesite\", \"floor_block\": \"minecraft:oak_planks\", \"hollow\": true, \"roof_type\": \"none\"}}, {\"component_type\": \"ROOF\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 0, \"y\": 4, \"z\": 0}, \"dimensions\": {\"width\": 17, \"depth\": 17, \"height\": 5}, \"features\": [\"lower_eave\"], \"params\": {\"component_id\": \"r_lower\", \"host_id\": \"m_lower\", \"anchor_mode\": \"min_corner\", \"roof_type\": \"hip\", \"roof_height\": 5, \"roof_block\": \"minecraft:deepslate_tiles\", \"overhang\": 1, \"roof_tier_order\": 1, \"roof_tier_relation\": \"penetrated_by_upper_host\", \"upper_host_id\": \"m_upper\"}}, {\"component_type\": \"ROOF\", \"slot_id\": \"main\", \"relative_position\": {\"x\": 5, \"y\": 10, \"z\": 5}, \"dimensions\": {\"width\": 7, \"depth\": 7, \"height\": 5}, \"features\": [\"upper_roof\"], \"params\": {\"component_id\": \"r_upper\", \"host_id\": \"m_upper\", \"anchor_mode\": \"min_corner\", \"roof_type\": \"hip\", \"roof_height\": 4, \"roof_block\": \"minecraft:deepslate_tiles\", \"overhang\": 1, \"roof_tier_order\": 2, \"roof_tier_relation\": \"independent\"}}]}",
+      "normalized_plan": {
+        "mode": "build",
+        "style_profile": "east_asian_classical",
+        "anchor": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "plan_meta": {
+          "design_requirements": {
+            "FACADE_WINDOWS": "OPTIONAL",
+            "ENTRANCE": "OPTIONAL"
+          },
+          "request_intent": {
+            "schema": "formacraft.request_intent.v1",
+            "source": "keyword_hint",
+            "original_text": "",
+            "building_class": "generic",
+            "confidence": 0.0,
+            "composition": "single",
+            "tower_subtype": null,
+            "markers": [],
+            "roof_type": null,
+            "roof_explicit": false,
+            "roof_forbids": [],
+            "footprint": null,
+            "forbids": [],
+            "materials": {},
+            "refuse_residential_autofill": false,
+            "scaffold_eligible": false
+          },
+          "request_intent_text": "",
+          "building_class": "generic",
+          "allow_compiler_satellites": false,
+          "compiler_satellites_policy": "ai_owned"
+        },
+        "components": [
+          {
+            "component_type": "MASS_MAIN",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "dimensions": {
+              "width": 17,
+              "depth": 17,
+              "height": 5
+            },
+            "features": [
+              "lower_tier"
+            ],
+            "params": {
+              "component_id": "m_lower",
+              "anchor_mode": "min_corner",
+              "wall_block": "minecraft:polished_andesite",
+              "floor_block": "minecraft:oak_planks",
+              "hollow": true,
+              "roof_type": "none",
+              "design_sources": {
+                "wall_block": "AI_PLANNED",
+                "dimensions.height": "AI_PLANNED",
+                "roof_type": "AI_PLANNED"
+              },
+              "shape": "rectangle",
+              "window_ratio": 0.35,
+              "void_ratio": 0.15,
+              "floor_height": 5,
+              "building_id": "m_lower"
+            }
+          },
+          {
+            "component_type": "MASS_MAIN",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 5,
+              "y": 5,
+              "z": 5
+            },
+            "dimensions": {
+              "width": 7,
+              "depth": 7,
+              "height": 6
+            },
+            "features": [
+              "upper_tier"
+            ],
+            "params": {
+              "component_id": "m_upper",
+              "anchor_mode": "min_corner",
+              "wall_block": "minecraft:polished_andesite",
+              "floor_block": "minecraft:oak_planks",
+              "hollow": true,
+              "roof_type": "none",
+              "design_sources": {
+                "dimensions.height": "AI_PLANNED",
+                "roof_type": "AI_PLANNED"
+              },
+              "shape": "rectangle",
+              "window_ratio": 0.35,
+              "void_ratio": 0.15,
+              "floor_height": 3,
+              "building_id": "m_upper"
+            }
+          },
+          {
+            "component_type": "ROOF",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 0,
+              "y": 4,
+              "z": 0
+            },
+            "dimensions": {
+              "width": 17,
+              "depth": 17,
+              "height": 5
+            },
+            "features": [
+              "lower_eave"
+            ],
+            "params": {
+              "component_id": "r_lower",
+              "host_id": "m_lower",
+              "anchor_mode": "min_corner",
+              "roof_type": "hip",
+              "roof_height": 5,
+              "roof_block": "minecraft:deepslate_tiles",
+              "overhang": 1,
+              "roof_tier_order": 1,
+              "roof_tier_relation": "penetrated_by_upper_host",
+              "upper_host_id": "m_upper",
+              "design_sources": {
+                "roof_tier_order": "AI_PLANNED",
+                "roof_tier_relation": "AI_PLANNED",
+                "upper_host_id": "AI_PLANNED",
+                "roof_type": "AI_PLANNED"
+              },
+              "building_id": "m_lower"
+            }
+          },
+          {
+            "component_type": "ROOF",
+            "slot_id": "main",
+            "relative_position": {
+              "x": 5,
+              "y": 10,
+              "z": 5
+            },
+            "dimensions": {
+              "width": 7,
+              "depth": 7,
+              "height": 5
+            },
+            "features": [
+              "upper_roof"
+            ],
+            "params": {
+              "component_id": "r_upper",
+              "host_id": "m_upper",
+              "anchor_mode": "min_corner",
+              "roof_type": "hip",
+              "roof_height": 4,
+              "roof_block": "minecraft:deepslate_tiles",
+              "overhang": 1,
+              "roof_tier_order": 2,
+              "roof_tier_relation": "independent",
+              "design_sources": {
+                "roof_tier_order": "AI_PLANNED",
+                "roof_tier_relation": "AI_PLANNED",
+                "roof_type": "AI_PLANNED"
+              },
+              "building_id": "m_upper"
+            }
+          }
+        ],
+        "genome": {
+          "genomeVersion": "1.0",
+          "archetype": {
+            "id": "generic",
+            "confidence": 0.0
+          },
+          "topology": {
+            "layout": "rectangular",
+            "composition": "single",
+            "axis": "none",
+            "levels": "mixed"
+          },
+          "structure": {
+            "type": "hybrid",
+            "massiveness": null,
+            "voidRatio": null,
+            "supports": null
+          },
+          "form": {
+            "repetition": null,
+            "progression": null,
+            "curvature": null,
+            "rhythm": null
+          },
+          "symmetry": {
+            "type": "none",
+            "order": null,
+            "mirror": null
+          },
+          "modules": [],
+          "materials": {
+            "primary": null,
+            "secondary": null,
+            "accent": null,
+            "textureBias": null,
+            "extra": null
+          },
+          "culturalStyle": {
+            "region": null,
+            "era": null,
+            "keywords": null
+          },
+          "constraints": {
+            "maxHeight": null,
+            "respectTerrain": null,
+            "insideSelectionOnly": null,
+            "noModifyZones": null
+          },
+          "aiHints": {
+            "reference": null,
+            "priority": null,
+            "avoid": null,
+            "extra": null
+          }
+        },
+        "proportion_hints": {
+          "building_contract": {
+            "schema": "formacraft.building_contract.v1",
+            "requirements": [],
+            "diagnostics": [],
+            "validation_stage": "plan",
+            "scope_bindings": {},
+            "resolved_buildings": [
+              {
+                "component_id": "m_lower",
+                "slot_id": "main",
+                "local_origin": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "plan_origin": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "dimensions": {
+                  "width": 17,
+                  "depth": 17,
+                  "height": 5
+                },
+                "floor_ys_local": [],
+                "roof_y_local": 4,
+                "floor_layout_fits": true,
+                "floor_layout_path": "components[0]",
+                "available_floor_layout_height": 5,
+                "required_floor_layout_height": 0,
+                "coordinate_stage": "plan",
+                "geometry_status": "parameters_only",
+                "multi_mass": {
+                  "parts": [
+                    {
+                      "part_id": "m_lower",
+                      "local_origin": {
+                        "x": 0,
+                        "y": 0,
+                        "z": 0
+                      },
+                      "dimensions": {
+                        "width": 17,
+                        "depth": 17,
+                        "height": 5
+                      },
+                      "roof_y_local": 4
+                    }
+                  ],
+                  "envelope_local": {
+                    "min_x": 0,
+                    "min_z": 0,
+                    "max_x": 17,
+                    "max_z": 17,
+                    "min_y": 0,
+                    "max_y": 5
+                  },
+                  "footprint_status": "rectangular_union",
+                  "outline_local": [
+                    {
+                      "direction": "EAST",
+                      "plane": 17,
+                      "start": 0,
+                      "end": 17
+                    },
+                    {
+                      "direction": "NORTH",
+                      "plane": 0,
+                      "start": 0,
+                      "end": 17
+                    },
+                    {
+                      "direction": "SOUTH",
+                      "plane": 17,
+                      "start": 0,
+                      "end": 17
+                    },
+                    {
+                      "direction": "WEST",
+                      "plane": 0,
+                      "start": 0,
+                      "end": 17
+                    }
+                  ],
+                  "direction_convention": "minecraft_world",
+                  "coverage_status": "parameters_only"
+                }
+              },
+              {
+                "component_id": "m_upper",
+                "slot_id": "main",
+                "local_origin": {
+                  "x": 5,
+                  "y": 5,
+                  "z": 5
+                },
+                "plan_origin": {
+                  "x": 5,
+                  "y": 5,
+                  "z": 5
+                },
+                "dimensions": {
+                  "width": 7,
+                  "depth": 7,
+                  "height": 6
+                },
+                "floor_ys_local": [],
+                "roof_y_local": 10,
+                "floor_layout_fits": true,
+                "floor_layout_path": "components[1]",
+                "available_floor_layout_height": 6,
+                "required_floor_layout_height": 0,
+                "coordinate_stage": "plan",
+                "geometry_status": "parameters_only",
+                "multi_mass": {
+                  "parts": [
+                    {
+                      "part_id": "m_upper",
+                      "local_origin": {
+                        "x": 5,
+                        "y": 5,
+                        "z": 5
+                      },
+                      "dimensions": {
+                        "width": 7,
+                        "depth": 7,
+                        "height": 6
+                      },
+                      "roof_y_local": 10
+                    }
+                  ],
+                  "envelope_local": {
+                    "min_x": 5,
+                    "min_z": 5,
+                    "max_x": 12,
+                    "max_z": 12,
+                    "min_y": 5,
+                    "max_y": 11
+                  },
+                  "footprint_status": "rectangular_union",
+                  "outline_local": [
+                    {
+                      "direction": "EAST",
+                      "plane": 12,
+                      "start": 5,
+                      "end": 12
+                    },
+                    {
+                      "direction": "NORTH",
+                      "plane": 5,
+                      "start": 5,
+                      "end": 12
+                    },
+                    {
+                      "direction": "SOUTH",
+                      "plane": 12,
+                      "start": 5,
+                      "end": 12
+                    },
+                    {
+                      "direction": "WEST",
+                      "plane": 5,
+                      "start": 5,
+                      "end": 12
+                    }
+                  ],
+                  "direction_convention": "minecraft_world",
+                  "coverage_status": "parameters_only"
+                }
+              }
+            ]
+          },
+          "architecture_intent": {
+            "schema": "formacraft.architecture_intent.v1",
+            "stage": "request_observation",
+            "precedence": [
+              "explicit_request",
+              "purpose_rules",
+              "style_defaults",
+              "material_defaults"
+            ],
+            "style_identities": [],
+            "scopes": [
+              {
+                "scope": "global",
+                "text": "",
+                "purposes": [],
+                "styles": [],
+                "structures": []
+              }
+            ],
+            "original_text": "",
+            "scope_binding": "lexical_not_component_binding",
+            "unrecognized_text_preserved": true,
+            "limits": [
+              "Alias coverage is finite.",
+              "Observations do not certify generated style or functional rooms."
+            ],
+            "materials": []
+          },
+          "window_language_report": {
+            "schema": "formacraft.window_language.v1",
+            "requirements": []
+          },
+          "building_use_intent": {
+            "schema": "formacraft.building_use.v1",
+            "detected_uses": [],
+            "scope_status": "unspecified",
+            "bindings": [],
+            "verification_level": "intent_only",
+            "geometry_verified": false
+          },
+          "building_use_audit": {
+            "schema": "formacraft.building_use_audit.v1",
+            "verification_level": "plan_components_only",
+            "blocking": false,
+            "buildings": []
+          },
+          "emissive_contract": {
+            "schema": "formacraft.emissive_contract.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          },
+          "gothic_building_contract": {
+            "schema": "formacraft.gothic_building.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          },
+          "huizhou_gable_contract": {
+            "schema": "formacraft.huizhou_gable_contract.v1",
+            "requirements": [],
+            "verification_level": "plan_parameters_only"
+          }
+        }
+      },
+      "java_compile_result": {
+        "compiled": false,
+        "patch_count": 0,
+        "voxel_count": 0,
+        "bounds": {},
+        "has_glass": false,
+        "has_stairs": false,
+        "has_railing": false,
+        "has_wood": false,
+        "block_counts": {},
+        "snapshot_fingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+        "patch_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "soft_warnings": [],
+        "capability_gap": {
+          "code": "E_DESIGN_INCOMPLETE",
+          "message": "建筑计划缺少必要设计构件：FACADE_WINDOWS, ENTRANCE。请在计划中显式规划，设置 plan_meta.design_requirements，或 allow_compiler_satellites=true（过渡）。",
+          "path": "components[]",
+          "suggestions": [
+            "Add explicit components or mark elements OMITTED/OPTIONAL in plan_meta.design_requirements.",
+            "Or set plan_meta.allow_compiler_satellites=true during migration."
+          ],
+          "details": null
+        }
+      },
+      "capability_gap": {
+        "code": "E_DESIGN_INCOMPLETE",
+        "message": "建筑计划缺少必要设计构件：FACADE_WINDOWS, ENTRANCE。请在计划中显式规划，设置 plan_meta.design_requirements，或 allow_compiler_satellites=true（过渡）。",
+        "path": "components[]",
+        "suggestions": [
+          "Add explicit components or mark elements OMITTED/OPTIONAL in plan_meta.design_requirements.",
+          "Or set plan_meta.allow_compiler_satellites=true during migration."
+        ],
+        "details": null
+      },
+      "hard_passed": false,
+      "hard_status": "FAILED",
+      "hard_errors": [
+        "java_compile_failed:E_DESIGN_INCOMPLETE",
+        "locked_wall_block:locked_wall_block: expected=minecraft:polished_andesite plan=True geom=False"
+      ],
+      "unimplemented_constraints": [],
+      "hard_constraints_detail": {
+        "plan_level": [
+          {
+            "constraint": "forbid_legacy_double_eave",
+            "status": "PASSED",
+            "passed": true,
+            "detail": "forbid_legacy_double_eave: ok"
+          },
+          {
+            "constraint": "locked_wall_block",
+            "status": "FAILED",
+            "passed": false,
+            "detail": "locked_wall_block: expected=minecraft:polished_andesite plan=True geom=False"
+          }
+        ],
+        "final_geometry": [
+          {
+            "check": "java_compiled",
+            "passed": false,
+            "detail": "voxels=0"
+          }
+        ]
+      },
+      "failure_category": "E",
+      "quality": {
+        "eligible": false,
+        "total_score": null,
+        "scoring_source": "NOT_EVALUATED",
+        "dimensions": {
+          "user_intent_fidelity": null,
+          "spatial_functional_rationality": null,
+          "massing_proportion_composition": null,
+          "facade_roof_detail": null,
+          "material_harmony": null,
+          "component_composition_creativity": null,
+          "generation_efficiency": null
+        },
+        "basis": {},
+        "note": "Hard constraint gate did not pass (status=FAILED); soft quality score withheld."
+      },
+      "latency_ms": 55996.31,
+      "token_usage": null,
+      "cost_usd": null,
+      "cost_status": "NO_TOKEN_USAGE"
+    }
+  ]
+}

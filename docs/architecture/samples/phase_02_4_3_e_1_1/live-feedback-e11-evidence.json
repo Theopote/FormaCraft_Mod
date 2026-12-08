@@ -1,0 +1,50 @@
+{
+  "phase" : "phase_02_4_3_e_1_1",
+  "cases" : {
+    "EF10_plan_and_param_scope_guard" : {
+      "styleRejected" : "plan_level_field_mutated:style_profile",
+      "paramRejected" : "unauthorized_param_mutated:r_lower.params.roof_type"
+    },
+    "EF08_max_one_repair_enforced" : {
+      "finalGapCode" : "E_ROOF_TIER_INVALID",
+      "providerCalls" : 1
+    },
+    "EF07_bounded_llm_repair_integration" : {
+      "repairedPatches" : 2428,
+      "failedComponentId" : "r_lower",
+      "providerCalls" : 1,
+      "succeeded" : true
+    },
+    "EF11_exact_component_identification" : {
+      "unverifiedSucceededCount" : 0,
+      "matchedRoof10" : "roof_10",
+      "vagueCanRepair" : false
+    },
+    "EF13_real_preview_confirm_identity" : {
+      "missingIdentityRejected" : true,
+      "validConsumed" : true,
+      "mismatchRejected" : true,
+      "cancelledRejected" : true
+    },
+    "EF09_repair_authority_safety" : {
+      "duplicateRejected" : "duplicate_component_id:m_lower",
+      "dimRejected" : "locked_user_constraint_mutated:r_lower.dimensions.width",
+      "designSourcesRejected" : "design_sources_removed:r_lower",
+      "deleteRejected" : "component_removed:r_lower"
+    },
+    "EF14_blockstate_and_mirror_identity" : {
+      "rotatedStairs" : "minecraft:oak_stairs[facing=south,half=top,shape=outer_left,waterlogged=false]",
+      "rotatedLog" : "minecraft:oak_log[axis=z]",
+      "rotatedTrapdoor" : "minecraft:oak_trapdoor[facing=east,half=top,open=true,powered=false,waterlogged=false]",
+      "mirroredStairs" : "minecraft:oak_stairs[facing=west,half=top,shape=outer_right,waterlogged=false]"
+    },
+    "EF15_wide_courtyard_and_mid_clip" : {
+      "wideCourtyardInnerLoopKind" : "INNER",
+      "outerSouthSplitSegments" : 2
+    },
+    "EF12_snapshot_sole_authority" : {
+      "catalogIncludesFingerprint" : true,
+      "snapshotFingerprint" : "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5"
+    }
+  }
+}

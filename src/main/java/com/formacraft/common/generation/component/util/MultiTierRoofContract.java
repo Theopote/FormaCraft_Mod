@@ -382,7 +382,9 @@ public final class MultiTierRoofContract {
             String errorCode,
             String errorMessage,
             Map<Integer, List<String>> roofIdsByTierOrder,
-            Map<String, List<String>> penetratingHostIdsByRoof
+            Map<String, List<String>> penetratingHostIdsByRoof,
+            String failedComponentId,
+            String failedParam
     ) {
         public static ResolvedMultiTierLayout ok(
                 Map<Integer, List<String>> byTier,
@@ -394,11 +396,17 @@ public final class MultiTierRoofContract {
             penetrating.forEach((k, v) -> copyPen.put(k, List.copyOf(v)));
             return new ResolvedMultiTierLayout(true, null, null,
                     Collections.unmodifiableMap(copyTier),
-                    Collections.unmodifiableMap(copyPen));
+                    Collections.unmodifiableMap(copyPen), "", "");
         }
 
         public static ResolvedMultiTierLayout fail(String code, String message) {
-            return new ResolvedMultiTierLayout(false, code, message, Map.of(), Map.of());
+            return new ResolvedMultiTierLayout(false, code, message, Map.of(), Map.of(), "", "");
+        }
+
+        public static ResolvedMultiTierLayout fail(String code, String message, String failedComponentId, String failedParam) {
+            return new ResolvedMultiTierLayout(false, code, message, Map.of(), Map.of(),
+                    failedComponentId == null ? "" : failedComponentId,
+                    failedParam == null ? "" : failedParam);
         }
     }
 
@@ -448,24 +456,28 @@ public final class MultiTierRoofContract {
 
             if (ts.relationMode() == TierRelationMode.PENETRATED_BY_UPPER_HOST && upperList.isEmpty()) {
                 return ResolvedMultiTierLayout.fail("E_ROOF_TIER_INVALID",
-                        "Roof '" + roofId + "' declares roof_tier_relation=penetrated_by_upper_host without upper_host_id");
+                        "Roof '" + roofId + "' declares roof_tier_relation=penetrated_by_upper_host without upper_host_id",
+                        roofId, "params.upper_host_id");
             }
             if (ts.relationMode() == TierRelationMode.INDEPENDENT && !upperList.isEmpty()) {
                 return ResolvedMultiTierLayout.fail("E_ROOF_TIER_INVALID",
                         "Roof '" + roofId + "' declares roof_tier_relation=independent with conflicting upper_host_id='"
-                                + upperList.get(0) + "'");
+                                + upperList.get(0) + "'",
+                        roofId, "params.upper_host_id");
             }
 
             for (String upperHost : upperList) {
                 if (upperHost == null || upperHost.isBlank()) continue;
                 if (upperHost.equalsIgnoreCase(roofId) || (!hostId.isEmpty() && upperHost.equalsIgnoreCase(hostId))) {
                     return ResolvedMultiTierLayout.fail("E_ROOF_TIER_INVALID",
-                            "Roof '" + roofId + "' has self-referencing upper_host_id='" + upperHost + "'");
+                            "Roof '" + roofId + "' has self-referencing upper_host_id='" + upperHost + "'",
+                            roofId, "params.upper_host_id");
                 }
                 ResolvedPenetrationDomain dom = hosts.get(upperHost);
                 if (dom == null) {
                     return ResolvedMultiTierLayout.fail("E_ROOF_TIER_INVALID",
-                            "Roof '" + roofId + "' references unknown or non-structural upper_host_id='" + upperHost + "'");
+                            "Roof '" + roofId + "' references unknown or non-structural upper_host_id='" + upperHost + "'",
+                            roofId, "params.upper_host_id");
                 }
                 if (!hostId.isEmpty()) {
                     upperHostsByHost.computeIfAbsent(hostId, k -> new LinkedHashSet<>()).add(upperHost);
@@ -473,13 +485,15 @@ public final class MultiTierRoofContract {
                 if (dom.maxY() < r.minY()) {
                     return ResolvedMultiTierLayout.fail("E_ROOF_TIER_INVALID",
                             "Roof '" + roofId + "' (minY=" + r.minY() + ") references upper_host_id='"
-                                    + upperHost + "' which sits strictly below it (maxY=" + dom.maxY() + ")");
+                                    + upperHost + "' which sits strictly below it (maxY=" + dom.maxY() + ")",
+                            roofId, "params.upper_host_id");
                 }
                 boolean overlaps = dom.overlaps3d(r.minX(), r.maxX(), r.minY(), r.maxY(), r.minZ(), r.maxZ());
                 if (ts.relationMode() == TierRelationMode.PENETRATED_BY_UPPER_HOST && !overlaps) {
                     return ResolvedMultiTierLayout.fail("E_ROOF_TIER_INVALID",
                             "Roof '" + roofId + "' declares penetrated_by_upper_host='" + upperHost
-                                    + "' but their real 3D domains do not intersect");
+                                    + "' but their real 3D domains do not intersect",
+                            roofId, "params.upper_host_id");
                 }
                 if (overlaps) {
                     penetratingByRoof.computeIfAbsent(roofId, k -> new ArrayList<>()).add(upperHost);

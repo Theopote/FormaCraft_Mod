@@ -812,3 +812,42 @@ def apply_stage_b_capability_repair(
             meta["capability_catalog_schema"] = _SCHEMA
 
     return plan, evaluate_capability(plan)
+
+
+def architectural_capabilities() -> Dict[str, Dict[str, Any]]:
+    """Returns machine-readable architectural_capabilities exported by Java GenerationCapabilityCatalog (Task 8.4)."""
+    raw = load_catalog().get("architectural_capabilities")
+    if isinstance(raw, list):
+        out: Dict[str, Dict[str, Any]] = {}
+        for item in raw:
+            if isinstance(item, dict):
+                cid = item.get("capability_id") or item.get("id")
+                if cid:
+                    out[str(cid)] = dict(item)
+        return out
+    if isinstance(raw, dict):
+        return {str(k): dict(v) for k, v in raw.items() if isinstance(v, dict)}
+    return {}
+
+
+def architectural_capability_status(capability_id: str) -> str:
+    """Returns SUPPORTED / PARTIAL / UNSUPPORTED / UNKNOWN from the runtime capability catalog."""
+    entry = architectural_capabilities().get(str(capability_id or "").strip())
+    if not entry:
+        return "UNKNOWN"
+    return str(entry.get("support_status") or entry.get("status") or "UNKNOWN").upper()
+
+
+def architectural_capabilities_prompt_block() -> str:
+    """Builds a compact runtime capability summary directly from generation_capability_catalog.json."""
+    caps = architectural_capabilities()
+    if not caps:
+        return ""
+    lines = ["RUNTIME ARCHITECTURAL CAPABILITIES (authoritative from Java GenerationCapabilityCatalog):"]
+    for cid in sorted(caps.keys()):
+        entry = caps[cid]
+        status = str(entry.get("support_status") or entry.get("status") or "UNKNOWN").upper()
+        codes = entry.get("diagnostic_codes") or []
+        code_str = f" diagnostics={','.join(str(c) for c in codes)}" if codes else ""
+        lines.append(f"- {cid}: {status}{code_str}")
+    return "\n".join(lines)

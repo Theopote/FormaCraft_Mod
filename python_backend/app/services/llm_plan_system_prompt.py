@@ -202,4 +202,11 @@ def build_llm_plan_system_prompt(req: BuildRequest | None = None) -> str:
         extra = "\nMode PATCH: output an incremental patch plan only; do not rebuild the whole building.\n"
     elif mode == "MODIFY_REGION":
         extra = "\nMode MODIFY_REGION: only modify the selected region; leave everything else unchanged.\n"
-    return _CORE + extra + "\n" + _SCHEMA_HINT.strip() + "\n\n" + _assembly_geometry_index() + "\n"
+    cap_block = ""
+    try:
+        from .generation_capability import architectural_capabilities_prompt_block
+        cap_block = architectural_capabilities_prompt_block()
+    except Exception:
+        cap_block = ""
+    cap_section = ("\n" + cap_block + "\n") if cap_block else ""
+    return _CORE + extra + "\n" + _SCHEMA_HINT.strip() + "\n" + cap_section + "\n" + _assembly_geometry_index() + "\n"

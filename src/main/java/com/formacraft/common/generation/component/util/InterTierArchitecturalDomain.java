@@ -414,81 +414,143 @@ public final class InterTierArchitecturalDomain {
                 }
                 if (minRoofYByXz.isEmpty()) continue;
 
+                // Phase 02.4.3-E.1.1 Task 8.2: True topological exterior vs interior loop classification
+                // via exterior BFS flood-fill around the roof's actual XZ occupancy (independent of courtyard width!).
+                int rMinX = Integer.MAX_VALUE, rMaxX = Integer.MIN_VALUE;
+                int rMinZ = Integer.MAX_VALUE, rMaxZ = Integer.MIN_VALUE;
+                for (BlockPatch p : rPatchList) {
+                    if (p == null) continue;
+                    if (p.dx() < rMinX) rMinX = p.dx();
+                    if (p.dx() > rMaxX) rMaxX = p.dx();
+                    if (p.dz() < rMinZ) rMinZ = p.dz();
+                    if (p.dz() > rMaxZ) rMaxZ = p.dz();
+                }
+                Set<Long> exteriorAirXz = computeExteriorAirXz(minRoofYByXz.keySet(), rMinX, rMaxX, rMinZ, rMaxZ);
+
                 for (RoofTopology.RoofEdge re : topo.edges()) {
-                    if (re.kind() != RoofTopology.EdgeKind.EAVE) {
+                    if (re.kind() != RoofTopology.EdgeKind.EAVE && re.kind() != RoofTopology.EdgeKind.INNER_EAVE) {
                         continue;
                     }
                     var samples = RoofRidgeCurveSampler.sample(re, RoofRidgeComponentContract.PlacementMode.CONTINUOUS, 1.0);
-                    List<BlockPos> eaveCells = new ArrayList<>();
+                    // Split into contiguous runs when the middle of an eave is clipped (actualMinY == null),
+                    // never bridging across a clipped gap.
+                    List<List<BlockPos>> contiguousRuns = new ArrayList<>();
+                    List<BlockPos> currentRun = new ArrayList<>();
                     Set<Long> seenXz = new HashSet<>();
                     for (var s : samples) {
                         int ex = (int) Math.round(s.continuousPoint().x());
                         int ez = (int) Math.round(s.continuousPoint().z());
-                        if (!seenXz.add(MassBooleanComposition.pack2(ex, ez))) continue;
-                        // Phase E.1 Task 0.4: Strictly require actual compiled roof voxel at (ex, ez) —
+                        long xzKey = MassBooleanComposition.pack2(ex, ez);
+                        if (!seenXz.add(xzKey)) continue;
+                        // Strictly require actual compiled roof voxel at (ex, ez) —
                         // clipped/missing eaves must NEVER fabricate false under-eave support!
-                        Integer actualMinY = minRoofYByXz.get(MassBooleanComposition.pack2(ex, ez));
-                        if (actualMinY == null) continue;
-                        eaveCells.add(new BlockPos(ex, actualMinY, ez));
-                    }
-                    if (eaveCells.isEmpty()) continue;
-
-                    // Compute outward normal using local edge tangent + ResolvedRoofSurface / actual voxel domain probing!
-                    BlockPos first = eaveCells.get(0);
-                    BlockPos last = eaveCells.get(eaveCells.size() - 1);
-                    int edx = last.getX() - first.getX();
-                    int edz = last.getZ() - first.getZ();
-                    int candAx, candAz, candBx, candBz;
-                    if (Math.abs(edx) >= Math.abs(edz)) {
-                        candAx = 0; candAz = -1;
-                        candBx = 0; candBz = 1;
-                    } else {
-                        candAx = -1; candAz = 0;
-                        candBx = 1; candBz = 0;
-                    }
-                    int insideA = 0, insideB = 0;
-                    for (BlockPos c : eaveCells) {
-                        boolean aIn = surf != null
-                                ? surf.contains(c.getX() + candAx + 0.5, c.getZ() + candAz + 0.5)
-                                : minRoofYByXz.containsKey(MassBooleanComposition.pack2(c.getX() + candAx, c.getZ() + candAz));
-                        boolean bIn = surf != null
-                                ? surf.contains(c.getX() + candBx + 0.5, c.getZ() + candBz + 0.5)
-                                : minRoofYByXz.containsKey(MassBooleanComposition.pack2(c.getX() + candBx, c.getZ() + candBz));
-                        if (aIn) insideA++;
-                        if (bIn) insideB++;
-                    }
-                    int ox, oz;
-                    if (insideA > insideB) {
-                        ox = candBx; oz = candBz;
-                    } else {
-                        ox = candAx; oz = candAz;
-                    }
-                    // Detect inner courtyard eave loop: outward probe hits roof again within [2..6] blocks across the opening
-                    String loopKind = "OUTER";
-                    BlockPos mid = eaveCells.get(eaveCells.size() / 2);
-                    for (int probe = 2; probe <= 10; probe++) {
-                        int px = mid.getX() + ox * probe;
-                        int pz = mid.getZ() + oz * probe;
-                        if (minRoofYByXz.containsKey(MassBooleanComposition.pack2(px, pz))) {
-                            loopKind = "INNER";
-                            break;
+                        Integer actualMinY = minRoofYByXz.get(xzKey);
+                        if (actualMinY == null) {
+                            if (!currentRun.isEmpty()) {
+                                contiguousRuns.add(currentRun);
+                                currentRun = new ArrayList<>();
+                            }
+                            continue;
                         }
+                        if (!currentRun.isEmpty()) {
+                            BlockPos prev = currentRun.get(currentRun.size() - 1);
+                            int dist = Math.abs(ex - prev.getX()) + Math.abs(ez - prev.getZ());
+                            if (dist > 2) {
+                                contiguousRuns.add(currentRun);
+                                currentRun = new ArrayList<>();
+                            }
+                        }
+                        currentRun.add(new BlockPos(ex, actualMinY, ez));
                     }
-                    int baseY = eaveCells.stream().mapToInt(BlockPos::getY).min().orElse(first.getY());
-                    edges.add(new DomainEdge(
-                            roofId + "#under_eave#" + re.id(),
-                            DomainKind.UNDER_EAVE,
-                            hostId,
-                            roofId,
-                            cardinalFromStep(ox, oz),
-                            loopKind,
-                            eaveCells,
-                            ox, oz, baseY));
+                    if (!currentRun.isEmpty()) {
+                        contiguousRuns.add(currentRun);
+                    }
+                    if (contiguousRuns.isEmpty()) continue;
+
+                    for (int runIdx = 0; runIdx < contiguousRuns.size(); runIdx++) {
+                        List<BlockPos> eaveCells = contiguousRuns.get(runIdx);
+                        BlockPos first = eaveCells.get(0);
+                        BlockPos last = eaveCells.get(eaveCells.size() - 1);
+                        int edx = last.getX() - first.getX();
+                        int edz = last.getZ() - first.getZ();
+                        int candAx, candAz, candBx, candBz;
+                        if (Math.abs(edx) >= Math.abs(edz)) {
+                            candAx = 0; candAz = -1;
+                            candBx = 0; candBz = 1;
+                        } else {
+                            candAx = -1; candAz = 0;
+                            candBx = 1; candBz = 0;
+                        }
+                        int insideA = 0, insideB = 0;
+                        for (BlockPos c : eaveCells) {
+                            boolean aIn = surf != null
+                                    ? surf.contains(c.getX() + candAx + 0.5, c.getZ() + candAz + 0.5)
+                                    : minRoofYByXz.containsKey(MassBooleanComposition.pack2(c.getX() + candAx, c.getZ() + candAz));
+                            boolean bIn = surf != null
+                                    ? surf.contains(c.getX() + candBx + 0.5, c.getZ() + candBz + 0.5)
+                                    : minRoofYByXz.containsKey(MassBooleanComposition.pack2(c.getX() + candBx, c.getZ() + candBz));
+                            if (aIn) insideA++;
+                            if (bIn) insideB++;
+                        }
+                        int ox, oz;
+                        if (insideA > insideB) {
+                            ox = candBx; oz = candBz;
+                        } else {
+                            ox = candAx; oz = candAz;
+                        }
+                        String loopKind;
+                        if (re.kind() == RoofTopology.EdgeKind.INNER_EAVE) {
+                            loopKind = "INNER";
+                        } else {
+                            BlockPos mid = eaveCells.get(eaveCells.size() / 2);
+                            long outwardNeighbor = MassBooleanComposition.pack2(mid.getX() + ox, mid.getZ() + oz);
+                            loopKind = exteriorAirXz.contains(outwardNeighbor) ? "OUTER" : "INNER";
+                        }
+                        int baseY = eaveCells.stream().mapToInt(BlockPos::getY).min().orElse(first.getY());
+                        String edgeSuffix = contiguousRuns.size() == 1 ? re.id() : (re.id() + "_s" + runIdx);
+                        edges.add(new DomainEdge(
+                                roofId + "#under_eave#" + edgeSuffix,
+                                DomainKind.UNDER_EAVE,
+                                hostId,
+                                roofId,
+                                cardinalFromStep(ox, oz),
+                                loopKind,
+                                eaveCells,
+                                ox, oz, baseY));
+                    }
                 }
             }
         }
 
         return new DomainGraph(edges);
+    }
+
+    /**
+     * Flood-fills the exterior air cells around a 2D XZ footprint bounding box (1-cell margin).
+     * Any non-roof cell NOT in the returned set is topologically enclosed (an INNER courtyard loop),
+     * regardless of courtyard width.
+     */
+    private static Set<Long> computeExteriorAirXz(Set<Long> occupiedXz, int minX, int maxX, int minZ, int maxZ) {
+        if (occupiedXz == null || occupiedXz.isEmpty() || minX > maxX || minZ > maxZ) return Set.of();
+        int bx0 = minX - 1, bx1 = maxX + 1, bz0 = minZ - 1, bz1 = maxZ + 1;
+        Set<Long> visited = new HashSet<>();
+        ArrayDeque<int[]> q = new ArrayDeque<>();
+        long start = MassBooleanComposition.pack2(bx0, bz0);
+        visited.add(start);
+        q.add(new int[]{bx0, bz0});
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (!q.isEmpty()) {
+            int[] cur = q.poll();
+            int cx = cur[0], cz = cur[1];
+            for (int[] d : dirs) {
+                int nx = cx + d[0], nz = cz + d[1];
+                if (nx < bx0 || nx > bx1 || nz < bz0 || nz > bz1) continue;
+                long nk = MassBooleanComposition.pack2(nx, nz);
+                if (occupiedXz.contains(nk) || !visited.add(nk)) continue;
+                q.add(new int[]{nx, nz});
+            }
+        }
+        return visited;
     }
 
     /**

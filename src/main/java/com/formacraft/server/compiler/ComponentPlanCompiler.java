@@ -673,11 +673,22 @@ public final class ComponentPlanCompiler {
         var multiTierLayout = com.formacraft.common.generation.component.util.MultiTierRoofContract
                 .resolveLayoutDomains(roofLayoutInputs, hostDomainsById);
         if (!multiTierLayout.valid()) {
+            Map<String, Object> tierDetails = new LinkedHashMap<>();
+            if (multiTierLayout.failedComponentId() != null && !multiTierLayout.failedComponentId().isBlank()) {
+                tierDetails.put("component_id", multiTierLayout.failedComponentId());
+            }
+            if (multiTierLayout.failedParam() != null && !multiTierLayout.failedParam().isBlank()) {
+                tierDetails.put("failed_param", multiTierLayout.failedParam());
+            }
+            String diagPath = multiTierLayout.failedComponentId() != null && !multiTierLayout.failedComponentId().isBlank()
+                    ? multiTierLayout.failedComponentId() + "." + (multiTierLayout.failedParam().isBlank() ? "params.roof_tier_*" : multiTierLayout.failedParam())
+                    : "components[].params.roof_tier_*";
             AssemblyCompileDiagnostics.set(new CapabilityGap(
                     multiTierLayout.errorCode(),
                     multiTierLayout.errorMessage(),
-                    "components[].params.roof_tier_*",
-                    List.of("Fix roof_tier_order, roof_tier_relation, or upper_host_id consistency across tiers")));
+                    diagPath,
+                    List.of("Fix roof_tier_order, roof_tier_relation, or upper_host_id consistency across tiers"),
+                    tierDetails.isEmpty() ? null : tierDetails));
             return List.of();
         }
         // Phase 02.4.3-D.2 Task 0.1: Post-emission penetration carve using the EXACT SAME 3D

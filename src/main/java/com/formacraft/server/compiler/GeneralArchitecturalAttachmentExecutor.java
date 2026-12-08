@@ -546,9 +546,10 @@ public final class GeneralArchitecturalAttachmentExecutor {
                 retainedSegments.add(new SweepSegment(currentSegCells, currentSegCreated));
             }
 
-            // Phase E.1 Task 0.5: Transactional rollback of isolated 1-cell debris OR physically
-            // disconnected segments (real 6-neighbor voxel BFS), followed by cross-segment fixed-point
-            // support re-verification.
+            // Phase E.1 Task 0.5 & E.1.1 Task 8.3: Transactional rollback of isolated 1-cell debris OR
+            // physically disconnected segments (6-neighbor voxel BFS + real block-model face contact),
+            // followed by cross-segment fixed-point support re-verification.
+            int rolledBackSegments = 0;
             if (edge.cells().size() >= 2 && !retainedSegments.isEmpty()) {
                 boolean changed = true;
                 while (changed) {
@@ -557,7 +558,7 @@ public final class GeneralArchitecturalAttachmentExecutor {
                     while (it.hasNext()) {
                         SweepSegment seg = it.next();
                         boolean isolatedDebris = seg.cells().size() < 2 && seg.createdKeys().size() <= spec.height();
-                        boolean disconnected = !isolatedDebris && !isSegmentSixNeighborConnected(seg, placed);
+                        boolean disconnected = !isolatedDebris && !isSegmentPhysicallyConnected(seg, placed, placedState);
                         boolean lostSupport = !isolatedDebris && !disconnected
                                 && !verifySegmentHasSupport(seg, occupancy, voids, placed, placedState, scope);
                         if (isolatedDebris || disconnected || lostSupport) {
@@ -567,11 +568,16 @@ public final class GeneralArchitecturalAttachmentExecutor {
                                 totalCount--;
                             }
                             totalOmitted++;
+                            rolledBackSegments++;
                             it.remove();
                             changed = true;
                         }
                     }
                 }
+            }
+            if (spec.strictAttachment() && rolledBackSegments > 0) {
+                return failGap(ownerId, kindId, "strict_partial_sweep_failure",
+                        totalCount, Math.max(1, totalOmitted), warnings);
             }
             totalSegments += retainedSegments.size();
         }
@@ -579,13 +585,18 @@ public final class GeneralArchitecturalAttachmentExecutor {
         if (totalCount == 0 && spec.strictAttachment()) {
             return failGap(ownerId, kindId, "no_valid_sweep_segments", 0, Math.max(1, totalOmitted), warnings);
         }
+        String status = totalCount > 0 ? (totalOmitted > 0 ? "PARTIAL" : "PLACED") : "OMITTED";
         return new ExecutionResult(List.of(), warnings, null,
-                List.of(new SpecTrace(kindId, domainKind.name(), totalCount > 0 ? "PLACED" : "OMITTED",
+                List.of(new SpecTrace(kindId, domainKind.name(), status,
                         totalCount, totalOmitted, totalSegments, totalSegments, usedIds, lastScope, "")));
     }
 
-    /** Verifies all placed voxels of a retained sweep segment form a single 6-neighbor connected component. */
-    private static boolean isSegmentSixNeighborConnected(SweepSegment seg, Map<Long, BlockPatch> placed) {
+    /**
+     * Verifies all placed voxels of a retained sweep segment form a single 6-neighbor connected component
+     * with positive real block-model face contact between adjacent voxels (Task 8.3).
+     */
+    private static boolean isSegmentPhysicallyConnected(
+            SweepSegment seg, Map<Long, BlockPatch> placed, Map<Long, BlockState> placedState) {
         if (seg.createdKeys().size() <= 1) return true;
         Set<Long> keys = new LinkedHashSet<>();
         for (long k : seg.createdKeys()) {
@@ -597,19 +608,42 @@ public final class GeneralArchitecturalAttachmentExecutor {
         long first = keys.iterator().next();
         visited.add(first);
         q.add(first);
-        int[][] dirs = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        Direction[] dirs = {Direction.EAST, Direction.WEST, Direction.UP, Direction.DOWN, Direction.SOUTH, Direction.NORTH};
         while (!q.isEmpty()) {
             long cur = q.poll();
             BlockPatch bp = placed.get(cur);
             if (bp == null) continue;
-            for (int[] d : dirs) {
-                long nk = MassBooleanComposition.pack3(bp.dx() + d[0], bp.dy() + d[1], bp.dz() + d[2]);
-                if (keys.contains(nk) && visited.add(nk)) {
-                    q.add(nk);
+            BlockState stA = placedState.get(cur);
+            var boxesA = stA != null
+                    ? stA.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBoxes()
+                    : null;
+            for (Direction d : dirs) {
+                long nk = MassBooleanComposition.pack3(bp.dx() + d.getOffsetX(), bp.dy() + d.getOffsetY(), bp.dz() + d.getOffsetZ());
+                if (!keys.contains(nk) || visited.contains(nk)) continue;
+                BlockState stB = placedState.get(nk);
+                boolean autoConnectHorizontal = d.getAxis().isHorizontal()
+                        && (isHorizontalConnectorBlock(stA) || isHorizontalConnectorBlock(stB));
+                if (!autoConnectHorizontal && boxesA != null && !boxesA.isEmpty() && stB != null) {
+                    var boxesB = stB.getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBoxes();
+                    if (!boxesB.isEmpty()
+                            && RoofComponentSupportUtil.faceContactArea(boxesA, boxesB, d) <= RoofComponentSupportUtil.CONTACT_EPS) {
+                        continue;
+                    }
                 }
+                visited.add(nk);
+                q.add(nk);
             }
         }
         return visited.size() == keys.size();
+    }
+
+    private static boolean isHorizontalConnectorBlock(BlockState st) {
+        if (st == null) return false;
+        var b = st.getBlock();
+        return b instanceof net.minecraft.block.FenceBlock
+                || b instanceof net.minecraft.block.WallBlock
+                || b instanceof net.minecraft.block.PaneBlock
+                || b instanceof net.minecraft.block.FenceGateBlock;
     }
 
     private static boolean verifySegmentHasSupport(
