@@ -1266,7 +1266,7 @@ public final class ComponentPlanCompiler {
             }
             var interTierDomainGraph = com.formacraft.common.generation.component.util.InterTierArchitecturalDomain
                     .extract(hostDomainsById, multiTierLayout.penetratingHostIdsByRoof(),
-                            roofPatchesByIdForDomain, boundRoofTopologiesByOwner, roofHostByIdForDomain);
+                            roofPatchesByIdForDomain, boundRoofTopologiesByOwner, roofHostByIdForDomain, planSurfacesByRoofId);
             GeneralArchitecturalAttachmentExecutor.recordDomainGraph(interTierDomainGraph);
             for (var c : components) {
                 if (c.params() == null

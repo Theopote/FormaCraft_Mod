@@ -408,10 +408,11 @@ public class ArchitecturalCapabilityClosureE0Test {
         var unit = GeneralArchitecturalAttachmentExecutor.buildFrozenAssetUnit(
                 frozen, new BlockPos(10, 5, 10), Direction.NORTH, false, "minecraft:stone", Map.of());
         assertEquals(3, unit.size());
-        // Exact coordinate verification (no spurious -w/2 = -1 shift!)
-        assertTrue(unit.stream().anyMatch(c -> c.x() == 9 && c.y() == 5 && c.z() == 10 && c.blockState().contains("spruce_planks")));
-        assertTrue(unit.stream().anyMatch(c -> c.x() == 10 && c.y() == 5 && c.z() == 10 && c.blockState().contains("gold_block")));
-        assertTrue(unit.stream().anyMatch(c -> c.x() == 11 && c.y() == 6 && c.z() == 11 && c.blockState().contains("oak_stairs")));
+        // Phase E.1 Task 0.1: ComponentDefinition.blocks[] are ALREADY anchor-relative (same as ComponentDefinitionCompiler),
+        // so (0,0,0) -> (10,5,10), (1,0,0) -> (11,5,10), (2,1,1) -> (12,6,11) — zero double anchor subtraction!
+        assertTrue(unit.stream().anyMatch(c -> c.x() == 10 && c.y() == 5 && c.z() == 10 && c.blockState().contains("spruce_planks")));
+        assertTrue(unit.stream().anyMatch(c -> c.x() == 11 && c.y() == 5 && c.z() == 10 && c.blockState().contains("gold_block")));
+        assertTrue(unit.stream().anyMatch(c -> c.x() == 12 && c.y() == 6 && c.z() == 11 && c.blockState().contains("oak_stairs")));
 
         recordEA("EA08_asymmetric_non_center_anchor_captured_component", null, Map.of(
                 "anchor", frozen.anchor(),

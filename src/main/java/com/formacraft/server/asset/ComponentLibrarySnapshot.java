@@ -335,19 +335,17 @@ public final class ComponentLibrarySnapshot {
     /**
      * Converts a single persisted {@link ComponentDefinition} into an immutable {@link ExecutableAsset}.
      *
-     * <p>Phase 02.4.3-E.0 Task 0.6: {@link ComponentDefinition#blocks} are ALREADY relative to
-     * {@code anchor} (may contain negative local coordinates). We normalize by subtracting only
-     * {@code anchor.dx/dy/dz} and store {@code anchor="ORIGIN"} so placement never applies a
-     * spurious second size-based anchor offset. Preserves {@code anchor.facing}, exact
-     * {@code allowed_facing}, {@code placement_rules.allow_mirror}, and {@code sockets}.
+     * <p>Phase 02.4.3-E.1 Task 0.1: {@link ComponentDefinition#blocks} are ALREADY relative to
+     * {@code anchor} (identical to {@link com.formacraft.common.component.ComponentDefinitionCompiler},
+     * which reads {@code new BlockPos(be.dx, be.dy, be.dz)} verbatim without subtracting {@code anchor.dx/dy/dz}).
+     * We preserve {@code (be.dx, be.dy, be.dz)} verbatim with {@code anchor="ORIGIN"} so both compilers
+     * produce identical world coordinates and BlockStates across non-center anchors, negative coordinates,
+     * all 4 facings, and mirror transforms.
      */
     public static ExecutableAsset freezeComponentDefinition(ComponentDefinition def, String source) {
         int sx = (def.size != null && def.size.w > 0) ? def.size.w : 1;
         int sy = (def.size != null && def.size.h > 0) ? def.size.h : 1;
         int sz = (def.size != null && def.size.d > 0) ? def.size.d : 1;
-        int adx = def.anchor != null ? def.anchor.dx : 0;
-        int ady = def.anchor != null ? def.anchor.dy : 0;
-        int adz = def.anchor != null ? def.anchor.dz : 0;
         Direction anchorFacing = parseCardinalOrDefault(def.anchor != null ? def.anchor.facing : null, Direction.NORTH);
 
         Set<Direction> allowedFacings = new LinkedHashSet<>();
@@ -365,7 +363,7 @@ public final class ComponentLibrarySnapshot {
             for (var be : def.blocks) {
                 if (be == null || be.block == null || be.block.isBlank()) continue;
                 blocks.add(new FrozenBlock(
-                        List.of(be.dx - adx, be.dy - ady, be.dz - adz),
+                        List.of(be.dx, be.dy, be.dz),
                         be.block,
                         Map.of()));
             }

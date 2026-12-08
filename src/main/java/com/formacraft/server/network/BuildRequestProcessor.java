@@ -90,9 +90,14 @@ public final class BuildRequestProcessor {
 
                     // 补齐“世界上下文”字段：让 Python 侧可以稳定获取 biome/facing/origin，而不是只依赖 prompt 文本解析。
                     // 注意：客户端可能已填充这些字段；这里仅在缺失时兜底。
+                    // Phase 02.4.3-E.1 Task 0.2: Freeze request-level immutable ComponentLibrarySnapshot ONCE
+                    // before AI prompt enrichment so AI planning, compilation, repair, and preview share the
+                    // exact same asset version even if the player edits/deletes disk assets mid-request.
+                    final com.formacraft.server.asset.ComponentLibrarySnapshot requestSnapshot =
+                            LlmPlanPreviewBuilder.captureSessionSnapshotForPlayer(player);
                     try {
                         enrichRequestFromPlayer(req, player);
-                        BuildPromptContextEnricher.enrich(req, player);
+                        BuildPromptContextEnricher.enrich(req, player, requestSnapshot);
                     } catch (Throwable t) {
                         LOG.playerId(player.getName().getString()).warn("enrichRequestFromPlayer failed", t);
                     }
@@ -216,7 +221,8 @@ public final class BuildRequestProcessor {
                                                                     BuildRequestGate.release(gateTicket);
                                                                 }
                                                             },
-                                                            gateTicket);
+                                                            gateTicket,
+                                                            requestSnapshot);
                                                 }
                                                 default -> LegacySpecPreviewHandler.tryHandle(
                                                         aiResult, player, req, origin, serverWorld, hbAlive);

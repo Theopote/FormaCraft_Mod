@@ -86,7 +86,73 @@ public final class GenerationCapabilityCatalog {
         root.put("roof", roofSection());
         root.put("typologies", typologyIds());
         root.put("building_classes", buildingClasses());
+        root.put("architectural_capabilities", architecturalCapabilities());
         return root;
+    }
+
+    /**
+     * Phase 02.4.3-E.1 Task 0.3: Machine-readable architectural capability surface derived from
+     * live Java contracts (honest SUPPORTED / PARTIAL / UNSUPPORTED status + diagnostic codes).
+     */
+    public static List<Map<String, Object>> architecturalCapabilities() {
+        List<Map<String, Object>> caps = new ArrayList<>();
+        caps.add(capEntry("mass_csg", "MASS_MAIN",
+                List.of("plan_type", "masses", "replace_envelope", "hollow", "wall_block", "floor_block", "protected_spaces"),
+                List.of("RECT", "L_SHAPE", "COURTYARD", "CSG_UNION", "CSG_SUBTRACT"),
+                List.of("unhosted_overlapping_peer_masses_without_intentional_interlock", "unsupported_gravity_blocks"),
+                "SUPPORTED", List.of("E_MASS_FOOTPRINT_CONFLICT", "E_NET_HEIGHT_CONFLICT")));
+        caps.add(capEntry("multi_tier_roof", "ROOF",
+                List.of("roof_type", "roof_tier_id", "roof_tier_order", "roof_tier_relation", "upper_host_id", "upper_host_ids",
+                        "roof_slope_profile", "roof_corner_lift", "roof_voxel_resolution", "roof_ridge_components", "roof_topology_components"),
+                List.of("INDEPENDENT_TIERS", "STACKED_TIERS", "PENETRATED_BY_UPPER_HOST", "COMPOSITE_INTERSECTION"),
+                List.of("legacy_double_eave", "non_structural_upper_host", "vertically_overlapping_stacked_tiers"),
+                "SUPPORTED", List.of("E_ROOF_TIER_INVALID", "E_ROOF_GEOMETRY_CONFLICT", "E_ROOF_INTERSECTION_INCOMPLETE", "E_ROOF_COMPONENT_UNSUPPORTED")));
+        caps.add(capEntry("inter_tier_attachments", "MASS_MAIN",
+                List.of("inter_tier_attachments[colonnade|beam_ring|junction_molding|terrace_railing|wall_cornice|under_eave_array]"),
+                List.of("COLUMN_GRID", "BEAM_SPAN", "ROOF_HOST_JUNCTION", "TERRACE_EDGE", "HOST_WALL_BAND", "UNDER_EAVE"),
+                List.of("foreign_building_support", "disallowed_per_kind_keys", "disallowed_asset_facing_or_mirror"),
+                "SUPPORTED", List.of("E_ROOF_GEOMETRY_INVALID", "E_ROOF_COMPONENT_UNATTACHABLE", "E_ROOF_COMPONENT_UNSUPPORTED")));
+        caps.add(capEntry("facade_openings", "FACADE_WINDOWS",
+                List.of("window_block", "rhythm", "window_style", "no_windows", "arch_top"),
+                List.of("HOST_EXTERIOR_WALLS"),
+                List.of("roof_cell_punches"),
+                "SUPPORTED", List.of("E_FLAT_ROOF_COVERAGE")));
+        caps.add(capEntry("circulation_stairs", "STAIR_SYSTEM",
+                List.of("stair_block", "floor_block", "support_block", "direction", "flights"),
+                List.of("INTERIOR_VERTICAL_CIRCULATION"),
+                List.of("unregistered_explicit_stair_tread"),
+                "SUPPORTED", List.of("E_STAIR_COMPONENT_INVALID")));
+        caps.add(capEntry("player_asset_snapshot", "INTER_TIER_ATTACHMENT",
+                List.of("asset_id", "material_overrides", "rotation_steps", "mirror_x"),
+                List.of("BUILTIN_ASSET_LIBRARY", "PLAYER_COMPONENT_SNAPSHOT"),
+                List.of("unknown_or_non_executable_asset_id", "disallowed_allowed_facing"),
+                "SUPPORTED", List.of("E_ROOF_COMPONENT_UNSUPPORTED")));
+        caps.add(capEntry("multi_turn_partial_edit", "PATCH",
+                List.of("mode=patch", "patch.blocks", "incremental_components"),
+                List.of("BLOCK_PATCH", "INCREMENTAL_COMPONENT"),
+                List.of("conversational_arbitrary_component_diff_deferred_to_e3"),
+                "PARTIAL", List.of("E_EMPTY_COMPILE")));
+        caps.add(capEntry("legacy_double_eave", "ROOF",
+                List.of("roof_type=double_eave"),
+                List.of(),
+                List.of("single_generator_double_eave_frozen_use_independent_multi_tier_roofs"),
+                "UNSUPPORTED", List.of("UNSUPPORTED_DOUBLE_EAVE")));
+        return List.copyOf(caps);
+    }
+
+    private static Map<String, Object> capEntry(
+            String id, String componentType, List<String> params, List<String> domains,
+            List<String> unsupported, String status, List<String> codes
+    ) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("capability_id", id);
+        m.put("component_type", componentType);
+        m.put("parameters", params);
+        m.put("supported_domains", domains);
+        m.put("unsupported_combinations", unsupported);
+        m.put("support_status", status);
+        m.put("diagnostic_codes", codes);
+        return m;
     }
 
     /**

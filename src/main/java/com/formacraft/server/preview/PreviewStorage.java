@@ -39,13 +39,21 @@ public class PreviewStorage {
     /** Sanitized FBD source plan JSON pending confirm (cleared with structure). */
     private static final Map<UUID, String> sourcePlans = new HashMap<>();
 
+    /** Optional immutable asset snapshot fingerprint bound to the active preview (Phase 02.4.3-E.1 Task 0.6). */
+    private static final Map<UUID, String> snapshotFingerprints = new HashMap<>();
+
     public record PreviewMeta(
             Identifier dimension,
             BlockPos origin,
             String structureDigest,
             long createdAtMs,
-            long generation
-    ) {}
+            long generation,
+            String snapshotFingerprint
+    ) {
+        public PreviewMeta(Identifier dimension, BlockPos origin, String structureDigest, long createdAtMs, long generation) {
+            this(dimension, origin, structureDigest, createdAtMs, generation, "");
+        }
+    }
 
     /**
      * Immutable confirm-time binding: enqueue this structure, consume only if storage still matches.
@@ -56,14 +64,37 @@ public class PreviewStorage {
             BlockPos origin,
             long generation,
             String fbdSourcePlanJson,
-            BuildingSpec buildingSpec
+            BuildingSpec buildingSpec,
+            String snapshotFingerprint
     ) {
+        public PreviewSnapshot(
+                GeneratedStructure structure, String digest, BlockPos origin, long generation,
+                String fbdSourcePlanJson, BuildingSpec buildingSpec
+        ) {
+            this(structure, digest, origin, generation, fbdSourcePlanJson, buildingSpec, "");
+        }
+
         public boolean matchesMeta(PreviewMeta meta) {
             if (meta == null || structure == null || digest == null || digest.isEmpty()) return false;
             if (meta.generation() != generation) return false;
             if (meta.structureDigest() != null && !meta.structureDigest().equals(digest)) return false;
+            if (snapshotFingerprint != null && !snapshotFingerprint.isEmpty()
+                    && meta.snapshotFingerprint() != null && !meta.snapshotFingerprint().isEmpty()
+                    && !snapshotFingerprint.equals(meta.snapshotFingerprint())) {
+                return false;
+            }
             return meta.origin() == null || origin == null || meta.origin().equals(origin);
         }
+    }
+
+    public static void setSnapshotFingerprint(UUID playerId, String fingerprint) {
+        if (playerId == null) return;
+        if (fingerprint == null || fingerprint.isBlank()) snapshotFingerprints.remove(playerId);
+        else snapshotFingerprints.put(playerId, fingerprint);
+    }
+
+    public static String getSnapshotFingerprint(UUID playerId) {
+        return playerId == null ? "" : snapshotFingerprints.getOrDefault(playerId, "");
     }
 
     /**

@@ -122,6 +122,19 @@ public final class LlmPlanPreviewBuilder {
         return com.formacraft.server.asset.ComponentLibrarySnapshot.captureFromStorage(worldDir, playerId);
     }
 
+    /**
+     * Phase 02.4.3-E.1 Task 0.2: Captures the request-level immutable snapshot for a player BEFORE
+     * prompt enrichment so AI catalog, compilation, bounded repair, and preview all share one version.
+     */
+    public static com.formacraft.server.asset.ComponentLibrarySnapshot captureSessionSnapshotForPlayer(
+            ServerPlayerEntity player
+    ) {
+        if (player == null || !(player.getEntityWorld() instanceof ServerWorld sw)) {
+            return com.formacraft.server.asset.ComponentLibrarySnapshot.fromBuiltinAssetLibrary();
+        }
+        return captureSessionSnapshot(sw, player);
+    }
+
     private static com.formacraft.server.asset.ComponentLibrarySnapshot captureSessionSnapshot(
             ServerWorld world,
             ServerPlayerEntity player
@@ -194,13 +207,33 @@ public final class LlmPlanPreviewBuilder {
             Consumer<Boolean> done,
             BuildRequestGate.Ticket gateTicket
     ) {
-        scheduleBuildPreview(server, player, req, llmPlan, origin, serverWorld, hbAlive, done, gateTicket, null);
+        scheduleBuildPreview(server, player, req, llmPlan, origin, serverWorld, hbAlive, done, gateTicket, null, null);
+    }
+
+    /**
+     * Phase 02.4.3-E.1 Task 0.2: Accepts the request-level immutable {@link com.formacraft.server.asset.ComponentLibrarySnapshot}
+     * frozen at request entry before AI planning so compile &amp; bounded repair never re-read mutable disk.
+     */
+    public static void scheduleBuildPreview(
+            MinecraftServer server,
+            ServerPlayerEntity player,
+            FormaRequest req,
+            LlmPlan llmPlan,
+            BlockPos origin,
+            ServerWorld serverWorld,
+            AtomicBoolean hbAlive,
+            Consumer<Boolean> done,
+            BuildRequestGate.Ticket gateTicket,
+            com.formacraft.server.asset.ComponentLibrarySnapshot requestSnapshot
+    ) {
+        scheduleBuildPreview(server, player, req, llmPlan, origin, serverWorld, hbAlive, done, gateTicket, null, requestSnapshot);
     }
 
     private static void scheduleBuildPreview(
             MinecraftServer server, ServerPlayerEntity player, FormaRequest req, LlmPlan llmPlan,
             BlockPos origin, ServerWorld serverWorld, AtomicBoolean hbAlive, Consumer<Boolean> done,
-            BuildRequestGate.Ticket gateTicket, CapabilityGap originalRoofGap
+            BuildRequestGate.Ticket gateTicket, CapabilityGap originalRoofGap,
+            com.formacraft.server.asset.ComponentLibrarySnapshot requestSnapshot
     ) {
         // Always invoke done exactly once so BuildRequestGate tickets cannot leak on exceptions.
         Consumer<Boolean> finish = onceFinish(done);
@@ -228,7 +261,9 @@ public final class LlmPlanPreviewBuilder {
             }
 
             BlockPos planOrigin = resolveBuildPlanOrigin(req, normalizedPlan, origin, serverWorld);
-            final var sessionSnapshot = captureSessionSnapshot(serverWorld, player);
+            final var sessionSnapshot = requestSnapshot != null
+                    ? requestSnapshot
+                    : captureSessionSnapshot(serverWorld, player);
             final String snapFp = sessionSnapshot.catalogFingerprint();
             var compileCtx = com.formacraft.server.generation.GenerationCompileContext.fromPlan(normalizedPlan, false);
             if (!PlanCompileWorkers.trySubmit(() -> {
@@ -272,6 +307,13 @@ public final class LlmPlanPreviewBuilder {
                         }
                         if (artifact == null || artifact.compilation() == null
                                 || artifact.gap() != null) {
+                            if (artifact != null && artifact.gap() != null
+                                    && com.formacraft.server.compiler.GeometryFeedbackGuard.canRequestRepair(normalizedPlan, artifact.gap(), 1)) {
+                                var fb = com.formacraft.server.compiler.GeometryFeedbackGuard.buildFeedback(
+                                        normalizedPlan, artifact.gap(), 1);
+                                FormacraftMod.LOGGER.info("GeometryFeedbackGuard: structured feedback ready code={} failed={} scope={}",
+                                        fb.diagnosticCode(), fb.failedComponentId(), fb.allowedRepairComponentIds());
+                            }
                             if (originalRoofGap == null && req != null && artifact != null && artifact.gap() != null
                                     && com.formacraft.server.compiler.FlatRoofRepairGuard.canRequest(normalizedPlan, artifact.gap())) {
                                 var originalGap = artifact.gap();
@@ -287,7 +329,7 @@ public final class LlmPlanPreviewBuilder {
                                                         .candidate(normalizedPlan, originalGap, failure == null ? proposal : null);
                                                 if (candidate.isPresent()) {
                                                     scheduleBuildPreview(server, player, req, candidate.get(), origin, serverWorld,
-                                                            hbAlive, finish, gateTicket, originalGap);
+                                                            hbAlive, finish, gateTicket, originalGap, sessionSnapshot);
                                                     return;
                                                 }
                                             } catch (RuntimeException invalid) {

@@ -491,5 +491,196 @@
       ],
       "composition": "single"
     }
-  }
+  },
+  "architectural_capabilities": [
+    {
+      "capability_id": "mass_csg",
+      "component_type": "MASS_MAIN",
+      "parameters": [
+        "plan_type",
+        "masses",
+        "replace_envelope",
+        "hollow",
+        "wall_block",
+        "floor_block",
+        "protected_spaces"
+      ],
+      "supported_domains": [
+        "RECT",
+        "L_SHAPE",
+        "COURTYARD",
+        "CSG_UNION",
+        "CSG_SUBTRACT"
+      ],
+      "unsupported_combinations": [
+        "unhosted_overlapping_peer_masses_without_intentional_interlock",
+        "unsupported_gravity_blocks"
+      ],
+      "support_status": "SUPPORTED",
+      "diagnostic_codes": [
+        "E_MASS_FOOTPRINT_CONFLICT",
+        "E_NET_HEIGHT_CONFLICT"
+      ]
+    },
+    {
+      "capability_id": "multi_tier_roof",
+      "component_type": "ROOF",
+      "parameters": [
+        "roof_type",
+        "roof_tier_id",
+        "roof_tier_order",
+        "roof_tier_relation",
+        "upper_host_id",
+        "upper_host_ids",
+        "roof_slope_profile",
+        "roof_corner_lift",
+        "roof_voxel_resolution",
+        "roof_ridge_components",
+        "roof_topology_components"
+      ],
+      "supported_domains": [
+        "INDEPENDENT_TIERS",
+        "STACKED_TIERS",
+        "PENETRATED_BY_UPPER_HOST",
+        "COMPOSITE_INTERSECTION"
+      ],
+      "unsupported_combinations": [
+        "legacy_double_eave",
+        "non_structural_upper_host",
+        "vertically_overlapping_stacked_tiers"
+      ],
+      "support_status": "SUPPORTED",
+      "diagnostic_codes": [
+        "E_ROOF_TIER_INVALID",
+        "E_ROOF_GEOMETRY_CONFLICT",
+        "E_ROOF_INTERSECTION_INCOMPLETE",
+        "E_ROOF_COMPONENT_UNSUPPORTED"
+      ]
+    },
+    {
+      "capability_id": "inter_tier_attachments",
+      "component_type": "MASS_MAIN",
+      "parameters": [
+        "inter_tier_attachments[colonnade|beam_ring|junction_molding|terrace_railing|wall_cornice|under_eave_array]"
+      ],
+      "supported_domains": [
+        "COLUMN_GRID",
+        "BEAM_SPAN",
+        "ROOF_HOST_JUNCTION",
+        "TERRACE_EDGE",
+        "HOST_WALL_BAND",
+        "UNDER_EAVE"
+      ],
+      "unsupported_combinations": [
+        "foreign_building_support",
+        "disallowed_per_kind_keys",
+        "disallowed_asset_facing_or_mirror"
+      ],
+      "support_status": "SUPPORTED",
+      "diagnostic_codes": [
+        "E_ROOF_GEOMETRY_INVALID",
+        "E_ROOF_COMPONENT_UNATTACHABLE",
+        "E_ROOF_COMPONENT_UNSUPPORTED"
+      ]
+    },
+    {
+      "capability_id": "facade_openings",
+      "component_type": "FACADE_WINDOWS",
+      "parameters": [
+        "window_block",
+        "rhythm",
+        "window_style",
+        "no_windows",
+        "arch_top"
+      ],
+      "supported_domains": [
+        "HOST_EXTERIOR_WALLS"
+      ],
+      "unsupported_combinations": [
+        "roof_cell_punches"
+      ],
+      "support_status": "SUPPORTED",
+      "diagnostic_codes": [
+        "E_FLAT_ROOF_COVERAGE"
+      ]
+    },
+    {
+      "capability_id": "circulation_stairs",
+      "component_type": "STAIR_SYSTEM",
+      "parameters": [
+        "stair_block",
+        "floor_block",
+        "support_block",
+        "direction",
+        "flights"
+      ],
+      "supported_domains": [
+        "INTERIOR_VERTICAL_CIRCULATION"
+      ],
+      "unsupported_combinations": [
+        "unregistered_explicit_stair_tread"
+      ],
+      "support_status": "SUPPORTED",
+      "diagnostic_codes": [
+        "E_STAIR_COMPONENT_INVALID"
+      ]
+    },
+    {
+      "capability_id": "player_asset_snapshot",
+      "component_type": "INTER_TIER_ATTACHMENT",
+      "parameters": [
+        "asset_id",
+        "material_overrides",
+        "rotation_steps",
+        "mirror_x"
+      ],
+      "supported_domains": [
+        "BUILTIN_ASSET_LIBRARY",
+        "PLAYER_COMPONENT_SNAPSHOT"
+      ],
+      "unsupported_combinations": [
+        "unknown_or_non_executable_asset_id",
+        "disallowed_allowed_facing"
+      ],
+      "support_status": "SUPPORTED",
+      "diagnostic_codes": [
+        "E_ROOF_COMPONENT_UNSUPPORTED"
+      ]
+    },
+    {
+      "capability_id": "multi_turn_partial_edit",
+      "component_type": "PATCH",
+      "parameters": [
+        "mode\u003dpatch",
+        "patch.blocks",
+        "incremental_components"
+      ],
+      "supported_domains": [
+        "BLOCK_PATCH",
+        "INCREMENTAL_COMPONENT"
+      ],
+      "unsupported_combinations": [
+        "conversational_arbitrary_component_diff_deferred_to_e3"
+      ],
+      "support_status": "PARTIAL",
+      "diagnostic_codes": [
+        "E_EMPTY_COMPILE"
+      ]
+    },
+    {
+      "capability_id": "legacy_double_eave",
+      "component_type": "ROOF",
+      "parameters": [
+        "roof_type\u003ddouble_eave"
+      ],
+      "supported_domains": [],
+      "unsupported_combinations": [
+        "single_generator_double_eave_frozen_use_independent_multi_tier_roofs"
+      ],
+      "support_status": "UNSUPPORTED",
+      "diagnostic_codes": [
+        "UNSUPPORTED_DOUBLE_EAVE"
+      ]
+    }
+  ]
 }

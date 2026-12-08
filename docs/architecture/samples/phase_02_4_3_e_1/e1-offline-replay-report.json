@@ -1,0 +1,368 @@
+{
+  "schema": "formacraft.e1_eval_report.v1",
+  "execution_mode": "OFFLINE_REPLAY",
+  "live_online_executed": false,
+  "dataset_total_cases": 48,
+  "evaluated_cases": 12,
+  "prompt_version_sha": "fa670cee97e7a3a3",
+  "capability_catalog_sha": "e3543fadc52b4223",
+  "records": [
+    {
+      "case_id": "L1_01",
+      "level": "L1",
+      "category": "modern_residence",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "建造一座宽15格、深11格、两层高的现代白色混凝土平顶住宅，南侧开大面积落地窗。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.03,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L1_04",
+      "level": "L1",
+      "category": "double_eave_pavilion",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "设计一座双层独立屋面的观景亭，下层15x15格四坡檐，上层9x9格四坡顶，两层屋面独立生成。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": false,
+      "hard_errors": [
+        "min_roof_tiers_unmet:0<2"
+      ],
+      "failure_category": "A",
+      "quality": {
+        "eligible": false,
+        "total_score": 0.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 0.0,
+          "spatial_functional_rationality": 0.0,
+          "massing_proportion_composition": 0.0,
+          "facade_roof_detail": 0.0,
+          "material_harmony": 0.0,
+          "component_composition_creativity": 0.0,
+          "generation_efficiency": 0.0
+        },
+        "note": "Hard constraint gate failed; soft quality score withheld."
+      },
+      "latency_ms": 0.02,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L1_09",
+      "level": "L1",
+      "category": "player_component",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "建一座13x13格的传统木构殿堂，并在屋檐下方按4格间距布置玩家构件库中的檐下支架。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L2_01",
+      "level": "L2",
+      "category": "double_eave_pavilion",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "设计一座两层重檐亭阁：一层17x17格开敞柱廊配梁环，二层9x9格主体穿透下层四坡屋面，上层采用歇山顶并带脊饰。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": false,
+      "hard_errors": [
+        "min_roof_tiers_unmet:0<2"
+      ],
+      "failure_category": "A",
+      "quality": {
+        "eligible": false,
+        "total_score": 0.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 0.0,
+          "spatial_functional_rationality": 0.0,
+          "massing_proportion_composition": 0.0,
+          "facade_roof_detail": 0.0,
+          "material_harmony": 0.0,
+          "component_composition_creativity": 0.0,
+          "generation_efficiency": 0.0
+        },
+        "note": "Hard constraint gate failed; soft quality score withheld."
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L2_02",
+      "level": "L2",
+      "category": "multi_tier_tower",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "建造一座三层逐层收分的独立多层塔楼，每层均有独立四坡或攒尖屋面，顶层设宝顶，二层檐下布置阵列构件。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": false,
+      "hard_errors": [
+        "min_roof_tiers_unmet:0<3"
+      ],
+      "failure_category": "A",
+      "quality": {
+        "eligible": false,
+        "total_score": 0.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 0.0,
+          "spatial_functional_rationality": 0.0,
+          "massing_proportion_composition": 0.0,
+          "facade_roof_detail": 0.0,
+          "material_harmony": 0.0,
+          "component_composition_creativity": 0.0,
+          "generation_efficiency": 0.0
+        },
+        "note": "Hard constraint gate failed; soft quality score withheld."
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L2_05",
+      "level": "L2",
+      "category": "modern_residence",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "设计一座L形退台现代别墅，底层深色石材、二层白色混凝土退台，退台边缘设玻璃栏杆并在凹角保留完整立面与窗户。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L3_01",
+      "level": "L3",
+      "category": "modern_residence",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "为山地坡地设计一座极简主义光影住宅，强调水平悬挑、退台露台和克制的开窗节奏。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L3_03",
+      "level": "L3",
+      "category": "courtyard",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "设计一座融合现代简洁立面与传统内院空间秩序的城市合院住宅，白墙灰瓦，安静内向。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L3_06",
+      "level": "L3",
+      "category": "cathedral",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "设计一座滨海石砌小教堂，体量挺拔、立面朴素，强调陡坡屋顶与钟楼的竖向比例。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L4_01",
+      "level": "L4",
+      "category": "spatial_constraint",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "建造一座精确13x9格、不要任何窗户、不要屋顶（平顶无坡面）的石砖档案馆。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L4_03",
+      "level": "L4",
+      "category": "double_eave_pavilion",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "设计一座双层建筑，但明确不要使用重檐单生成器，必须用两个独立屋面组件分别表达，且墙体锁定为磨制安山岩。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    },
+    {
+      "case_id": "L4_05",
+      "level": "L4",
+      "category": "spatial_constraint",
+      "execution_mode": "OFFLINE_REPLAY",
+      "prompt": "在双层屋面穿透场景中，如果上层主体引用错误触发 E_ROOF_TIER_INVALID，只修复错误引用并保持用户锁定的深板岩瓦屋面和17x17底层尺寸不变。",
+      "prompt_version_sha": "fa670cee97e7a3a3",
+      "capability_catalog_sha": "e3543fadc52b4223",
+      "hard_passed": true,
+      "hard_errors": [],
+      "failure_category": null,
+      "quality": {
+        "eligible": true,
+        "total_score": 80.0,
+        "scoring_source": "AUTOMATIC_GEOMETRY",
+        "dimensions": {
+          "user_intent_fidelity": 20.0,
+          "spatial_functional_rationality": 16.0,
+          "massing_proportion_composition": 12.0,
+          "facade_roof_detail": 12.0,
+          "material_harmony": 8.0,
+          "component_composition_creativity": 8.0,
+          "generation_efficiency": 4.0
+        }
+      },
+      "latency_ms": 0.01,
+      "token_usage": null,
+      "cost_usd": 0.0
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import com.formacraft.common.component.ComponentCatalog;
 import com.formacraft.common.component.ComponentStorage;
 import com.formacraft.common.component.group.ComponentGroupRegistry;
 import com.formacraft.common.model.request.FormaRequest;
+import com.formacraft.server.asset.ComponentLibrarySnapshot;
 import com.formacraft.server.build.BuildExecutionService;
 import com.formacraft.server.memory.MemoryManager;
 import com.formacraft.server.memory.ProjectMemory;
@@ -25,11 +26,23 @@ public final class BuildPromptContextEnricher {
     private BuildPromptContextEnricher() {}
 
     public static void enrich(FormaRequest req, ServerPlayerEntity player) {
+        enrich(req, player, null);
+    }
+
+    /**
+     * Phase 02.4.3-E.1 Task 0.2: Enriches {@link FormaRequest} using the request-level immutable
+     * {@link ComponentLibrarySnapshot} frozen BEFORE planning so AI catalog metadata and downstream
+     * geometry compilation are guaranteed to reference the exact same asset version.
+     */
+    public static void enrich(FormaRequest req, ServerPlayerEntity player, ComponentLibrarySnapshot requestSnapshot) {
         if (req == null || player == null) {
             return;
         }
         if (blank(req.getComponentCatalogSummary())) {
-            req.setComponentCatalogSummary(truncate(catalogSummary(player), MAX_SUMMARY_CHARS));
+            String summary = requestSnapshot != null
+                    ? catalogSummaryFromSnapshot(requestSnapshot)
+                    : catalogSummary(player);
+            req.setComponentCatalogSummary(truncate(summary, MAX_SUMMARY_CHARS));
         }
         if (blank(req.getComponentGroupSummary())) {
             req.setComponentGroupSummary(truncate(ComponentGroupRegistry.summary(), MAX_SUMMARY_CHARS));
@@ -37,6 +50,47 @@ public final class BuildPromptContextEnricher {
         if (blank(req.getNearbyMemorySummary())) {
             req.setNearbyMemorySummary(truncate(nearbyMemorySummary(player, req.getPlayerPos()), MAX_SUMMARY_CHARS));
         }
+    }
+
+    /**
+     * Builds a compact AI-consumable player component summary directly from a frozen
+     * {@link ComponentLibrarySnapshot} (never re-reading mutable disk storage).
+     */
+    public static String catalogSummaryFromSnapshot(ComponentLibrarySnapshot snapshot) {
+        if (snapshot == null) return "(no player components registered)";
+        var playerAssets = snapshot.entries().stream()
+                .filter(e -> ComponentLibrarySnapshot.SOURCE_PLAYER_SNAPSHOT.equals(e.source()) && e.executable())
+                .toList();
+        if (playerAssets.isEmpty()) {
+            return "(no player components registered; snapshot=" + snapshot.catalogFingerprint().substring(0, Math.min(12, snapshot.catalogFingerprint().length())) + ")";
+        }
+        StringBuilder sb = new StringBuilder("Player component library (snapshot=")
+                .append(snapshot.catalogFingerprint(), 0, Math.min(12, snapshot.catalogFingerprint().length()))
+                .append("):");
+        int n = 0;
+        for (var e : playerAssets) {
+            var exec = snapshot.findExecutable(e.assetId()).orElse(null);
+            sb.append("\n- ").append(e.category()).append(": ").append(e.assetId())
+                    .append(" size=").append(e.size())
+                    .append(" anchor=").append(e.anchor());
+            if (exec != null && !exec.allowedFacings().isEmpty()) {
+                sb.append(" allowed_facing=").append(exec.allowedFacings());
+            } else {
+                sb.append(" rot=").append(e.supportsRotation());
+            }
+            sb.append(" mirror=").append(e.supportsMirror());
+            if (exec != null && !exec.socketIds().isEmpty()) {
+                sb.append(" sockets=").append(exec.socketIds().size());
+            }
+            sb.append(" fp=").append(e.executionFingerprint(), 0, Math.min(8, e.executionFingerprint().length()));
+            n++;
+            if (n >= MAX_CATALOG_ENTRIES) {
+                int remaining = playerAssets.size() - n;
+                if (remaining > 0) sb.append("\n- ... (+").append(remaining).append(" more)");
+                break;
+            }
+        }
+        return sb.toString();
     }
 
     private static String catalogSummary(ServerPlayerEntity player) {

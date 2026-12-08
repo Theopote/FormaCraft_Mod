@@ -546,7 +546,9 @@ public final class GeneralArchitecturalAttachmentExecutor {
                 retainedSegments.add(new SweepSegment(currentSegCells, currentSegCreated));
             }
 
-            // Transactional rollback of isolated 1-cell debris on multi-cell edges + fixed-point support re-verification
+            // Phase E.1 Task 0.5: Transactional rollback of isolated 1-cell debris OR physically
+            // disconnected segments (real 6-neighbor voxel BFS), followed by cross-segment fixed-point
+            // support re-verification.
             if (edge.cells().size() >= 2 && !retainedSegments.isEmpty()) {
                 boolean changed = true;
                 while (changed) {
@@ -555,8 +557,10 @@ public final class GeneralArchitecturalAttachmentExecutor {
                     while (it.hasNext()) {
                         SweepSegment seg = it.next();
                         boolean isolatedDebris = seg.cells().size() < 2 && seg.createdKeys().size() <= spec.height();
-                        boolean lostSupport = !isolatedDebris && !verifySegmentHasSupport(seg, occupancy, voids, placed, placedState, scope);
-                        if (isolatedDebris || lostSupport) {
+                        boolean disconnected = !isolatedDebris && !isSegmentSixNeighborConnected(seg, placed);
+                        boolean lostSupport = !isolatedDebris && !disconnected
+                                && !verifySegmentHasSupport(seg, occupancy, voids, placed, placedState, scope);
+                        if (isolatedDebris || disconnected || lostSupport) {
                             for (long k : seg.createdKeys()) {
                                 placed.remove(k);
                                 placedState.remove(k);
@@ -578,6 +582,34 @@ public final class GeneralArchitecturalAttachmentExecutor {
         return new ExecutionResult(List.of(), warnings, null,
                 List.of(new SpecTrace(kindId, domainKind.name(), totalCount > 0 ? "PLACED" : "OMITTED",
                         totalCount, totalOmitted, totalSegments, totalSegments, usedIds, lastScope, "")));
+    }
+
+    /** Verifies all placed voxels of a retained sweep segment form a single 6-neighbor connected component. */
+    private static boolean isSegmentSixNeighborConnected(SweepSegment seg, Map<Long, BlockPatch> placed) {
+        if (seg.createdKeys().size() <= 1) return true;
+        Set<Long> keys = new LinkedHashSet<>();
+        for (long k : seg.createdKeys()) {
+            if (placed.containsKey(k)) keys.add(k);
+        }
+        if (keys.size() <= 1) return true;
+        Set<Long> visited = new HashSet<>();
+        ArrayDeque<Long> q = new ArrayDeque<>();
+        long first = keys.iterator().next();
+        visited.add(first);
+        q.add(first);
+        int[][] dirs = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        while (!q.isEmpty()) {
+            long cur = q.poll();
+            BlockPatch bp = placed.get(cur);
+            if (bp == null) continue;
+            for (int[] d : dirs) {
+                long nk = MassBooleanComposition.pack3(bp.dx() + d[0], bp.dy() + d[1], bp.dz() + d[2]);
+                if (keys.contains(nk) && visited.add(nk)) {
+                    q.add(nk);
+                }
+            }
+        }
+        return visited.size() == keys.size();
     }
 
     private static boolean verifySegmentHasSupport(
@@ -653,7 +685,14 @@ public final class GeneralArchitecturalAttachmentExecutor {
         List<String> usedIds = new ArrayList<>();
         String lastScope = "";
 
+        Set<String> targetSides = new HashSet<>(spec.targetSides());
         for (var edge : edges) {
+            if (!spec.targetRoofId().isEmpty() && !spec.targetRoofId().equalsIgnoreCase(edge.relatedId())) {
+                continue;
+            }
+            if (!targetSides.isEmpty() && !targetSides.contains(edge.cardinalSide())) {
+                continue;
+            }
             usedIds.add(edge.id());
             var scope = edgeScope(ownerId, edge);
             lastScope = scopeLabel(scope);

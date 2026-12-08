@@ -121,13 +121,26 @@ public final class InterTierArchitecturalDomain {
             String assetId,
             Map<String, String> materialOverrides,
             List<String> openSides,
+            String targetRoofId,
+            List<String> targetSides,
             int rotationSteps,
             boolean mirrorX,
             boolean strictAttachment
     ) {
+        public AttachmentSpec(
+                AttachmentKind kind, String material, int spacing, int height, int verticalOffset, int outwardOffset,
+                String assetId, Map<String, String> materialOverrides, List<String> openSides,
+                int rotationSteps, boolean mirrorX, boolean strictAttachment
+        ) {
+            this(kind, material, spacing, height, verticalOffset, outwardOffset,
+                    assetId, materialOverrides, openSides, "", List.of(), rotationSteps, mirrorX, strictAttachment);
+        }
+
         public AttachmentSpec {
             materialOverrides = materialOverrides == null ? Map.of() : Map.copyOf(materialOverrides);
             openSides = openSides == null ? List.of() : List.copyOf(openSides);
+            targetRoofId = targetRoofId == null ? "" : targetRoofId;
+            targetSides = targetSides == null ? List.of() : List.copyOf(targetSides);
         }
     }
 
@@ -149,10 +162,10 @@ public final class InterTierArchitecturalDomain {
                     "open_sides", "strict_attachment"),
             AttachmentKind.WALL_CORNICE, Set.of(
                     "kind", "material", "spacing", "vertical_offset", "outward_offset",
-                    "asset_id", "material_overrides", "rotation_steps", "mirror_x", "strict_attachment"),
+                    "asset_id", "material_overrides", "target_sides", "rotation_steps", "mirror_x", "strict_attachment"),
             AttachmentKind.UNDER_EAVE_ARRAY, Set.of(
                     "kind", "material", "spacing", "vertical_offset", "outward_offset",
-                    "asset_id", "material_overrides", "rotation_steps", "mirror_x", "strict_attachment")
+                    "asset_id", "material_overrides", "target_roof_id", "target_sides", "rotation_steps", "mirror_x", "strict_attachment")
     );
 
     private InterTierArchitecturalDomain() {}
@@ -210,6 +223,7 @@ public final class InterTierArchitecturalDomain {
             int vOff = intOpt(map, "vertical_offset", 0, -4, 4, prefix + ".vertical_offset");
             int oOff = intOpt(map, "outward_offset", 0, -2, 2, prefix + ".outward_offset");
             String assetId = strictStringOpt(map, "asset_id", "", prefix + ".asset_id");
+            String targetRoofId = strictStringOpt(map, "target_roof_id", "", prefix + ".target_roof_id");
             int rotSteps = intOpt(map, "rotation_steps", 0, 0, 3, prefix + ".rotation_steps");
             boolean mirrorX = boolOpt(map, "mirror_x", false, prefix + ".mirror_x");
             boolean strict = boolOpt(map, "strict_attachment", false, prefix + ".strict_attachment");
@@ -246,8 +260,26 @@ public final class InterTierArchitecturalDomain {
                     if (!openSides.contains(low)) openSides.add(low);
                 }
             }
+            List<String> targetSides = new ArrayList<>();
+            if (map.containsKey("target_sides")) {
+                Object ts = map.get("target_sides");
+                if (!(ts instanceof List<?> tsList)) {
+                    throw RoofGeometryContract.invalid(prefix + ".target_sides", "must be a list of cardinal directions");
+                }
+                for (Object s : tsList) {
+                    if (!(s instanceof String str)) {
+                        throw RoofGeometryContract.invalid(prefix + ".target_sides", "each entry must be a cardinal direction string");
+                    }
+                    String low = str.trim().toLowerCase(Locale.ROOT);
+                    if (!VALID_CARDINALS.contains(low)) {
+                        throw RoofGeometryContract.invalid(prefix + ".target_sides",
+                                "invalid cardinal direction '" + str + "' (allowed: north, south, east, west)");
+                    }
+                    if (!targetSides.contains(low)) targetSides.add(low);
+                }
+            }
             out.add(new AttachmentSpec(kind, material, spacing, height, vOff, oOff,
-                    assetId, overrides, openSides, rotSteps, mirrorX, strict));
+                    assetId, overrides, openSides, targetRoofId, targetSides, rotSteps, mirrorX, strict));
         }
         return List.copyOf(out);
     }
@@ -271,12 +303,30 @@ public final class InterTierArchitecturalDomain {
      *   <li>{@link DomainKind#UNDER_EAVE}: real roof eave topology edges ({@code EAVE}/{@code CURVED_EAVE}) hosted on each mass.</li>
      * </ul>
      */
+    /** Compat 5-arg overload delegating to the full 6-arg extractor (with empty plan surfaces). */
     public static DomainGraph extract(
             Map<String, MultiTierRoofContract.ResolvedPenetrationDomain> hostDomains,
             Map<String, List<String>> penetratingByRoof,
             Map<String, List<BlockPatch>> roofPatchesById,
             Map<String, RoofTopology.RoofTopologyNetwork> roofTopologiesById,
             Map<String, String> roofHostById
+    ) {
+        return extract(hostDomains, penetratingByRoof, roofPatchesById, roofTopologiesById, roofHostById, Map.of());
+    }
+
+    /**
+     * Phase 02.4.3-E.0 Tasks 0.1 &amp; 0.2 / Phase 02.4.3-E.1 Task 0.4: Extracts real, ordered architectural
+     * domains from actual 3D host geometry, compiled roof topologies, and plan-space {@link ResolvedRoofSurface}s
+     * (using local tangent + surface domain probing for UNDER_EAVE normals, never roof AABB centroids,
+     * and skipping clipped/missing roof cells).
+     */
+    public static DomainGraph extract(
+            Map<String, MultiTierRoofContract.ResolvedPenetrationDomain> hostDomains,
+            Map<String, List<String>> penetratingByRoof,
+            Map<String, List<BlockPatch>> roofPatchesById,
+            Map<String, RoofTopology.RoofTopologyNetwork> roofTopologiesById,
+            Map<String, String> roofHostById,
+            Map<String, ResolvedRoofSurface> planSurfacesByRoofId
     ) {
         List<DomainEdge> edges = new ArrayList<>();
         if (hostDomains == null || hostDomains.isEmpty()) return DomainGraph.EMPTY;
@@ -343,7 +393,9 @@ public final class InterTierArchitecturalDomain {
             }
         }
 
-        // 3. Extract real UNDER_EAVE edges from compiled RoofTopologyNetwork (EdgeKind.EAVE).
+        // 3. Extract real UNDER_EAVE edges from compiled RoofTopologyNetwork (EdgeKind.EAVE),
+        //    using local tangent + ResolvedRoofSurface domain probing (NEVER centroid heuristics)
+        //    and strictly requiring actual compiled roof voxels (never fabricating support on clipped eaves).
         if (roofTopologiesById != null && !roofTopologiesById.isEmpty()) {
             for (var rEntry : roofTopologiesById.entrySet()) {
                 String roofId = rEntry.getKey();
@@ -351,6 +403,7 @@ public final class InterTierArchitecturalDomain {
                 if (topo == null || topo.edges().isEmpty()) continue;
                 String hostId = roofHostById != null ? roofHostById.getOrDefault(roofId, "") : "";
                 if (hostId == null || hostId.isBlank()) continue;
+                ResolvedRoofSurface surf = planSurfacesByRoofId != null ? planSurfacesByRoofId.get(roofId) : null;
 
                 Map<Long, Integer> minRoofYByXz = new HashMap<>();
                 List<BlockPatch> rPatchList = roofPatchesById != null
@@ -359,19 +412,7 @@ public final class InterTierArchitecturalDomain {
                     if (p == null) continue;
                     minRoofYByXz.merge(MassBooleanComposition.pack2(p.dx(), p.dz()), p.dy(), Math::min);
                 }
-
-                // Compute roof XZ centroid for outward normal disambiguation
-                double sumX = 0, sumZ = 0;
-                int nPts = 0;
-                for (var e : topo.edges()) {
-                    for (var pt : e.continuousCurve()) {
-                        sumX += pt.x();
-                        sumZ += pt.z();
-                        nPts++;
-                    }
-                }
-                double cx = nPts > 0 ? sumX / nPts : 0.0;
-                double cz = nPts > 0 ? sumZ / nPts : 0.0;
+                if (minRoofYByXz.isEmpty()) continue;
 
                 for (RoofTopology.RoofEdge re : topo.edges()) {
                     if (re.kind() != RoofTopology.EdgeKind.EAVE) {
@@ -380,33 +421,58 @@ public final class InterTierArchitecturalDomain {
                     var samples = RoofRidgeCurveSampler.sample(re, RoofRidgeComponentContract.PlacementMode.CONTINUOUS, 1.0);
                     List<BlockPos> eaveCells = new ArrayList<>();
                     Set<Long> seenXz = new HashSet<>();
-                    double midX = 0, midZ = 0;
                     for (var s : samples) {
                         int ex = (int) Math.round(s.continuousPoint().x());
                         int ez = (int) Math.round(s.continuousPoint().z());
                         if (!seenXz.add(MassBooleanComposition.pack2(ex, ez))) continue;
+                        // Phase E.1 Task 0.4: Strictly require actual compiled roof voxel at (ex, ez) —
+                        // clipped/missing eaves must NEVER fabricate false under-eave support!
                         Integer actualMinY = minRoofYByXz.get(MassBooleanComposition.pack2(ex, ez));
-                        int ey = actualMinY != null ? actualMinY : (int) Math.floor(s.continuousPoint().y());
-                        eaveCells.add(new BlockPos(ex, ey, ez));
-                        midX += ex;
-                        midZ += ez;
+                        if (actualMinY == null) continue;
+                        eaveCells.add(new BlockPos(ex, actualMinY, ez));
                     }
                     if (eaveCells.isEmpty()) continue;
-                    midX /= eaveCells.size();
-                    midZ /= eaveCells.size();
 
-                    // Compute cardinal outward normal perpendicular to edge direction, pointing away from roof center
+                    // Compute outward normal using local edge tangent + ResolvedRoofSurface / actual voxel domain probing!
                     BlockPos first = eaveCells.get(0);
                     BlockPos last = eaveCells.get(eaveCells.size() - 1);
                     int edx = last.getX() - first.getX();
                     int edz = last.getZ() - first.getZ();
-                    int ox, oz;
+                    int candAx, candAz, candBx, candBz;
                     if (Math.abs(edx) >= Math.abs(edz)) {
-                        ox = 0;
-                        oz = (midZ >= cz) ? 1 : -1;
+                        candAx = 0; candAz = -1;
+                        candBx = 0; candBz = 1;
                     } else {
-                        ox = (midX >= cx) ? 1 : -1;
-                        oz = 0;
+                        candAx = -1; candAz = 0;
+                        candBx = 1; candBz = 0;
+                    }
+                    int insideA = 0, insideB = 0;
+                    for (BlockPos c : eaveCells) {
+                        boolean aIn = surf != null
+                                ? surf.contains(c.getX() + candAx + 0.5, c.getZ() + candAz + 0.5)
+                                : minRoofYByXz.containsKey(MassBooleanComposition.pack2(c.getX() + candAx, c.getZ() + candAz));
+                        boolean bIn = surf != null
+                                ? surf.contains(c.getX() + candBx + 0.5, c.getZ() + candBz + 0.5)
+                                : minRoofYByXz.containsKey(MassBooleanComposition.pack2(c.getX() + candBx, c.getZ() + candBz));
+                        if (aIn) insideA++;
+                        if (bIn) insideB++;
+                    }
+                    int ox, oz;
+                    if (insideA > insideB) {
+                        ox = candBx; oz = candBz;
+                    } else {
+                        ox = candAx; oz = candAz;
+                    }
+                    // Detect inner courtyard eave loop: outward probe hits roof again within [2..6] blocks across the opening
+                    String loopKind = "OUTER";
+                    BlockPos mid = eaveCells.get(eaveCells.size() / 2);
+                    for (int probe = 2; probe <= 10; probe++) {
+                        int px = mid.getX() + ox * probe;
+                        int pz = mid.getZ() + oz * probe;
+                        if (minRoofYByXz.containsKey(MassBooleanComposition.pack2(px, pz))) {
+                            loopKind = "INNER";
+                            break;
+                        }
                     }
                     int baseY = eaveCells.stream().mapToInt(BlockPos::getY).min().orElse(first.getY());
                     edges.add(new DomainEdge(
@@ -415,7 +481,7 @@ public final class InterTierArchitecturalDomain {
                             hostId,
                             roofId,
                             cardinalFromStep(ox, oz),
-                            "OUTER",
+                            loopKind,
                             eaveCells,
                             ox, oz, baseY));
                 }

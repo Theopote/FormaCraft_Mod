@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "1.1",
+  "phase": "phase_02_4_3_e_1",
+  "title": "Live LLM Architectural Design Evaluation & Geometry Feedback",
+  "baselineCommit": "6e34c241f5f50af1878a9221d5e5fe88954d999f",
+  "exportCommit": "6e34c241f5f50af1878a9221d5e5fe88954d999f",
+  "workingTreeUncommitted": true,
+  "sourceFingerprint": "19e816ebd8b7ec4b243361aba90821a3228be4ea172e60a5037a305eb4f7d42b",
+  "evidenceInputFingerprint": "f727ef8bbfe7879af840e4f74c2cdeaf2d9b3d9af8480785daef1bd0667afbf2",
+  "rendererFingerprint": "90047e5d07b86d055c340a0124f9a4031df3e1a62b3ebedb6f6f4b53982f3494",
+  "manifestFingerprint": "2b03519de0bafbca2f45010852466f1159eb2e568bac81766b94eee05648c35f",
+  "canonicalFinalGeometryFingerprint": "dca158f01a423e13ecfacc6d08b5fd067195f5a36ec1c757e252b4cdca11f95d",
+  "geometryFingerprintAlgorithm": "sha256(sorted(json.dumps(finalVoxel, sort_keys=True)))",
+  "historicalSamples": {
+    "total": 66,
+    "phase_02_4_2_5_b_identical": "18/18",
+    "phase_02_4_3_b_0_identical": "35/35",
+    "phase_02_4_3_b_1_identical": "45/45",
+    "phase_02_4_3_e_0_identical": "66/66"
+  },
+  "notExecuted": [
+    "Live in-game Minecraft client/server visual screenshot session",
+    "Live online LLM API generation evaluation (no online API credentials in CI/local env; offline harness verified)"
+  ],
+  "multiTierBuildingRenders": [
+    {
+      "id": "ea01_lshape_terrace_railing",
+      "title": "EA01 L-Shape Full Real Terrace Boundary",
+      "voxelCount": 472,
+      "png": "ea01_lshape_terrace_railing.png",
+      "canonicalFinalGeometryFingerprint": "dab4578648c1ae2ebd63b425beac6b5a052d163a005b4cedb3b940c7424e2a54"
+    },
+    {
+      "id": "ea02_courtyard_dual_railing",
+      "title": "EA02 Courtyard Outer + Inner Terrace Railing",
+      "voxelCount": 658,
+      "png": "ea02_courtyard_dual_railing.png",
+      "canonicalFinalGeometryFingerprint": "4f45653aadc8dd7eff70650348001cd9ee1e43811b7c592bdab92be16c276d42"
+    },
+    {
+      "id": "ea04_under_eave_real_topology",
+      "title": "EA04 Real Roof Under-Eave Asset Array",
+      "voxelCount": 926,
+      "png": "ea04_under_eave_real_topology.png",
+      "canonicalFinalGeometryFingerprint": "ab8a38fccf7221a5688d687ee97d09edaff67cb04078282ebab3756f103ab671"
+    },
+    {
+      "id": "ea05_lshape_colonnade_beam",
+      "title": "EA05 L-Shape Colonnade + Connected Beam Ring",
+      "voxelCount": 540,
+      "png": "ea05_lshape_colonnade_beam.png",
+      "canonicalFinalGeometryFingerprint": "93466c9683a0c992c3ad32deb2675afadee1bcbdf69a9a836eeb4d696377da48"
+    }
+  ]
+}

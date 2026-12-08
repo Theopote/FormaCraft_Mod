@@ -575,8 +575,8 @@ _INTER_TIER_ALLOWED_KEYS_BY_KIND = {
     "beam_ring": frozenset({"kind", "material", "height", "vertical_offset", "outward_offset", "open_sides", "strict_attachment"}),
     "junction_molding": frozenset({"kind", "material", "height", "vertical_offset", "outward_offset", "strict_attachment"}),
     "terrace_railing": frozenset({"kind", "material", "height", "vertical_offset", "outward_offset", "open_sides", "strict_attachment"}),
-    "wall_cornice": frozenset({"kind", "material", "spacing", "vertical_offset", "outward_offset", "asset_id", "material_overrides", "rotation_steps", "mirror_x", "strict_attachment"}),
-    "under_eave_array": frozenset({"kind", "material", "spacing", "vertical_offset", "outward_offset", "asset_id", "material_overrides", "rotation_steps", "mirror_x", "strict_attachment"}),
+    "wall_cornice": frozenset({"kind", "material", "spacing", "vertical_offset", "outward_offset", "asset_id", "material_overrides", "target_sides", "rotation_steps", "mirror_x", "strict_attachment"}),
+    "under_eave_array": frozenset({"kind", "material", "spacing", "vertical_offset", "outward_offset", "asset_id", "material_overrides", "target_roof_id", "target_sides", "rotation_steps", "mirror_x", "strict_attachment"}),
 }
 _INTER_TIER_VALID_CARDINALS = frozenset({"north", "south", "east", "west"})
 MAX_INTER_TIER_ATTACHMENT_SPECS = 16
@@ -617,6 +617,15 @@ def validate_inter_tier_attachments(params):
             raise ValueError(f"params.{prefix}.material: must be a non-empty string")
         if "asset_id" in item and (not isinstance(item["asset_id"], str) or not item["asset_id"].strip()):
             raise ValueError(f"params.{prefix}.asset_id: must be a non-empty string")
+        if "target_roof_id" in item and (not isinstance(item["target_roof_id"], str) or not item["target_roof_id"].strip()):
+            raise ValueError(f"params.{prefix}.target_roof_id: must be a non-empty string")
+        if "target_sides" in item:
+            ts_list = item["target_sides"]
+            if not isinstance(ts_list, list):
+                raise ValueError(f"params.{prefix}.target_sides: must be a list of cardinal directions")
+            for s in ts_list:
+                if not isinstance(s, str) or s.strip().lower() not in _INTER_TIER_VALID_CARDINALS:
+                    raise ValueError(f"params.{prefix}.target_sides: invalid cardinal direction '{s}'")
         if "spacing" in item:
             sp = item["spacing"]
             min_sp = 2 if kind == "colonnade" else 1
@@ -833,6 +842,8 @@ def profile_json_properties():
                             "outward_offset": {"type": "integer", "minimum": -2, "maximum": 2},
                             "asset_id": {"type": "string"},
                             "material_overrides": {"type": "object", "additionalProperties": {"type": "string"}},
+                            "target_roof_id": {"type": "string"},
+                            "target_sides": {"type": "array", "items": {"type": "string", "enum": ["north", "south", "east", "west"]}},
                             "open_sides": {"type": "array", "items": {"type": "string", "enum": ["north", "south", "east", "west"]}},
                             "rotation_steps": {"type": "integer", "minimum": 0, "maximum": 3},
                             "mirror_x": {"type": "boolean"},

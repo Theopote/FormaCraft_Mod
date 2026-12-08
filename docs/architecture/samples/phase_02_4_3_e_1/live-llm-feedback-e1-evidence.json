@@ -1,0 +1,71 @@
+{
+  "phase": "phase_02_4_3_e_1",
+  "cases": {
+    "EI06_clipped_eave_no_false_domain": {
+      "underEaveEdgesExtracted": 0
+    },
+    "EI01_captured_component_compiler_equivalence": {
+      "exactCoordinateIdentity": true,
+      "anchor": "ORIGIN",
+      "checkedFacings": 4
+    },
+    "EI07_continuous_domain_connectivity": {
+      "placedVoxels": 48,
+      "segmentCount": 4
+    },
+    "EI14_offline_dataset_traceable": {
+      "exists": true,
+      "datasetPath": "python_backend\\eval\\e1_architectural_eval_dataset.json"
+    },
+    "EI09_to_EI12_bounded_geometry_feedback": {
+      "unrelatedScopeProtected": "unrelated_component_modified:m_lower",
+      "repairedCompileVoxels": 2533,
+      "lockedConstraintProtected": "locked_user_constraint_mutated:r_lower.roof_block",
+      "diagnosticCode": "E_ROOF_TIER_INVALID",
+      "maxAttemptsEnforced": true
+    },
+    "EI05_target_side_under_eave_normals": {
+      "placedVoxels": 25,
+      "selectedEdgeIds": [
+        "r0#under_eave#eave_south"
+      ]
+    },
+    "EI15_stale_cancelled_preview_rejected": {
+      "staleRejected": true
+    },
+    "EI04_runtime_capability_catalog_consistency": {
+      "capabilityCount": 8,
+      "statusById": {
+        "mass_csg": "SUPPORTED",
+        "multi_tier_roof": "SUPPORTED",
+        "inter_tier_attachments": "SUPPORTED",
+        "facade_openings": "SUPPORTED",
+        "circulation_stairs": "SUPPORTED",
+        "player_asset_snapshot": "SUPPORTED",
+        "multi_turn_partial_edit": "PARTIAL",
+        "legacy_double_eave": "UNSUPPORTED"
+      }
+    },
+    "EI03_request_snapshot_async_worker": {
+      "snapshotFingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+      "patchDigest": "5d73b81f4b00380e"
+    },
+    "EI08_real_preview_confirm_apply_chain": {
+      "snapshotFingerprint": "78b703da4b530154ede2cda928d06caffb7188123b75cfdede4ae89e86251af5",
+      "structureDigest": "64381483cff7d9b8915e1f6221266ba89a6eb6612e44055e0a9e935fbd4b78cb",
+      "confirmMatched": true
+    },
+    "EI02_mid_planning_disk_mutation_stable": {
+      "snapshotFingerprint": "1bb73a6fde4c59741a39ad5046092d4d9343f96dead132c003ed538c165622b7",
+      "catalogContainsAsset": true,
+      "emeraldPreserved": true
+    },
+    "EI16_historical_geometry_invariance": {
+      "patchHash": "0ee7bcc92c480c9b",
+      "domainEdgesExtracted": 0
+    },
+    "EI13_strict_partial_vs_full_success": {
+      "failureCode": "E_ROOF_COMPONENT_UNATTACHABLE"
+    }
+  }
+}
