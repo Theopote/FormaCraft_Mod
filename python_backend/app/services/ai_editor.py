@@ -129,8 +129,7 @@ def edit_city_spec(
     """
     client = get_client_from_fields(api_key, llm_provider, llm_base_url)
     if not client:
-        # 无可用客户端时保留原 spec。
-        return current
+        raise RuntimeError("No LLM client available for /edit/city (missing API key or invalid base URL).")
     
     system_prompt = _build_city_edit_system_prompt()
     
@@ -153,7 +152,8 @@ Player command:
 """
     
     try:
-        response = client.chat.completions.create(
+        call_client = client.with_options(timeout=60.0, max_retries=0) if callable(getattr(client, "with_options", None)) else client
+        response = call_client.chat.completions.create(
             model=_resolve_model_from_fields(model, llm_provider, llm_base_url, "gpt-4o-mini"),
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -172,9 +172,9 @@ Player command:
         
         return updated
         
-    except Exception:
-        logger.exception("LLM city edit failed; preserving current spec")
-        return current  # 失败时返回原始 spec
+    except Exception as exc:
+        logger.exception("LLM city edit failed")
+        raise RuntimeError(f"LLM city edit failed: {exc}") from exc
 
 
 def edit_building_spec(
@@ -198,7 +198,7 @@ def edit_building_spec(
     """
     client = get_client_from_fields(api_key, llm_provider, llm_base_url)
     if not client:
-        return current
+        raise RuntimeError("No LLM client available for /edit/building (missing API key or invalid base URL).")
     
     system_prompt = _build_building_edit_system_prompt()
     
@@ -216,7 +216,8 @@ Player command:
 """
     
     try:
-        response = client.chat.completions.create(
+        call_client = client.with_options(timeout=60.0, max_retries=0) if callable(getattr(client, "with_options", None)) else client
+        response = call_client.chat.completions.create(
             model=_resolve_model_from_fields(model, llm_provider, llm_base_url, "gpt-4o-mini"),
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -235,7 +236,7 @@ Player command:
         
         return updated
         
-    except Exception:
-        logger.exception("LLM building edit failed; preserving current spec")
-        return current
+    except Exception as exc:
+        logger.exception("LLM building edit failed")
+        raise RuntimeError(f"LLM building edit failed: {exc}") from exc
 

@@ -61,3 +61,44 @@ def test_b03_empty_build_request_returns_400(monkeypatch):
     client = TestClient(app)
     r = client.post("/build", json={})
     assert r.status_code == 400
+
+
+def test_b05_llm_plan_rejects_oversized_dimensions():
+    import pytest
+    from app.models.llm_plan import validate_llm_plan_dict, LlmPlanValidationError
+
+    bad_plan = {
+        "mode": "build",
+        "anchor": {"x": 0, "y": 64, "z": 0},
+        "components": [
+            {
+                "component_type": "MASS_MAIN",
+                "relative_position": {"x": 0, "y": 0, "z": 0},
+                "dimensions": {"width": 9999, "depth": 10, "height": 10},
+                "features": [],
+                "params": {},
+            }
+        ],
+    }
+    with pytest.raises(LlmPlanValidationError):
+        validate_llm_plan_dict(bad_plan)
+
+
+def test_b08_edit_building_fails_honestly_without_llm_key(monkeypatch):
+    monkeypatch.delenv("FORMACRAFT_ORCHESTRATOR_SECRET", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    client = TestClient(app)
+    r = client.post(
+        "/edit/building",
+        json={
+            "buildingId": "b1",
+            "currentBuildingSpec": {
+                "type": "house",
+                "footprint": {"shape": "rectangle", "width": 8, "depth": 6},
+                "height": 6,
+                "style": "modern",
+            },
+            "editCommand": "make it taller",
+        },
+    )
+    assert r.status_code == 502

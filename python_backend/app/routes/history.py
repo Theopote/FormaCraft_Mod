@@ -1,8 +1,9 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 import json
 
+from ..services.planning_execution import planning_executor
 
 router = APIRouter()
 
@@ -31,7 +32,7 @@ def _clamp_temperature(v: Optional[float], default: float) -> float:
 
 
 @router.post("/summarize")
-def summarize_endpoint(req: SummarizeRequest) -> Dict[str, Any]:
+async def summarize_endpoint(request: Request, req: SummarizeRequest) -> Dict[str, Any]:
     """
     对历史对话生成概要与标题。
     返回：
@@ -43,6 +44,9 @@ def summarize_endpoint(req: SummarizeRequest) -> Dict[str, Any]:
     transcript = (req.transcript or "").strip()
     if not transcript:
         return {"title": "新对话", "summary": ""}
+    # B-04: Bound transcript size before sending to LLM.
+    if len(transcript) > 64_000:
+        transcript = transcript[:64_000]
 
     from ..services.llm_client import get_client, build_config
     client = get_client(req)
@@ -67,9 +71,10 @@ def summarize_endpoint(req: SummarizeRequest) -> Dict[str, Any]:
 
     user_prompt = f"Conversation transcript:\n\n{transcript}\n"
 
-    try:
+    def _work() -> Dict[str, Any]:
         cfg = build_config(req, default_model="gpt-4o-mini")
-        resp = client.chat.completions.create(
+        call_client = client.with_options(timeout=30.0, max_retries=0) if callable(getattr(client, "with_options", None)) else client
+        resp = call_client.chat.completions.create(
             model=cfg.model,
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -85,6 +90,11 @@ def summarize_endpoint(req: SummarizeRequest) -> Dict[str, Any]:
         title = str(data.get("title", "")).strip() or "新对话"
         summary = str(data.get("summary", "")).strip()
         return {"title": title, "summary": summary}
+
+    try:
+        return await planning_executor.run(request, _work)
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to summarize: {str(e)}")
+        raise HTTPException(status_code=502, detail=f"Failed to summarize: {str(e)}")
 

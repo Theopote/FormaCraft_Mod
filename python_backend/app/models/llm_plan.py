@@ -80,9 +80,9 @@ class Vec3iModel(BaseModel):
 class DimensionsModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    width: int
-    depth: int
-    height: int
+    width: int = Field(le=512)
+    depth: int = Field(le=512)
+    height: int = Field(le=384)
 
 
 class GlobalConstraintsModel(BaseModel):
@@ -338,7 +338,7 @@ class LlmPlanModel(BaseModel):
     anchor: Vec3iModel
     global_constraints: Optional[GlobalConstraintsModel] = None
     layout: Optional[LayoutModel] = None
-    components: Optional[List[ComponentModel]] = None
+    components: Optional[List[ComponentModel]] = Field(default=None, max_length=512)
     genome: Optional[BuildingGenome] = None
     style_attributes: Optional[StyleAttributesModel] = None
     distinguishing_features: Optional[List[str]] = None

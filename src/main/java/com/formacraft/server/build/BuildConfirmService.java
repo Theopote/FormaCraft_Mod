@@ -170,6 +170,12 @@ public final class BuildConfirmService {
         if (!PreviewStorage.validatePreview(player)) {
             return Result.of(Status.STALE_PREVIEW);
         }
+        // J-06: Enforce preview TTL (15 minutes) so stale previews cannot silently overwrite later world edits.
+        final long previewTtlMs = 15L * 60L * 1000L;
+        if (meta != null && meta.createdAtMs() > 0L
+                && (System.currentTimeMillis() - meta.createdAtMs()) > previewTtlMs) {
+            return Result.of(Status.STALE_PREVIEW);
+        }
 
         BuildQualityReport quality = PreviewStorage.getQualityReport(player);
         BuildQualityGate.Decision gate = BuildQualityGate.decide(quality, force);
