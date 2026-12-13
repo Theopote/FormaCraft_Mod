@@ -49,8 +49,7 @@ public class TerraceGenerator implements ComponentGenerator {
                 || params.get("railing_height") != null
                 || Boolean.TRUE.equals(params.get("railing")));
         boolean hasRailing = !noRailing && (hasFeature(c, "railing", "fence", "barrier", "guard")
-                || paramRailing
-                || (rp.y() > 0 && height >= 2));
+                || paramRailing);
         String floorBlock = com.formacraft.common.generation.component.util.ComponentMaterialResolver.resolve(
                 semantic, SemanticPart.FLOOR, "minecraft:stone_bricks", "floor_block", "floor_material", "material");
         String railBlock = com.formacraft.common.generation.component.util.ComponentMaterialResolver.resolve(

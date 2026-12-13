@@ -368,8 +368,11 @@ final class GothicBellTowerFidelityRepair {
                 && plan.styleProfile().toLowerCase(Locale.ROOT).contains("gothic"));
         if (!gothic) return false;
         // Never hijack a Gothic cathedral / church or any plan requesting stained glass / rose window
-        // (would silently overwrite stained-glass lancets with iron bars).
-        if (containsAny(corpus, List.of("教堂", "大教堂", "cathedral", "church", "basilica", "chapel",
+        // (would silently overwrite stained-glass lancets with iron bars). Check user prompt text only,
+        // NOT styleProfile (bell towers may use styleProfile="Gothic_Cathedral").
+        String userText = userRequestTextOnly(plan);
+        boolean explicitBellTower = containsAny(userText, List.of("钟楼", "bell tower", "bell_tower", "clocktower", "clock tower"));
+        if (!explicitBellTower && containsAny(userText, List.of("教堂", "大教堂", "cathedral", "church", "basilica", "chapel",
                 "彩色玻璃", "花窗", "玫瑰窗", "stained_glass", "stained glass", "rose window", "rose_window"))) {
             return false;
         }
@@ -406,6 +409,20 @@ final class GothicBellTowerFidelityRepair {
             }
         }
         if (plan.styleProfile() != null) sb.append(' ').append(plan.styleProfile());
+        if (plan.planMeta() != null) {
+            Object ri = plan.planMeta().get("request_intent_text");
+            if (ri != null) sb.append(' ').append(ri);
+            Object intent = plan.planMeta().get("request_intent");
+            if (intent instanceof Map<?, ?> map) {
+                Object ot = map.get("original_text");
+                if (ot != null) sb.append(' ').append(ot);
+            }
+        }
+        return sb.toString().toLowerCase(Locale.ROOT);
+    }
+
+    private static String userRequestTextOnly(LlmPlan plan) {
+        StringBuilder sb = new StringBuilder();
         if (plan.planMeta() != null) {
             Object ri = plan.planMeta().get("request_intent_text");
             if (ri != null) sb.append(' ').append(ri);

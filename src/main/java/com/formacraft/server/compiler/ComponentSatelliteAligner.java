@@ -1214,21 +1214,6 @@ final class ComponentSatelliteAligner {
             // Legacy facade names point inward; portal contracts use world outward normals.
             face = switch(face) { case "EAST" -> "WEST"; case "WEST" -> "EAST";
                 case "NORTH" -> "SOUTH"; default -> "NORTH"; };
-        } else if (!params.containsKey("stair_connection") && params.containsKey("facing") && mass.dimensions() != null) {
-            // GEOMETRY: when an authored non-stair entrance already sits directly on the wall
-            // matching the world-outward normal (e.g. facing=WEST at x=origin.x()), keep it on
-            // that wall instead of teleporting it to the opposite side of the building.
-            int minX = origin.x(), maxX = origin.x() + mass.dimensions().width() - 1;
-            int minZ = origin.z(), maxZ = origin.z() + mass.dimensions().depth() - 1;
-            if ("WEST".equals(face) && Math.abs(rp.x() - minX) <= 1 && Math.abs(rp.x() - maxX) > 2) {
-                face = "EAST";
-            } else if ("EAST".equals(face) && Math.abs(rp.x() - maxX) <= 1 && Math.abs(rp.x() - minX) > 2) {
-                face = "WEST";
-            } else if ("NORTH".equals(face) && Math.abs(rp.z() - minZ) <= 1 && Math.abs(rp.z() - maxZ) > 2) {
-                face = "SOUTH";
-            } else if ("SOUTH".equals(face) && Math.abs(rp.z() - maxZ) <= 1 && Math.abs(rp.z() - minZ) > 2) {
-                face = "NORTH";
-            }
         }
         params.put("facing",face);
         boolean side = Set.of("EAST", "WEST").contains(face);

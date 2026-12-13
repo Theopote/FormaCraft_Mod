@@ -1033,31 +1033,43 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
         bid = str(bp.get('component_id') or '').strip()
         if bw < 4 or bdep < 4 or not bid:
             continue
-        hosted = [
+        # Require at least two hosted TOWER/MASS_SECONDARY sub-masses proving [0, bw] or [0, bdep]
+        # min_corner coordinates (e.g. twin towers at x=0 and x+w==bw). Do not trigger on ordinary
+        # ROOF/ENTRANCE/FACADE_WINDOWS satellites which may share (0,*,0) under center-anchoring.
+        hosted_masses = [
             c for c in components
             if c is not body
             and str((c.get('params') or {}).get('host_id') or '').strip() == bid
-            and c.get('component_type') in ('TOWER', 'MASS_SECONDARY', 'ENTRANCE', 'ROOF', 'FACADE_WINDOWS')
+            and c.get('component_type') in ('TOWER', 'MASS_SECONDARY')
         ]
-        if len(hosted) >= 2:
+        if len(hosted_masses) >= 2:
             all_nonneg = all(
                 int((c.get('relative_position') or {}).get('x') or 0) >= 0
                 and int((c.get('relative_position') or {}).get('z') or 0) >= 0
-                for c in hosted
+                for c in hosted_masses
             )
-            fits_positive_span = any(
-                (int((c.get('relative_position') or {}).get('x') or 0) > 0
-                 and int((c.get('relative_position') or {}).get('x') or 0) + int((c.get('dimensions') or {}).get('width') or 0) <= bw)
-                or (int((c.get('relative_position') or {}).get('z') or 0) > 0
-                    and int((c.get('relative_position') or {}).get('z') or 0) + int((c.get('dimensions') or {}).get('depth') or 0) <= bdep)
-                for c in hosted
+            spans_opposite_edges = (
+                any(int((c.get('relative_position') or {}).get('x') or 0) == 0 for c in hosted_masses)
+                and any(
+                    int((c.get('relative_position') or {}).get('x') or 0) > 0
+                    and int((c.get('relative_position') or {}).get('x') or 0) + int((c.get('dimensions') or {}).get('width') or 0) == bw
+                    for c in hosted_masses
+                )
+            ) or (
+                any(int((c.get('relative_position') or {}).get('z') or 0) == 0 for c in hosted_masses)
+                and any(
+                    int((c.get('relative_position') or {}).get('z') or 0) > 0
+                    and int((c.get('relative_position') or {}).get('z') or 0) + int((c.get('dimensions') or {}).get('depth') or 0) == bdep
+                    for c in hosted_masses
+                )
             )
-            if all_nonneg and fits_positive_span:
+            if all_nonneg and spans_opposite_edges:
                 bp['anchor_mode'] = 'min_corner'
-                for c in hosted:
-                    cp = c.get('params') or {}
-                    if not cp.get('anchor_mode') and not cp.get('anchorMode'):
-                        cp['anchor_mode'] = 'min_corner'
+                for c in components:
+                    if c is not body and str((c.get('params') or {}).get('host_id') or '').strip() == bid:
+                        cp = c.get('params') or {}
+                        if c.get('component_type') in ('TOWER', 'MASS_SECONDARY', 'ENTRANCE', 'ROOF', 'FACADE_WINDOWS') and not cp.get('anchor_mode') and not cp.get('anchorMode'):
+                            cp['anchor_mode'] = 'min_corner'
     for component in components:
         _repair_block_id_aliases(component.get('params'))
         _repair_block_id_aliases(component.get('material_overrides'))
@@ -1266,17 +1278,23 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
             rrp, rd = roof.get('relative_position') or {}, roof.get('dimensions') or {}
             ry, rw, rdep = int(rrp.get('y') or 0), int(rd.get('width') or 0), int(rd.get('depth') or 0)
             rx, rz = int(rrp.get('x') or 0), int(rrp.get('z') or 0)
-            # Rebind misplaced ROOF host_id (e.g. twin spire pointing to nave instead of tower body directly beneath it).
+            # Rebind misplaced ROOF host_id (e.g. narrow twin spire pointing to wide nave instead of tower body directly beneath it).
             if host is not None and ry > 0 and rw > 0 and rdep > 0:
                 hbid = str((host.get('params') or {}).get('building_id') or '').strip()
                 hid = str((host.get('params') or {}).get('component_id') or '').strip()
+                hw = int((host.get('dimensions') or {}).get('width') or 0)
+                hdep = int((host.get('dimensions') or {}).get('depth') or 0)
                 htop = int((host.get('relative_position') or {}).get('y') or 0) + int((host.get('dimensions') or {}).get('height') or 0)
-                if abs(htop - ry) >= 3:
+                if abs(htop - ry) >= 3 and (rw < hw or rdep < hdep):
                     candidates = []
                     for cid, cand in bodies_by_id.items():
-                        if cand is host:
+                        if cand is host or cand is roof or cand.get('component_type') not in (
+                            'MASS_MAIN', 'MASS_SECONDARY', 'MASS_WING', 'SIDE_WING', 'TOWER'
+                        ):
                             continue
                         cp = cand.get('params') or {}
+                        if 'tier_index' in cp:
+                            continue
                         cbid = str(cp.get('building_id') or '').strip()
                         chid = str(cp.get('host_id') or '').strip()
                         if not ((hbid and cbid == hbid) or (hid and chid == hid)):

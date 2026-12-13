@@ -937,7 +937,8 @@ public final class PatchOccupancyIndex {
         // GEOMETRY: a hosted MASS_SECONDARY with strictly distinct footprint/height tiering
         // (either a narrower rising tower/turret emerging above the host, or a wider shorter
         // wraparound base porch/aisle around a taller core shaft) is an integral structural join.
-        if ("MASS_SECONDARY".equalsIgnoreCase(writer.componentType())) {
+        if ("MASS_SECONDARY".equalsIgnoreCase(writer.componentType())
+                && !writer.params().containsKey("tier_index")) {
             var sub = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(writer);
             var host = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(previous.owner());
             if (sub != null && host != null) {

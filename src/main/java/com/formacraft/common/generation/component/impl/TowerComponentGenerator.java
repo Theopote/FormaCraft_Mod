@@ -56,13 +56,17 @@ public class TowerComponentGenerator implements ComponentGenerator {
         String roofTypeParam = c.params() == null ? null
                 : ComponentParamParsers.stringParam(c.params(), null, "roof_type", "roofType");
         String roofTypeLower = roofTypeParam == null ? "" : roofTypeParam.trim().toLowerCase(java.util.Locale.ROOT);
-        boolean wantsSpireRoof = "pyramid".equals(roofTypeLower) || "cone".equals(roofTypeLower)
-                || "spire".equals(roofTypeLower) || "pointed_dome".equals(roofTypeLower);
+        boolean hasExplicitSpireParams = c.params() != null
+                && (c.params().containsKey("roof_height") || c.params().containsKey("roofHeight")
+                || c.params().containsKey("roof_material"));
+        boolean wantsSpireRoof = hasExplicitSpireParams
+                && ("pyramid".equals(roofTypeLower) || "cone".equals(roofTypeLower)
+                || "spire".equals(roofTypeLower) || "pointed_dome".equals(roofTypeLower));
         String shapeParam = c.params() == null ? null
                 : ComponentParamParsers.stringParam(c.params(), null, "shape", "footprint_shape", "footprintShape");
         String shapeLower = shapeParam == null ? "" : shapeParam.trim().toLowerCase(java.util.Locale.ROOT);
         boolean squareShaft = "square".equals(shapeLower) || "rectangle".equals(shapeLower) || "rect".equals(shapeLower)
-                || "pyramid".equals(roofTypeLower);
+                || (wantsSpireRoof && "pyramid".equals(roofTypeLower));
         int spireHeight = 0;
         if (wantsSpireRoof && height >= 6) {
             int reqRoofH = ComponentParamParsers.intParam(c.params(), Math.max(4, height / 3), "roof_height", "roofHeight");
@@ -101,7 +105,7 @@ public class TowerComponentGenerator implements ComponentGenerator {
                 for (int x = 0; x < w; x++) {
                     for (int z = 0; z < dep; z++) {
                         boolean onShell = x < wt || x >= w - wt || z < wt || z >= dep - wt;
-                        if (hasInterior && y > 0 && y < shaftHeight - 1 && !onShell) {
+                        if (hasInterior && y > 0 && (spireHeight == 0 || y < shaftHeight - 1) && !onShell) {
                             if (storeyed && floorHeight > 0 && y % floorHeight == 0 && y / floorHeight < floors) {
                                 out.add(new BlockPatch(BlockPatch.PLACE, corner.x() + x, corner.y() + y, corner.z() + z, floorFallback));
                             }

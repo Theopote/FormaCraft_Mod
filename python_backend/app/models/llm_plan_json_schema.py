@@ -430,7 +430,8 @@ def call_chat_with_llm_plan_response_formats(
                     if not transient or retries_left == 0:
                         raise
                     retries_left -= 1
-                    attempt_timeout = min(timeout_sec, 90.0)
+                    retry_cap = float(os.getenv("LLM_RETRY_TIMEOUT_SEC", "60"))
+                    attempt_timeout = min(timeout_sec, retry_cap)
                     attempt_messages = messages + [{'role': 'user', 'content':
                         'Retry with compact executable JSON. Keep every requested building, dimensions, '
                         'floor, roof, opening and circulation connection. Omit repeated prose, redundant '
