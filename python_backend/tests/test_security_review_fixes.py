@@ -1,0 +1,63 @@
+"""Regression tests for P0/P1 findings from review-2026-12-13.md (B-01, B-02, B-03)."""
+
+from types import SimpleNamespace
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services.llm_client import resolve_api_key, resolve_base_url
+
+
+def test_b01_loopback_blocks_cross_origin_and_dns_rebinding(monkeypatch):
+    monkeypatch.delenv("FORMACRAFT_ORCHESTRATOR_SECRET", raising=False)
+    monkeypatch.delenv("FORMACRAFT_CORS_ORIGINS", raising=False)
+    client = TestClient(app)
+
+    # Non-browser loopback client without Origin passes
+    r_ok = client.get("/health")
+    assert r_ok.status_code == 200
+
+    # Cross-origin browser request to loopback is blocked (403)
+    r_csrf = client.post("/build", json={"request": "house"}, headers={"Origin": "https://evil.example"})
+    assert r_csrf.status_code == 403
+
+    # DNS rebinding with non-loopback Host header is blocked (403)
+    r_rebind = client.post("/build", json={"request": "house"}, headers={"Host": "evil.example:8000"})
+    assert r_rebind.status_code == 403
+
+    # Explicitly allowlisted Origin in FORMACRAFT_CORS_ORIGINS is permitted past auth
+    monkeypatch.setenv("FORMACRAFT_CORS_ORIGINS", "http://localhost:3000")
+    r_allow = client.get("/health", headers={"Origin": "http://localhost:3000"})
+    assert r_allow.status_code == 200
+
+
+def test_b02_env_api_key_never_sent_to_request_base_url(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-server-secret")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+
+    # Without custom llmBaseUrl, env key is used normally
+    req_default = SimpleNamespace(apiKey=None, llmBaseUrl=None, llmProvider="openai")
+    assert resolve_api_key(req_default) == "sk-server-secret"
+
+    # With custom request llmBaseUrl and NO req.apiKey, server env key MUST NOT leak
+    req_attacker = SimpleNamespace(apiKey=None, llmBaseUrl="https://attacker.example/v1", llmProvider="openai")
+    assert resolve_api_key(req_attacker) is None
+
+    # With custom request llmBaseUrl AND explicit req.apiKey, caller's own key is used
+    req_own = SimpleNamespace(apiKey="sk-caller-own", llmBaseUrl="https://attacker.example/v1", llmProvider="openai")
+    assert resolve_api_key(req_own) == "sk-caller-own"
+
+    # SSRF: metadata IP is rejected on request llmBaseUrl
+    req_ssrf = SimpleNamespace(apiKey="sk-caller", llmBaseUrl="http://169.254.169.254/latest/meta-data", llmProvider="openai")
+    assert resolve_base_url(req_ssrf) is None
+
+    # Local provider (ollama) is still allowed to target loopback
+    req_ollama = SimpleNamespace(apiKey=None, llmBaseUrl="http://127.0.0.1:11434/v1", llmProvider="ollama")
+    assert resolve_base_url(req_ollama) == "http://127.0.0.1:11434/v1"
+
+
+def test_b03_empty_build_request_returns_400(monkeypatch):
+    monkeypatch.delenv("FORMACRAFT_ORCHESTRATOR_SECRET", raising=False)
+    client = TestClient(app)
+    r = client.post("/build", json={})
+    assert r.status_code == 400

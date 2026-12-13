@@ -122,6 +122,19 @@ def resolve_provider(req: Any = None) -> str:
     return "openai"  # backwards-compatible default
 
 
+def _request_supplied_custom_base_url(req: Any) -> Optional[str]:
+    """Return normalized request-supplied llmBaseUrl if it differs from server env base URL."""
+    if req is None:
+        return None
+    u = _norm(getattr(req, "llmBaseUrl", None))
+    if not u:
+        return None
+    env = _norm(os.getenv("LLM_BASE_URL")) or _norm(os.getenv("OPENAI_BASE_URL"))
+    if env and u.rstrip("/") == env.rstrip("/"):
+        return None
+    return u.rstrip("/")
+
+
 def resolve_base_url(req: Any = None, provider: Optional[str] = None) -> Optional[str]:
     if req is not None:
         u = _norm(getattr(req, "llmBaseUrl", None))
@@ -129,7 +142,18 @@ def resolve_base_url(req: Any = None, provider: Optional[str] = None) -> Optiona
             try:
                 p = urlparse(u)
                 if p.scheme in ("http", "https") and p.netloc:
-                    return u.rstrip("/")
+                    # SSRF protection on request-supplied base_url (B-02): block metadata/private LAN
+                    # unless explicitly targeting a local LLM provider (Ollama/LM Studio/vLLM/etc.).
+                    eff_provider = provider or resolve_provider(req)
+                    from .url_safety import validate_reference_url, UnsafeUrlError
+                    try:
+                        validated = validate_reference_url(
+                            u.rstrip("/"),
+                            allow_loopback=is_local_provider(eff_provider),
+                        )
+                        return validated.rstrip("/")
+                    except UnsafeUrlError:
+                        return None
             except Exception:
                 pass
             return None
@@ -153,6 +177,10 @@ def resolve_api_key(req: Any = None) -> Optional[str]:
         k = _norm(getattr(req, "apiKey", None))
         if k:
             return k
+        # B-02 security isolation: never send the server's env OPENAI_API_KEY to an arbitrary
+        # request-supplied llmBaseUrl. Caller-specified endpoints must supply their own apiKey.
+        if _request_supplied_custom_base_url(req) is not None:
+            return None
     env_key = _norm(os.getenv("OPENAI_API_KEY"))
     return env_key if env_key else None
 

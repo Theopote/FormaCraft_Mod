@@ -150,6 +150,16 @@ public final class LlmPlanParser {
                 if (isPlanarComponent && c.dimensions().height() < 0) {
                     throw new PlanParseException("component.dimensions.height must be >= 0 for planar components (type=" + c.componentType() + ")");
                 }
+
+                // J-03: Hard upper bounds prevent runaway LLM dimensions from exhausting server memory.
+                final int maxSpan = 512;
+                if (c.dimensions().width() > maxSpan || c.dimensions().depth() > maxSpan || c.dimensions().height() > 384) {
+                    throw new PlanParseException("component.dimensions exceed hard server limits (max 512x512x384, type="
+                            + c.componentType() + ")");
+                }
+            }
+            if (plan.components().size() > 512) {
+                throw new PlanParseException("components[] exceeds hard server limit (max 512)");
             }
         }
 

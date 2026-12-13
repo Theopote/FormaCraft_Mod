@@ -94,9 +94,17 @@ public final class PatchExecutor {
         int sameState = 0;
         int failedWrites = 0;
 
+        // J-03: Hard offset bounds prevent malformed/hallucinated patches from writing far away.
+        final int maxOffsetXz = 512;
+        final int maxOffsetY = 384;
+
         for (BlockPatch p : patches) {
             attempted++;
             if (p == null) {
+                skippedIllegal++;
+                continue;
+            }
+            if (Math.abs(p.dx()) > maxOffsetXz || Math.abs(p.dz()) > maxOffsetXz || Math.abs(p.dy()) > maxOffsetY) {
                 skippedIllegal++;
                 continue;
             }
@@ -114,7 +122,7 @@ public final class PatchExecutor {
             BlockState target = BlockPatchTargetResolver.resolve(p);
             if (target == null) {
                 skippedIllegal++;
-            } else if (access.getState(pos).equals(target)) {
+            } else if (matchesTargetState(target, access.getState(pos))) {
                 sameState++;
             } else {
                 var write = access.writeSnapshot(pos, BlockSnapshot.of(target));
@@ -122,7 +130,7 @@ public final class PatchExecutor {
                     accepted++;
                 }
                 BlockState after = access.getState(pos);
-                if (write.isFullSuccess() && after.equals(target)) {
+                if (write.isFullSuccess() && matchesTargetState(target, after)) {
                     verified++;
                 } else {
                     failedWrites++;
@@ -136,6 +144,29 @@ public final class PatchExecutor {
         }
         return new ApplyResult(attempted, accepted, verified, skippedHeight, skippedUnloaded,
                 skippedIllegal, sameState, failedWrites);
+    }
+
+    /**
+     * J-02: Share connecting-state verification semantics with BuildTask.matchesForwardTarget.
+     * Neighbor updates legitimately rewrite shape/cardinal connection flags on stairs, fences,
+     * panes, and walls right after setBlockState.
+     */
+    static boolean matchesTargetState(BlockState desired, BlockState actual) {
+        if (desired == null || actual == null) return false;
+        if (desired.equals(actual)) return true;
+        if (desired.getBlock() != actual.getBlock()) return false;
+        boolean stairs = desired.getBlock() instanceof net.minecraft.block.StairsBlock;
+        boolean connected = desired.getBlock() instanceof net.minecraft.block.FenceBlock
+                || desired.getBlock() instanceof net.minecraft.block.PaneBlock
+                || desired.getBlock() instanceof net.minecraft.block.WallBlock;
+        if (!stairs && !connected) return false;
+        for (var property : desired.getProperties()) {
+            String name = property.getName();
+            if (stairs && "shape".equals(name)) continue;
+            if (connected && java.util.Set.of("north", "south", "east", "west", "up").contains(name)) continue;
+            if (!java.util.Objects.equals(desired.get(property), actual.get(property))) return false;
+        }
+        return true;
     }
 
 }

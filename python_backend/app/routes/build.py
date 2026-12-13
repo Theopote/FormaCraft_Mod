@@ -49,8 +49,15 @@ async def build_endpoint(request: Request) -> dict:
     3. 原始字典（自动推断）
     """
     try:
+        # B-04: Reject oversized payloads before JSON parsing.
+        raw_body = await request.body()
+        if len(raw_body) > 2 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Request payload exceeds 2 MiB limit.")
+
         # 获取原始 JSON 数据
         raw_data = await request.json()
+        if not isinstance(raw_data, dict):
+            raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
 
         # 尝试作为 FormaRequestAdapter 解析（兼容 Java 端格式）
         try:
@@ -65,6 +72,16 @@ async def build_endpoint(request: Request) -> dict:
                     status_code=400,
                     detail=f"Invalid request format. FormaRequestAdapter error: {e1}, BuildRequest error: {e2}"
                 )
+
+        # B-03: Reject empty/malformed requests with no building prompt instead of spending tokens on {}.
+        prompt_text = (
+            getattr(build_req, "requestText", None)
+            or getattr(build_req, "userMessage", None)
+            or getattr(build_req, "userPrompt", None)
+            or ""
+        ).strip()
+        if not prompt_text:
+            raise HTTPException(status_code=400, detail="Missing required building prompt (request / requestText / userMessage).")
 
         return await planning_executor.run(request, _generate_response, build_req)
     except HTTPException:

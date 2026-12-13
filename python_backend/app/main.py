@@ -1,9 +1,40 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+
+def _load_local_dotenv() -> None:
+    """Load python_backend/.env on manual uvicorn startup without overriding existing env vars (B-12)."""
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if not env_path.is_file():
+        return
+    try:
+        from dotenv import load_dotenv  # type: ignore
+        load_dotenv(env_path, override=False)
+        return
+    except Exception:
+        pass
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            key = k.strip()
+            val = v.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+    except Exception:
+        pass
+
+
+_load_local_dotenv()
 
 from .middleware.orchestrator_auth import OrchestratorAuthMiddleware
 from .routes import build, edit, blueprint, history, models, search, fbd_repair

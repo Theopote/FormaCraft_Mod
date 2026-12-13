@@ -54,12 +54,59 @@ def _client_is_loopback(request: Request) -> bool:
         return host.lower() in ("localhost", "localhost.localdomain", "testclient")
 
 
+def _host_header_is_loopback(request: Request) -> bool:
+    """Block DNS rebinding: loopback unauthenticated access requires a loopback Host header."""
+    raw = (request.headers.get("host") or "").strip().lower()
+    if not raw:
+        return True
+    # Strip optional :port (handling IPv6 [::1]:8000)
+    if raw.startswith("["):
+        end = raw.find("]")
+        hostname = raw[1:end] if end != -1 else raw
+    else:
+        hostname = raw.split(":", 1)[0]
+    if hostname in ("localhost", "localhost.localdomain", "testserver", "testclient"):
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _origin_header_allowed(request: Request) -> bool:
+    """Block cross-site browser requests (CSRF) to loopback when no shared secret is set.
+
+    Non-browser clients (Minecraft Java HttpClient, curl, TestClient) do not send Origin.
+    When Origin IS present, require it to be listed in FORMACRAFT_CORS_ORIGINS.
+    """
+    origin = (request.headers.get("origin") or "").strip()
+    if not origin:
+        return True
+    allowed = {s.strip().rstrip("/") for s in os.getenv("FORMACRAFT_CORS_ORIGINS", "").split(",") if s.strip()}
+    return origin.rstrip("/") in allowed
+
+
 class OrchestratorAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         secret = configured_secret()
         loopback = _client_is_loopback(request)
 
         if secret is None and loopback:
+            if not _host_header_is_loopback(request):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Rejected non-loopback Host header on unauthenticated loopback orchestrator."},
+                )
+            if not _origin_header_allowed(request):
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": (
+                            "Cross-origin browser requests to the local orchestrator are blocked. "
+                            "Set FORMACRAFT_ORCHESTRATOR_SECRET or allowlist the origin in FORMACRAFT_CORS_ORIGINS."
+                        )
+                    },
+                )
             return await call_next(request)
 
         if secret is None:
