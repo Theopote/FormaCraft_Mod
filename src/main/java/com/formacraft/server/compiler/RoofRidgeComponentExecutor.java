@@ -566,7 +566,8 @@ public final class RoofRidgeComponentExecutor {
                     }
 
                     if (sliceFail != null) {
-                        boolean softHalfBlock = allowHalfBlockOmit && "half_block_unsupported_top".equals(sliceFail);
+                        boolean softHalfBlock = (allowHalfBlockOmit || !spec.strictAttachmentAuthored())
+                                && "half_block_unsupported_top".equals(sliceFail);
                         boolean softPenetrated = (penetratedLowerTier || allowHalfBlockOmit) && "missing_or_occluded_support".equals(sliceFail);
                         if (spec.strictAttachment() && !softHalfBlock && !softPenetrated) {
                             return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), sliceFail),
@@ -826,7 +827,8 @@ public final class RoofRidgeComponentExecutor {
             }
 
             if (supportFail != null) {
-                boolean softHalfBlock = allowHalfBlockOmit && "half_block_unsupported_top".equals(supportFail);
+                boolean softHalfBlock = (allowHalfBlockOmit || !spec.strictAttachmentAuthored())
+                        && "half_block_unsupported_top".equals(supportFail);
                 if (spec.strictAttachment() && !softHalfBlock) {
                     return new RoleOutcome(unattachableGap(roofId, roleId, vid, supportFail),
                             new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, supportFail, supportEvidence, voxelEvidence));
@@ -928,7 +930,7 @@ public final class RoofRidgeComponentExecutor {
             }
             if (!sup.canSeatBlockAtLocal(lx, lz)) {
                 String reason = "half_block_unsupported_top";
-                if (spec.strictAttachment() && !allowHalfBlockOmit) {
+                if (spec.strictAttachment() && !allowHalfBlockOmit && spec.strictAttachmentAuthored()) {
                     return new RoleOutcome(unattachableGap(roofId, roleId, apex.id(), reason),
                             new RoleTrace(roleId, "FAILED", 0, 1, reason, supportEvidence, List.of()));
                 }

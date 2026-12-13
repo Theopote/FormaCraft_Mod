@@ -1003,10 +1003,12 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
         if isinstance(obj, dict):
             for k, v in list(obj.items()):
                 if isinstance(v, str):
-                    head, sep, rest = v.strip().partition('[')
-                    mapped = _VANILLA_BLOCK_ID_ALIASES.get(head.lower())
-                    if mapped:
-                        obj[k] = f'{mapped}[{rest}' if sep else mapped
+                    stripped = v.strip()
+                    if stripped.lower().startswith('minecraft:'):
+                        head, sep, rest = stripped.partition('[')
+                        mapped = _VANILLA_BLOCK_ID_ALIASES.get(head.lower())
+                        if mapped:
+                            obj[k] = f'{mapped}[{rest}' if sep else mapped
                 elif isinstance(v, (dict, list)):
                     _repair_block_id_aliases(v)
         elif isinstance(obj, list):
@@ -1056,25 +1058,17 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
         roof_aliases = {'chinese_xieshan':'xieshan', 'chinese_xuanshan':'xuanshan', 'chinese_yingshan':'yingshan', 'spire':'pyramid'}
         if params.get('roof_type') in roof_aliases:
             params['roof_type'] = roof_aliases[params['roof_type']]
-        # FORMAT_REPAIR / TECHNICAL_DEFAULT: ridge_crest / ridge_terminal width=1 cannot center
-        # symmetrically on an even-span roof centerline; omit explicit width=1 so Java centers
-        # symmetrically on the 2-block centerline. Default strict_attachment=False when omitted
-        # so unattachable half-block slab/stair slices omit cleanly instead of aborting the build.
+        # FORMAT_REPAIR: ridge_crest / ridge_terminal width=1 cannot center symmetrically on an
+        # even-span roof centerline; omit explicit width=1 so Java centers symmetrically on the 2-block centerline.
         if component.get('component_type') in ('ROOF', 'ROOF_STRUCTURE') and isinstance(params.get('roof_ridge_components'), list):
             dims = component.get('dimensions') or {}
             rw = int(dims.get('width') or 0)
             rd = int(dims.get('depth') or 0)
             cross_span = min(rw, rd) if rw > 0 and rd > 0 else 0
-            for rc in params['roof_ridge_components']:
-                if not isinstance(rc, dict):
-                    continue
-                rc.setdefault('strict_attachment', False)
-                if cross_span > 0 and cross_span % 2 == 0 and str(rc.get('role') or '').lower() in ('ridge_crest', 'ridge_terminal') and rc.get('width') == 1:
-                    rc.pop('width', None)
-        if component.get('component_type') in ('ROOF', 'ROOF_STRUCTURE') and isinstance(params.get('roof_topology_components'), list):
-            for tc in params['roof_topology_components']:
-                if isinstance(tc, dict):
-                    tc.setdefault('strict_attachment', False)
+            if cross_span > 0 and cross_span % 2 == 0:
+                for rc in params['roof_ridge_components']:
+                    if isinstance(rc, dict) and str(rc.get('role') or '').lower() in ('ridge_crest', 'ridge_terminal') and rc.get('width') == 1:
+                        rc.pop('width', None)
         if (component.get('component_type') == 'MASS_SECONDARY'
                 and params.get('shape') == 'sphere' and not params.get('floor_count')):
             params.update(shape='circle', kind='sphere', volume_geometry='sphere')

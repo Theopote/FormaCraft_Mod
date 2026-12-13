@@ -624,6 +624,9 @@ final class ComponentSatelliteAligner {
                     String sv = String.valueOf(params.get(sk)).trim().toLowerCase(Locale.ROOT);
                     if (!"rectangle".equals(sv) && !"rect".equals(sv) && !"box".equals(sv) && !"square".equals(sv)) {
                         params.remove(sk);
+                        if ("circle".equals(sv) || "round".equals(sv) || "cylinder".equals(sv)) {
+                            params.put("circular_host_rectangular_eave", true);
+                        }
                     }
                 }
             }

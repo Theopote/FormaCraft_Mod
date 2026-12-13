@@ -142,6 +142,7 @@ public final class RoofRidgeComponentContract {
             double spacing,
             EndStyle endStyle,
             boolean strictAttachment,
+            boolean strictAttachmentAuthored,
             List<String> targetEdges,
             List<String> targetEdgeKinds
     ) {
@@ -152,9 +153,17 @@ public final class RoofRidgeComponentContract {
 
         public Spec(Role role, String material, String capMaterial, Profile profile,
                     PlacementMode placementMode, int height, int width, boolean widthAuthored,
+                    double spacing, EndStyle endStyle, boolean strictAttachment,
+                    List<String> targetEdges, List<String> targetEdgeKinds) {
+            this(role, material, capMaterial, profile, placementMode, height, width,
+                    widthAuthored, spacing, endStyle, strictAttachment, true, targetEdges, targetEdgeKinds);
+        }
+
+        public Spec(Role role, String material, String capMaterial, Profile profile,
+                    PlacementMode placementMode, int height, int width, boolean widthAuthored,
                     double spacing, EndStyle endStyle, boolean strictAttachment) {
             this(role, material, capMaterial, profile, placementMode, height, width,
-                    widthAuthored, spacing, endStyle, strictAttachment, List.of(), List.of());
+                    widthAuthored, spacing, endStyle, strictAttachment, true, List.of(), List.of());
         }
 
         public Map<String, Object> toMap() {
@@ -350,7 +359,7 @@ public final class RoofRidgeComponentContract {
             }
         }
         return new Spec(role, material, capMaterial, profile, mode, height, width, widthAuthored,
-                spacing, endStyle, strict, targetEdges, targetEdgeKinds);
+                spacing, endStyle, strict, strictRaw != null, targetEdges, targetEdgeKinds);
     }
 
     /** Resolve a wall variant AND verify it actually exists in the Minecraft block registry (C.3 Task 0.5). */

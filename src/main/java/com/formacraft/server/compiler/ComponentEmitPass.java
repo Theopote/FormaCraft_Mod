@@ -251,9 +251,8 @@ final class ComponentEmitPass {
                                     .flatMap(com.formacraft.common.generation.component.util.RoofTypeCatalog::parseExplicit).orElse(null);
                             if(kind!=null&&c.dimensions()!=null) {
                                 var roofFp = com.formacraft.common.generation.component.util.ComponentFootprintMask.from(semantic,contract,c.dimensions().width(),c.dimensions().depth());
-                                if (com.formacraft.common.generation.component.util.RoofCornerLift.parse(contract).isActive()
-                                        && !contract.containsKey("shape") && !contract.containsKey("footprint_shape")
-                                        && !contract.containsKey("footprintShape") && !contract.containsKey("footprint_mask")
+                                if (Boolean.TRUE.equals(contract.get("circular_host_rectangular_eave"))
+                                        && com.formacraft.common.generation.component.util.RoofCornerLift.parse(contract).isActive()
                                         && !roofFp.isFullyRectangular()) {
                                     roofFp = com.formacraft.common.generation.component.util.ComponentFootprintMask.from(
                                             null, java.util.Map.of("shape", "rectangle"), c.dimensions().width(), c.dimensions().depth());
