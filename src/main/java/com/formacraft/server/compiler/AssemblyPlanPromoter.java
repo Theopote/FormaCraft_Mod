@@ -37,7 +37,7 @@ public final class AssemblyPlanPromoter {
         Set<String> assemblyPrimarySlots = new HashSet<>();
         for (Component c : components) {
             if (c != null && "ASSEMBLY".equals(normalizeType(c.componentType()))
-                    && !isCirculationOnly(c)) {
+                    && isWholeSlotPrimaryAssembly(c)) {
                 assemblyPrimarySlots.add(slotKey(c));
             }
         }
@@ -142,6 +142,32 @@ public final class AssemblyPlanPromoter {
                 mass.features(),
                 params
         );
+    }
+
+    private static boolean isWholeSlotPrimaryAssembly(Component component) {
+        if (isCirculationOnly(component)) return false;
+        if (hasHostBinding(component)) return false;
+        Object payload = AssemblyPatchGenerator.resolveAssemblyPayload(component.params());
+        if (!(payload instanceof Map<?, ?> map)) return false;
+        return map.containsKey("graph") || map.containsKey("preset");
+    }
+
+    private static boolean hasHostBinding(Component component) {
+        if (component == null || component.params() == null) return false;
+        String selfId = null;
+        Object cid = component.params().get("component_id");
+        if (cid == null) cid = component.params().get("componentId");
+        if (cid != null) selfId = String.valueOf(cid).trim();
+        for (String key : List.of("host_id", "hostId", "attachment_host_id", "attachmentHostId")) {
+            Object raw = component.params().get(key);
+            if (raw == null) continue;
+            String value = String.valueOf(raw).trim();
+            if (!value.isEmpty() && !"null".equalsIgnoreCase(value)
+                    && (selfId == null || !value.equalsIgnoreCase(selfId))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isCirculationOnly(Component component) {

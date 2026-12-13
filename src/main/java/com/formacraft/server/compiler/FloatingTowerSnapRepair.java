@@ -32,6 +32,7 @@ final class FloatingTowerSnapRepair {
             if (y <= 0) continue;
             // Stilts / authored floating crowns keep their elevation (design authority).
             if (preservesAuthoredElevation(tower)) continue;
+            if (isSupportedByExplicitHost(tower, components)) continue;
             int supportTop = supportTopY(tower, components);
             if (y <= supportTop) continue;
             int dy = supportTop - y;
@@ -85,12 +86,34 @@ final class FloatingTowerSnapRepair {
         return best;
     }
 
+    private static boolean isSupportedByExplicitHost(Component tower, List<Component> components) {
+        if (tower == null || tower.params() == null || tower.relativePosition() == null) return false;
+        Object rawHost = tower.params().get("host_id");
+        if (rawHost == null) rawHost = tower.params().get("hostId");
+        if (rawHost == null) return false;
+        String hostId = String.valueOf(rawHost).trim();
+        if (hostId.isEmpty() || "null".equalsIgnoreCase(hostId)) return false;
+        int towerY = tower.relativePosition().y();
+        for (Component c : components) {
+            if (c == null || c == tower || c.relativePosition() == null || c.dimensions() == null) continue;
+            if (!hostId.equals(componentId(c))) continue;
+            if (!isSupport(c) && !isTower(c)) continue;
+            int minY = c.relativePosition().y();
+            int maxY = minY + Math.max(1, c.dimensions().height());
+            if (towerY >= minY && towerY <= maxY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isSupport(Component c) {
         String t = c.componentType() == null ? "" : c.componentType().trim().toUpperCase(Locale.ROOT);
         // Structural hosts only — roofs/lanterns above a tower are never load-bearing supports.
         return "WALL".equals(t) || "MASS_MAIN".equals(t) || "MAIN_MASS".equals(t)
                 || "KEEP".equals(t) || "FOUNDATION".equals(t) || "GATE".equals(t)
-                || "MASS_SECONDARY".equals(t) || "BASE".equals(t) || "TERRACE".equals(t);
+                || "MASS_SECONDARY".equals(t) || "BASE".equals(t) || "TERRACE".equals(t)
+                || "ASSEMBLY".equals(t);
     }
 
     /** Explicit stilts / floating / raised markers must not be snapped to ground. */

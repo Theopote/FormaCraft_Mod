@@ -227,3 +227,78 @@ def test_llm_plan_normalization_tags_authored_treads_at_their_material_scope():
                  "relative_position": from_point, "dimensions": {"width": 3, "depth": 4, "height": 3}}
     result = _normalize_llm_plan_output({"mode": "build", "components": [component]}, None)
     assert "stairs" not in result["components"][0]["params"]
+
+
+def test_two_axis_stair_system_decomposes_into_axis_aligned_l_flights():
+    from app.services.assembly_plan_validator import validate_assembly_plan
+
+    plan = {
+        "mode": "build",
+        "components": [
+            {
+                "component_type": "ASSEMBLY",
+                "relative_position": {"x": -28, "y": 0, "z": -13},
+                "dimensions": {"width": 16, "depth": 8, "height": 12},
+                "features": [],
+                "params": {
+                    "component_id": "west_stair_left",
+                    "exterior": True,
+                    "assembly": {
+                        "ops": [
+                            {
+                                "op": "STAIR_SYSTEM",
+                                "from": {"x": 0, "y": 0, "z": 0},
+                                "to": {"x": 14, "y": 12, "z": 6},
+                                "width": 4,
+                                "stairs": "minecraft:quartz_stairs",
+                                "floor": "minecraft:smooth_quartz",
+                                "design_sources": {"stairs": "AI_PLANNED"},
+                            }
+                        ]
+                    },
+                },
+            }
+        ],
+    }
+    normalized = normalize_circulation_plan(plan)
+    ops = normalized["components"][0]["params"]["assembly"]["ops"]
+    assert len(ops) == 2
+    assert ops[0]["from"] == {"x": 0, "y": 0, "z": 0}
+    assert ops[0]["to"] == {"x": 14, "y": 12, "z": 0}
+    assert ops[1]["from"] == {"x": 14, "y": 12, "z": 1}
+    assert ops[1]["to"] == {"x": 14, "y": 12, "z": 6}
+    assert ops[0]["design_sources"]["stairs"] == "AI_PLANNED"
+    assert validate_assembly_plan(normalized) == []
+
+
+def test_too_steep_two_axis_stair_system_still_fails_validation():
+    from app.services.assembly_plan_validator import validate_assembly_plan
+
+    plan = {
+        "mode": "build",
+        "components": [
+            {
+                "component_type": "ASSEMBLY",
+                "relative_position": {"x": 0, "y": 0, "z": 0},
+                "dimensions": {"width": 6, "depth": 6, "height": 20},
+                "features": [],
+                "params": {
+                    "component_id": "steep_stair",
+                    "assembly": {
+                        "ops": [
+                            {
+                                "op": "STAIR_SYSTEM",
+                                "from": {"x": 0, "y": 0, "z": 0},
+                                "to": {"x": 3, "y": 12, "z": 3},
+                                "width": 2,
+                            }
+                        ]
+                    },
+                },
+            }
+        ],
+    }
+    normalized = normalize_circulation_plan(plan)
+    issues = validate_assembly_plan(normalized)
+    assert any(i.code == "E_STAIR_FLIGHT_INVALID" for i in issues)
+

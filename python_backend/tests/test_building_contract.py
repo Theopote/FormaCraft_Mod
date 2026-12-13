@@ -382,6 +382,54 @@ class BuildingContractTest(unittest.TestCase):
         self.assertEqual(2, door['params']['door_width'])
         self.assertEqual(3, door['params']['door_width_clamped_from'])
 
+    def test_multi_mass_same_building_envelope_matches_length_and_width(self):
+        components = [
+            {
+                'component_type': 'MASS_MAIN',
+                'relative_position': {'x': 6, 'y': 0, 'z': 0},
+                'dimensions': {'width': 26, 'depth': 18, 'height': 22},
+                'features': [],
+                'params': {'component_id': 'nave_main', 'building_id': 'gothic_cathedral'},
+            },
+            {
+                'component_type': 'MASS_SECONDARY',
+                'relative_position': {'x': 0, 'y': 0, 'z': 0},
+                'dimensions': {'width': 6, 'depth': 6, 'height': 26},
+                'features': [],
+                'params': {'component_id': 'tower_north', 'building_id': 'gothic_cathedral'},
+            },
+            {
+                'component_type': 'MASS_SECONDARY',
+                'relative_position': {'x': 0, 'y': 0, 'z': 12},
+                'dimensions': {'width': 6, 'depth': 6, 'height': 26},
+                'features': [],
+                'params': {'component_id': 'tower_south', 'building_id': 'gothic_cathedral'},
+            },
+        ]
+        result = apply_building_contract({'components': components}, '生成一座长 32 格、宽 18 格、高 38 格的哥特式宏伟教堂。', finalize=True)
+        self.assertNotIn('capability_gap', result)
+        for c in result['components']:
+            self.assertEqual('min_corner', c['params'].get('anchor_mode'))
+
+    def test_stacked_pagoda_tiers_satisfy_floor_count_without_floor_envelope_error(self):
+        components = []
+        for idx, (y, span) in enumerate([(3, 15), (9, 13), (15, 11), (21, 9), (27, 7)], 1):
+            offset = (21 - span) // 2
+            params = {'component_id': f'tier_body_{idx}', 'building_id': 'wood_pagoda',
+                      'anchor_mode': 'min_corner', 'floor_height': 3}
+            if idx == 1:
+                params['floor_count'] = 5
+            components.append({
+                'component_type': 'MASS_MAIN' if idx == 1 else 'MASS_SECONDARY',
+                'relative_position': {'x': offset, 'y': y, 'z': offset},
+                'dimensions': {'width': span, 'depth': span, 'height': 3},
+                'features': [],
+                'params': params,
+            })
+        result = apply_building_contract({'components': components}, '生成一座 21x21 格、高 40 格的传统中式五重木塔，往上拥有五层对称的重檐屋顶。', finalize=True)
+        self.assertNotIn('capability_gap', result)
+        self.assertEqual(1, result['components'][0]['params']['floor_count'])
+
 
 if __name__ == '__main__':
     unittest.main()

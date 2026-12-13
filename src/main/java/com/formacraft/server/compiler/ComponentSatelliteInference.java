@@ -385,6 +385,27 @@ final class ComponentSatelliteInference {
                     && !hasEntrance && !windowsDisabled && !entranceDisabled;
 
             boolean hasRoofEarly = hasSatelliteForMass(c, components, inferred, "ROOF");
+            boolean hasFacadeForPolicy = hasFacade;
+            boolean hasEntranceForPolicy = hasEntrance;
+            boolean hasRoofForPolicy = hasRoofEarly;
+            if ("MASS_SECONDARY".equals(type)) {
+                if (!hasEntranceForPolicy && buildingHasExplicitSatellite(c, components, "ENTRANCE")) {
+                    hasEntranceForPolicy = true;
+                }
+                if (!hasFacadeForPolicy && buildingHasExplicitSatellite(c, components, "FACADE_WINDOWS")) {
+                    hasFacadeForPolicy = true;
+                }
+            } else if ("MASS_MAIN".equals(type) || "MAIN_MASS".equals(type)) {
+                if (hasHostedAssemblySuperstructure(c, components)) {
+                    String rt = ComponentPlanTypes.getParamString(c.params(), "roof_type", "roofType");
+                    if (!hasRoofForPolicy && ("flat".equalsIgnoreCase(rt) || "none".equalsIgnoreCase(rt))) {
+                        hasRoofForPolicy = true;
+                    }
+                    if (!hasFacadeForPolicy && hasEntrance) {
+                        hasFacadeForPolicy = true;
+                    }
+                }
+            }
             boolean hasCrown = slotsWithCrown.contains(slotKey);
             Component crownHost = c;
             boolean wouldInferCrown = !hasCrown
@@ -398,7 +419,7 @@ final class ComponentSatelliteInference {
             var designGap = allowCompilerInfer
                     ? java.util.Optional.<com.formacraft.common.llm.dto.CapabilityGap>empty()
                     : CompilerSatellitePolicy.missingSatellitesGap(
-                            plan, c, hasFacade, hasEntrance, hasRoofEarly, useAssemblyFacade, hasCrown, wouldInferCrown);
+                            plan, c, hasFacadeForPolicy, hasEntranceForPolicy, hasRoofForPolicy, useAssemblyFacade, hasCrown, wouldInferCrown);
             if (designGap.isPresent()) {
                 AssemblyCompileDiagnostics.set(designGap.get());
                 return new PreparedComponents(List.of(), Set.of());
@@ -2211,6 +2232,48 @@ final class ComponentSatelliteInference {
         return s.contains("landing") || s.contains("quay") || s.contains("pier")
                 || s.contains("dock") || s.contains("bank") || s.contains("月台")
                 || s.contains("platform") && !s.contains("maintenance");
+    }
+
+    /** True when another component in the same building_id/slot already provides an explicit satellite. */
+    private static boolean buildingHasExplicitSatellite(
+            Component mass,
+            List<Component> components,
+            String satelliteType
+    ) {
+        if (mass == null || components == null || satelliteType == null) return false;
+        String bid = ComponentPlanTypes.getParamString(mass.params(), "building_id");
+        if (bid == null || bid.isBlank() || "null".equalsIgnoreCase(bid)) return false;
+        String want = satelliteType.trim().toUpperCase(Locale.ROOT);
+        for (Component other : components) {
+            if (other == null || other == mass) continue;
+            if (!java.util.Objects.equals(other.slotId(), mass.slotId())) continue;
+            String ot = ComponentPlanTypes.normalizeType(other.componentType());
+            if (!want.equals(ot)) continue;
+            String obid = ComponentPlanTypes.getParamString(other.params(), "building_id");
+            if (bid.equals(obid)) return true;
+        }
+        return false;
+    }
+
+    /** True when a non-circulation ASSEMBLY superstructure is explicitly hosted on this mass. */
+    private static boolean hasHostedAssemblySuperstructure(
+            Component mass,
+            List<Component> components
+    ) {
+        if (mass == null || components == null) return false;
+        String massId = ComponentPlanTypes.paramIdentity(mass);
+        if (massId == null || massId.isBlank()) return false;
+        for (Component other : components) {
+            if (other == null || other == mass) continue;
+            if (!"ASSEMBLY".equals(ComponentPlanTypes.normalizeType(other.componentType()))) continue;
+            if (!java.util.Objects.equals(other.slotId(), mass.slotId())) continue;
+            String hostId = ComponentPlanTypes.getParamString(other.params(), "host_id", "hostId");
+            if (massId.equals(hostId)
+                    && !com.formacraft.server.generation.component.impl.AssemblyPatchGenerator.hasCirculation(other)) {
+                return true;
+            }
+        }
+        return false;
     }
 
 }

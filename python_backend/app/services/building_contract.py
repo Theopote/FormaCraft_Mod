@@ -1011,28 +1011,68 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
     # A stack of authored tiers describes one storey per body, not a full-height
     # building repeated at every setback. Use the next tier's floor as its top.
     bodies_by_id = {(c.get('params') or {}).get('component_id'): c for c in components}
+    from .resolved_geometry import mass_origin, explicit_floor_height
+
+    def _contains_tier_xz(lower, upper):
+        a, b = mass_origin(lower), mass_origin(upper)
+        return lower.get('slot_id') == upper.get('slot_id') and all(
+            a[axis] <= b[axis] and b[axis] + upper['dimensions'][size] <= a[axis] + lower['dimensions'][size]
+            for axis, size in (('x', 'width'), ('z', 'depth')))
+
+    def _stacked_tiers_for(body):
+        bp = body.get('params') or {}
+        identity = bp.get('component_id')
+        by_host = [body] + [c for c in components if c.get('component_type') == 'MASS_SECONDARY'
+                            and (c.get('params') or {}).get('host_id') == identity
+                            and 'tier_index' in (c.get('params') or {})
+                            and (c.get('params') or {}).get('extrude_mode') != 'plate']
+        if len(by_host) >= 2:
+            by_host.sort(key=lambda c: c['relative_position']['y'])
+            return by_host, True
+        bid = str(bp.get('building_id') or '').strip()
+        if not bid or bid.lower() == 'null':
+            return [body], False
+        by_building = [body] + [
+            c for c in components
+            if c is not body
+            and c.get('component_type') == 'MASS_SECONDARY'
+            and c.get('slot_id') == body.get('slot_id')
+            and (c.get('params') or {}).get('extrude_mode') != 'plate'
+            and str((c.get('params') or {}).get('building_id') or '').strip() == bid
+        ]
+        if len(by_building) < 2:
+            return [body], False
+        by_building.sort(key=lambda c: c['relative_position']['y'])
+        if not all(
+            a['relative_position']['y'] + a['dimensions']['height'] <= b['relative_position']['y']
+            and _contains_tier_xz(a, b)
+            for a, b in zip(by_building, by_building[1:])
+        ):
+            return [body], False
+        return by_building, False
+
     for identity, body in list(bodies_by_id.items()):
         if body.get('component_type') != 'MASS_MAIN': continue
-        tiers = [body] + [c for c in components if c.get('component_type') == 'MASS_SECONDARY'
-                         and (c.get('params') or {}).get('host_id') == identity
-                         and 'tier_index' in (c.get('params') or {})
-                         and (c.get('params') or {}).get('extrude_mode') != 'plate']
-        if len(tiers) < 3: continue
-        tiers.sort(key=lambda c: c['relative_position']['y'])
-        from .resolved_geometry import mass_origin
-        def contains_tier(lower, upper):
-            a, b = mass_origin(lower), mass_origin(upper)
-            return lower.get('slot_id') == upper.get('slot_id') and all(
-                a[axis] <= b[axis] and b[axis] + upper['dimensions'][size] <= a[axis] + lower['dimensions'][size]
-                for axis, size in (('x', 'width'), ('z', 'depth')))
-        if not all(contains_tier(a, b) for a, b in zip(tiers, tiers[1:])):
-            continue  # Offset wings are separate volumes, not stacked setback storeys.
-        for index, tier in enumerate(tiers):
-            height = (tiers[index+1]['relative_position']['y'] - tier['relative_position']['y']
-                      if index+1 < len(tiers) else int(tier['params'].get('floor_height', 0)))
-            if height > 0 and tier['dimensions']['height'] > height:
-                tier['dimensions']['height'] = height
-                tier['params'].update(floor_count=1, floor_height=height)
+        tiers, is_host_tier = _stacked_tiers_for(body)
+        if is_host_tier and len(tiers) >= 3:
+            if not all(_contains_tier_xz(a, b) for a, b in zip(tiers, tiers[1:])):
+                continue  # Offset wings are separate volumes, not stacked setback storeys.
+            for index, tier in enumerate(tiers):
+                height = (tiers[index+1]['relative_position']['y'] - tier['relative_position']['y']
+                          if index+1 < len(tiers) else int(tier['params'].get('floor_height', 0)))
+                if height > 0 and tier['dimensions']['height'] > height:
+                    tier['dimensions']['height'] = height
+                    tier['params'].update(floor_count=1, floor_height=height)
+        elif len(tiers) >= 2:
+            # Multi-tier stacked pagoda/tower where floor_count=N was placed on tier 1 alone:
+            # each tier body represents 1 storey of the N-tier stack.
+            bp = body.get('params') or {}
+            fc = bp.get('floor_count')
+            band = max(1, explicit_floor_height(body) or 3)
+            if isinstance(fc, int) and fc == len(tiers) and body['dimensions']['height'] < fc * band:
+                for tier in tiers:
+                    tp = tier.setdefault('params', {})
+                    tp['floor_count'] = 1
     for roof in components:
         params = roof.get('params') or {}
         host = bodies_by_id.get(params.get('host_id'))
@@ -1403,17 +1443,68 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
         elif key in ('width', 'depth', 'length'):
             from .resolved_geometry import multi_mass_geometry, body_dimensions
             axis = 'x' if key == 'width' else 'z'
+
+            def _same_building_masses(component):
+                bid = str((component.get('params') or {}).get('building_id') or '').strip()
+                if not bid or bid.lower() == 'null':
+                    return [component]
+                slot = component.get('slot_id')
+                members = [
+                    c for c in components
+                    if isinstance(c, dict)
+                    and c.get('component_type') in ('MASS_MAIN', 'MAIN_MASS', 'MASS_SECONDARY', 'MASS_WING', 'SIDE_WING', 'TOWER')
+                    and (c.get('params') or {}).get('extrude_mode') != 'plate'
+                    and c.get('slot_id') == slot
+                    and str((c.get('params') or {}).get('building_id') or '').strip() == bid
+                ]
+                return members if len(members) > 1 else [component]
+
+            def _union_spans(members, force_min_corner=False):
+                xs0, xs1, zs0, zs1 = [], [], [], []
+                for m in members:
+                    if force_min_corner:
+                        rp = m.get('relative_position') or {}
+                        dims = body_dimensions(m)
+                        x0, z0 = int(rp.get('x', 0)), int(rp.get('z', 0))
+                        xs0.append(x0); xs1.append(x0 + int(dims.get('width', 1)))
+                        zs0.append(z0); zs1.append(z0 + int(dims.get('depth', 1)))
+                    else:
+                        env = multi_mass_geometry(m)['envelope_local']
+                        xs0.append(env['min_x']); xs1.append(env['max_x'])
+                        zs0.append(env['min_z']); zs1.append(env['max_z'])
+                return [max(xs1) - min(xs0), max(zs1) - min(zs0)]
+
+            def _match_spans(spans, paired):
+                if paired is not None:
+                    return expected if sorted(spans) == sorted([expected, paired['value']]) else None
+                if key == 'length':
+                    return max(spans)
+                return spans[0] if axis == 'x' else spans[1]
+
             def envelope_size(component):
                 envelope = multi_mass_geometry(component)['envelope_local']
                 paired = next((r for r in requirements
                                if key in ('length', 'width') and r['property'] == ('length' if key == 'width' else 'width')
                                and r['scope'] == scope and isinstance(r['value'], int)), None)
-                if paired is not None:
-                    spans = [envelope['max_x'] - envelope['min_x'], envelope['max_z'] - envelope['min_z']]
-                    return expected if sorted(spans) == sorted([expected, paired['value']]) else None
-                if key == 'length':
-                    return max(envelope['max_x'] - envelope['min_x'], envelope['max_z'] - envelope['min_z'])
-                return envelope['max_' + axis] - envelope['min_' + axis]
+                single_spans = [envelope['max_x'] - envelope['min_x'], envelope['max_z'] - envelope['min_z']]
+                single_val = _match_spans(single_spans, paired)
+                if single_val == expected:
+                    return single_val
+                members = _same_building_masses(component)
+                if len(members) > 1:
+                    union_val = _match_spans(_union_spans(members, force_min_corner=False), paired)
+                    if union_val == expected:
+                        return union_val
+                    # If the LLM authored multi-mass parts in min_corner coordinates without explicit
+                    # anchor_mode, repair the missing anchor_mode tag so Java matches the planned envelope.
+                    if all(not (m.get('params') or {}).get('anchor_mode')
+                           and not (m.get('params') or {}).get('anchorMode') for m in members):
+                        mc_val = _match_spans(_union_spans(members, force_min_corner=True), paired)
+                        if mc_val == expected:
+                            for m in members:
+                                m.setdefault('params', {})['anchor_mode'] = 'min_corner'
+                            return mc_val
+                return single_val
             requirement['dimension_subject'] = 'building_envelope'
             # Compound churches / annexes: a global width×length binds the dominant
             # footprint per spatially connected cluster, not every apse/wing MASS_MAIN.
@@ -1473,15 +1564,14 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
         elif key == 'floor_count':
             def storeys(c):
                 p = c['params']
-                tiers = [c] + [t for t in components if t.get('component_type') == 'MASS_SECONDARY'
-                               and t['params'].get('host_id') == p['component_id']
-                               and 'tier_index' in t['params'] and t['params'].get('extrude_mode') != 'plate']
-                tiers.sort(key=lambda t: t['relative_position']['y'])
-                if (len(tiers) > 1 and 'tier_index' in p
+                tiers, is_host_tier = _stacked_tiers_for(c)
+                if (is_host_tier and len(tiers) > 1 and 'tier_index' in p
                         and all(a.get('slot_id') == b.get('slot_id')
                                 and a['relative_position']['y'] + a['dimensions']['height'] == b['relative_position']['y']
-                                for a,b in zip(tiers,tiers[1:]))):
-                    return sum(int(t['params'].get('floor_count',1)) for t in tiers)
+                                for a, b in zip(tiers, tiers[1:]))):
+                    return sum(int(t['params'].get('floor_count', 1)) for t in tiers)
+                if not is_host_tier and len(tiers) > 1:
+                    return sum(int(t['params'].get('floor_count', 1)) for t in tiers)
                 return p.get(key)
             invalid = [c['params']['component_id'] for c in targets if storeys(c) != expected]
         elif key in ('floor_height', 'wall_block', 'floor_block', 'window_style', 'entrance_type', 'gable_windows', 'glass_block'):

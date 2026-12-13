@@ -16,6 +16,7 @@ import com.formacraft.common.model.request.FormaRequest;
 import com.formacraft.server.build.BuildPreviewPipeline;
 import com.formacraft.server.build.BuildConstraintContext;
 import com.formacraft.common.build.PlannedBlock;
+import com.formacraft.server.compiler.GeometryFeedbackGuard;
 import com.formacraft.server.foundation.FoundationPlanner;
 import com.formacraft.server.generation.component.impl.AssemblyPatchGenerator;
 import com.formacraft.server.foundation.FoundationType;
@@ -643,6 +644,13 @@ public final class LlmPlanPreviewBuilder {
         final String activeSnapFp = compiled != null && compiled.snapshotFingerprint() != null && !compiled.snapshotFingerprint().isBlank()
                 ? compiled.snapshotFingerprint()
                 : activeSessionSnap.catalogFingerprint();
+
+        // Preserve upstream backend capability gaps before running RequestIntentInjector
+        // so server-side host-scope checks never mask the real backend diagnostic.
+        if (llmPlan.hasCapabilityGap()) {
+            reportCapabilityGap(player, req, hbAlive, resolvePlanGap(llmPlan));
+            return true;
+        }
 
         // Bind original user request into plan_meta before any compile/semantic gate.
         llmPlan = com.formacraft.server.compiler.RequestIntentInjector.ensure(llmPlan, req);

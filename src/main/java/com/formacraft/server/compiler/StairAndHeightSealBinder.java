@@ -224,6 +224,16 @@ final class StairAndHeightSealBinder {
             boolean multi,
             List<com.formacraft.common.typology.UserConstraintContract.HeightBinding> bindings
     ) {
+        return resolveHeightBindings(hosts, primary, multi, bindings, List.of());
+    }
+
+    static HeightBindResult resolveHeightBindings(
+            List<Component> hosts,
+            String primary,
+            boolean multi,
+            List<com.formacraft.common.typology.UserConstraintContract.HeightBinding> bindings,
+            List<Component> allComponents
+    ) {
         Map<String, Integer> out = new HashMap<>();
         List<StackedHeightEnvelopeAllocator.StackedHeightEnvelope> envelopes = new ArrayList<>();
         Map<String, Integer> envelopeHeightByFamily = new HashMap<>();
@@ -258,6 +268,9 @@ final class StairAndHeightSealBinder {
                 if (!multi || hosts.size() == 1) {
                     List<String> stackedIds = DesignOmitBindingResolver.stackedFamilyMassIds(hosts);
                     if (stackedIds.size() > 1) {
+                        if (isSingleBuildingEnvelopeHeightAlreadySatisfied(b, hosts, allComponents)) {
+                            continue;
+                        }
                         if (!StackedHeightEnvelopeAllocator.registerStackedEnvelope(
                                 envelopes, envelopeHeightByFamily, envelopeModeByFamily,
                                 envelopeModeExplicitByFamily,
@@ -271,6 +284,10 @@ final class StairAndHeightSealBinder {
                         target = BuildingHostResolver.massId(hosts.getFirst());
                     }
                 } else {
+                    if (isPlinthHeightAlreadySatisfied(b, allComponents)
+                            || isSingleBuildingEnvelopeHeightAlreadySatisfied(b, hosts, allComponents)) {
+                        continue;
+                    }
                     gap = true;
                     diagnostics.add(Map.of(
                             "code", "E_HEIGHT_HOST_UNSCOPED",
@@ -363,6 +380,75 @@ final class StairAndHeightSealBinder {
             out.put(target, b.blocks());
         }
         return new HeightBindResult(out, List.copyOf(envelopes), diagnostics, gap);
+    }
+
+    /**
+     * When the height clause explicitly describes a plinth/foundation (台基/基座/底座/plinth/podium)
+     * and the plan already has a FOUNDATION component matching that height, do not force it onto
+     * a MASS_MAIN/MASS_SECONDARY building host.
+     */
+    private static boolean isPlinthHeightAlreadySatisfied(
+            UserConstraintContract.HeightBinding binding,
+            List<Component> allComponents
+    ) {
+        if (binding == null || allComponents == null || allComponents.isEmpty()) return false;
+        String src = binding.sourceText() == null ? "" : binding.sourceText().toLowerCase(Locale.ROOT);
+        boolean plinthClause = src.contains("台基") || src.contains("基座") || src.contains("底座")
+                || src.contains("plinth") || src.contains("podium") || src.contains("foundation");
+        if (!plinthClause) return false;
+        int targetH = binding.blocks();
+        for (Component c : allComponents) {
+            if (c == null || c.dimensions() == null || c.componentType() == null) continue;
+            if (!"FOUNDATION".equalsIgnoreCase(c.componentType().trim())) continue;
+            if (Math.abs(c.dimensions().height() - targetH) <= 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * When all design hosts belong to one multi-mass building (shared non-blank building_id,
+     * e.g. cathedral nave + twin west towers) and the building's total vertical span already
+     * matches the player's overall height cue within ±1 block, honor the AI's multi-mass
+     * proportioning instead of rejecting as unscoped or overwriting the nave height.
+     */
+    private static boolean isSingleBuildingEnvelopeHeightAlreadySatisfied(
+            UserConstraintContract.HeightBinding binding,
+            List<Component> hosts,
+            List<Component> allComponents
+    ) {
+        if (binding == null || hosts == null || hosts.isEmpty() || allComponents == null || allComponents.isEmpty()) {
+            return false;
+        }
+        String sharedBuildingId = null;
+        for (Component h : hosts) {
+            if (h == null || h.params() == null) return false;
+            Object raw = h.params().get("building_id");
+            if (raw == null) return false;
+            String bid = String.valueOf(raw).trim();
+            if (bid.isEmpty() || "null".equalsIgnoreCase(bid)) return false;
+            if (sharedBuildingId == null) {
+                sharedBuildingId = bid;
+            } else if (!sharedBuildingId.equals(bid)) {
+                return false;
+            }
+        }
+        if (sharedBuildingId == null) return false;
+        int minY = Integer.MAX_VALUE;
+        int maxTop = Integer.MIN_VALUE;
+        for (Component c : allComponents) {
+            if (c == null || c.relativePosition() == null || c.dimensions() == null || c.params() == null) continue;
+            Object raw = c.params().get("building_id");
+            if (raw == null || !sharedBuildingId.equals(String.valueOf(raw).trim())) continue;
+            int y = c.relativePosition().y();
+            int top = y + Math.max(1, c.dimensions().height());
+            minY = Math.min(minY, y);
+            maxTop = Math.max(maxTop, top);
+        }
+        if (minY == Integer.MAX_VALUE || maxTop <= minY) return false;
+        int totalHeight = maxTop - minY;
+        return Math.abs(totalHeight - binding.blocks()) <= 1;
     }
 
     static @NotNull Map<String, Object> getStringObjectMap(UserConstraintContract.HeightBinding b, String target, String hint) {

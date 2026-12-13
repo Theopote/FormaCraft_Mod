@@ -486,8 +486,10 @@ final class PlanIntentFidelityRepair {
                 && isBlank(ComponentPlanTypes.getParamString(params, "floor_block"))) {
             changed |= DesignProvenance.putIfAllowed(plan, params, "floor_block", hints.floorBlock());
         }
-        // Global floor hints bind only to the primary host — never force a pavilion to 3 storeys.
-        if ((mass || structure) && hints.floorCount() > 0 && inPrimaryMassScope) {
+        // Global floor hints bind only to the primary host — never force a pavilion to 3 storeys,
+        // and never stamp total pagoda storey count onto a single tier of a multi-tier stack.
+        if ((mass || structure) && hints.floorCount() > 0 && inPrimaryMassScope
+                && stackedTierCountForBuilding(plan, component) < hints.floorCount()) {
             int existingFloors = ComponentParamParsers.intParam(params, 0, "floor_count", "floorCount");
             boolean shouldWrite = existingFloors <= 0
                     || (hints.floorCountUserExplicit() && existingFloors != hints.floorCount());
@@ -1415,6 +1417,39 @@ final class PlanIntentFidelityRepair {
             from = i + 1;
         }
         return false;
+    }
+
+    /** Count vertically stacked non-plate mass tiers sharing the same building_id and slot. */
+    private static int stackedTierCountForBuilding(LlmPlan plan, Component component) {
+        if (plan == null || plan.components() == null || component == null || component.params() == null) {
+            return 1;
+        }
+        String bid = ComponentPlanTypes.getParamString(component.params(), "building_id");
+        if (bid == null || bid.isBlank() || "null".equalsIgnoreCase(bid)) {
+            return 1;
+        }
+        List<Component> tiers = new ArrayList<>();
+        for (Component c : plan.components()) {
+            if (c == null || c.relativePosition() == null || c.dimensions() == null || c.params() == null) continue;
+            String t = ComponentPlanTypes.normalizeType(c.componentType());
+            if (!ComponentPlanTypes.isMassType(t)) continue;
+            if ("plate".equalsIgnoreCase(String.valueOf(c.params().get("extrude_mode")))) continue;
+            if (!java.util.Objects.equals(c.slotId(), component.slotId())) continue;
+            String cbid = ComponentPlanTypes.getParamString(c.params(), "building_id");
+            if (bid.equals(cbid)) {
+                tiers.add(c);
+            }
+        }
+        if (tiers.size() < 2) return 1;
+        tiers.sort(java.util.Comparator.comparingInt(c -> c.relativePosition().y()));
+        for (int i = 0; i + 1 < tiers.size(); i++) {
+            Component a = tiers.get(i);
+            Component b = tiers.get(i + 1);
+            if (a.relativePosition().y() + Math.max(1, a.dimensions().height()) > b.relativePosition().y()) {
+                return 1;
+            }
+        }
+        return tiers.size();
     }
 
     private static boolean isBlank(String value) {

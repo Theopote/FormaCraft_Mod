@@ -874,6 +874,9 @@ public final class PatchOccupancyIndex {
         Object ownerHost = previous.owner().params().get("host_id");
         String ownerHostStr = ownerHost == null ? null : String.valueOf(ownerHost).trim();
         if (!bindsToOwner(writer, ownerIdStr, ownerHostStr)) {
+            if (sameBuildingStructuralDetailJoin(writer, previous)) {
+                return true;
+            }
             // Same-slot pier/leg into a coplanar podium (no host_id on the leg).
             return sameSlotPierJoin(writer, previous);
         }
@@ -892,7 +895,7 @@ public final class PatchOccupancyIndex {
             if (tier != null && base != null && tier.minY() >= base.maxY() - 1) return true;
         }
         if (!Set.of("MASS_MAIN", "MAIN_MASS", "MASS_WING", "SIDE_WING", "MASS_SECONDARY", "MASS_ANCILLARY",
-                "TOWER", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF")
+                "TOWER", "TOWER_TOP", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF", "ASSEMBLY")
                 .contains(previous.writerType())) return false;
         // Bound structural/detail parts may join their own building. The surface
         // ledger still protects roofs and openings from decoration; REMOVE uses
@@ -913,8 +916,8 @@ public final class PatchOccupancyIndex {
             }
         }
         if (Set.of("ROOF", "ROOF_STRUCTURE", "CROWN", "CUPOLA", "DOME",
-                "BALCONY", "TERRACE", "DECOR_DETAIL", "TOWER", "CHIMNEY", "GATE",
-                "PRIMITIVE", "SHAPE")
+                "BALCONY", "TERRACE", "DECOR_DETAIL", "TOWER", "TOWER_TOP", "CHIMNEY", "GATE",
+                "PRIMITIVE", "SHAPE", "ASSEMBLY")
                 .contains(writerType)) {
             return true;
         }
@@ -1163,6 +1166,33 @@ public final class PatchOccupancyIndex {
         String as = String.valueOf(aid).trim();
         String bs = String.valueOf(bid).trim();
         return !as.isEmpty() && as.equals(bs);
+    }
+
+    private static boolean sameBuildingStructuralDetailJoin(Component writer, PlaceRecord previous) {
+        if (writer == null || writer.params() == null || previous == null
+                || previous.owner() == null || previous.owner().params() == null) {
+            return false;
+        }
+        if (!java.util.Objects.equals(writer.slotId(), previous.owner().slotId())) {
+            return false;
+        }
+        String writerType = writer.componentType() == null ? "" : writer.componentType().toUpperCase(Locale.ROOT);
+        if (!Set.of("PRIMITIVE", "SHAPE", "ASSEMBLY", "TOWER_TOP", "DECOR_DETAIL", "CUPOLA", "DOME", "CROWN")
+                .contains(writerType)) {
+            return false;
+        }
+        String prevType = previous.writerType() == null ? "" : previous.writerType();
+        if (!Set.of("MASS_MAIN", "MAIN_MASS", "MASS_WING", "SIDE_WING", "MASS_SECONDARY", "MASS_ANCILLARY",
+                "TOWER", "TOWER_TOP", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF", "ASSEMBLY", "PRIMITIVE")
+                .contains(prevType)) {
+            return false;
+        }
+        Object wb = writer.params().get("building_id");
+        Object pb = previous.owner().params().get("building_id");
+        if (wb == null || pb == null) return false;
+        String wbs = String.valueOf(wb).trim();
+        String pbs = String.valueOf(pb).trim();
+        return !wbs.isEmpty() && !"null".equalsIgnoreCase(wbs) && wbs.equals(pbs);
     }
 
     private static boolean bindsToOwner(Component writer, String ownerId, String ownerHost) {

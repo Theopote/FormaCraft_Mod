@@ -172,7 +172,8 @@ public final class RequestIntentInjector {
         String declaredPrimary = BuildingHostResolver.declaredPrimaryBuildingId(plan);
         // Stacked pagoda_tier_* count as one building entity — not multi-building ambiguity.
         boolean multi = DesignOmitBindingResolver.distinctBuildingEntityCount(hosts) > 1;
-        StairAndHeightSealBinder.HeightBindResult heightResult = StairAndHeightSealBinder.resolveHeightBindings(hosts, primary, multi, bindings);
+        StairAndHeightSealBinder.HeightBindResult heightResult = StairAndHeightSealBinder.resolveHeightBindings(
+                hosts, primary, multi, bindings, plan.components());
         // Mutable: envelope-scaled storey heights must re-enter the seal pass below.
         Map<String, Integer> heightByMassId = new HashMap<>(heightResult.byMassId());
         DesignOmitBindingResolver.OmitBindResult omitResult = DesignOmitBindingResolver.resolveDesignOmitBindings(plan, hosts, primary, multi, omits);

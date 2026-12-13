@@ -609,6 +609,52 @@ def _fit_exterior_stairs(plan: dict) -> None:
                     a, dx, dz, run, landing = old_a, old_dx, old_dz, old_run, old_landing
 
 
+def _decompose_two_axis_stair_op(op: dict) -> list[dict] | None:
+    """Decompose a 2-axis (diagonal) STAIR_SYSTEM op into two axis-aligned L-turn flights.
+
+    Preserves exact start/end endpoints, width, materials, and design_sources.
+    Returns None when the op is already axis-aligned, malformed, or too steep (run < rise).
+    """
+    a, b = op.get("from"), op.get("to")
+    if not all(
+        isinstance(p, dict)
+        and all(isinstance(p.get(k), int) and not isinstance(p.get(k), bool) for k in ("x", "y", "z"))
+        for p in (a, b)
+    ):
+        return None
+    dx, dy, dz = b["x"] - a["x"], b["y"] - a["y"], b["z"] - a["z"]
+    if not (dx and dz):
+        return None
+    adx, ady, adz = abs(dx), abs(dy), abs(dz)
+    if adx > 4096 or adz > 4096:
+        return None
+    # Pick the longer horizontal axis for the primary rising leg, and offset the second leg by 1
+    # cell along its axis so it does not overwrite the final rising tread of leg 1.
+    x_first = adx >= adz
+    first_run = adx if x_first else adz
+    second_run = (adz if x_first else adx) - 1
+    if first_run + second_run < ady:
+        return None
+    sign_y = 1 if dy >= 0 else -1
+    rise1 = min(ady, first_run) * sign_y
+    mid_y = a["y"] + rise1
+    if x_first:
+        leg1_to = _point(b["x"], mid_y, a["z"])
+        step_z = 1 if dz > 0 else -1
+        leg2_from = _point(b["x"], mid_y, a["z"] + step_z)
+    else:
+        leg1_to = _point(a["x"], mid_y, b["z"])
+        step_x = 1 if dx > 0 else -1
+        leg2_from = _point(a["x"] + step_x, mid_y, b["z"])
+    leg1 = deepcopy(op)
+    leg1["from"] = deepcopy(a)
+    leg1["to"] = leg1_to
+    leg2 = deepcopy(op)
+    leg2["from"] = leg2_from
+    leg2["to"] = deepcopy(b)
+    return [leg1, leg2]
+
+
 def normalize_circulation_plan(plan: dict) -> dict:
     out = deepcopy(plan)
     # Some providers label a fully specified straight stair as a secondary mass.
@@ -739,6 +785,19 @@ def normalize_circulation_plan(plan: dict) -> dict:
         payload = params.get("assembly")
         if not isinstance(payload, dict): continue
         if any(isinstance(op,dict) and op.get('op')=='STAIR_SYSTEM' for op in payload.get('ops', [])):
+            # Decompose 2-axis STAIR_SYSTEM ops into two axis-aligned L-turn flights when feasible.
+            rebuilt_ops = []
+            decomposed = False
+            for op in payload.get('ops', []):
+                if isinstance(op, dict) and op.get('op') == 'STAIR_SYSTEM':
+                    split = _decompose_two_axis_stair_op(op)
+                    if split is not None:
+                        rebuilt_ops.extend(split)
+                        decomposed = True
+                        continue
+                rebuilt_ops.append(op)
+            if decomposed:
+                payload['ops'] = rebuilt_ops
             # Canonical ring geometry still needs a host center. Slot labels for the
             # interior and shell may differ even though no layout slots exist.
             if any('ring_stair' in str(f) for f in comp.get('features', [])):

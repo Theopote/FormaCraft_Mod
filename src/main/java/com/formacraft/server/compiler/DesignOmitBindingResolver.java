@@ -333,15 +333,25 @@ final class DesignOmitBindingResolver {
         return List.of();
     }
 
-    /** {@code pagoda_tier_3} → {@code pagoda}; non-tier ids → null. */
+    /** {@code pagoda_tier_3} → {@code pagoda}, {@code tier_body_3} → {@code tier_body}; non-tier ids → null. */
     static String stackedFamilyKey(String componentId) {
         if (componentId == null || componentId.isBlank()) return null;
+        String trimmed = componentId.trim();
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("^(.*?)(?:_tier_?|_level_?|_storey_?)(\\d+)$", java.util.regex.Pattern.CASE_INSENSITIVE)
-                .matcher(componentId.trim());
-        if (!m.matches()) return null;
-        String stem = m.group(1);
-        return stem == null || stem.isBlank() ? null : stem.toLowerCase(Locale.ROOT);
+                .matcher(trimmed);
+        if (m.matches()) {
+            String stem = m.group(1);
+            return stem == null || stem.isBlank() ? null : stem.toLowerCase(Locale.ROOT);
+        }
+        java.util.regex.Matcher prefix = java.util.regex.Pattern
+                .compile("^((?:tier|level|storey)_[a-z][a-z0-9_]*?)_?(\\d+)$", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(trimmed);
+        if (prefix.matches()) {
+            String stem = prefix.group(1);
+            return stem == null || stem.isBlank() ? null : stem.toLowerCase(Locale.ROOT);
+        }
+        return null;
     }
 
     static boolean isStackedFamilyIds(List<String> ids) {
