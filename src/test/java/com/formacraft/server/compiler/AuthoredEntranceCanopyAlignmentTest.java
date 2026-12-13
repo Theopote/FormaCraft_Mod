@@ -28,10 +28,10 @@ class AuthoredEntranceCanopyAlignmentTest {
             boolean side = face == GlobalConstraints.Facing.EAST || face == GlobalConstraints.Facing.WEST;
             assertEquals(3, side ? aligned.dimensions().width() : aligned.dimensions().depth());
             int outer = switch (face) {
-                case EAST -> 8;
-                case WEST -> 23;
-                case SOUTH -> 18;
-                case NORTH -> 37;
+                case WEST -> 8;
+                case EAST -> 23;
+                case NORTH -> 18;
+                case SOUTH -> 37;
             };
             var patches = new EntranceGenerator().generate(new SemanticComponent("ENTRANCE", null, aligned, "DEFAULT"));
             int center = side ? aligned.relativePosition().z() + aligned.dimensions().depth() / 2

@@ -889,8 +889,8 @@ final class ComponentSatelliteAligner {
             params.put("floor_height",llmDims.height());
             var pos = stripSource.relativePosition();
             params.put("localized_face",llmDims.width()==1 && llmDims.depth()>1
-                    ? (pos.x() <= massOrigin.x() ? "EAST" : "WEST")
-                    : (pos.z() <= massOrigin.z() ? "SOUTH" : "NORTH"));
+                    ? (pos.x() <= massOrigin.x() ? "WEST" : "EAST")
+                    : (pos.z() <= massOrigin.z() ? "NORTH" : "SOUTH"));
             return new Component("FACADE_WINDOWS",llmFacade.slotId(),pos,llmDims,features,params);
         }
         // A thin authored strip identifies a wall and often one floor. Do not
@@ -994,14 +994,14 @@ final class ComponentSatelliteAligner {
         int mw = Math.max(1, massDims.width());
         int md = Math.max(1, massDims.depth());
         return switch (facing) {
-            case NORTH -> new OrientedFacade(
+            case SOUTH -> new OrientedFacade(
                     mw, 1,
                     new Vec3i(massOrigin.x(), massOrigin.y(), massOrigin.z() + md - 1));
-            case EAST -> new OrientedFacade(1, md, massOrigin);
-            case WEST -> new OrientedFacade(
+            case WEST -> new OrientedFacade(1, md, massOrigin);
+            case EAST -> new OrientedFacade(
                     1, md,
                     new Vec3i(massOrigin.x() + mw - 1, massOrigin.y(), massOrigin.z()));
-            case SOUTH -> new OrientedFacade(mw, 1, massOrigin);
+            case NORTH -> new OrientedFacade(mw, 1, massOrigin);
         };
     }
 
@@ -1034,7 +1034,7 @@ final class ComponentSatelliteAligner {
             if (d.width() == 1 && d.depth() > 1) {
                 face = p.x() + d.width() <= origin.x() ? "WEST" : "EAST";
             } else if (d.depth() == 1 && d.width() > 1) {
-                face = p.z() + d.depth() <= origin.z() ? "SOUTH" : "NORTH";
+                face = p.z() + d.depth() <= origin.z() ? "NORTH" : "SOUTH";
             } else {
                 return null;
             }
@@ -1053,7 +1053,7 @@ final class ComponentSatelliteAligner {
             }
             case "SOUTH", "NORTH" -> {
                 if (d.depth() != 1) return null;
-                z = "SOUTH".equals(face) ? origin.z() : origin.z() + massDims.depth() - 1;
+                z = "NORTH".equals(face) ? origin.z() : origin.z() + massDims.depth() - 1;
                 if (d.width() > 0) {
                     int maxX = origin.x() + Math.max(0, massDims.width() - d.width());
                     x = Math.max(origin.x(), Math.min(maxX, x));
@@ -1207,14 +1207,11 @@ final class ComponentSatelliteAligner {
         String face = String.valueOf(params.getOrDefault("facing", "SOUTH")).toUpperCase(Locale.ROOT);
         if (!params.containsKey("facing")) {
             face = dims.width()==1 && dims.depth()>1
-                    ? (Math.abs(rp.x()-origin.x()) <= Math.abs(rp.x()-(origin.x()+mass.dimensions().width()-1)) ? "EAST" : "WEST")
-                    : (Math.abs(rp.z()-origin.z()) <= Math.abs(rp.z()-(origin.z()+mass.dimensions().depth()-1)) ? "SOUTH" : "NORTH");
+                    ? (Math.abs(rp.x()-origin.x()) <= Math.abs(rp.x()-(origin.x()+mass.dimensions().width()-1)) ? "WEST" : "EAST")
+                    : (Math.abs(rp.z()-origin.z()) <= Math.abs(rp.z()-(origin.z()+mass.dimensions().depth()-1)) ? "NORTH" : "SOUTH");
         }
-        if (Boolean.TRUE.equals(params.remove("entrance_world_facing"))) {
-            // Legacy facade names point inward; portal contracts use world outward normals.
-            face = switch(face) { case "EAST" -> "WEST"; case "WEST" -> "EAST";
-                case "NORTH" -> "SOUTH"; default -> "NORTH"; };
-        }
+        // J-01: All generators now use canonical Minecraft compass normals; clear legacy flag without inverting.
+        params.remove("entrance_world_facing");
         params.put("facing",face);
         boolean side = Set.of("EAST", "WEST").contains(face);
         int width = ComponentParamParsers.intParam(params, 3, "door_width");
@@ -1236,15 +1233,15 @@ final class ComponentSatelliteAligner {
         int bay = Math.min(width+2,span);
         // A full opening and its jambs must fit the chosen wall, never spill around a corner.
         int start = Math.max(base,Math.min(base+span-bay,center-bay/2));
-        int x = side ? ("EAST".equals(face) ? origin.x() : origin.x()+mass.dimensions().width()-thickness) : start;
-        int z = side ? start : ("SOUTH".equals(face) ? origin.z() : origin.z()+mass.dimensions().depth()-thickness);
+        int x = side ? ("WEST".equals(face) ? origin.x() : origin.x()+mass.dimensions().width()-thickness) : start;
+        int z = side ? start : ("NORTH".equals(face) ? origin.z() : origin.z()+mass.dimensions().depth()-thickness);
         // Explicit wall-facing main doors share this alignment path with stair portals.
         // Keep their authored canopy outside the wall; stair portals keep their clearance.
         int canopy = params.containsKey("stair_connection") ? 0
                 : Math.max(0, ComponentParamParsers.intParam(params, 0, "canopy_depth", "canopyDepth"));
         canopy = Math.min(canopy, Math.max(1, (side ? mass.dimensions().width() : mass.dimensions().depth()) / 2));
-        if ("EAST".equals(face)) x -= canopy;
-        if ("SOUTH".equals(face)) z -= canopy;
+        if ("WEST".equals(face)) x -= canopy;
+        if ("NORTH".equals(face)) z -= canopy;
         params.put("anchor_mode","min_corner");
         params.put("canopy_depth",canopy);
         int openingY = rp.y() + (Boolean.TRUE.equals(params.get("entrance_at_deck_level")) ? 1 : 0);

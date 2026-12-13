@@ -1007,8 +1007,8 @@ public class MassMainGenerator implements ComponentGenerator {
     }
 
     /**
-     * Local facade labels relative to MASS footprint (after FacadeDirection.worldToLocal):
-     * z=0 SOUTH, z=max NORTH, x=0 EAST, x=max WEST (matches {@link #isDoorPosition}).
+     * Local facade labels relative to MASS footprint (Minecraft compass):
+     * z=0 NORTH, z=max SOUTH, x=0 WEST, x=max EAST (matches {@link #isDoorPosition}).
      */
     static boolean isFaceSuppressed(int x, int z, int width, int depth, java.util.Set<String> faces) {
         if (faces == null || faces.isEmpty()) return false;
@@ -1017,10 +1017,10 @@ public class MassMainGenerator implements ComponentGenerator {
     }
 
     static String localFaceAt(int x, int z, int width, int depth) {
-        if (z <= 0) return "SOUTH";
-        if (z >= depth - 1) return "NORTH";
-        if (x <= 0) return "EAST";
-        if (x >= width - 1) return "WEST";
+        if (z <= 0) return "NORTH";
+        if (z >= depth - 1) return "SOUTH";
+        if (x <= 0) return "WEST";
+        if (x >= width - 1) return "EAST";
         return null;
     }
 
@@ -1114,10 +1114,10 @@ public class MassMainGenerator implements ComponentGenerator {
         int centerZ = depth / 2;
         // Door bay is ~1–3 cells at center; place one window cell on each side.
         return switch (facing != null ? facing : com.formacraft.common.llm.dto.GlobalConstraints.Facing.SOUTH) {
-            case SOUTH -> z <= 0 && (x == centerX - 2 || x == centerX + 2);
-            case NORTH -> z >= depth - 1 && (x == centerX - 2 || x == centerX + 2);
-            case EAST -> x <= 0 && (z == centerZ - 2 || z == centerZ + 2);
-            case WEST -> x >= width - 1 && (z == centerZ - 2 || z == centerZ + 2);
+            case NORTH -> z <= 0 && (x == centerX - 2 || x == centerX + 2);
+            case SOUTH -> z >= depth - 1 && (x == centerX - 2 || x == centerX + 2);
+            case WEST -> x <= 0 && (z == centerZ - 2 || z == centerZ + 2);
+            case EAST -> x >= width - 1 && (z == centerZ - 2 || z == centerZ + 2);
         };
     }
 
@@ -1149,10 +1149,10 @@ public class MassMainGenerator implements ComponentGenerator {
         boolean isCenterZ = z >= centerZ - 1 && z <= centerZ + 1;
 
         return switch (facing) {
-            case NORTH -> z >= depth - 1 && isCenterX;
-            case EAST -> x <= 0 && isCenterZ;
-            case WEST -> x >= width - 1 && isCenterZ;
-            case SOUTH -> z <= 0 && isCenterX;
+            case NORTH -> z <= 0 && isCenterX;
+            case SOUTH -> z >= depth - 1 && isCenterX;
+            case WEST -> x <= 0 && isCenterZ;
+            case EAST -> x >= width - 1 && isCenterZ;
         };
     }
 

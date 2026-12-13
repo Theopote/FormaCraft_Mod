@@ -37,10 +37,10 @@ class EntranceApproachAlignmentTest {
             var finalDoor = components.stream().filter(c -> "ENTRANCE".equals(c.componentType())).findFirst().orElseThrow();
             var p = pad.relativePosition();
             switch (face) {
-                case SOUTH -> assertEquals(20, p.z() + pad.dimensions().depth());
-                case NORTH -> assertEquals(36, p.z());
-                case EAST -> assertEquals(10, p.x() + pad.dimensions().width());
-                case WEST -> assertEquals(22, p.x());
+                case NORTH -> assertEquals(20, p.z() + pad.dimensions().depth());
+                case SOUTH -> assertEquals(36, p.z());
+                case WEST -> assertEquals(10, p.x() + pad.dimensions().width());
+                case EAST -> assertEquals(22, p.x());
             }
             boolean side = face == GlobalConstraints.Facing.EAST || face == GlobalConstraints.Facing.WEST;
             int center = side ? finalDoor.relativePosition().z() + finalDoor.dimensions().depth() / 2
@@ -89,7 +89,7 @@ class EntranceApproachAlignmentTest {
             var components = new ArrayList<>(List.of(mass(), plaza, door("front", "mass", "SOUTH")));
             align(components, Set.of());
             var result = components.get(1);
-            assertEquals(20, result.relativePosition().z() + result.dimensions().depth());
+            assertEquals(36, result.relativePosition().z());
             assertEquals("mass", result.params().get("host_id"));
             assertEquals("front", result.params().get("entrance_id"));
             assertEquals(source.dimensions(), result.dimensions());
@@ -114,7 +114,7 @@ class EntranceApproachAlignmentTest {
             var components = new ArrayList<>(List.of(mass(), plaza, front, back, door("foreign", "other_body", "EAST")));
             align(components, Set.of());
             if (selected.equals("back")) {
-                assertEquals(36, components.get(1).relativePosition().z());
+                assertEquals(20, components.get(1).relativePosition().z() + components.get(1).dimensions().depth());
                 assertEquals("mass", components.get(1).params().get("host_id"));
             } else assertEquals(original.relativePosition(), components.get(1).relativePosition());
         }
@@ -125,6 +125,6 @@ class EntranceApproachAlignmentTest {
                 Map.of("component_id", "door", "facing", "SOUTH"));
         var components = new ArrayList<>(List.of(door, paving("door", "main")));
         align(components, Set.of());
-        assertEquals(new Vec3i(3, -1, -3), components.get(1).relativePosition());
+        assertEquals(new Vec3i(3, -1, 6), components.get(1).relativePosition());
     }
 }

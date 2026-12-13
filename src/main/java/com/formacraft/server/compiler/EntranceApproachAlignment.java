@@ -71,12 +71,12 @@ final class EntranceApproachAlignment {
                 Math.max(0, ComponentParamParsers.intParam(entrance.params(), 0, "canopy_depth", "canopyDepth")));
         int x = origin.x() + door.width() / 2 - pad.width() / 2;
         int z = origin.z() + door.depth() / 2 - pad.depth() / 2;
-        // Facade names follow the existing entrance convention (SOUTH is the min-Z wall).
+        // J-01: Canonical Minecraft compass (NORTH = min-Z, SOUTH = max-Z, WEST = min-X, EAST = max-X).
         switch (facing) {
-            case SOUTH -> z = origin.z() + canopy - pad.depth();
-            case NORTH -> z = origin.z() + door.depth() - canopy;
-            case EAST -> x = origin.x() + canopy - pad.width();
-            case WEST -> x = origin.x() + door.width() - canopy;
+            case NORTH -> z = origin.z() + canopy - pad.depth();
+            case SOUTH -> z = origin.z() + door.depth() - canopy;
+            case WEST -> x = origin.x() + canopy - pad.width();
+            case EAST -> x = origin.x() + door.width() - canopy;
         }
         var params = new HashMap<String, Object>();
         if (paving.params() != null) params.putAll(paving.params());

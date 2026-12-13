@@ -65,8 +65,8 @@ class ExplicitWindowSizeFeedbackTest {
         var slot=new Slot("house",new Vec3i(0,0,0),GlobalConstraints.Facing.WEST,null,null,null);
         var patches=new FacadeWindowsGenerator().generate(new SemanticComponent("FACADE_WINDOWS",slot,aligned,"Hui_Style"));
         var cells=glass(patches); assertRectangles(cells);
-        // wall_thickness≥2 recesses glazing one cell inward from the west face (x=14 → x=13).
-        assertTrue(cells.stream().allMatch(p->p.getX()==13));
+        // wall_thickness≥2 recesses glazing one cell inward from the west face (x=0 → x=1).
+        assertTrue(cells.stream().allMatch(p->p.getX()==1));
         assertTrue(cells.stream().anyMatch(p->p.getZ()<5));
         assertTrue(cells.stream().anyMatch(p->p.getZ()>7));
         assertEquals(Set.of(1,2,6,7),cells.stream().map(BlockPos::getY).collect(java.util.stream.Collectors.toSet()));

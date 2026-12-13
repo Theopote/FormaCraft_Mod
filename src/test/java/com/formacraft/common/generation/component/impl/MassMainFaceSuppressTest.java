@@ -16,9 +16,9 @@ class MassMainFaceSuppressTest {
     }
 
     @Test
-    void northFaceSuppressedAtMaxZ() {
-        assertTrue(MassMainGenerator.isFaceSuppressed(3, 7, 8, 8, Set.of("NORTH")));
-        assertFalse(MassMainGenerator.isFaceSuppressed(3, 0, 8, 8, Set.of("NORTH")));
-        assertTrue(MassMainGenerator.isFaceSuppressed(3, 0, 8, 8, Set.of("SOUTH")));
+    void northFaceSuppressedAtMinZ() {
+        assertTrue(MassMainGenerator.isFaceSuppressed(3, 0, 8, 8, Set.of("NORTH")));
+        assertFalse(MassMainGenerator.isFaceSuppressed(3, 7, 8, 8, Set.of("NORTH")));
+        assertTrue(MassMainGenerator.isFaceSuppressed(3, 7, 8, 8, Set.of("SOUTH")));
     }
 }

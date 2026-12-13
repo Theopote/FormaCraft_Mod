@@ -417,10 +417,10 @@ public class EntranceGenerator implements ComponentGenerator {
             return false;
         }
         return switch (facing) {
-            case NORTH -> z >= depth - Math.min(canopyDepth, depth);
-            case EAST -> x < Math.min(canopyDepth, width);
-            case WEST -> x >= width - Math.min(canopyDepth, width);
-            case SOUTH -> z < Math.min(canopyDepth, depth);
+            case NORTH -> z < Math.min(canopyDepth, depth);
+            case WEST -> x < Math.min(canopyDepth, width);
+            case EAST -> x >= width - Math.min(canopyDepth, width);
+            case SOUTH -> z >= depth - Math.min(canopyDepth, depth);
         };
     }
 

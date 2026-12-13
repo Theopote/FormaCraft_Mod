@@ -22,8 +22,8 @@ public final class SizedFacadeWindows {
                     : List.of((span-count)/2);
             int thickness = Math.max(1,ComponentParamParsers.intParam(params,1,"wall_thickness"));
             String face = String.valueOf(params.get("localized_face"));
-            int ix = "EAST".equals(face) ? 1 : "WEST".equals(face) ? -1 : 0;
-            int iz = "SOUTH".equals(face) ? 1 : "NORTH".equals(face) ? -1 : 0;
+            int ix = "WEST".equals(face) ? 1 : "EAST".equals(face) ? -1 : 0;
+            int iz = "NORTH".equals(face) ? 1 : "SOUTH".equals(face) ? -1 : 0;
             var out = new ArrayList<BlockPatch>();
             boolean recess = RecessedGlazing.recessEnabled(params);
             for (int start:starts) for (int a=start;a<start+count;a++) for (int y=0;y<Math.min(windowHeight,height);y++) {
@@ -102,9 +102,9 @@ public final class SizedFacadeWindows {
                         if (dyTop == 0 && (relA == 0 || relA == windowWidth - 1)) continue;
                         if (dyTop == 1 && windowWidth >= 5 && (relA == 0 || relA == windowWidth - 1)) continue;
                     }
-                    int x=xFace?(face==Facing.EAST?0:width-1):a;
-                    int z=xFace?a:(face==Facing.SOUTH?0:depth-1);
-                    int ix=xFace?(face==Facing.EAST?1:-1):0, iz=xFace?0:(face==Facing.SOUTH?1:-1);
+                    int x=xFace?(face==Facing.WEST?0:width-1):a;
+                    int z=xFace?a:(face==Facing.NORTH?0:depth-1);
+                    int ix=xFace?(face==Facing.WEST?1:-1):0, iz=xFace?0:(face==Facing.NORTH?1:-1);
                     if(irregular) {
                         int[] cell=footprintCellForFace(footprint,face,a,width,depth);
                         if(cell==null) continue;
@@ -124,14 +124,14 @@ public final class SizedFacadeWindows {
      */
     private static int[] footprintCellForFace(ComponentFootprintMask footprint,Facing face,int axis,
                                               int width,int depth) {
-        int outwardDx=face==Facing.WEST?1:face==Facing.EAST?-1:0;
-        int outwardDz=face==Facing.NORTH?1:face==Facing.SOUTH?-1:0;
+        int outwardDx=face==Facing.EAST?1:face==Facing.WEST?-1:0;
+        int outwardDz=face==Facing.SOUTH?1:face==Facing.NORTH?-1:0;
         boolean xFace=face==Facing.EAST || face==Facing.WEST;
         if(xFace) {
             if(axis<0 || axis>=depth) return null;
             int z=axis;
-            int prefer=face==Facing.EAST?0:width-1;
-            int step=face==Facing.EAST?1:-1;
+            int prefer=face==Facing.WEST?0:width-1;
+            int step=face==Facing.WEST?1:-1;
             for(int x=prefer;x>=0 && x<width;x+=step) {
                 if(!footprint.contains(x,z)) continue;
                 int nx=x+outwardDx, nz=z+outwardDz;
@@ -142,8 +142,8 @@ public final class SizedFacadeWindows {
         }
         if(axis<0 || axis>=width) return null;
         int x=axis;
-        int prefer=face==Facing.SOUTH?0:depth-1;
-        int step=face==Facing.SOUTH?1:-1;
+        int prefer=face==Facing.NORTH?0:depth-1;
+        int step=face==Facing.NORTH?1:-1;
         for(int z=prefer;z>=0 && z<depth;z+=step) {
             if(!footprint.contains(x,z)) continue;
             int nx=x+outwardDx, nz=z+outwardDz;

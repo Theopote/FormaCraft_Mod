@@ -10,5 +10,5 @@
 - production_outcomes: `porchR:EXECUTED trim=0 seal=0 (already_flush)`
 - sole_execution_path: `commitWallAbutmentDeferred` (no post-hoc apply)
 - roof patches before→after helper executor: 40→40
-- full compile patch count: 1069
+- full compile patch count: 1071
 - contact sample (≤12): [9,6,2, 9,6,3, 9,6,4, 9,6,5, 9,7,2, 9,7,3, 9,7,4, 9,7,5]

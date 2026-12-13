@@ -22,8 +22,8 @@ final class ExteriorDoorAttachmentCompiler {
             int x=r.x()+n(to,"x"),y=r.y()+n(to,"y"),z=r.z()+n(to,"z");
             if(y!=bounds.minY() || Math.abs(door.relativePosition().y()-y)>1)continue;
             String face=null;
-            if(x==bounds.minX())face="EAST";else if(x==bounds.maxX()-1)face="WEST";
-            else if(z==bounds.minZ())face="SOUTH";else if(z==bounds.maxZ()-1)face="NORTH";
+            if(x==bounds.minX())face="WEST";else if(x==bounds.maxX()-1)face="EAST";
+            else if(z==bounds.minZ())face="NORTH";else if(z==bounds.maxZ()-1)face="SOUTH";
             if(face==null)continue;
             int width=ComponentParamParsers.intParam(stair.params(),3,"width");
             boolean side=Set.of("EAST","WEST").contains(face);

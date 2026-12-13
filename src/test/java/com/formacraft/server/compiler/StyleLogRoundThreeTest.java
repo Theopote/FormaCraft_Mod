@@ -23,7 +23,7 @@ class StyleLogRoundThreeTest {
             if (id == 1) {
                 assertEquals("minecraft:spruce_planks", blocks.get(new Vec3i(5,3,6)), "canonical storey floor");
                 assertNull(blocks.get(new Vec3i(5,4,6)), "floor is only one block thick");
-                for (int x : new int[]{13,14}) for (int y : new int[]{1,2})
+                for (int x : new int[]{0,1}) for (int y : new int[]{1,2})
                     assertNull(blocks.get(new Vec3i(x,y,6)), "door cuts both wall layers");
                 for (var e : blocks.entrySet()) if (e.getValue().contains("glass") && e.getKey().x()==14)
                     assertNull(blocks.get(new Vec3i(13,e.getKey().y(),e.getKey().z())), "window has no inner wall blockage");

@@ -20,7 +20,7 @@ class Oct18NightCompatibilityTest {
         var plan=LlmPlanTestFixtures.builder().allowCompilerSatellites(true).components(List.of(mass,door)).build();
         var method=ComponentPlanCompiler.class.getDeclaredMethod("alignStairEntrance",Component.class,Component.class,LlmPlan.class); method.setAccessible(true);
         var aligned=(Component)method.invoke(null,door,mass,plan);
-        assertEquals("WEST",aligned.params().get("facing"));
+        assertEquals("EAST",aligned.params().get("facing"));
         assertEquals(1,aligned.dimensions().width()); assertEquals(5,aligned.dimensions().depth());
         var patches=new EntranceGenerator().generate(new SemanticComponent("ENTRANCE",null,aligned));
         assertEquals(3,patches.stream().filter(p->BlockPatch.REMOVE.equals(p.action()) && p.dy()==0).count());

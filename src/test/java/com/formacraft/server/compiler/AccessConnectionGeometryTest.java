@@ -34,7 +34,7 @@ class AccessConnectionGeometryTest {
     @Test void receivingPlatformDoorKeepsUpperElevationAndSide() throws Exception {
         var mass=body("body",0,0,13,11);
         var door=new Component("ENTRANCE","s",new Vec3i(12,3,4),new Dimensions(1,3,3),List.of(),
-                Map.of("host_id","body","facing","WEST","stair_connection","stairs","door_width",3,"door_height",2,"entrance_at_deck_level",true));
+                Map.of("host_id","body","facing","EAST","stair_connection","stairs","door_width",3,"door_height",2,"entrance_at_deck_level",true));
         var method=ComponentPlanCompiler.class.getDeclaredMethod("alignEntranceToMass",Component.class,Component.class,LlmPlan.class,GlobalConstraints.Facing.class);
         method.setAccessible(true);
         var plan=LlmPlanTestFixtures.builder().allowCompilerSatellites(true).components(List.of(mass,door)).build();
@@ -42,7 +42,7 @@ class AccessConnectionGeometryTest {
         var patches=new com.formacraft.common.generation.component.impl.EntranceGenerator().generate(
                 new com.formacraft.common.compiler.semantic.SemanticComponent("ENTRANCE",null,aligned));
         assertEquals(4,aligned.relativePosition().y());
-        assertEquals("WEST",aligned.params().get("facing"));
+        assertEquals("EAST",aligned.params().get("facing"));
         assertEquals(6,patches.stream().filter(p->com.formacraft.common.patch.BlockPatch.REMOVE.equals(p.action())).count());
         assertTrue(patches.stream().filter(p->com.formacraft.common.patch.BlockPatch.REMOVE.equals(p.action()))
                 .allMatch(p->p.dx()==12 && p.dy()>=4 && p.dy()<=5));

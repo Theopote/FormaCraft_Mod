@@ -8,7 +8,7 @@ import java.util.Locale;
  * Facade direction contract for opening delegation.
  * <ul>
  *   <li>{@code worldFace} — AI / params cardinal (Minecraft world)</li>
- *   <li>{@code localFace} — MASS footprint: z=0 SOUTH, z=max NORTH, x=0 EAST, x=max WEST</li>
+ *   <li>{@code localFace} — MASS footprint (Minecraft compass): z=0 NORTH, z=max SOUTH, x=0 WEST, x=max EAST</li>
  *   <li>{@code hostFacing} — Slot.facing; building "front" aligns to local SOUTH for door defaults</li>
  *   <li>{@code resolvedFace} — {@link #worldToLocal(String, GlobalConstraints.Facing)}</li>
  * </ul>
@@ -51,8 +51,8 @@ public final class FacadeDirection {
 
     /**
      * Default front-entrance threshold on a host AABB in plan space.
-     * Matches {@code ComponentSatelliteInference.makeEntranceComponent}: local SOUTH (front) is
-     * {@code z=0}, NORTH {@code z=max}, EAST {@code x=0}, WEST {@code x=max}.
+     * Uses canonical Minecraft compass: NORTH {@code z=0}, SOUTH {@code z=max},
+     * WEST {@code x=0}, EAST {@code x=max}.
      *
      * @return {@code int[]{x, z}} midpoint of the front face
      */
@@ -62,10 +62,10 @@ public final class FacadeDirection {
         int midX = hostX + Math.max(0, width) / 2;
         int midZ = hostZ + Math.max(0, depth) / 2;
         return switch (facing) {
-            case NORTH -> new int[]{midX, hostZ + Math.max(1, depth) - 1};
-            case EAST -> new int[]{hostX, midZ};
-            case WEST -> new int[]{hostX + Math.max(1, width) - 1, midZ};
-            default -> new int[]{midX, hostZ}; // SOUTH / front at z=0
+            case NORTH -> new int[]{midX, hostZ};
+            case WEST -> new int[]{hostX, midZ};
+            case EAST -> new int[]{hostX + Math.max(1, width) - 1, midZ};
+            default -> new int[]{midX, hostZ + Math.max(1, depth) - 1}; // SOUTH / front at z=max
         };
     }
 

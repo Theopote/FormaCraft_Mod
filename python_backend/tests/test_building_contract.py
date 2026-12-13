@@ -149,11 +149,11 @@ class BuildingContractTest(unittest.TestCase):
         first['params'].update(requirement_scope='building_1', wall_block='minecraft:stone_bricks')
         second['params'].update(requirement_scope='building_2', wall_block='minecraft:bricks', floor_block='minecraft:oak_planks')
         first['slot_id'], second['slot_id'] = 'a', 'b'
-        plan = {'components': [first, second], 'layout': {'slots': [{'slot_id': 'a', 'facing': 'NORTH'}, {'slot_id': 'b', 'facing': 'SOUTH'}]}}
+        plan = {'components': [first, second], 'layout': {'slots': [{'slot_id': 'a', 'facing': 'SOUTH'}, {'slot_id': 'b', 'facing': 'NORTH'}]}}
         text = '第一栋使用石砖外墙，正门朝南。第二栋墙体使用砖块，橡木楼板，入口朝北。'
         result = apply_building_contract(plan, text, finalize=True)
         self.assertNotIn('capability_gap', result)
-        second['params']['facing'] = 'SOUTH'
+        second['params']['facing'] = 'NORTH'
         plan['layout']['slots'][1]['facing'] = 'WEST'
         result = apply_building_contract(plan, text, finalize=True)
         self.assertEqual('E_BUILDING_CONTRACT', result['capability_gap']['code'])
@@ -256,13 +256,13 @@ class BuildingContractTest(unittest.TestCase):
         host = mass(); host['slot_id'] = 'room'
         plan = {'components': [host], 'layout': {'slots': [{'slot_id': 'room'}]},
                 'global_constraints': {'facing': 'NORTH'}}
-        result = apply_building_contract(plan, '正门朝南', finalize=True)
-        self.assertIn('capability_gap', result)
         result = apply_building_contract(plan, '正门朝北', finalize=True)
+        self.assertIn('capability_gap', result)
+        result = apply_building_contract(plan, '正门朝南', finalize=True)
         self.assertNotIn('capability_gap', result)
 
-    def test_world_directions_record_explicit_legacy_adapter(self):
-        for world, encoded in [('南', 'NORTH'), ('北', 'SOUTH'), ('东', 'WEST'), ('西', 'EAST')]:
+    def test_world_directions_record_canonical_minecraft_compass(self):
+        for world, encoded in [('南', 'SOUTH'), ('北', 'NORTH'), ('东', 'EAST'), ('西', 'WEST')]:
             req = extract_requirements('入口朝' + world)[0]
             self.assertEqual(encoded, req['runtime_field_value'])
             self.assertEqual('minecraft_world', req['direction_convention'])

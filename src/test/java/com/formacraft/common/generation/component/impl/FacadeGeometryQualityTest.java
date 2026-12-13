@@ -219,8 +219,8 @@ class FacadeGeometryQualityTest {
                 .filter(p -> p.targetBlock() != null && p.targetBlock().contains("glass"))
                 .toList();
         assertFalse(glass.isEmpty());
-        assertTrue(glass.stream().allMatch(p -> p.dz() == depth - 1), "NORTH = maxZ");
-        assertEquals(0, glass.stream().filter(p -> p.dz() == 0).count());
+        assertTrue(glass.stream().allMatch(p -> p.dz() == 0), "NORTH = minZ");
+        assertEquals(0, glass.stream().filter(p -> p.dz() == depth - 1).count());
     }
 
     @Test
@@ -241,7 +241,7 @@ class FacadeGeometryQualityTest {
         );
         Set<Integer> glassZs = patches.stream()
                 .filter(p -> p.targetBlock() != null && p.targetBlock().contains("glass"))
-                .filter(p -> p.dx() == 0)
+                .filter(p -> p.dx() == 7)
                 .map(BlockPatch::dz)
                 .collect(Collectors.toCollection(HashSet::new));
         assertTrue(glassZs.size() >= 4, "east bays zs=" + glassZs);
@@ -259,10 +259,10 @@ class FacadeGeometryQualityTest {
         record Case(String face, java.util.function.Predicate<BlockPatch> onWall) {}
         int w = 11, d = 9;
         List<Case> cases = List.of(
-                new Case("SOUTH", p -> p.dz() == 0),
-                new Case("NORTH", p -> p.dz() == d - 1),
-                new Case("EAST", p -> p.dx() == 0),
-                new Case("WEST", p -> p.dx() == w - 1)
+                new Case("NORTH", p -> p.dz() == 0),
+                new Case("SOUTH", p -> p.dz() == d - 1),
+                new Case("WEST", p -> p.dx() == 0),
+                new Case("EAST", p -> p.dx() == w - 1)
         );
         for (Case c : cases) {
             List<BlockPatch> glass = sizedFacade(w, d, 6, Map.of(

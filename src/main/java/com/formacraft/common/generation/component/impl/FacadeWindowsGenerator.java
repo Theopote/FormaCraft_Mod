@@ -278,10 +278,10 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
                         inwardX = x == 0 ? 1 : x == width - 1 ? -1 : 0;
                         inwardZ = z == 0 ? 1 : z == depth - 1 ? -1 : 0;
                         if (!wrapFacade) {
-                            inwardX = facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.EAST ? 1
-                                    : facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.WEST ? -1 : 0;
-                            inwardZ = facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.SOUTH ? 1
-                                    : facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.NORTH ? -1 : 0;
+                            inwardX = facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.WEST ? 1
+                                    : facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.EAST ? -1 : 0;
+                            inwardZ = facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.NORTH ? 1
+                                    : facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.SOUTH ? -1 : 0;
                         }
                     }
                     boolean recess = !latticeLike
@@ -315,12 +315,12 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
         return null;
     }
 
-    /** Match MassMainGenerator face naming: -X=EAST, +X=WEST, -Z=SOUTH, +Z=NORTH. */
+    /** Canonical Minecraft compass face naming: -X=WEST, +X=EAST, -Z=NORTH, +Z=SOUTH. */
     private static String faceFromOutward(int outwardDx, int outwardDz) {
-        if (outwardDx < 0) return "EAST";
-        if (outwardDx > 0) return "WEST";
-        if (outwardDz < 0) return "SOUTH";
-        if (outwardDz > 0) return "NORTH";
+        if (outwardDx < 0) return "WEST";
+        if (outwardDx > 0) return "EAST";
+        if (outwardDz < 0) return "NORTH";
+        if (outwardDz > 0) return "SOUTH";
         return null;
     }
 
@@ -328,10 +328,10 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             com.formacraft.common.llm.dto.GlobalConstraints.Facing facing, int outwardDx, int outwardDz) {
         if (facing == null) return true;
         return switch (facing) {
-            case EAST -> outwardDx < 0;
-            case WEST -> outwardDx > 0;
-            case SOUTH -> outwardDz < 0;
-            case NORTH -> outwardDz > 0;
+            case WEST -> outwardDx < 0;
+            case EAST -> outwardDx > 0;
+            case NORTH -> outwardDz < 0;
+            case SOUTH -> outwardDz > 0;
         };
     }
 
@@ -579,10 +579,10 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             return true;
         }
         return switch (facing) {
-            case NORTH -> z == depth - 1;
-            case EAST -> x == 0;
-            case WEST -> x == width - 1;
-            case SOUTH -> z == 0;
+            case NORTH -> z == 0;
+            case WEST -> x == 0;
+            case EAST -> x == width - 1;
+            case SOUTH -> z == depth - 1;
         };
     }
 

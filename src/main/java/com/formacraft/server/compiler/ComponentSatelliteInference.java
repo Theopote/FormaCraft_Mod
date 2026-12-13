@@ -1002,15 +1002,15 @@ final class ComponentSatelliteInference {
                 boxWidth = facadeBoxSpan;
                 boxDepth = entranceDepth;
                 relX = rp.x() + facadeAxisStart;
-                relZ = rp.z() + Math.max(0, depth - boxDepth);
+                relZ = rp.z();
             }
-            case EAST -> {
+            case WEST -> {
                 boxWidth = entranceDepth;
                 boxDepth = facadeBoxSpan;
                 relX = rp.x();
                 relZ = rp.z() + facadeAxisStart;
             }
-            case WEST -> {
+            case EAST -> {
                 boxWidth = entranceDepth;
                 boxDepth = facadeBoxSpan;
                 relX = rp.x() + Math.max(0, width - boxWidth);
@@ -1020,7 +1020,7 @@ final class ComponentSatelliteInference {
                 boxWidth = facadeBoxSpan;
                 boxDepth = entranceDepth;
                 relX = rp.x() + facadeAxisStart;
-                relZ = rp.z();
+                relZ = rp.z() + Math.max(0, depth - boxDepth);
             }
         }
 
@@ -1114,10 +1114,10 @@ final class ComponentSatelliteInference {
         int gapLimit = 4;
         boolean overlapX = b.x() < c.x()+cd.width() && b.x()+bd.width() > c.x();
         boolean overlapZ = b.z() < c.z()+cd.depth() && b.z()+bd.depth() > c.z();
-        if (overlapX && c.z() >= b.z()+bd.depth() && c.z()-b.z()-bd.depth() <= gapLimit) return GlobalConstraints.Facing.NORTH;
-        if (overlapX && b.z() >= c.z()+cd.depth() && b.z()-c.z()-cd.depth() <= gapLimit) return GlobalConstraints.Facing.SOUTH;
-        if (overlapZ && c.x() >= b.x()+bd.width() && c.x()-b.x()-bd.width() <= gapLimit) return GlobalConstraints.Facing.WEST;
-        if (overlapZ && b.x() >= c.x()+cd.width() && b.x()-c.x()-cd.width() <= gapLimit) return GlobalConstraints.Facing.EAST;
+        if (overlapX && c.z() >= b.z()+bd.depth() && c.z()-b.z()-bd.depth() <= gapLimit) return GlobalConstraints.Facing.SOUTH;
+        if (overlapX && b.z() >= c.z()+cd.depth() && b.z()-c.z()-cd.depth() <= gapLimit) return GlobalConstraints.Facing.NORTH;
+        if (overlapZ && c.x() >= b.x()+bd.width() && c.x()-b.x()-bd.width() <= gapLimit) return GlobalConstraints.Facing.EAST;
+        if (overlapZ && b.x() >= c.x()+cd.width() && b.x()-c.x()-cd.width() <= gapLimit) return GlobalConstraints.Facing.WEST;
         return null;
     }
 

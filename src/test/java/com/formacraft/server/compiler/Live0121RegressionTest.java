@@ -133,7 +133,7 @@ class Live0121RegressionTest {
         }
         assertTrue(count>=6);
         for(int x=-1;x<=0;x++)for(int y=1;y<=2;y++)
-            assertTrue(air(cells,new BlockPos(x,y,-6)),"Central entrance must have its full width");
+            assertTrue(air(cells,new BlockPos(x,y,6)),"Central SOUTH entrance must have its full width");
     }
     @Test void fortressCanGenerateWithSixRiseFlights() throws Exception {
         var cells=snapshot(compile(load("012049")),BlockPos.ORIGIN);

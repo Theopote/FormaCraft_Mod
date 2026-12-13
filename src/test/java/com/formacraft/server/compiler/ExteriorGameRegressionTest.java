@@ -71,10 +71,10 @@ class ExteriorGameRegressionTest {
             var slot = new com.formacraft.common.llm.dto.Slot("house",
                     new com.formacraft.common.llm.dto.Vec3i(0, 0, 0), facing, null, null, null);
             var patches = new MassMainGenerator().generate(new SemanticComponent("MASS_MAIN", slot, component));
-            int x = switch (facing) { case EAST -> 0; case WEST -> 8; default -> 4; };
-            int z = switch (facing) { case NORTH -> 8; case SOUTH -> 0; default -> 4; };
+            int x = switch (facing) { case WEST -> 0; case EAST -> 8; default -> 4; };
+            int z = switch (facing) { case NORTH -> 0; case SOUTH -> 8; default -> 4; };
             assertFalse(patches.stream().anyMatch(p -> p.dx() == x && p.dy() == 1 && p.dz() == z),
-                    "Legacy " + facing + " must open on its documented Minecraft world plane");
+                    "Canonical " + facing + " must open on its Minecraft world plane");
             assertTrue(patches.stream().anyMatch(p -> p.dx() == 8-x && p.dy() == 1 && p.dz() == 8-z),
                     "The opposite wall must remain closed");
         }

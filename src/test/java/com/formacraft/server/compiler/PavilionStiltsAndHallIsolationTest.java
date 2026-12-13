@@ -208,8 +208,8 @@ class PavilionStiltsAndHallIsolationTest {
         assertEquals(doorMidX, topX);
         assertEquals(outDoor.relativePosition().y(), topY);
         assertEquals(doorMidZ, topZ);
-        assertTrue(outDoor.relativePosition().z() <= 1,
-                "realigned door should sit on front (z≈0), was " + outDoor.relativePosition());
+        assertTrue(outDoor.relativePosition().z() >= 9,
+                "realigned SOUTH door should sit on max-Z front wall, was " + outDoor.relativePosition());
     }
 
     @Test

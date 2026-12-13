@@ -299,8 +299,8 @@ class TempleGardenAlignmentRepairTest {
         Component aligned = ComponentPlanCompiler.alignEntranceToMass(
                 door, mass, plan, com.formacraft.common.llm.dto.GlobalConstraints.Facing.EAST);
         assertEquals("EAST", aligned.params().get("facing"));
-        // Generator convention: facing EAST anchors on the min-X wall of the mass.
-        assertEquals(0, aligned.relativePosition().x());
+        // Canonical Minecraft compass: facing EAST anchors on the max-X wall (x=13) of the width=14 mass.
+        assertEquals(13, aligned.relativePosition().x());
         assertEquals(0, aligned.relativePosition().y());
     }
 

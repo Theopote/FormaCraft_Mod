@@ -54,8 +54,8 @@ class Live2202RegressionTest {
     @Test void entranceRetainsFloorAtInteriorLevel() throws Exception {
         var c=cells("214646");
         for(int x=-1;x<=0;x++) {
-            assertTrue(c.get(new BlockPos(x,0,3)).isOpaque(),"Threshold floor block remains");
-            assertTrue(air(c,new BlockPos(x,1,3)));assertTrue(air(c,new BlockPos(x,2,3)));
+            assertTrue(c.get(new BlockPos(x,0,-3)).isOpaque(),"Threshold floor block remains");
+            assertTrue(air(c,new BlockPos(x,1,-3)));assertTrue(air(c,new BlockPos(x,2,-3)));
         }
     }
     @Test void stiltDoorAndApproachHaveTwoClearHeadCells() throws Exception {

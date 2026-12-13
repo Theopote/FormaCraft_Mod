@@ -281,9 +281,9 @@ def _llm_plan_context_block(req: BuildRequest, building_profile: Optional[Any] =
                  "When an attached ROOF owns the roof, keep the MASS_MAIN roof_type consistent with it; never use 'none' to suppress duplicate roof generation. "
                  "Likewise, never set window_style or entrance_type to 'none' merely because separate hosted components generate them. "
                  "For multiple buildings with different materials, put exact IDs in each owning component; omit the shared style_attributes material field rather than combining annotated building-specific names. "
-                 "entrance params.facing is not the runtime orientation field. User-facing entrance values use Minecraft world directions. "
-                 "The legacy generator reverses cardinal names: set the runtime facing field to the requirement runtime_field_value "
-                 "(world SOUTH -> NORTH, NORTH -> SOUTH, EAST -> WEST, WEST -> EAST), not to value.")
+                 "entrance params.facing is not the runtime orientation field. User-facing entrance values and runtime facing fields "
+                 "both use standard Minecraft world directions (NORTH=-Z, SOUTH=+Z, WEST=-X, EAST=+X): set the runtime facing field "
+                 "to the requirement runtime_field_value (same as value).")
     parts.append("Give every component a unique params.component_id. MASS_MAIN owns its building. "
                  "For attached roofs, facades and interior stairs, params.host_id must reference that MASS_MAIN's "
                  "component_id. Attached components share their host's top-level slot_id. "

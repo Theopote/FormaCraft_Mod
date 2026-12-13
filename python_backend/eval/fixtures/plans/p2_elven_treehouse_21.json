@@ -7,7 +7,7 @@
     "z": 0
   },
   "global_constraints": {
-    "facing": "SOUTH",
+    "facing": "NORTH",
     "symmetry": "MIRROR_X",
     "terrain_strategy": "PRESERVE"
   },
@@ -126,7 +126,7 @@
         "component_id": "tree_entrance",
         "host_id": "elven_treehouse",
         "anchor_mode": "min_corner",
-        "facing": "SOUTH",
+        "facing": "NORTH",
         "door_width": 3,
         "door_height": 3,
         "canopy_depth": 0

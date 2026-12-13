@@ -88,7 +88,7 @@ class InGameAcceptanceRepairTest {
                 .filter(p -> p.targetBlock() != null && p.targetBlock().contains("glass"))
                 .toList();
         assertFalse(glass.isEmpty());
-        assertTrue(glass.stream().allMatch(p -> p.dz() == 9), "NORTH-only facade_side must stay on maxZ");
+        assertTrue(glass.stream().allMatch(p -> p.dz() == 0), "NORTH-only facade_side must stay on minZ");
         assertTrue(glass.stream().noneMatch(p -> p.dx() == 0 || p.dx() == 11));
     }
 

@@ -6,7 +6,8 @@ import re
 from typing import Any
 
 SCHEMA = 'formacraft.building_contract.v1'
-LEGACY_ENTRANCE_FACING = {'NORTH': 'SOUTH', 'SOUTH': 'NORTH', 'EAST': 'WEST', 'WEST': 'EAST'}
+# J-01: Runtime facing now uses canonical Minecraft compass directions (NORTH=-Z, SOUTH=+Z, WEST=-X, EAST=+X).
+LEGACY_ENTRANCE_FACING = {'NORTH': 'NORTH', 'SOUTH': 'SOUTH', 'EAST': 'EAST', 'WEST': 'WEST'}
 NUMBERS = {'一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10}
 HOSTED = {'ROOF', 'ROOF_STRUCTURE', 'FOUNDATION', 'FACADE_WINDOWS', 'FACADE', 'ENTRANCE',
           'CROWN', 'CUPOLA', 'DOME', 'MASS_SECONDARY', 'DECOR_DETAIL', 'BALCONY', 'TERRACE', 'STRUCTURE', 'ASSEMBLY'}

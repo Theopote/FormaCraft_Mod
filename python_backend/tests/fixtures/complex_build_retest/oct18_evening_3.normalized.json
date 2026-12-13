@@ -1087,7 +1087,7 @@
       "params": {
         "component_id": "reception_east_door",
         "host_id": "reception_main",
-        "facing": "WEST",
+        "facing": "EAST",
         "entrance_type": "door",
         "door_width": 2,
         "door_height": 3,
@@ -1114,7 +1114,7 @@
       "params": {
         "component_id": "research_east_door",
         "host_id": "research_main",
-        "facing": "WEST",
+        "facing": "EAST",
         "entrance_type": "door",
         "door_width": 2,
         "door_height": 3,

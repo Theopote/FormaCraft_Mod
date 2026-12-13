@@ -53,8 +53,8 @@ class GeometryConstraintRound9Test {
             if ("minecraft:glass".equals(p.targetBlock())) glass.add(new BlockPos(p.dx(), p.dy(), p.dz()));
         }
         assertFalse(glass.isEmpty());
-        assertTrue(glass.stream().allMatch(p -> p.getZ() == 0), "only SOUTH (z=0)");
-        assertTrue(glass.stream().noneMatch(p -> p.getZ() == 12), "no NORTH");
+        assertTrue(glass.stream().allMatch(p -> p.getZ() == 12), "only SOUTH (z=12)");
+        assertTrue(glass.stream().noneMatch(p -> p.getZ() == 0), "no NORTH");
         assertTrue(glass.stream().allMatch(p -> p.getY() < 5), "only floor 0");
     }
 

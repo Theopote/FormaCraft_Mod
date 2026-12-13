@@ -7,7 +7,7 @@
     "z": 0
   },
   "global_constraints": {
-    "facing": "SOUTH",
+    "facing": "NORTH",
     "symmetry": "MIRROR_X",
     "terrain_strategy": "ADAPTIVE"
   },

@@ -207,21 +207,21 @@ final class StructureAccessoryRemapRepair {
         int midZ = depth / 2;
         Map<String, Object> from;
         Map<String, Object> to;
-        // Low end away from building, high end toward the entrance face.
+        // J-01: Canonical Minecraft compass — low end outside building, high end at entrance face.
         switch (facing) {
-            case "NORTH" -> { // approach from south, ascend north
+            case "SOUTH" -> { // SOUTH wall (+Z): approach from south (+Z), ascend north (-Z) into building
                 from = Map.of("x", midX, "y", 0, "z", depth - 1);
                 to = Map.of("x", midX, "y", rise, "z", depth - 1 - run);
             }
-            case "EAST" -> { // approach from west, ascend east
+            case "WEST" -> { // WEST wall (-X): approach from west (-X), ascend east (+X) into building
                 from = Map.of("x", 0, "y", 0, "z", midZ);
                 to = Map.of("x", run, "y", rise, "z", midZ);
             }
-            case "WEST" -> { // approach from east, ascend west
+            case "EAST" -> { // EAST wall (+X): approach from east (+X), ascend west (-X) into building
                 from = Map.of("x", width - 1, "y", 0, "z", midZ);
                 to = Map.of("x", width - 1 - run, "y", rise, "z", midZ);
             }
-            default -> { // SOUTH — approach from north, ascend south
+            default -> { // NORTH wall (-Z): approach from north (-Z), ascend south (+Z) into building
                 from = Map.of("x", midX, "y", 0, "z", 0);
                 to = Map.of("x", midX, "y", rise, "z", run);
             }
@@ -400,18 +400,17 @@ final class StructureAccessoryRemapRepair {
             highZ = thr[1];
             thresholdY = hr.y() + 1;
         }
-        // Local high-end must match remapToStair from/to (outside → front face).
-        // SOUTH front z=min → stair north of face, high at local z=max; visitors walk +Z.
-        // NORTH front z=max → stair south of face, high at local z=min; visitors walk -Z.
-        // EAST front x=min → high at local x=max; WEST front x=max → high at local x=min.
-        int localHighXAdj = switch (facing) {
-            case "EAST" -> width - 1;
-            case "WEST" -> 0;
+        // J-01: Canonical Minecraft compass (NORTH=-Z, SOUTH=+Z, WEST=-X, EAST=+X).
+        // Prefer authored local `to` endpoint when present so origin + to == entrance threshold.
+        int[] authoredTo = steps.params() == null ? null : parseEndpoint(steps.params().get("to"));
+        int localHighXAdj = authoredTo != null ? authoredTo[0] : switch (facing) {
+            case "WEST" -> width - 1;
+            case "EAST" -> 0;
             default -> width / 2;
         };
-        int localHighZ = switch (facing) {
-            case "NORTH" -> 0;
-            case "SOUTH" -> depth - 1;
+        int localHighZ = authoredTo != null ? authoredTo[2] : switch (facing) {
+            case "SOUTH" -> 0;
+            case "NORTH" -> depth - 1;
             default -> depth / 2;
         };
         int ox = highX - localHighXAdj;
@@ -432,8 +431,8 @@ final class StructureAccessoryRemapRepair {
         int bestScore = Integer.MAX_VALUE;
         int stairHighX = stairOrigin == null ? front[0] : stairOrigin.x() + width / 2;
         int stairHighZ = stairOrigin == null ? front[1] : switch (facing) {
-            case "NORTH" -> stairOrigin.z();
-            case "SOUTH" -> stairOrigin.z() + depth - 1;
+            case "SOUTH" -> stairOrigin.z();
+            case "NORTH" -> stairOrigin.z() + depth - 1;
             default -> stairOrigin.z() + depth / 2;
         };
         for (Component e : entrances) {
