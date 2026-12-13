@@ -1017,6 +1017,47 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
                     _repair_block_id_aliases(item)
 
     _repair_block_id_aliases(out.get('style_attributes'))
+    # FORMAT_REPAIR: when a MASS_MAIN at (0,*,0) omits anchor_mode while its hosted children
+    # are laid out in [0, main_w]×[0, main_d] (e.g. west_tower x=0, portal x=6, east_tower x=13 on w=18),
+    # the plan is unambiguously min_corner — stamp min_corner before BUTTRESS_ARRAY alignment runs.
+    for body in components:
+        if body.get('component_type') != 'MASS_MAIN':
+            continue
+        bp = body.get('params') or {}
+        if bp.get('anchor_mode') or bp.get('anchorMode'):
+            continue
+        brp, bd = body.get('relative_position') or {}, body.get('dimensions') or {}
+        if int(brp.get('x') or 0) != 0 or int(brp.get('z') or 0) != 0:
+            continue
+        bw, bdep = int(bd.get('width') or 0), int(bd.get('depth') or 0)
+        bid = str(bp.get('component_id') or '').strip()
+        if bw < 4 or bdep < 4 or not bid:
+            continue
+        hosted = [
+            c for c in components
+            if c is not body
+            and str((c.get('params') or {}).get('host_id') or '').strip() == bid
+            and c.get('component_type') in ('TOWER', 'MASS_SECONDARY', 'ENTRANCE', 'ROOF', 'FACADE_WINDOWS')
+        ]
+        if len(hosted) >= 2:
+            all_nonneg = all(
+                int((c.get('relative_position') or {}).get('x') or 0) >= 0
+                and int((c.get('relative_position') or {}).get('z') or 0) >= 0
+                for c in hosted
+            )
+            fits_positive_span = any(
+                (int((c.get('relative_position') or {}).get('x') or 0) > 0
+                 and int((c.get('relative_position') or {}).get('x') or 0) + int((c.get('dimensions') or {}).get('width') or 0) <= bw)
+                or (int((c.get('relative_position') or {}).get('z') or 0) > 0
+                    and int((c.get('relative_position') or {}).get('z') or 0) + int((c.get('dimensions') or {}).get('depth') or 0) <= bdep)
+                for c in hosted
+            )
+            if all_nonneg and fits_positive_span:
+                bp['anchor_mode'] = 'min_corner'
+                for c in hosted:
+                    cp = c.get('params') or {}
+                    if not cp.get('anchor_mode') and not cp.get('anchorMode'):
+                        cp['anchor_mode'] = 'min_corner'
     for component in components:
         _repair_block_id_aliases(component.get('params'))
         _repair_block_id_aliases(component.get('material_overrides'))
@@ -1209,11 +1250,18 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
                     tp['floor_count'] = 1
     for roof in components:
         params = roof.get('params') or {}
-        if roof.get('component_type') in ('TOWER_BASE', 'TOWER_MID', 'TOWER_TOP', 'TERRACE') and not params.get('anchor_mode'):
+        if roof.get('component_type') in ('TOWER', 'TOWER_BASE', 'TOWER_MID', 'TOWER_TOP', 'TERRACE', 'CROWN') and not params.get('anchor_mode'):
             host_c = bodies_by_id.get(params.get('host_id'))
             if host_c is not None and (host_c.get('params') or {}).get('anchor_mode') == 'min_corner':
                 params['anchor_mode'] = 'min_corner'
         if roof.get('component_type') == 'ROOF':
+            rt_low = str(params.get('roof_type') or params.get('roofType') or '').strip().lower()
+            ds_map = params.get('design_sources') if isinstance(params.get('design_sources'), dict) else {}
+            if rt_low == 'xieshan' and 'corner_lift' in params and ds_map.get('corner_lift') != 'USER_EXPLICIT':
+                params.pop('corner_lift', None)
+                params.pop('corner_lift_extent', None)
+                ds_map.pop('corner_lift', None)
+                ds_map.pop('corner_lift_extent', None)
             host = bodies_by_id.get(params.get('host_id'))
             rrp, rd = roof.get('relative_position') or {}, roof.get('dimensions') or {}
             ry, rw, rdep = int(rrp.get('y') or 0), int(rd.get('width') or 0), int(rd.get('depth') or 0)

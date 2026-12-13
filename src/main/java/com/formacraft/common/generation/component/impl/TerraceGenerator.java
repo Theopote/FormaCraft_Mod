@@ -41,12 +41,20 @@ public class TerraceGenerator implements ComponentGenerator {
         int depth = Math.max(1, d.depth());
         int height = Math.max(0, d.height()); // 露台可以是平面（height=0）
 
-        // 检查是否有栏杆特征
-        boolean hasRailing = hasFeature(c, "railing", "fence", "barrier", "guard");
+        // 检查是否有栏杆特征（兼容 features 与 params.railing_material / railing_height）
+        java.util.Map<String, Object> params = c.params();
+        boolean noRailing = params != null && Boolean.TRUE.equals(params.get("no_railing"));
+        boolean paramRailing = params != null && (params.get("railing_material") != null
+                || params.get("railing_block") != null
+                || params.get("railing_height") != null
+                || Boolean.TRUE.equals(params.get("railing")));
+        boolean hasRailing = !noRailing && (hasFeature(c, "railing", "fence", "barrier", "guard")
+                || paramRailing
+                || (rp.y() > 0 && height >= 2));
         String floorBlock = com.formacraft.common.generation.component.util.ComponentMaterialResolver.resolve(
-                semantic, SemanticPart.FLOOR, "minecraft:stone_bricks", "floor_block", "material");
+                semantic, SemanticPart.FLOOR, "minecraft:stone_bricks", "floor_block", "floor_material", "material");
         String railBlock = com.formacraft.common.generation.component.util.ComponentMaterialResolver.resolve(
-                semantic, SemanticPart.RAILING, "minecraft:oak_fence", "railing_block", "fence_block", "trim_block");
+                semantic, SemanticPart.RAILING, "minecraft:iron_bars", "railing_block", "railing_material", "fence_block", "trim_block");
 
         // 生成露台平台（地板）
         for (int x = 0; x < width; x++) {
@@ -61,7 +69,7 @@ public class TerraceGenerator implements ComponentGenerator {
             }
         }
 
-        // 生成边缘护栏（如果指定了栏杆特征）
+        // 生成边缘护栏（如果指定了栏杆特征或高空观景平台）
         if (hasRailing && height >= 1) {
             for (int x = 0; x < width; x++) {
                 for (int z = 0; z < depth; z++) {
@@ -75,6 +83,42 @@ public class TerraceGenerator implements ComponentGenerator {
                                 railBlock
                         ));
                     }
+                }
+            }
+        }
+
+        // Elevated multi-block observation deck pod (height >= 3, e.g. tower observation deck):
+        // build an inner structural core + ceiling slab at y=height-1 so upper tower tiers
+        // seated at rp.y()+height are physically connected instead of floating in mid-air.
+        if (rp.y() > 0 && height >= 3 && width >= 5 && depth >= 5) {
+            int inset = Math.max(1, Math.min(2, Math.min(width, depth) / 4));
+            String glassBlock = com.formacraft.common.generation.component.util.ComponentMaterialResolver.resolve(
+                    semantic, SemanticPart.WINDOW, "minecraft:glass", "glass_block", "window_block");
+            for (int y = 1; y < height - 1; y++) {
+                for (int x = inset; x < width - inset; x++) {
+                    for (int z = inset; z < depth - inset; z++) {
+                        boolean onCoreShell = x == inset || x == width - 1 - inset || z == inset || z == depth - 1 - inset;
+                        if (!onCoreShell) continue;
+                        boolean isCorner = (x == inset || x == width - 1 - inset) && (z == inset || z == depth - 1 - inset);
+                        out.add(new BlockPatch(
+                                BlockPatch.PLACE,
+                                rp.x() + x,
+                                rp.y() + y,
+                                rp.z() + z,
+                                isCorner ? floorBlock : glassBlock
+                        ));
+                    }
+                }
+            }
+            for (int x = inset; x < width - inset; x++) {
+                for (int z = inset; z < depth - inset; z++) {
+                    out.add(new BlockPatch(
+                            BlockPatch.PLACE,
+                            rp.x() + x,
+                            rp.y() + height - 1,
+                            rp.z() + z,
+                            floorBlock
+                    ));
                 }
             }
         }

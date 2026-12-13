@@ -396,6 +396,12 @@ final class ComponentSatelliteInference {
                 if (!hasFacadeForPolicy && buildingHasExplicitSatellite(c, components, "FACADE_WINDOWS")) {
                     hasFacadeForPolicy = true;
                 }
+                if (!hasRoofForPolicy && buildingHasExplicitSatellite(c, components, "ROOF")) {
+                    String rt = ComponentPlanTypes.getParamString(c.params(), "roof_type", "roofType");
+                    if ((rt != null && !rt.isBlank()) || "MASS_SECONDARY".equals(type)) {
+                        hasRoofForPolicy = true;
+                    }
+                }
             } else if ("MASS_MAIN".equals(type) || "MAIN_MASS".equals(type)) {
                 if (hasHostedAssemblySuperstructure(c, components)) {
                     String rt = ComponentPlanTypes.getParamString(c.params(), "roof_type", "roofType");
@@ -415,6 +421,19 @@ final class ComponentSatelliteInference {
                         || "none".equalsIgnoreCase(ComponentPlanTypes.getParamString(c.params(), "roof_type", "roofType")))
                         && buildingHasExplicitSatellite(c, components, "ROOF")) {
                     hasRoofForPolicy = true;
+                }
+                // A ground-level podium/plinth MASS_MAIN carrying upper MASS_SECONDARY halls that
+                // already have explicit FACADE_WINDOWS does not require separate windows on the solid plinth.
+                if (!hasFacadeForPolicy && buildingHasExplicitSatellite(c, components, "FACADE_WINDOWS")) {
+                    String massId = ComponentPlanTypes.paramIdentity(c);
+                    Component hostRef = c;
+                    boolean carriesUpperHall = massId != null && components.stream().anyMatch(other -> other != null
+                            && other != hostRef
+                            && "MASS_SECONDARY".equals(ComponentPlanTypes.normalizeType(other.componentType()))
+                            && massId.equals(ComponentPlanTypes.getParamString(other.params(), "host_id", "hostId")));
+                    if (carriesUpperHall) {
+                        hasFacadeForPolicy = true;
+                    }
                 }
             }
             if (!hasFacadeForPolicy && hasRoofEarly && hasIntrinsicWindowSpecInMultiTierBuilding(c, components)) {

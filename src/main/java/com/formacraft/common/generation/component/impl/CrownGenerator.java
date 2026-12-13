@@ -49,6 +49,32 @@ public class CrownGenerator implements ComponentGenerator {
         }
         int baseY = rp.y();
 
+        String spireType = com.formacraft.common.generation.component.util.ComponentParamParsers.stringParam(
+                params, null, "spire_type", "spireType");
+        if (spireType != null && (spireType.toLowerCase(java.util.Locale.ROOT).contains("needle")
+                || spireType.toLowerCase(java.util.Locale.ROOT).contains("antenna")
+                || spireType.toLowerCase(java.util.Locale.ROOT).contains("spire"))) {
+            String primary = com.formacraft.common.generation.component.util.ComponentMaterialResolver.resolve(
+                    semantic, SemanticPart.ROOF_SURFACE, "minecraft:red_concrete", "primary_material", "material", "roof_block");
+            String band = com.formacraft.common.generation.component.util.ComponentMaterialResolver.resolve(
+                    semantic, SemanticPart.WALL_ACCENT, primary, "band_material", "accent_block");
+            String finial = com.formacraft.common.generation.component.util.ComponentMaterialResolver.resolve(
+                    semantic, SemanticPart.DECOR, band, "finial_material", "trim_block");
+            int spireH = Math.max(3, height);
+            int baseRadius = Math.max(0, Math.min(width, depth) / 2);
+            for (int y = 0; y < spireH; y++) {
+                int r = y < Math.max(1, spireH / 3) ? baseRadius : 0;
+                String blk = (y >= spireH - 2) ? finial : ((y / 2) % 2 == 0 ? primary : band);
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        if (r > 0 && Math.abs(dx) == r && Math.abs(dz) == r && y > 0) continue;
+                        out.add(new BlockPatch(BlockPatch.PLACE, centerX + dx, baseY + y, centerZ + dz, blk));
+                    }
+                }
+            }
+            return out;
+        }
+
         String templateId = ComponentCrownDecorator.resolveTemplate(null, params, semantic);
         List<double[]> profile = ComponentCrownDecorator.resolveExplicitProfile(params);
         if (profile == null) {

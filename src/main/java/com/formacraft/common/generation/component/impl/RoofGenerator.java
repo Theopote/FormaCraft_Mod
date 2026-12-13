@@ -222,14 +222,7 @@ public class RoofGenerator implements ComponentGenerator {
             if (doubleEave || (roofType != RoofTypeKind.GABLE && roofType != RoofTypeKind.HIP && roofType != RoofTypeKind.FLAT))
                 throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: explicit shell requires single-layer GABLE/HIP or a one-cell FLAT plate");
             Object raw = params.get("roof_thickness");
-            double value;
-            try { value = Double.parseDouble(String.valueOf(raw)); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof_thickness must be integral",e); }
-            if (!Double.isFinite(value) || value < 1 || value != Math.rint(value) || value > 64)
-                throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof_thickness must be an integer in 1..64");
-            int thickness = (int)value;
-            if (roofType == RoofTypeKind.FLAT && thickness != 1)
-                throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: multi-cell FLAT plate needs an interior-clearance contract");
+            int thickness = getThickness(raw, roofType);
             var tops = new java.util.TreeMap<Long,BlockPatch>();
             for (var p : out) if (GeneratedSurfaceCapture.occupied(p)) {
                 long key = com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(p.dx(),p.dz());
@@ -414,6 +407,18 @@ public class RoofGenerator implements ComponentGenerator {
         recordDerivedTopology(semantic, roofType, doubleEave, baseX, rp.y(), baseZ, width, depth, height,
                 alongDepthHint, cornerField, footprint, appliedOverhang);
         return out;
+    }
+
+    private static int getThickness(Object raw, RoofTypeKind roofType) {
+        double value;
+        try { value = Double.parseDouble(String.valueOf(raw)); }
+        catch (NumberFormatException e) { throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof_thickness must be integral",e); }
+        if (!Double.isFinite(value) || value < 1 || value != Math.rint(value) || value > 64)
+            throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: roof_thickness must be an integer in 1..64");
+        int thickness = (int)value;
+        if (roofType == RoofTypeKind.FLAT && thickness != 1)
+            throw new IllegalArgumentException("E_ROOF_THICKNESS_UNSUPPORTED: multi-cell FLAT plate needs an interior-clearance contract");
+        return thickness;
     }
 
     /**

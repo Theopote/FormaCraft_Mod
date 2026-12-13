@@ -178,7 +178,13 @@ public final class NonClassicalEnrichmentGuard {
                 boolean lockedCrown = keepExplicitCrowns
                         || !DesignProvenance.canMutateParam(plan, crownParams, "crown_template")
                         || !DesignProvenance.canMutateParam(plan, crownParams, "crown_type");
-                if (lockedCrown) {
+                String cid = paramString(crownParams, "component_id", "componentId");
+                String spireType = paramString(crownParams, "spire_type", "spireType");
+                boolean explicitSpireOrFinial = (spireType != null && !spireType.isBlank())
+                        || (cid != null && (cid.toLowerCase(Locale.ROOT).contains("spire")
+                            || cid.toLowerCase(Locale.ROOT).contains("antenna")
+                            || cid.toLowerCase(Locale.ROOT).contains("finial")));
+                if (lockedCrown || explicitSpireOrFinial) {
                     out.add(component);
                 }
                 continue;

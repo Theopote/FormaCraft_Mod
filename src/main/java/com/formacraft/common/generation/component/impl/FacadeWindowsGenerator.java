@@ -750,9 +750,9 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             int maxR = Math.max(2, Math.min((span - 2) / 2, (height - 2) / 2));
             int r = reqRadius > 0 ? Math.min(reqRadius, maxR) : Math.min(4, maxR);
             if (r < 2) r = 2;
-            int cHoriz = alongZ
-                    ? (reqCz > 0 ? Math.max(r, Math.min(span - 1 - r, reqCz)) : span / 2)
-                    : (reqCx > 0 ? Math.max(r, Math.min(span - 1 - r, reqCx)) : span / 2);
+            double cHoriz = alongZ
+                    ? (reqCz > 0 ? Math.max(r, Math.min(span - 1 - r, reqCz)) : (span - 1) / 2.0)
+                    : (reqCx > 0 ? Math.max(r, Math.min(span - 1 - r, reqCx)) : (span - 1) / 2.0);
             int cY = reqCy > 0 ? Math.max(r, Math.min(height - 1 - r, reqCy)) : Math.max(r, (height * 2) / 3);
             int fixedCoord = switch (face) {
                 case "west" -> 0;
@@ -762,12 +762,13 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             };
             double outerSq = (r + 0.35) * (r + 0.35);
             double innerSq = (r - 0.75) * (r - 0.75);
+            int hMin = Math.max(0, (int) Math.floor(cHoriz - r - 0.5));
+            int hMax = Math.min(span - 1, (int) Math.ceil(cHoriz + r + 0.5));
             for (int dy = -r; dy <= r; dy++) {
                 int y = cY + dy;
                 if (y < 0 || y >= height) continue;
-                for (int dh = -r; dh <= r; dh++) {
-                    int h = cHoriz + dh;
-                    if (h < 0 || h >= span) continue;
+                for (int h = hMin; h <= hMax; h++) {
+                    double dh = h - cHoriz;
                     double distSq = dh * dh + dy * dy;
                     if (distSq > outerSq) continue;
                     int x = alongZ ? fixedCoord : h;
@@ -778,9 +779,10 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
                     String blk;
                     if (distSq >= innerSq) {
                         blk = frameBlock;
-                    } else if (dh == 0 && dy == 0) {
+                    } else if (Math.abs(dh) <= 0.51 && dy == 0) {
                         blk = traceryBlock;
-                    } else if (r >= 3 && (dh == 0 || dy == 0 || Math.abs(dh) == Math.abs(dy)) && distSq > 1.5 && distSq < innerSq * 0.75) {
+                    } else if (r >= 3 && (Math.abs(dh) <= 0.51 || dy == 0 || Math.abs(Math.abs(dh) - Math.abs(dy)) <= 0.51)
+                            && distSq > 1.5 && distSq < innerSq * 0.75) {
                         blk = traceryBlock;
                     } else {
                         blk = glassBlock;

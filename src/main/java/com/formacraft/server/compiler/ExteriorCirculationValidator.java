@@ -97,12 +97,18 @@ final class ExteriorCirculationValidator {
             if (patch == null) continue; // Authored doorway or other absent surface.
             var state = BlockPatchTargetResolver.resolve(patch);
             if (state == null || state.isAir()) continue;
-            if (rejectInteriorSolids && occupancy != null) {
+            if (occupancy != null) {
                 var placed = occupancy.placeAt(p);
                 if (placed != null && placed.owner() != null) {
                     String pt = placed.owner().componentType();
                     if ("FENCE_OR_WALL".equalsIgnoreCase(pt) || "FENCE".equalsIgnoreCase(pt)) {
-                        continue; // Exterior stair arrival may open a gap in a terrace/podium parapet.
+                        continue; // Stair arrival may open a gap in a terrace/podium parapet.
+                    }
+                    // Grand stair arriving flush onto the top edge (maxY-1 inclusive) of its host podium.
+                    var ownerBounds = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(placed.owner());
+                    if (ownerBounds != null && p.getY() >= ownerBounds.maxY() - 1
+                            && ("MASS_MAIN".equalsIgnoreCase(pt) || "FOUNDATION".equalsIgnoreCase(pt))) {
+                        continue;
                     }
                 }
             }

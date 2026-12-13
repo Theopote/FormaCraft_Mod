@@ -507,8 +507,11 @@ final class StairAndHeightSealBinder {
                 maxTop = Math.max(maxTop, top);
             }
             int span = maxTop - minY;
+            int minAcceptable = stackedSuperParts >= 2
+                    ? Math.min(binding.blocks() - 1, Math.max(binding.blocks() - 6, (int) Math.round(binding.blocks() * 0.80)))
+                    : binding.blocks() - 1;
             if (stackedSuperParts >= 1 && minY != Integer.MAX_VALUE && maxTop > minY
-                    && span >= binding.blocks() - 1 && span <= binding.blocks() + 8) {
+                    && span >= minAcceptable && span <= binding.blocks() + 8) {
                 return true;
             }
         }

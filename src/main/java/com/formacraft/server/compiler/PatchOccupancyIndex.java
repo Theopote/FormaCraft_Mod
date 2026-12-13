@@ -926,7 +926,7 @@ public final class PatchOccupancyIndex {
         }
         if (Set.of("ROOF", "ROOF_STRUCTURE", "CROWN", "CUPOLA", "DOME",
                 "BALCONY", "TERRACE", "DECOR_DETAIL", "TOWER", "TOWER_BASE", "TOWER_MID", "TOWER_TOP", "CHIMNEY", "GATE",
-                "PRIMITIVE", "SHAPE", "ASSEMBLY")
+                "ENTRANCE_CANOPY", "PRIMITIVE", "SHAPE", "ASSEMBLY")
                 .contains(writerType)) {
             return true;
         }

@@ -1388,11 +1388,16 @@ final class ComponentSatelliteAligner {
             }
         }
 
-        // Single centered crown may use the mass-top template; multiple crowns on this mass keep XY.
+        // Single centered crown may use the mass-top template; multiple crowns or a spire seated
+        // atop a tall multi-tier superstructure above the base mass keep their authored position.
         Vec3i position = template.relativePosition();
         if (llmCrown.relativePosition() != null
-                && countCrownsResolvingToMass(all, mass, massId) > 1) {
+                && (countCrownsResolvingToMass(all, mass, massId) > 1
+                    || (position != null && llmCrown.relativePosition().y() > position.y() + 2))) {
             position = llmCrown.relativePosition();
+            if (!params.containsKey("anchor_mode") && mass.params() != null && mass.params().get("anchor_mode") != null) {
+                params.put("anchor_mode", mass.params().get("anchor_mode"));
+            }
         }
 
         Component aligned = new Component(
