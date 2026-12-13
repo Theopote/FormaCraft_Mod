@@ -65,7 +65,7 @@ def add_earth_house_openings(plan):
     plan['components']=[c for c in plan['components'] if not c.get('params',{}).get('component_id','').startswith('earth_opening_')]
     plan['components'].append(dict(component_type='ENTRANCE',relative_position=dict(x=width//2-2,y=1,z=0),
         dimensions=dict(width=5,depth=1,height=4),features=['entrance'],params=dict(component_id='earth_opening_entry',
-        host_id=host,anchor_mode='min_corner',facing='SOUTH',door_width=3,door_height=3,canopy_depth=0)))
+        host_id=host,anchor_mode='min_corner',facing='NORTH',door_width=3,door_height=3,canopy_depth=0)))
     plan['components'].append(primitive('earth_opening_approach',width//2-2,0,-3,5,3,1,'box','stone_bricks'))
     for y in (2,6):
         for x in (width//2-3,width//2+3):
@@ -100,11 +100,11 @@ def add_dark_fortress_towers(plan):
             dimensions=dict(width=w,depth=d,height=4),features=['entrance'],params=dict(component_id=name,
             host_id=host,anchor_mode='min_corner',facing=facing,door_width=3,door_height=3,canopy_depth=0)))
     host=body['params']['component_id']; z=depth-5
-    portal('fortress_access_entry',host,size//2-2,0,5,1,'SOUTH')
-    portal('fortress_access_left',host,0,z-2,1,5,'EAST')
-    portal('fortress_access_right',host,size-1,z-2,1,5,'WEST')
-    portal('guard_tower_portal_0','guard_tower_0',-2,z-2,2,5,'WEST')
-    portal('guard_tower_portal_1','guard_tower_1',size,z-2,2,5,'EAST')
+    portal('fortress_access_entry',host,size//2-2,0,5,1,'NORTH')
+    portal('fortress_access_left',host,0,z-2,1,5,'WEST')
+    portal('fortress_access_right',host,size-1,z-2,1,5,'EAST')
+    portal('guard_tower_portal_0','guard_tower_0',-2,z-2,2,5,'EAST')
+    portal('guard_tower_portal_1','guard_tower_1',size,z-2,2,5,'WEST')
     plan['components'].append(primitive('fortress_access_entry_floor',size//2-2,0,-3,5,3,1,'box','stone_bricks'))
     for i,x in enumerate((-2,size)):
         plan['components'].append(primitive('fortress_access_threshold_'+str(i),x,0,z-2,2,5,1,'box','stone_bricks'))
@@ -171,7 +171,7 @@ def add_treehouse_access(plan):
         relative_position=dict(x=center-2,y=elevation+1,z=0),
         dimensions=dict(width=5,depth=1,height=4),features=['entrance'],
         params=dict(component_id='tree_entrance',host_id=body['params']['component_id'],
-                    anchor_mode='min_corner',facing='SOUTH',door_width=3,door_height=3,canopy_depth=0)))
+                    anchor_mode='min_corner',facing='NORTH',door_width=3,door_height=3,canopy_depth=0)))
     # Five structural columns leave three clear walking columns between guards.
     plan['components'].append(primitive('tree_access_landing',center-2,elevation-1,-3,
                                         5,3,2,'box','birch_planks'))

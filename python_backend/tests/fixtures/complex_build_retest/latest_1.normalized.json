@@ -623,7 +623,7 @@
       "params": {
         "component_id": "inn_balcony_door",
         "host_id": "inn_main",
-        "facing": "NORTH",
+        "facing": "SOUTH",
         "world_facing": "SOUTH",
         "entrance_type": "balcony_door",
         "door_block": "minecraft:dark_oak_door",

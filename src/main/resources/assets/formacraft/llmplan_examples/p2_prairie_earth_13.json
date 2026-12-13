@@ -10,7 +10,7 @@
       "z": 0
     },
     "global_constraints": {
-      "facing": "SOUTH",
+      "facing": "NORTH",
       "symmetry": "MIRROR_X",
       "terrain_strategy": "PRESERVE"
     },
@@ -109,7 +109,7 @@
           "component_id": "earth_opening_entry",
           "host_id": "prairie_earth",
           "anchor_mode": "min_corner",
-          "facing": "SOUTH",
+          "facing": "NORTH",
           "door_width": 3,
           "door_height": 3,
           "canopy_depth": 0

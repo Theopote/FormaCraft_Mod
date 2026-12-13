@@ -30,11 +30,11 @@ def main():
             plan['components'].append(dict(component_type='ENTRANCE',relative_position=dict(x=x,y=1,z=z),
                 dimensions=dict(width=w,depth=d,height=4),features=['entrance'],params=dict(component_id=label,
                 host_id=host,anchor_mode='min_corner',facing=facing,door_width=3,door_height=3,canopy_depth=0)))
-        entrance('front_passage','front',size//2-2,0,5,1,'SOUTH')
-        entrance('front_skywell_exit','front',size//2-2,front-1,5,1,'NORTH')
-        entrance('rear_portal','rear',size//2-2,front+7,5,1,'SOUTH')
-        entrance('left_portal','left',side-1,front+1,1,5,'WEST')
-        entrance('right_portal','right',size-side,front+1,1,5,'EAST')
+        entrance('front_passage','front',size//2-2,0,5,1,'NORTH')
+        entrance('front_skywell_exit','front',size//2-2,front-1,5,1,'SOUTH')
+        entrance('rear_portal','rear',size//2-2,front+7,5,1,'NORTH')
+        entrance('left_portal','left',side-1,front+1,1,5,'EAST')
+        entrance('right_portal','right',size-side,front+1,1,5,'WEST')
         # Explicit inward-facing lattice windows; automatic exterior windows stay suppressed.
         for host,x,z in [('front',size//2-3,front-1),('front',size//2+3,front-1),
                          ('rear',size//2-3,front+7),('rear',size//2+3,front+7)]:

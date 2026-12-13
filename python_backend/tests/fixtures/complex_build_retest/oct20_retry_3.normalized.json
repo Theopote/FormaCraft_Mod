@@ -538,7 +538,7 @@
         "building_id": "inn_body",
         "door_width_clamped_from": 2,
         "door_width_clamp_span": 2,
-        "facing": "SOUTH",
+        "facing": "NORTH",
         "platform_connection": "inn_terrace"
       }
     },

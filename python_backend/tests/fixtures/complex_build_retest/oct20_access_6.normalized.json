@@ -552,7 +552,7 @@
         "component_id": "hotel_terrace_door",
         "host_id": "hotel_main",
         "anchor_mode": "min_corner",
-        "facing": "NORTH",
+        "facing": "SOUTH",
         "entrance_type": "single",
         "door_block": "minecraft:dark_oak_door",
         "frame_block": "minecraft:dark_oak_planks",

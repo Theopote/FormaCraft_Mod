@@ -958,8 +958,8 @@ def _complete_exterior_target_doors(plan: dict) -> None:
         end={a:c['relative_position'][a]+off.get(a,0)+p['to'][a]-anchor.get(a,0) for a in ('x','y','z')}
         ho=_mass_origin(target); hd=target['dimensions']; width=int(p.get('width',3)); clear=int(p.get('clearHeight',2))
         if end['y'] < ho['y'] or end['y']+clear+1 > ho['y']+hd['height']: continue
-        choices=[(abs(end['x']-ho['x']),'x',ho['x'],'EAST'),(abs(end['x']-(ho['x']+hd['width']-1)),'x',ho['x']+hd['width']-1,'WEST'),
-                 (abs(end['z']-ho['z']),'z',ho['z'],'SOUTH'),(abs(end['z']-(ho['z']+hd['depth']-1)),'z',ho['z']+hd['depth']-1,'NORTH')]
+        choices=[(abs(end['x']-ho['x']),'x',ho['x'],'WEST'),(abs(end['x']-(ho['x']+hd['width']-1)),'x',ho['x']+hd['width']-1,'EAST'),
+                 (abs(end['z']-ho['z']),'z',ho['z'],'NORTH'),(abs(end['z']-(ho['z']+hd['depth']-1)),'z',ho['z']+hd['depth']-1,'SOUTH')]
         distance,axis,face,facing=min(choices)
         across='z' if axis=='x' else 'x'; dimension='depth' if axis=='x' else 'width'
         deck = None
@@ -1013,7 +1013,7 @@ def _bind_hosted_platform_doors(plan: dict) -> None:
             continue
         faces = []
         for axis,across,size,span,low_face,high_face in (
-                ('x','z','width','depth','EAST','WEST'),('z','x','depth','width','SOUTH','NORTH')):
+                ('x','z','width','depth','WEST','EAST'),('z','x','depth','width','NORTH','SOUTH')):
             low,high = max(po[across],bo[across]+1),min(po[across]+d[span],bo[across]+hd[span]-1)
             if high-low < 2:
                 continue
@@ -1112,7 +1112,7 @@ def _complete_stair_door_landings(plan: dict) -> None:
         ho = {a:ho[a]+anchor.get(a,0) for a in ('x','y','z')}
         side = dp.get('facing') in ('EAST','WEST')
         axis, across = ('x','z') if side else ('z','x')
-        face = (ho[axis] if dp.get('facing') in ('EAST','SOUTH')
+        face = (ho[axis] if dp.get('facing') in ('WEST','NORTH')
                 else ho[axis]+hd['width' if side else 'depth']-1)
         gap = abs(end[axis]-face)
         if gap <= 1 or gap > int(p.get('width',3))+1: continue

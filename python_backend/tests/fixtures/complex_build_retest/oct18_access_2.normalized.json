@@ -1609,7 +1609,7 @@
         "door_height": 3,
         "entrance_type": "door",
         "building_id": "townhall_main",
-        "facing": "SOUTH",
+        "facing": "NORTH",
         "anchor_mode": "min_corner",
         "platform_connection": "townhall_balcony"
       }

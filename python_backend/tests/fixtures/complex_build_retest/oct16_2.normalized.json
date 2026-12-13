@@ -1466,7 +1466,7 @@
         "door_height": 3,
         "entrance_type": "door",
         "building_id": "mass_b",
-        "facing": "WEST",
+        "facing": "EAST",
         "anchor_mode": "min_corner",
         "platform_connection": "balcony_b"
       }

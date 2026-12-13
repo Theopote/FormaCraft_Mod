@@ -1086,7 +1086,7 @@
         "door_height": 3,
         "entrance_type": "door",
         "building_id": "forbidden_city_main_hall",
-        "facing": "NORTH",
+        "facing": "SOUTH",
         "anchor_mode": "min_corner",
         "platform_connection": "main_hall_balcony"
       }

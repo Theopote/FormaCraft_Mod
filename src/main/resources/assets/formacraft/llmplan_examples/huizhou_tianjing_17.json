@@ -9,7 +9,7 @@
       "z": 0
     },
     "global_constraints": {
-      "facing": "SOUTH",
+      "facing": "NORTH",
       "symmetry": "NONE",
       "terrain_strategy": "PRESERVE"
     },
@@ -327,7 +327,7 @@
           "component_id": "front_passage",
           "host_id": "front",
           "anchor_mode": "min_corner",
-          "facing": "SOUTH",
+          "facing": "NORTH",
           "door_width": 3,
           "door_height": 3,
           "canopy_depth": 0
@@ -352,7 +352,7 @@
           "component_id": "front_skywell_exit",
           "host_id": "front",
           "anchor_mode": "min_corner",
-          "facing": "NORTH",
+          "facing": "SOUTH",
           "door_width": 3,
           "door_height": 3,
           "canopy_depth": 0
@@ -377,7 +377,7 @@
           "component_id": "rear_portal",
           "host_id": "rear",
           "anchor_mode": "min_corner",
-          "facing": "SOUTH",
+          "facing": "NORTH",
           "door_width": 3,
           "door_height": 3,
           "canopy_depth": 0
@@ -402,7 +402,7 @@
           "component_id": "left_portal",
           "host_id": "left",
           "anchor_mode": "min_corner",
-          "facing": "WEST",
+          "facing": "EAST",
           "door_width": 3,
           "door_height": 3,
           "canopy_depth": 0
@@ -427,7 +427,7 @@
           "component_id": "right_portal",
           "host_id": "right",
           "anchor_mode": "min_corner",
-          "facing": "EAST",
+          "facing": "WEST",
           "door_width": 3,
           "door_height": 3,
           "canopy_depth": 0

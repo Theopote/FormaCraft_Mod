@@ -1757,7 +1757,7 @@
         "door_height": 3,
         "entrance_type": "door",
         "building_id": "main_building",
-        "facing": "NORTH",
+        "facing": "SOUTH",
         "anchor_mode": "min_corner",
         "platform_connection": "gallery_walkway"
       }
@@ -1783,7 +1783,7 @@
         "door_height": 3,
         "entrance_type": "door",
         "building_id": "main_building",
-        "facing": "NORTH",
+        "facing": "SOUTH",
         "anchor_mode": "min_corner",
         "platform_connection": "stair_landing_upper"
       }

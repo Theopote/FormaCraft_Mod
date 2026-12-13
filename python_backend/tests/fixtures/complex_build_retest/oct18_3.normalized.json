@@ -569,33 +569,6 @@
         "building_id": "reception_main"
       },
       "features": []
-    },
-    {
-      "component_type": "MASS_SECONDARY",
-      "slot_id": "compound",
-      "relative_position": {
-        "x": -8,
-        "y": 4,
-        "z": -14
-      },
-      "dimensions": {
-        "width": 3,
-        "depth": 4,
-        "height": 1
-      },
-      "features": [
-        "stair_door_landing"
-      ],
-      "params": {
-        "component_id": "stair_reception_research#door_landing",
-        "host_id": "research_main",
-        "building_id": "research_main",
-        "extrude_mode": "plate",
-        "plate_role": "terrace",
-        "anchor_mode": "min_corner",
-        "material": "minecraft:stone_bricks",
-        "circulation_source": "bounded_door_landing"
-      }
     }
   ],
   "proportion_hints": {

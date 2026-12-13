@@ -367,8 +367,8 @@
         "component_id": "workshop_platform",
         "host_id": "workshop_main",
         "material": "minecraft:gray_concrete",
-        "building_id": "workshop_main",
-        "anchor_mode": "min_corner"
+        "anchor_mode": "min_corner",
+        "building_id": "workshop_main"
       }
     },
     {
@@ -1010,7 +1010,7 @@
         "door_height": 3,
         "entrance_type": "door",
         "building_id": "workshop_main",
-        "facing": "EAST",
+        "facing": "WEST",
         "anchor_mode": "min_corner",
         "platform_connection": "workshop_platform"
       }

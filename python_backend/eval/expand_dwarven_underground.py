@@ -25,7 +25,7 @@ def underground_plan(base):
         relative_position=dict(x=center-2,y=-19,z=0),
         dimensions=dict(width=5,depth=1,height=4),features=['entrance'],
         params=dict(component_id='underground_entrance',host_id='dwarven_hall',
-                    anchor_mode='min_corner',facing='SOUTH',door_width=3,door_height=3,canopy_depth=0)))
+                    anchor_mode='min_corner',facing='NORTH',door_width=3,door_height=3,canopy_depth=0)))
     # Keep the quantized vault lining and slope risers intact. Air strips stay
     # below the lowest neighboring roof sample rather than cutting the shell.
     profile = [int(math.floor(math.sqrt(max(0, 1-(1-min(x,width-1-x)/(width//2))**2))*5+.5))

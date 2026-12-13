@@ -39,7 +39,7 @@ class RetryReplayTest(unittest.TestCase):
                 if i==3:
                     door = next(c for c in result['components'] if c['params'].get('component_id')=='inn_terrace_door')
                     self.assertEqual('inn_terrace',door['params']['platform_connection'])
-                    self.assertEqual('SOUTH',door['params']['facing'])
+                    self.assertEqual('NORTH',door['params']['facing'])
                 if i==6:
                     body = next(c for c in result['components'] if c['component_type']=='MASS_MAIN')
                     self.assertEqual('rectangle',body['params']['shape'])

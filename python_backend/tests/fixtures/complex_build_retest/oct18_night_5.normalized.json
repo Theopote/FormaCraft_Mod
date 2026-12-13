@@ -1201,6 +1201,33 @@
         "circulation_source": "missing_requested_stair",
         "building_id": "dispatch_body"
       }
+    },
+    {
+      "component_type": "MASS_SECONDARY",
+      "slot_id": "hall",
+      "relative_position": {
+        "x": 8,
+        "y": 5,
+        "z": -2
+      },
+      "dimensions": {
+        "width": 3,
+        "depth": 3,
+        "height": 1
+      },
+      "features": [
+        "stair_door_landing"
+      ],
+      "params": {
+        "component_id": "exterior_stair_to_bridge#door_landing",
+        "host_id": "hall_body",
+        "building_id": "hall_body",
+        "extrude_mode": "plate",
+        "plate_role": "terrace",
+        "anchor_mode": "min_corner",
+        "material": "minecraft:smooth_stone",
+        "circulation_source": "bounded_door_landing"
+      }
     }
   ],
   "player_fidelity_notice_zh": "组合式生成「车间约27×17格」（保真度：风格化，非精确复刻；建议补充参考资料以提高保真度）",

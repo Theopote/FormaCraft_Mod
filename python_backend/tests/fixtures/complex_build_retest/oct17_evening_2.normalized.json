@@ -1395,7 +1395,7 @@
         "door_height": 3,
         "entrance_type": "door",
         "building_id": "hotel_lobby",
-        "facing": "NORTH",
+        "facing": "SOUTH",
         "anchor_mode": "min_corner",
         "platform_connection": "viewing_terrace"
       }

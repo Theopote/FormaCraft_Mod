@@ -38,7 +38,7 @@ class AccessConnectionsTest(unittest.TestCase):
         doors=[c for c in plan["components"] if c["component_type"]=="ENTRANCE"]
         self.assertEqual(1,len(doors))
         self.assertEqual(dict(x=12,y=5,z=4),doors[0]["relative_position"])
-        self.assertEqual("WEST",doors[0]["params"]["facing"])
+        self.assertEqual("EAST",doors[0]["params"]["facing"])
         _complete_exterior_target_doors(plan)
         self.assertEqual(4,len(plan["components"]))
         for missing in (True,False):

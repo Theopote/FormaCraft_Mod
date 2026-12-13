@@ -1125,7 +1125,7 @@
         "door_height": 3,
         "entrance_type": "door",
         "building_id": "workshop_mass",
-        "facing": "WEST",
+        "facing": "EAST",
         "anchor_mode": "min_corner",
         "platform_connection": "maintenance_platform"
       }
