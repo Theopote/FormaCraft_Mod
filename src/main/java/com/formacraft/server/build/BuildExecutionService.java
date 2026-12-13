@@ -399,6 +399,43 @@ public class BuildExecutionService {
         return c;
     }
 
+    /**
+     * J-05: Synchronously cancel and drain rollback for every in-progress build task before
+     * chunks are saved and unloaded on server shutdown.
+     *
+     * @return number of unfinished tasks rolled back
+     */
+    public int rollbackActiveTasksOnShutdown() {
+        if (activeTasks.isEmpty()) return 0;
+        List<BuildTask> snapshot = new ArrayList<>(activeTasks);
+        activeTasks.clear();
+        int rolledBack = 0;
+        for (BuildTask task : snapshot) {
+            if (task == null || task.isFinished()) continue;
+            try {
+                task.cancel();
+                int guard = 0;
+                while (!task.isFinished() && guard++ < 1024) {
+                    int stepped = task.tick(Integer.MAX_VALUE);
+                    if (stepped <= 0 && !task.isFinished()) {
+                        break;
+                    }
+                }
+                rolledBack++;
+                if (!task.isFinished()) {
+                    FormacraftMod.LOGGER.warn(
+                            "Shutdown rollback did not reach terminal state for build task");
+                }
+            } catch (RuntimeException e) {
+                FormacraftMod.LOGGER.warn("Failed to rollback active build task on server shutdown", e);
+            }
+        }
+        if (rolledBack > 0) {
+            FormacraftMod.LOGGER.info("Rolled back {} active build task(s) on server shutdown", rolledBack);
+        }
+        return rolledBack;
+    }
+
     /** Deferred Memory registration after a durable-persist failure. */
     private static final int MAX_MEMORY_COMMIT_ATTEMPTS = 5;
     private static final long MEMORY_COMMIT_RETRY_MS = 10_000L;
@@ -1028,7 +1065,10 @@ public class BuildExecutionService {
             server.execute(() -> com.formacraft.server.edit.BuildingEditRecoveryCoordinator
                     .recoverOpenTransactions(server, manager));
         });
-        // 停服丢弃进行中任务与 Undo；未完成建筑编辑事务由 edit_txns 目录跨重启识别
+        // J-05: 在停服保存区块前主动回滚所有进行中的建造任务，避免半成品建筑残留在世界
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(
+                server -> getInstance().rollbackActiveTasksOnShutdown());
+        // 停服后清理内存状态与 Undo；未完成建筑编辑事务由 edit_txns 目录跨重启识别
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             BuildExecutionService service = getInstance();
             service.activeTasks.clear();

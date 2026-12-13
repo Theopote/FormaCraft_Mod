@@ -1144,13 +1144,15 @@ public class MassMainGenerator implements ComponentGenerator {
         }
         int centerX = width / 2;
         int centerZ = depth / 2;
-        boolean isCenter = (x >= centerX - 1 && x <= centerX + 1) || (z >= centerZ - 1 && z <= centerZ + 1);
+        // J-08: Only test the axis parallel to the doorway face so depth==3 / width==3 never carves the entire wall.
+        boolean isCenterX = x >= centerX - 1 && x <= centerX + 1;
+        boolean isCenterZ = z >= centerZ - 1 && z <= centerZ + 1;
 
         return switch (facing) {
-            case NORTH -> z >= depth - 1 && isCenter;
-            case EAST -> x <= 0 && isCenter;
-            case WEST -> x >= width - 1 && isCenter;
-            case SOUTH -> z <= 0 && isCenter;
+            case NORTH -> z >= depth - 1 && isCenterX;
+            case EAST -> x <= 0 && isCenterZ;
+            case WEST -> x >= width - 1 && isCenterZ;
+            case SOUTH -> z <= 0 && isCenterX;
         };
     }
 

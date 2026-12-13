@@ -695,18 +695,62 @@ def generate_llm_plan(req: BuildRequest) -> dict:
         llm_ms = (time.monotonic() - _t_llm) * 1000.0
         
         raw_output = response.choices[0].message.content
+        finish_reason = getattr(response.choices[0], "finish_reason", None)
         if not raw_output:
             raise ValueError("Empty response from LLM for LlmPlan")
-        
-        try:
-            plan = json.loads(raw_output)
-        except json.JSONDecodeError as e:
-            repaired = _repair_component_request_strings(raw_output)
-            if repaired != raw_output:
-                logger.warning("LlmPlan JSON repair applied after parse error: %s", e)
-                plan = json.loads(repaired)
-            else:
+
+        def _parse_plan_json(text: str) -> Dict[str, Any]:
+            cleaned = text.strip()
+            if cleaned.startswith("```"):
+                lines = cleaned.splitlines()
+                if lines and lines[0].startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].strip() == "```":
+                    lines = lines[:-1]
+                cleaned = "\n".join(lines).strip()
+            try:
+                return json.loads(cleaned)
+            except json.JSONDecodeError as err:
+                repaired = _repair_component_request_strings(cleaned)
+                if repaired != cleaned:
+                    logger.warning("LlmPlan JSON repair applied after parse error: %s", err)
+                    return json.loads(repaired)
                 raise
+
+        try:
+            plan = _parse_plan_json(raw_output)
+        except json.JSONDecodeError as first_err:
+            # B-10: Recover once when main-path JSON is truncated (finish_reason=length) or malformed.
+            logger.warning(
+                "LlmPlan main-path JSON parse failed (finish_reason=%s): %s; attempting one compact recovery call",
+                finish_reason,
+                first_err,
+            )
+            recovery_max_tokens = max(4096, min(32768, int(os.getenv("LLMPLAN_MAX_TOKENS", "8192"))))
+            recovery_messages = list(messages) + [
+                {
+                    "role": "user",
+                    "content": (
+                        "Your previous LlmPlan response was truncated or invalid JSON "
+                        f"(finish_reason={finish_reason or 'unknown'}). "
+                        "Return ONLY a single complete, valid, compact JSON object for the LlmPlan "
+                        "with no markdown fences, comments, or trailing prose."
+                    ),
+                }
+            ]
+            rec_resp, _ = call_chat_with_llm_plan_response_formats(
+                client,
+                model=model,
+                messages=recovery_messages,
+                temperature=0.1,
+                call_with_timeout=_call_with_timeout,
+                timeout_sec=min(timeout_sec, 60.0),
+                max_tokens=recovery_max_tokens,
+                prefer_json_object=prefer_json_object,
+                transient_retries=0,
+            )
+            rec_raw = rec_resp.choices[0].message.content or ""
+            plan = _parse_plan_json(rec_raw)
         _t_norm = time.monotonic()
         user_text = (req.userMessage or user_prompt or research_user_text or "").strip()
 

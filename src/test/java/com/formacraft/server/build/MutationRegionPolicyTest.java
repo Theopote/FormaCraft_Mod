@@ -45,4 +45,12 @@ class MutationRegionPolicyTest {
             assertEquals(build.allow(pos), !result.accepted.isEmpty(), pos.toString());
         }
     }
+
+    @Test void modifyRegionWithoutSelectionFailsClosed() {
+        BlockPatch patch = new BlockPatch(BlockPatch.REMOVE, 1, 2, 0, null);
+        var result = ServerPatchFilter.filter(BlockPos.ORIGIN, List.of(patch), List.of(), null, true, null, null);
+        assertTrue(result.accepted.isEmpty(), "MODIFY_REGION without selection must reject all patches");
+        assertEquals(List.of(patch), result.rejected);
+        assertFalse(result.warnings.isEmpty());
+    }
 }

@@ -564,6 +564,7 @@ def repair_llm_plan_validation(
                 repair_messages = list(messages)
                 repair_messages.append({"role": "assistant", "content": json.dumps(normalized, ensure_ascii=False)})
                 repair_messages.append({"role": "user", "content": repair_user})
+                repair_max_tokens = max(2048, min(32768, int(os.getenv("LLMPLAN_REPAIR_MAX_TOKENS", "8192"))))
                 response, _fmt = call_chat_with_llm_plan_response_formats(
                     client,
                     model=model,
@@ -571,9 +572,15 @@ def repair_llm_plan_validation(
                     temperature=0.2,
                     call_with_timeout=call_with_timeout,
                     timeout_sec=min(timeout_sec, 45.0),
-                    max_tokens=4096,
+                    max_tokens=repair_max_tokens,
                     prefer_json_object=prefer_json_object,
                 )
+                repair_finish = getattr(response.choices[0], "finish_reason", None)
+                if repair_finish == "length":
+                    logger.warning(
+                        "LlmPlan repair response truncated (finish_reason=length, max_tokens=%d)",
+                        repair_max_tokens,
+                    )
                 raw = response.choices[0].message.content
                 if not raw or not str(raw).strip():
                     raise ValueError("Empty LlmPlan repair response")

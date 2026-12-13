@@ -69,6 +69,18 @@ def summarize_billing_or_auth_error(message: str) -> Optional[str]:
     if "rate limit" in s or "too many requests" in s:
         return "请求过于频繁（限流）。请稍后重试或更换模型。"
 
+    if (
+        "client not available" in s
+        or "missing api key" in s
+        or "no api key" in s
+        or "openai_api_key" in s
+    ):
+        return (
+            "未配置可用的 LLM API Key（默认 LlmPlan 规划管线需要 LLM 服务，不会静默回退到固定模板）。"
+            "请在 python_backend/.env 中设置 OPENAI_API_KEY（或配置本地 Ollama），"
+            "或在游戏内 FormaCraft 设置 → LLM 中填写 API Key。"
+        )
+
     return None
 
 

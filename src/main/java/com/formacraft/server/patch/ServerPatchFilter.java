@@ -40,6 +40,16 @@ public final class ServerPatchFilter {
         if (restrictToSelection && selectionMin != null && selectionMax != null) {
             selection = new SelectionBox(selectionMin, selectionMax).normalized();
         }
+        if (restrictToSelection && selection == null) {
+            // J-04: Fail closed — MODIFY_REGION without a selection must not allow unrestricted world writes.
+            for (BlockPatch patch : patches) {
+                if (patch != null) {
+                    result.rejected.add(patch);
+                }
+            }
+            result.warnings.add("MODIFY_REGION 已启用，但当前没有选区：已拒绝所有修改，请先框选目标区域");
+            return result;
+        }
 
         // MODIFY_REGION：不使用轮廓主约束（与 BuildContextResolver / 旧 BuildConstraints 一致）
         OutlineShape effectiveOutline = restrictToSelection ? null : outline;
@@ -55,10 +65,6 @@ public final class ServerPatchFilter {
             } else {
                 result.rejected.add(patch);
             }
-        }
-
-        if (restrictToSelection && selection == null) {
-            result.warnings.add("MODIFY_REGION 已启用，但当前没有选区：无法限制到选区内");
         }
         return result;
     }

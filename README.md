@@ -27,7 +27,7 @@ Formacraft 是一个基于 [Fabric](https://fabricmc.net/)（Minecraft 1.21.10�
 ### Design principles
 
 - AI **never** calls `setBlock` directly — all world writes go through `BlockPatch`
-- Every change is **previewable** and **undoable**
+- Every change is **previewable** and **undoable** (session-scoped in-memory undo stack; in-progress build tasks roll back on server shutdown)
 - Tool constraints are enforced throughout the pipeline
 
 ---
@@ -57,7 +57,7 @@ cp .env.example .env
 pip install -r requirements.lock
 ```
 
-Without an API key, the backend falls back to rule-based generation so you can still run and test locally.
+The canonical `LlmPlan` pipeline requires an LLM API key (e.g. `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, or a local Ollama instance via `LLM_PROVIDER=ollama`); `python_backend/.env` is loaded automatically on startup. Rule-based fallback is only available when explicitly requesting the legacy `outputFormat=buildingspec` compatibility path.
 
 ### 3. Start the backend
 

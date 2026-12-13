@@ -124,3 +124,12 @@ def test_b06_evaluate_capability_rejects_unknown_component_type():
     errors = evaluate_capability(plan)
     assert any("unknown component_type='FLYING_SAUCER'" in e for e in errors)
 
+
+def test_b07_missing_api_key_humanized_message():
+    from app.services.llm_error_humanizer import humanize_llm_exception
+
+    msg = humanize_llm_exception(RuntimeError("OpenAI/LLM client not available (missing API key?)"))
+    assert "OPENAI_API_KEY" in msg
+    assert "LlmPlan" in msg
+
+

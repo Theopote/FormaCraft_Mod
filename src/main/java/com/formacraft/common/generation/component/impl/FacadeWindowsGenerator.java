@@ -220,8 +220,8 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
                     if (axis == 0 || axis >= axisMax - 1) {
                         continue;
                     }
-                    // Reserve the central door bay on the entrance face for every window grammar.
-                    // Small façades (<8) need a wider clear band so a later 2×N wall insert still fits.
+                    // J-08: Reserve only the 3-block central door bay (center±1) on the entrance face
+                    // so small façades (axisMax <= 7) keep flanking window bays instead of zero windows.
                     boolean onEntranceFace = irregularFootprint
                             ? matchesFacingOutward(facing, outwardDx, outwardDz)
                             : isEntranceFacade(x, z, width, depth, facing, wrapFacade);
@@ -229,7 +229,7 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
                             && (!useRhythmPlan || !rhythmPlans.computeIfAbsent(axisMax,
                                 am -> ComponentFacadeRhythmPlanner.resolve(semantic, params, am)).active())
                             && onEntranceFace
-                            && Math.abs(axis - axisMax / 2) <= (axisMax < 8 ? 2 : 1)) continue;
+                            && Math.abs(axis - axisMax / 2) <= 1) continue;
                     if (useRhythmPlan) {
                         ComponentFacadeRhythmPlanner.RhythmPlan rhythmPlan = rhythmPlans.computeIfAbsent(
                                 axisMax,
