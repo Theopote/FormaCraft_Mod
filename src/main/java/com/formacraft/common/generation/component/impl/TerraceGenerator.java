@@ -44,7 +44,8 @@ public class TerraceGenerator implements ComponentGenerator {
         // 检查是否有栏杆特征（兼容 features 与 params.railing_material / railing_height）
         java.util.Map<String, Object> params = c.params();
         boolean noRailing = params != null && Boolean.TRUE.equals(params.get("no_railing"));
-        boolean paramRailing = params != null && (params.get("railing_material") != null
+        boolean isPlate = params != null && Boolean.TRUE.equals(params.get("plate"));
+        boolean paramRailing = params != null && !isPlate && height >= 2 && (params.get("railing_material") != null
                 || params.get("railing_block") != null
                 || params.get("railing_height") != null
                 || Boolean.TRUE.equals(params.get("railing")));

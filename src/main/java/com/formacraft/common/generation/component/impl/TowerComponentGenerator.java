@@ -97,9 +97,11 @@ public class TowerComponentGenerator implements ComponentGenerator {
 
         if (squareShaft) {
             // Square stone tower shaft + tapered pyramidal/conical spire when authored.
-            Vec3i corner = com.formacraft.common.generation.component.util.ComponentFootprintUtil.resolveLegacyCornerOrigin(c);
             int w = Math.max(2, d.width());
             int dep = Math.max(2, d.depth());
+            Vec3i corner = com.formacraft.common.generation.component.util.ComponentFootprintUtil.isCornerAnchor(c.params())
+                    ? c.relativePosition()
+                    : new Vec3i(c.relativePosition().x() - w / 2, c.relativePosition().y(), c.relativePosition().z() - dep / 2);
             int wt = Math.max(1, Math.min(wallThickness, Math.min(w, dep) / 2));
             for (int y = 0; y < shaftHeight; y++) {
                 for (int x = 0; x < w; x++) {
