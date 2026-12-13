@@ -325,7 +325,7 @@ class CapabilityHealthEndpointTest(unittest.TestCase):
 
         async def scenario():
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://test"
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
             ) as client:
                 return await client.get(path)
 

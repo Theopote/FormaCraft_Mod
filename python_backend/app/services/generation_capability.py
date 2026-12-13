@@ -547,6 +547,24 @@ def evaluate_capability(plan: Dict[str, Any]) -> List[str]:
         return errors
     hostable = hostable_types()
     hosted = hosted_types()
+    known_types = (
+        set(listed_component_types())
+        | set(hostable)
+        | set(hosted)
+        | {
+            "ASSEMBLY", "STRUCTURE", "PRIMITIVE", "SHAPE",
+            "MASS_MAIN", "MAIN_MASS", "MASS_SECONDARY", "MASS_WING", "SIDE_WING", "MASS_ANCILLARY",
+            "ROOF", "ROOF_STRUCTURE", "FACADE_WINDOWS", "FACADE", "WALL_FACADE",
+            "ENTRANCE", "ENTRANCE_CANOPY", "FOUNDATION",
+            "TOWER", "TOWER_BASE", "TOWER_MID", "TOWER_TOP",
+            "CROWN", "CUPOLA", "DOME", "BALCONY", "TERRACE", "TERRACE_PLAZA",
+            "CHIMNEY", "GATE", "GATE_STRUCTURE", "WALL", "FENCE", "FENCE_OR_WALL",
+            "DECOR_DETAIL", "COURTYARD", "COURTYARD_SPACE",
+            "PATH", "ROAD", "PAVING", "PLAZA", "PLAZA_CORE",
+            "FLOOR", "GROUND", "TERRAIN", "PARKING", "GARDEN",
+            "SIGNAGE", "KEEP", "BRIDGE", "STAIRS", "STAIRCASE",
+        }
+    )
     ids = {}
     for c in comps:
         if not isinstance(c, dict):
@@ -560,6 +578,11 @@ def evaluate_capability(plan: Dict[str, Any]) -> List[str]:
             continue
         ctype = str(c.get("component_type") or "").upper()
         params = c.get("params") if isinstance(c.get("params"), dict) else {}
+        # B-06: Reject hallucinated/unregistered component_type so the repair loop catches it.
+        if ctype and ctype not in known_types:
+            errors.append(
+                f"capability: unknown component_type={ctype!r} on {params.get('component_id') or '?'}"
+            )
         for key in ("roof_type", "roofType"):
             if key in params and params[key] is not None:
                 raw = params[key]

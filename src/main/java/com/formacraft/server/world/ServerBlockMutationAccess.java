@@ -51,9 +51,9 @@ public final class ServerBlockMutationAccess {
                     NbtCompound nbt = be.createNbtWithIdentifyingData(world.getRegistryManager());
                     return BlockSnapshot.of(state, nbt);
                 } catch (RuntimeException e) {
-                    LOGGER.warn("Failed to serialize block entity at {}; state-only snapshot (not FULL-guaranteed)",
+                    LOGGER.warn("Failed to serialize block entity at {}; degraded state-only snapshot (not FULL-guaranteed)",
                             pos, e);
-                    return BlockSnapshot.of(state);
+                    return BlockSnapshot.degraded(state);
                 }
             }
 
@@ -94,6 +94,9 @@ public final class ServerBlockMutationAccess {
                     }
 
                     BlockSnapshot after = getSnapshot(pos);
+                    if (snapshot.degraded()) {
+                        return SnapshotWriteResult.STATE_ONLY;
+                    }
                     if (after.equals(snapshot)) return SnapshotWriteResult.FULL;
                     if (after.state().equals(snapshot.state())) {
                         return (nbt != null && !nbt.isEmpty() && !nbtOk)

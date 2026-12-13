@@ -757,6 +757,19 @@ def generate_llm_plan(req: BuildRequest) -> dict:
         from .fbd_capabilities import is_fbd_only_plan
         if normalized.get('plan_status') != 'capability_gap' and not is_fbd_only_plan(normalized):
             normalized = apply_building_contract(normalized, request_text(req), finalize=True)
+            # B-11: Re-validate final LlmPlan after post-contract geometry mutations.
+            if normalized.get('plan_status') != 'capability_gap':
+                try:
+                    validate_llm_plan_dict(normalized)
+                except LlmPlanValidationError as val_exc:
+                    logger.warning("Post-contract LlmPlan validation failed: %s", val_exc)
+                    normalized["plan_status"] = "capability_gap"
+                    normalized["capability_gap"] = {
+                        "code": "E_PLAN_POST_CONTRACT_INVALID",
+                        "message": f"Final LlmPlan failed post-contract validation: {val_exc}",
+                        "path": "components",
+                        "suggestions": ["Adjust dimensions/components within supported bounds."],
+                    }
         normalize_ms = (time.monotonic() - _t_norm) * 1000.0
         logger.info(
             "LlmPlan timing: search=%.0fms llm=%.0fms normalize=%.0fms model=%s fmt=%s",

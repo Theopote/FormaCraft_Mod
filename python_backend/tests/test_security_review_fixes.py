@@ -102,3 +102,25 @@ def test_b08_edit_building_fails_honestly_without_llm_key(monkeypatch):
         },
     )
     assert r.status_code == 502
+
+
+def test_b06_evaluate_capability_rejects_unknown_component_type():
+    from app.services.generation_capability import evaluate_capability
+
+    plan = {
+        "mode": "build",
+        "anchor": {"x": 0, "y": 64, "z": 0},
+        "components": [
+            {
+                "id": "ufo_1",
+                "component_type": "FLYING_SAUCER",
+                "relative_position": {"x": 0, "y": 0, "z": 0},
+                "dimensions": {"width": 10, "depth": 10, "height": 6},
+                "features": [],
+                "params": {},
+            }
+        ],
+    }
+    errors = evaluate_capability(plan)
+    assert any("unknown component_type='FLYING_SAUCER'" in e for e in errors)
+
