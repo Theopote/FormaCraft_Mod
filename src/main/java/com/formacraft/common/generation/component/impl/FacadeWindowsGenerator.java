@@ -109,6 +109,7 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             wrapFacade = true;
         }
 
+        boolean includeRose = params != null && Boolean.TRUE.equals(params.get("include_rose_window"));
         if (windowStyle != null && (windowStyle.equalsIgnoreCase("rose") || windowStyle.equalsIgnoreCase("rose_window"))) {
             return generateRoseWindow(semantic, rp, width, depth, height, params, facing, palette, isLattice, windowStyle);
         }
@@ -118,9 +119,13 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
         if(explicitWidth>0 || explicitHeight>0
                 || com.formacraft.common.generation.component.util.SizedFacadeWindows.hasExplicitCount(params)) {
             String block=getBlockForWindow(semantic,palette,SemanticPart.WINDOW,isLattice,windowStyle);
-            return com.formacraft.common.generation.component.util.SizedFacadeWindows.generate(
+            List<BlockPatch> sized = new ArrayList<>(com.formacraft.common.generation.component.util.SizedFacadeWindows.generate(
                     semantic,block,facing,wrapFacade,Math.max(1,explicitWidth),
-                    explicitHeight>0?explicitHeight:2,floorHeight,reserveEntranceBay);
+                    explicitHeight>0?explicitHeight:2,floorHeight,reserveEntranceBay));
+            if (includeRose) {
+                sized.addAll(generateRoseWindow(semantic, rp, width, depth, height, params, facing, palette, isLattice, "rose"));
+            }
+            return sized;
         }
 
         var footprintMask = com.formacraft.common.generation.component.util.ComponentFootprintMask
@@ -287,6 +292,9 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             }
         }
 
+        if (includeRose) {
+            out.addAll(generateRoseWindow(semantic, rp, width, depth, height, params, facing, palette, isLattice, "rose"));
+        }
         return out;
     }
 
@@ -710,8 +718,12 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
     ) {
         List<BlockPatch> out = new ArrayList<>();
         List<String> faces = new ArrayList<>();
+        String roseFace = getParamString(params, "rose_window_face", "roseWindowFace");
+        if (roseFace != null && !roseFace.isBlank()) {
+            faces.add(roseFace.trim().toLowerCase(java.util.Locale.ROOT));
+        }
         Object rawFaces = params == null ? null : params.get("faces");
-        if (rawFaces instanceof java.util.Collection<?> col) {
+        if (faces.isEmpty() && rawFaces instanceof java.util.Collection<?> col) {
             for (Object f : col) {
                 if (f != null && !String.valueOf(f).isBlank()) {
                     faces.add(String.valueOf(f).trim().toLowerCase(java.util.Locale.ROOT));

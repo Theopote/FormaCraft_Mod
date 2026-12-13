@@ -114,7 +114,8 @@ public final class PatchOccupancyIndex {
         // not abort the whole compound (日式庭院小品钻入建筑 / GATE over WALL).
         if (writer == null || writer.componentType() == null) return 0;
         String upperType = writer.componentType().toUpperCase(Locale.ROOT);
-        boolean hostedAssemblyAttachment = "ASSEMBLY".equals(upperType)
+        boolean hostedAssemblyAttachment = ("ASSEMBLY".equals(upperType)
+                || "TOWER_BASE".equals(upperType) || "TOWER_MID".equals(upperType) || "TOWER_TOP".equals(upperType))
                 && writer.params() != null
                 && !com.formacraft.server.generation.component.impl.AssemblyPatchGenerator.hasCirculation(writer)
                 && (hasNonBlankParam(writer.params(), "host_id") || hasNonBlankParam(writer.params(), "hostId"));
@@ -902,7 +903,7 @@ public final class PatchOccupancyIndex {
             if (tier != null && base != null && tier.minY() >= base.maxY() - 1) return true;
         }
         if (!Set.of("MASS_MAIN", "MAIN_MASS", "MASS_WING", "SIDE_WING", "MASS_SECONDARY", "MASS_ANCILLARY",
-                "TOWER", "TOWER_TOP", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF", "ASSEMBLY")
+                "TOWER", "TOWER_BASE", "TOWER_MID", "TOWER_TOP", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF", "ASSEMBLY")
                 .contains(previous.writerType())) return false;
         // Bound structural/detail parts may join their own building. The surface
         // ledger still protects roofs and openings from decoration; REMOVE uses
@@ -923,7 +924,7 @@ public final class PatchOccupancyIndex {
             }
         }
         if (Set.of("ROOF", "ROOF_STRUCTURE", "CROWN", "CUPOLA", "DOME",
-                "BALCONY", "TERRACE", "DECOR_DETAIL", "TOWER", "TOWER_TOP", "CHIMNEY", "GATE",
+                "BALCONY", "TERRACE", "DECOR_DETAIL", "TOWER", "TOWER_BASE", "TOWER_MID", "TOWER_TOP", "CHIMNEY", "GATE",
                 "PRIMITIVE", "SHAPE", "ASSEMBLY")
                 .contains(writerType)) {
             return true;
@@ -1192,13 +1193,13 @@ public final class PatchOccupancyIndex {
             return false;
         }
         String writerType = writer.componentType() == null ? "" : writer.componentType().toUpperCase(Locale.ROOT);
-        if (!Set.of("PRIMITIVE", "SHAPE", "ASSEMBLY", "TOWER_TOP", "DECOR_DETAIL", "CUPOLA", "DOME", "CROWN")
+        if (!Set.of("PRIMITIVE", "SHAPE", "ASSEMBLY", "TOWER_BASE", "TOWER_MID", "TOWER_TOP", "DECOR_DETAIL", "CUPOLA", "DOME", "CROWN")
                 .contains(writerType)) {
             return false;
         }
         String prevType = previous.writerType() == null ? "" : previous.writerType();
         if (!Set.of("MASS_MAIN", "MAIN_MASS", "MASS_WING", "SIDE_WING", "MASS_SECONDARY", "MASS_ANCILLARY",
-                "TOWER", "TOWER_TOP", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF", "ASSEMBLY", "PRIMITIVE")
+                "TOWER", "TOWER_BASE", "TOWER_MID", "TOWER_TOP", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF", "ASSEMBLY", "PRIMITIVE")
                 .contains(prevType)) {
             return false;
         }

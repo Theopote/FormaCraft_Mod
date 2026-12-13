@@ -780,6 +780,43 @@ def normalize_circulation_plan(plan: dict) -> dict:
         comp['dimensions']['depth'] = first['dimensions']['depth']
     plates = []
     for comp in out.get("components", []):
+        if comp.get("component_type") == "STRUCTURE":
+            p = comp.get("params") or {}
+            st = str(p.get("structure_type") or p.get("structureType") or "").strip().lower()
+            if st in ("straight_stairs", "stairs", "staircase", "grand_stairs", "exterior_stairs", "stone_stairs"):
+                # FORMAT_REPAIR: lower unsupported STRUCTURE straight_stairs to executable ASSEMBLY STAIR_SYSTEM.
+                dims = comp.get("dimensions") or {}
+                rise = int(p.get("rise") or dims.get("height") or 0)
+                run = int(p.get("run") or max(int(dims.get("width") or 0), int(dims.get("depth") or 0), rise))
+                width = max(1, min(int(dims.get("width") or 3), int(dims.get("depth") or 3)))
+                if rise > 0 and run >= rise:
+                    dir_raw = str(p.get("direction") or p.get("facing") or "").strip().lower()
+                    if dir_raw not in ("north", "south", "east", "west"):
+                        dir_raw = "south" if int(dims.get("depth") or 0) >= int(dims.get("width") or 0) else "east"
+                    dx, dz = {"north": (0, -run), "south": (0, run), "east": (run, 0), "west": (-run, 0)}[dir_raw]
+                    stair_mat = p.get("stair_material") or p.get("material") or "minecraft:stone_brick_stairs"
+                    if isinstance(stair_mat, str) and ":" not in stair_mat:
+                        stair_mat = f"minecraft:{stair_mat}"
+                    wall_mat = p.get("wall_material") or p.get("floor") or "minecraft:stone_bricks"
+                    if isinstance(wall_mat, str) and ":" not in wall_mat:
+                        wall_mat = f"minecraft:{wall_mat}"
+                    comp["component_type"] = "ASSEMBLY"
+                    p.pop("structure_type", None)
+                    p.pop("structureType", None)
+                    p["assembly"] = {
+                        "ops": [{
+                            "op": "STAIR_SYSTEM",
+                            "from": _point(0, 0, 0),
+                            "to": _point(dx, rise, dz),
+                            "width": width,
+                            "stairs": stair_mat,
+                            "floor": wall_mat,
+                            "supportMaterial": wall_mat,
+                            "clearHeight": 2,
+                            "carve": True,
+                            "support": True,
+                        }]
+                    }
         if comp.get("component_type") not in ("ASSEMBLY", "STRUCTURE"): continue
         params = comp.get("params") or {}
         payload = params.get("assembly")

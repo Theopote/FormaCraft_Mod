@@ -27,11 +27,6 @@ public final class ComponentFloorCorniceDecorator {
             if (isEnabled(hints.get("floor_cornice")) || isEnabled(hints.get("floorCornice"))) {
                 return true;
             }
-            String typology = String.valueOf(hints.getOrDefault("typology", "")).toLowerCase(Locale.ROOT);
-            if (typology.contains("classical") || typology.contains("monument")
-                    || typology.contains("palace") || typology.contains("castle")) {
-                return true;
-            }
         }
         if (plan.components() != null) {
             for (Component c : plan.components()) {
@@ -47,13 +42,6 @@ public final class ComponentFloorCorniceDecorator {
                 }
                 if (isEnabled(v)) {
                     return true;
-                }
-                String profile = getParamString(c.params(), "facade_profile", "facadeProfile");
-                if (profile != null) {
-                    String fp = profile.toLowerCase(Locale.ROOT);
-                    if (fp.contains("pilaster") || fp.contains("colonnade") || fp.contains("classical")) {
-                        return true;
-                    }
                 }
             }
         }

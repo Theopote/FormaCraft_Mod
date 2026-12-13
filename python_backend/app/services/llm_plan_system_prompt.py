@@ -97,6 +97,25 @@ Core rules:
   无门槛 is NOT「无门」.
 - mode=build MUST include a non-empty components[] (or plan_program / ASSEMBLY with real geometry).
   Never return components:[] for a successful build plan.
+- Architectural articulation & proportions (non-binding craft guidance; match the requested architecture):
+  * Facade decoration varies by building: do NOT add horizontal floor_cornice ledges to every building.
+    Use vertical pilasters/buttresses (without floor_cornice=true) for vertical/Gothic/Romanesque facades,
+    clean walls for modernist structures, and timber bays for East Asian halls; set floor_cornice=true
+    ONLY when horizontal string-courses are specifically part of the design.
+  * Vary window geometry to fit the architecture: set explicit window_width, window_height, window_style,
+    and glass_block (e.g. tall narrow lancets window_width=2, window_height=8..14 for Gothic cathedrals;
+    large glazed bays for modern buildings; arched openings for Romanesque) instead of defaulting to tiny
+    uniform slits. For Gothic rose windows, author a FACADE_WINDOWS component with window_style="rose"
+    (or include_rose_window=true, rose_window_face="WEST"|"SOUTH"|...).
+  * Flying buttresses: each ASSEMBLY BUTTRESS_ARRAY covers ONE wall face (outward=NORTH|SOUTH|EAST|WEST,
+    style="flying" for flying buttresses). For bilateral flying buttresses along both flanks of a nave,
+    author TWO ASSEMBLY components (one per flank) with host_id pointing to the nave.
+  * Roof-to-mass fit & stair-roof pitch: match the roof type and rise to the host footprint. Do NOT place
+    a shallow low-rise dome over a long rectangular nave (use a pitched/hipped roof over the nave and
+    ASSEMBLY DRUM_DOME cupolas for domes). On pitched roofs surfaced with *_stairs, ensure roof_height is
+    at least half the shorter span so slopes rise cleanly without flat stair trenches.
+  * Exterior monumental/straight stairs: always author as ASSEMBLY with STAIR_SYSTEM ({from, to} integer
+    endpoints, width, stairs, floor) — never STRUCTURE with structure_type="straight_stairs".
 - style_profile is a string preset id. style_attributes.palette/materials/block_palette MUST be objects
   mapping roles→block ids — never put a palette preset string into those map fields.
 - ASSEMBLY is for free-form parametric geometry when MASS/ROOF enums cannot express the shape.

@@ -906,11 +906,20 @@ public class RoofGenerator implements ComponentGenerator {
                 int edgeDistance = Math.min(axis, across - 1 - axis);
                 int rise = com.formacraft.common.generation.component.util.RoofProfile.quantize(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                         semantic, edgeDistance / (double) maxSpan) * (height - 1));
+                int inwardRise = edgeDistance < maxSpan
+                        ? com.formacraft.common.generation.component.util.RoofProfile.quantize(com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                                semantic, (edgeDistance + 1) / (double) maxSpan) * (height - 1))
+                        : rise;
                 SemanticPart part = (edgeDistance >= maxSpan) ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
                 String block = getBlockForPart(semantic, palette, part);
                 if (part == SemanticPart.ROOF) {
-                    // Minecraft stairs facing = higher half. Point toward the ridge (inward).
-                    block = withStairsFacing(block, gableRidgeFacing(alongDepth, x, z, width, depth));
+                    if (block != null && block.contains("_stairs") && inwardRise <= rise) {
+                        // Avoid corrugated stair grooves when 2+ consecutive rows share the same Y.
+                        block = slopeFillBlock(block);
+                    } else {
+                        // Minecraft stairs facing = higher half. Point toward the ridge (inward).
+                        block = withStairsFacing(block, gableRidgeFacing(alongDepth, x, z, width, depth));
+                    }
                 }
                 emitSlopeColumn(out, baseX + x, baseY, baseZ + z, rise, block, fillUnder && part == SemanticPart.ROOF);
             }
@@ -1461,14 +1470,24 @@ public class RoofGenerator implements ComponentGenerator {
                 int rise = com.formacraft.common.generation.component.util.RoofProfile.quantize(
                         com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
                                 semantic, edgeDistance / (double) maxSpan) * (height - 1));
+                int inwardRise = edgeDistance < maxSpan
+                        ? com.formacraft.common.generation.component.util.RoofProfile.quantize(
+                                com.formacraft.common.generation.component.util.StyleRoofGeometry.profile(
+                                        semantic, (edgeDistance + 1) / (double) maxSpan) * (height - 1))
+                        : rise;
                 SemanticPart part = (edgeDistance >= maxSpan) ? SemanticPart.ROOF_SURFACE : SemanticPart.ROOF;
                 String block = getBlockForPart(semantic, palette, part);
                 if (part == SemanticPart.ROOF) {
-                    // Higher half toward ridge (inward), opposite of eave outward.
-                    String facing = inwardFacingFromEdges(x, z, width, depth);
-                    String shape = isPerimeterCorner(x, z, width, depth)
-                            ? cornerOuterShape(x, z, width, depth, facing) : null;
-                    block = withStairsFacing(block, facing, shape);
+                    if (block != null && block.contains("_stairs") && inwardRise <= rise) {
+                        // Avoid corrugated stair grooves when 2+ consecutive rows share the same Y.
+                        block = slopeFillBlock(block);
+                    } else {
+                        // Higher half toward ridge (inward), opposite of eave outward.
+                        String facing = inwardFacingFromEdges(x, z, width, depth);
+                        String shape = isPerimeterCorner(x, z, width, depth)
+                                ? cornerOuterShape(x, z, width, depth, facing) : null;
+                        block = withStairsFacing(block, facing, shape);
+                    }
                 }
                 int cellY = baseY + rise;
                 preClipBlockMaxY = Math.max(preClipBlockMaxY, cellY);
@@ -1970,8 +1989,21 @@ public class RoofGenerator implements ComponentGenerator {
                     block = ribBlock != null && part != SemanticPart.ROOF_SURFACE && intersectsDomeRib(dx, dz, ribSpacing)
                             ? ribBlock : getBlockForPart(semantic, palette, part);
                     if (part == SemanticPart.ROOF && dist > 0.5) {
-                        // Radial stairs: higher half toward the apex (dome centre).
-                        block = withStairsFacing(block, hexagonInwardFacing(x, z, width, depth));
+                        double inwardDist = Math.max(0.0, dist - 1.0);
+                        double inwardNorm = radius > 0 ? Math.min(1.0, inwardDist / radius) : 0.0;
+                        double inwardCurve = !dome ? Math.max(0.0, 1.0 - inwardNorm) : switch (domeProfile) {
+                            case LEGACY -> Math.pow(1.0 - inwardNorm * inwardNorm, 0.5);
+                            case HEMISPHERE -> Math.sqrt(Math.max(0, 1 - inwardNorm * inwardNorm));
+                            case POINTED -> Math.sqrt((1 - inwardNorm) * (2 + inwardNorm) / 2);
+                        };
+                        int inwardRise = (int) Math.round(inwardCurve * capRise);
+                        if (block != null && block.contains("_stairs") && inwardRise <= rise) {
+                            // Avoid corrugated concentric stair grooves on flat dome crowns / shallow runs.
+                            block = slopeFillBlock(block);
+                        } else {
+                            // Radial stairs: higher half toward the apex (dome centre).
+                            block = withStairsFacing(block, hexagonInwardFacing(x, z, width, depth));
+                        }
                     }
                 }
                 boolean fillUnder = dome && (wantsStairSurface(params)

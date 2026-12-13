@@ -2272,7 +2272,7 @@ final class ComponentSatelliteInference {
                 hasIntrinsicWindows = true;
             }
         }
-        return sameBuildingMasses >= 2 && hasIntrinsicWindows;
+        return sameBuildingMasses >= 3 || (sameBuildingMasses >= 2 && hasIntrinsicWindows);
     }
 
     private static boolean buildingHasExplicitSatellite(
