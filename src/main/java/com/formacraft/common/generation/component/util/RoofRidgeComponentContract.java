@@ -377,6 +377,15 @@ public final class RoofRidgeComponentContract {
             return isRegisteredBlockState(material) ? material : null;
         }
         String slab = MaterialBlockFamily.slab(base);
+        if (slab == null) {
+            slab = switch (base.toLowerCase(Locale.ROOT)) {
+                case "minecraft:copper_block", "copper_block" -> "minecraft:cut_copper_slab";
+                case "minecraft:exposed_copper", "exposed_copper" -> "minecraft:exposed_cut_copper_slab";
+                case "minecraft:weathered_copper", "weathered_copper" -> "minecraft:weathered_cut_copper_slab";
+                case "minecraft:oxidized_copper", "oxidized_copper" -> "minecraft:oxidized_cut_copper_slab";
+                default -> null;
+            };
+        }
         if (slab == null) return null;
         return isRegisteredBlockState(slab) ? slab : null;
     }

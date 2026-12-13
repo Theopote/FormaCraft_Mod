@@ -934,16 +934,18 @@ public final class PatchOccupancyIndex {
                 && "plate".equalsIgnoreCase(String.valueOf(writer.params().get("extrude_mode")))) {
             return true;
         }
-        // GEOMETRY: a narrower MASS_SECONDARY explicitly hosted on its parent mass and rising
-        // above it (e.g. embedded twin westwork towers or crossing tower rising from a nave)
-        // is an integral structural join with its host.
+        // GEOMETRY: a hosted MASS_SECONDARY with strictly distinct footprint/height tiering
+        // (either a narrower rising tower/turret emerging above the host, or a wider shorter
+        // wraparound base porch/aisle around a taller core shaft) is an integral structural join.
         if ("MASS_SECONDARY".equalsIgnoreCase(writer.componentType())) {
             var sub = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(writer);
             var host = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(previous.owner());
-            if (sub != null && host != null && sub.maxY() > host.maxY()) {
+            if (sub != null && host != null) {
                 long subArea = (long) Math.max(1, sub.maxX() - sub.minX() + 1) * Math.max(1, sub.maxZ() - sub.minZ() + 1);
                 long hostArea = (long) Math.max(1, host.maxX() - host.minX() + 1) * Math.max(1, host.maxZ() - host.minZ() + 1);
-                if (subArea < hostArea) {
+                boolean narrowerRising = sub.maxY() > host.maxY() && subArea < hostArea;
+                boolean widerWraparoundBase = sub.maxY() < host.maxY() && subArea > hostArea;
+                if (narrowerRising || widerWraparoundBase) {
                     return true;
                 }
             }
