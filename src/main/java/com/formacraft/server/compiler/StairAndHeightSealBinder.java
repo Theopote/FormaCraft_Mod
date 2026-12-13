@@ -259,6 +259,12 @@ final class StairAndHeightSealBinder {
         }
         for (var b : bindings) {
             if (b == null || b.blocks() <= 0) continue;
+            // Never stretch a podium / lower tier of a multi-component stacked building (e.g. Tokyo Tower
+            // base_mass + TOWER_BASE/MID/TOP, or 5-story pagoda tier_1..5 + roofs) whose combined vertical
+            // envelope already satisfies the requested total height.
+            if (isSingleBuildingEnvelopeHeightAlreadySatisfied(b, hosts, allComponents)) {
+                continue;
+            }
             String hint = b.roleHint();
             String mode = b.envelopeMode() == null ? "shaft" : b.envelopeMode();
             boolean modeExplicit = b.modeExplicit();
@@ -472,20 +478,37 @@ final class StairAndHeightSealBinder {
                 allShareBuildingId = false;
             }
         }
+        Set<String> hostIds = new HashSet<>();
+        for (Component h : hosts) {
+            String hid = BuildingHostResolver.massId(h);
+            if (hid != null && !hid.isBlank()) hostIds.add(hid);
+        }
         if (allShareBuildingId && sharedBuildingId != null) {
             int minY = Integer.MAX_VALUE;
             int maxTop = Integer.MIN_VALUE;
+            int stackedSuperParts = 0;
             for (Component c : allComponents) {
-                if (c == null || c.relativePosition() == null || c.dimensions() == null || c.params() == null) continue;
-                Object raw = c.params().get("building_id");
-                if (raw == null || !sharedBuildingId.equals(String.valueOf(raw).trim())) continue;
+                if (c == null || c.relativePosition() == null || c.dimensions() == null) continue;
+                Object raw = c.params() == null ? null : c.params().get("building_id");
+                Object hidRaw = c.params() == null ? null
+                        : (c.params().get("host_id") != null ? c.params().get("host_id") : c.params().get("hostId"));
+                boolean sameBid = raw != null && sharedBuildingId.equals(String.valueOf(raw).trim());
+                boolean hostedOnHost = hidRaw != null && hostIds.contains(String.valueOf(hidRaw).trim());
+                if (!sameBid && !hostedOnHost) continue;
+                String ct = c.componentType() == null ? "" : c.componentType().trim().toUpperCase(Locale.ROOT);
+                boolean structuralUpper = "MASS_SECONDARY".equals(ct) || "TOWER".equals(ct)
+                        || "TOWER_BASE".equals(ct) || "TOWER_MID".equals(ct) || "TOWER_TOP".equals(ct)
+                        || "ASSEMBLY".equals(ct) || "CROWN".equals(ct) || "ROOF".equals(ct)
+                        || "TERRACE".equals(ct) || "PRIMITIVE".equals(ct);
+                if (structuralUpper) stackedSuperParts++;
                 int y = c.relativePosition().y();
                 int top = y + Math.max(1, c.dimensions().height());
                 minY = Math.min(minY, y);
                 maxTop = Math.max(maxTop, top);
             }
-            if (minY != Integer.MAX_VALUE && maxTop > minY
-                    && Math.abs((maxTop - minY) - binding.blocks()) <= 1) {
+            int span = maxTop - minY;
+            if (stackedSuperParts >= 1 && minY != Integer.MAX_VALUE && maxTop > minY
+                    && span >= binding.blocks() - 1 && span <= binding.blocks() + 8) {
                 return true;
             }
         }
@@ -494,16 +517,24 @@ final class StairAndHeightSealBinder {
         }
         int minY = Integer.MAX_VALUE;
         int maxTop = Integer.MIN_VALUE;
+        int stackedSuperParts = 0;
         for (Component c : allComponents) {
             if (c == null || c.relativePosition() == null || c.dimensions() == null) continue;
             if (!Objects.equals(sharedSlot, c.slotId())) continue;
+            String ct = c.componentType() == null ? "" : c.componentType().trim().toUpperCase(Locale.ROOT);
+            if ("MASS_SECONDARY".equals(ct) || "TOWER".equals(ct)
+                    || "TOWER_BASE".equals(ct) || "TOWER_MID".equals(ct) || "TOWER_TOP".equals(ct)
+                    || "ASSEMBLY".equals(ct) || "CROWN".equals(ct) || "ROOF".equals(ct)) {
+                stackedSuperParts++;
+            }
             int y = c.relativePosition().y();
             int top = y + Math.max(1, c.dimensions().height());
             minY = Math.min(minY, y);
             maxTop = Math.max(maxTop, top);
         }
-        if (minY == Integer.MAX_VALUE || maxTop <= minY) return false;
-        return Math.abs((maxTop - minY) - binding.blocks()) <= 1;
+        if (stackedSuperParts < 1 || minY == Integer.MAX_VALUE || maxTop <= minY) return false;
+        int span = maxTop - minY;
+        return span >= binding.blocks() - 1 && span <= binding.blocks() + 8;
     }
 
     private static boolean hostsAreSpatiallyConnected(List<Component> hosts) {

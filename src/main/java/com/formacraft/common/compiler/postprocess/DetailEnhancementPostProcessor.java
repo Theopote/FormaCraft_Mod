@@ -56,6 +56,17 @@ public class DetailEnhancementPostProcessor implements PostProcessor {
 
         String styleProfile = context.plan() != null && context.plan().styleProfile() != null
                 ? context.plan().styleProfile() : "MEDIEVAL_CLASSIC";
+        boolean explicitRelief = context.plan() != null && context.plan().styleAttributes() != null
+                && context.plan().styleAttributes().facadeRelief() != null
+                && !context.plan().styleAttributes().facadeRelief().isBlank();
+        String spLow = styleProfile.toLowerCase(java.util.Locale.ROOT);
+        if (!explicitRelief && (spLow.contains("modern") || spLow.contains("steel") || spLow.contains("industrial")
+                || spLow.contains("truss") || spLow.contains("tokyo") || spLow.contains("east_asian")
+                || spLow.contains("chinese") || spLow.contains("japanese") || spLow.contains("pagoda"))) {
+            return patches;
+        }
+        boolean emitHorizontalBelts = com.formacraft.common.generation.component.util.ComponentFloorCorniceDecorator
+                .shouldApply(context.plan());
         Palette palette = PaletteLibrary.forStyle(styleProfile);
         String wallBase = palette.pick(SemanticPart.WALL_BASE);
         if (wallBase == null || wallBase.isBlank()) wallBase = "minecraft:stone_bricks";
@@ -101,11 +112,13 @@ public class DetailEnhancementPostProcessor implements PostProcessor {
                     minX, maxX, minY, maxY, minZ, maxZ, SubVoxelBlockStates.slab(slab, false),
                     MAX_OUTWARD_PER_VOLUME - placed);
 
-            // Belt courses at each floor junction
-            for (int y = minY + floorH; y < maxY; y += floorH) {
-                placed += emitBelt(enhancements, solid, authoredSolid, clearance, decoRestrict,
-                        minX, maxX, y, minZ, maxZ, minY, maxY, SubVoxelBlockStates.slab(slab, true),
-                        MAX_OUTWARD_PER_VOLUME - placed);
+            // Belt courses at each floor junction (only when floor_cornice is explicitly authored)
+            if (emitHorizontalBelts) {
+                for (int y = minY + floorH; y < maxY; y += floorH) {
+                    placed += emitBelt(enhancements, solid, authoredSolid, clearance, decoRestrict,
+                            minX, maxX, y, minZ, maxZ, minY, maxY, SubVoxelBlockStates.slab(slab, true),
+                            MAX_OUTWARD_PER_VOLUME - placed);
+                }
             }
 
             // Cornice brackets under top edge (per-volume budget only — never break the volume loop)

@@ -1209,6 +1209,40 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
                     tp['floor_count'] = 1
     for roof in components:
         params = roof.get('params') or {}
+        if roof.get('component_type') in ('TOWER_BASE', 'TOWER_MID', 'TOWER_TOP', 'TERRACE') and not params.get('anchor_mode'):
+            host_c = bodies_by_id.get(params.get('host_id'))
+            if host_c is not None and (host_c.get('params') or {}).get('anchor_mode') == 'min_corner':
+                params['anchor_mode'] = 'min_corner'
+        if roof.get('component_type') == 'ROOF':
+            host = bodies_by_id.get(params.get('host_id'))
+            rrp, rd = roof.get('relative_position') or {}, roof.get('dimensions') or {}
+            ry, rw, rdep = int(rrp.get('y') or 0), int(rd.get('width') or 0), int(rd.get('depth') or 0)
+            rx, rz = int(rrp.get('x') or 0), int(rrp.get('z') or 0)
+            # Rebind misplaced ROOF host_id (e.g. twin spire pointing to nave instead of tower body directly beneath it).
+            if host is not None and ry > 0 and rw > 0 and rdep > 0:
+                hbid = str((host.get('params') or {}).get('building_id') or '').strip()
+                hid = str((host.get('params') or {}).get('component_id') or '').strip()
+                htop = int((host.get('relative_position') or {}).get('y') or 0) + int((host.get('dimensions') or {}).get('height') or 0)
+                if abs(htop - ry) >= 3:
+                    candidates = []
+                    for cid, cand in bodies_by_id.items():
+                        if cand is host:
+                            continue
+                        cp = cand.get('params') or {}
+                        cbid = str(cp.get('building_id') or '').strip()
+                        chid = str(cp.get('host_id') or '').strip()
+                        if not ((hbid and cbid == hbid) or (hid and chid == hid)):
+                            continue
+                        crp, cd = cand.get('relative_position') or {}, cand.get('dimensions') or {}
+                        ctop = int(crp.get('y') or 0) + int(cd.get('height') or 0)
+                        if (abs(ctop - ry) <= 1
+                                and abs(int(crp.get('x') or 0) - rx) <= 2
+                                and abs(int(crp.get('z') or 0) - rz) <= 2
+                                and abs(int(cd.get('width') or 0) - rw) <= 4
+                                and abs(int(cd.get('depth') or 0) - rdep) <= 4):
+                            candidates.append(cid)
+                    if len(candidates) == 1:
+                        params['host_id'] = candidates[0]
         host = bodies_by_id.get(params.get('host_id'))
         overhang = params.get('overhang')
         if roof.get('component_type') != 'ROOF' or host is None or not isinstance(overhang, int) or overhang < 0: continue

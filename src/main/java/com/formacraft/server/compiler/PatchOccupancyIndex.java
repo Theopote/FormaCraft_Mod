@@ -933,6 +933,20 @@ public final class PatchOccupancyIndex {
                 && "plate".equalsIgnoreCase(String.valueOf(writer.params().get("extrude_mode")))) {
             return true;
         }
+        // GEOMETRY: a narrower MASS_SECONDARY explicitly hosted on its parent mass and rising
+        // above it (e.g. embedded twin westwork towers or crossing tower rising from a nave)
+        // is an integral structural join with its host.
+        if ("MASS_SECONDARY".equalsIgnoreCase(writer.componentType())) {
+            var sub = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(writer);
+            var host = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(previous.owner());
+            if (sub != null && host != null && sub.maxY() > host.maxY()) {
+                long subArea = (long) Math.max(1, sub.maxX() - sub.minX() + 1) * Math.max(1, sub.maxZ() - sub.minZ() + 1);
+                long hostArea = (long) Math.max(1, host.maxX() - host.minX() + 1) * Math.max(1, host.maxZ() - host.minZ() + 1);
+                if (subArea < hostArea) {
+                    return true;
+                }
+            }
+        }
         // Dual-host corridors / enclosed connectors may overwrite either endpoint mass
         // (generator often extrudes a few cells past the declared AABB toward target_host).
         boolean dualHost = writer.params().containsKey("target_host_id")

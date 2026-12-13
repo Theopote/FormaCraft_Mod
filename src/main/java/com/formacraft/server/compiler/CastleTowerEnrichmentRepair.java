@@ -23,6 +23,7 @@ final class CastleTowerEnrichmentRepair {
 
     static LlmPlan apply(LlmPlan plan) {
         if (plan == null || plan.components() == null || plan.components().isEmpty()) return plan;
+        if (com.formacraft.common.llm.NonClassicalEnrichmentGuard.blocksCrownInference(plan)) return plan;
         if (!looksCastle(plan)) return plan;
         Set<String> existingCrowns = new HashSet<>();
         for (Component c : plan.components()) {

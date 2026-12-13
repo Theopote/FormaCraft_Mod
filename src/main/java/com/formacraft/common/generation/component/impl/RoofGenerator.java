@@ -595,6 +595,14 @@ public class RoofGenerator implements ComponentGenerator {
                 .isDesignLocked(null, params, "roof_pitch_degrees")) {
             return Math.max(1, height);
         }
+        // GEOMETRY: multi-tier / penetrated roofs (e.g. stacked pagoda eaves) have bounded
+        // vertical clearance to the tier above and must preserve their authored rise.
+        if (params != null && (params.containsKey("upper_host_id")
+                || params.containsKey("upper_host_ids")
+                || params.containsKey("roof_tier_order")
+                || params.containsKey("roof_tier_relation"))) {
+            return Math.max(1, height);
+        }
         int across = switch (roofType) {
             case HIP, XIESHAN, PYRAMID, CONE, DOME, HEMISPHERICAL_DOME, POINTED_DOME -> Math.min(width, depth);
             // Full-block roof profiles and flats keep their resolved rise.

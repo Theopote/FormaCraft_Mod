@@ -485,7 +485,9 @@ public final class RoofRidgeComponentExecutor {
                             placed, placedStateByKey, placedRoleByKey, false);
                     if (blockReason != null) {
                         boolean softSteepCornerGap = allowHalfBlockOmit && "candidate_vertical_air_gap".equals(blockReason);
-                        if (spec.strictAttachment() && !softSteepCornerGap) {
+                        boolean softPenetratedOccupancy = (penetratedLowerTier || !spec.strictAttachmentAuthored())
+                                && "blocked_by_occupancy".equals(blockReason);
+                        if (spec.strictAttachment() && !softSteepCornerGap && !softPenetratedOccupancy) {
                             return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), blockReason),
                                     new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
                         }
@@ -592,7 +594,9 @@ public final class RoofRidgeComponentExecutor {
                             placed, placedStateByKey, placedRoleByKey, false);
                     if (blockReason != null) {
                         boolean softSteepCornerGap = allowHalfBlockOmit && "candidate_vertical_air_gap".equals(blockReason);
-                        if (spec.strictAttachment() && !softSteepCornerGap) {
+                        boolean softPenetratedOccupancy = (penetratedLowerTier || !spec.strictAttachmentAuthored())
+                                && "blocked_by_occupancy".equals(blockReason);
+                        if (spec.strictAttachment() && !softSteepCornerGap && !softPenetratedOccupancy) {
                             return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), blockReason),
                                     new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
                         }
@@ -693,7 +697,7 @@ public final class RoofRidgeComponentExecutor {
         List<RoofTopology.RoofEdge> mainRidges = selection.edges();
         boolean ridgeSuppressed = penetratedLowerTier || (suppressedEdgeIds != null && !suppressedEdgeIds.isEmpty());
         if (mainRidges.isEmpty() || (spec.targetEdges().isEmpty() && topo.degenerateApex())) {
-            if (spec.strictAttachment() && !ridgeSuppressed) {
+            if (spec.strictAttachment() && !ridgeSuppressed && spec.strictAttachmentAuthored()) {
                 return new RoleOutcome(unattachableGap(roofId, roleId, "main_ridge", "no_main_ridge_terminals"),
                         new RoleTrace(roleId, "FAILED", 0, 1, "no_main_ridge_terminals", List.of(), List.of()));
             }

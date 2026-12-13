@@ -599,7 +599,20 @@ final class ComponentSatelliteAligner {
     }
 
     static Component alignRoofToMass(Component llmRoof, Component mass, LlmPlan plan) {
-        Component template = ComponentSatelliteInference.makeRoofComponent(plan, roofDesignHost(mass,plan), mass.slotId());
+        Component designHost = roofDesignHost(mass, plan);
+        // FORMAT_REPAIR: when the explicit ROOF component already authored roof_type
+        // (e.g. a spire on a tower body whose MASS_SECONDARY omitted roof_type), seed the
+        // template host with that authored roof_type so makeRoofComponent computes geometry
+        // for the authored roof instead of failing with E_ROOF_INTENT_UNRESOLVED.
+        String hostRoofType = ComponentPlanTypes.getParamString(designHost.params(), "roof_type", "roofType");
+        String llmRoofType = llmRoof == null ? null : ComponentPlanTypes.getParamString(llmRoof.params(), "roof_type", "roofType");
+        if ((hostRoofType == null || hostRoofType.isBlank()) && llmRoofType != null && !llmRoofType.isBlank()) {
+            Map<String, Object> seededParams = new HashMap<>(designHost.params() == null ? Map.of() : designHost.params());
+            seededParams.put("roof_type", llmRoofType);
+            designHost = new Component(designHost.componentType(), designHost.slotId(),
+                    designHost.relativePosition(), designHost.dimensions(), designHost.features(), seededParams);
+        }
+        Component template = ComponentSatelliteInference.makeRoofComponent(plan, designHost, mass.slotId());
         if (template == null) {
             return llmRoof;
         }
