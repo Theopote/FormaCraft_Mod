@@ -965,6 +965,11 @@ def _apply_user_explicit_design_sources(plan: Dict[str, Any], user_text: str) ->
 
     for roof_type, targets in roof_targets.items():
         executable, extras = _executable_roof_and_extras(roof_type)
+        # Multi-tier stacked roofs (e.g. 5-tier pagoda with separate r1..r5 ROOF components)
+        # already express multi-eave ("重檐"); do not inject double_eave onto a single tier
+        # (which also conflicts with corner_lift on single-layer HIP/PYRAMID roofs).
+        if extras.get("double_eave") and _targets_have_stacked_roof_tiers(kept, targets):
+            extras = {k: v for k, v in extras.items() if k not in ("double_eave", "eave_tiers")}
         allow_overwrite = _user_authorized_roof_overwrite(roof_reqs, roof_type, masses) or (
             _user_authorized_roof_overwrite(roof_reqs, executable, masses)
         )
@@ -1001,6 +1006,37 @@ _COMPOSITE_ROOF_FORMS: Dict[str, tuple[str, Dict[str, Any]]] = {
     "double_eave_hip": ("hip", {"double_eave": True, "eave_tiers": 2}),
     "double_eave_xuanshan": ("xuanshan", {"double_eave": True, "eave_tiers": 2}),
 }
+
+
+def _targets_have_stacked_roof_tiers(
+    components: List[Dict[str, Any]],
+    targets: List[Dict[str, Any]],
+) -> bool:
+    """True when the target building already uses >=2 stacked ROOF tiers (e.g. pagoda r1..r5)."""
+    target_bids = {
+        str((t.get("params") or {}).get("building_id") or "").strip()
+        for t in targets
+        if isinstance(t, dict)
+    }
+    target_bids.discard("")
+    target_bids.discard("null")
+    roofs = [
+        c for c in components
+        if isinstance(c, dict) and str(c.get("component_type") or "").upper() in ("ROOF", "ROOF_STRUCTURE")
+    ]
+    if len(roofs) < 2:
+        return False
+    if target_bids:
+        matching = [
+            r for r in roofs
+            if str((r.get("params") or {}).get("building_id") or "").strip() in target_bids
+        ]
+        if len(matching) >= 2:
+            ys = {int((r.get("relative_position") or {}).get("y") or 0) for r in matching}
+            if len(ys) >= 2:
+                return True
+    tiered = [r for r in roofs if (r.get("params") or {}).get("roof_tier_order") is not None]
+    return len(tiered) >= 2
 
 
 def _executable_roof_and_extras(roof_type: str) -> tuple[str, Dict[str, Any]]:

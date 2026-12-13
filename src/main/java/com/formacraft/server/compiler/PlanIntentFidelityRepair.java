@@ -413,8 +413,11 @@ final class PlanIntentFidelityRepair {
                 changed = true;
             }
         }
-        // Double-eave intent binds only to the primary host mass / roofs on that host.
+        // Double-eave intent binds only to the primary host mass / roofs on that host,
+        // and never onto a single tier of a multi-tier stacked pagoda or a roof with corner_lift.
         if ((mass || roof || structure) && hints.doubleEave() && inPrimaryRoofScope
+                && stackedRoofTierCountForBuilding(plan, component) < 2
+                && !hasActiveCornerLift(params)
                 && java.util.stream.Stream.of("double_eave","doubleEave","double_eaved","double_eave_roof","eave_tiers","eaveTiers").noneMatch(params::containsKey)) {
             Object existing = params.get("double_eave");
             if (existing == null) existing = params.get("doubleEave");
@@ -1417,6 +1420,46 @@ final class PlanIntentFidelityRepair {
             from = i + 1;
         }
         return false;
+    }
+
+    /** True when the roof already carries an authored corner_lift (> 0), which requires single-layer HIP/PYRAMID. */
+    private static boolean hasActiveCornerLift(Map<String, Object> params) {
+        if (params == null) return false;
+        Object raw = params.get("corner_lift");
+        if (raw == null) raw = params.get("cornerLift");
+        if (raw instanceof Number n) return n.doubleValue() > 0;
+        if (raw instanceof String s && !s.isBlank()) {
+            try {
+                return Double.parseDouble(s.trim()) > 0;
+            } catch (NumberFormatException ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** Count vertically stacked ROOF tiers belonging to the same building_id/slot (e.g. pagoda r1..r5). */
+    private static int stackedRoofTierCountForBuilding(LlmPlan plan, Component component) {
+        if (plan == null || plan.components() == null || component == null || component.params() == null) {
+            return 0;
+        }
+        String bid = ComponentPlanTypes.getParamString(component.params(), "building_id");
+        boolean hasBid = bid != null && !bid.isBlank() && !"null".equalsIgnoreCase(bid);
+        java.util.Set<Integer> roofYs = new java.util.HashSet<>();
+        int tieredCount = 0;
+        for (Component c : plan.components()) {
+            if (c == null || c.params() == null) continue;
+            if (!ComponentPlanTypes.isRoofType(ComponentPlanTypes.normalizeType(c.componentType()))) continue;
+            if (!java.util.Objects.equals(c.slotId(), component.slotId())) continue;
+            if (c.params().containsKey("roof_tier_order")) tieredCount++;
+            if (hasBid) {
+                String cbid = ComponentPlanTypes.getParamString(c.params(), "building_id");
+                if (bid.equals(cbid) && c.relativePosition() != null) {
+                    roofYs.add(c.relativePosition().y());
+                }
+            }
+        }
+        return Math.max(roofYs.size(), tieredCount);
     }
 
     /** Count vertically stacked non-plate mass tiers sharing the same building_id and slot. */

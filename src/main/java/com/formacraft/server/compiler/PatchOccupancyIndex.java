@@ -113,10 +113,17 @@ public final class PatchOccupancyIndex {
         // Site peripherals / garden walls / gates that punch into a built shell must soft-skip,
         // not abort the whole compound (日式庭院小品钻入建筑 / GATE over WALL).
         if (writer == null || writer.componentType() == null) return 0;
-        if (!Set.of("DECOR_DETAIL", "PATH", "ROAD", "PAVING", "PLAZA", "COURTYARD", "COURTYARD_SPACE",
+        String upperType = writer.componentType().toUpperCase(Locale.ROOT);
+        boolean hostedAssemblyAttachment = "ASSEMBLY".equals(upperType)
+                && writer.params() != null
+                && !com.formacraft.server.generation.component.impl.AssemblyPatchGenerator.hasCirculation(writer)
+                && (hasNonBlankParam(writer.params(), "host_id") || hasNonBlankParam(writer.params(), "hostId"));
+        if (!hostedAssemblyAttachment
+                && !Set.of("DECOR_DETAIL", "PATH", "ROAD", "PAVING", "PLAZA", "COURTYARD", "COURTYARD_SPACE",
                 "FOUNDATION", "BALCONY", "TERRACE", "STAIR_SYSTEM", "STAIRCASE", "STAIRS", "STAIR",
-                "WALL", "GATE", "GATE_STRUCTURE", "FENCE", "HEDGE", "LANDSCAPE")
-                .contains(writer.componentType().toUpperCase(Locale.ROOT))) return 0;
+                "WALL", "GATE", "GATE_STRUCTURE", "FENCE", "FENCE_OR_WALL", "HEDGE", "LANDSCAPE",
+                "PRIMITIVE", "SHAPE")
+                .contains(upperType)) return 0;
         Map<BlockPos, PlaceRecord> simulation = new HashMap<>(places);
         Set<BlockPos> removed = new HashSet<>(removes);
         int before = patches.size();
@@ -1166,6 +1173,14 @@ public final class PatchOccupancyIndex {
         String as = String.valueOf(aid).trim();
         String bs = String.valueOf(bid).trim();
         return !as.isEmpty() && as.equals(bs);
+    }
+
+    private static boolean hasNonBlankParam(Map<String, Object> params, String key) {
+        if (params == null || key == null) return false;
+        Object raw = params.get(key);
+        if (raw == null) return false;
+        String s = String.valueOf(raw).trim();
+        return !s.isEmpty() && !"null".equalsIgnoreCase(s);
     }
 
     private static boolean sameBuildingStructuralDetailJoin(Component writer, PlaceRecord previous) {

@@ -90,10 +90,10 @@ class FiveLiveBuildCasesRegressionTest {
             }
             AssemblyCompileDiagnostics.clear();
             net.minecraft.server.world.ServerWorld dummyWorld = allocateDummyServerWorld();
-            var comp = ComponentPlanCompiler.compileWithCirculation(
+            var patches = ComponentPlanCompiler.compile(
                     injected, new BlockPos(1419, 64, -1624), dummyWorld, new TerrainStrategySampler(), false);
             var gap = AssemblyCompileDiagnostics.get();
-            int count = comp == null || comp.patches() == null ? 0 : comp.patches().size();
+            int count = patches == null ? 0 : patches.size();
             System.out.println("REPLAY_CASE_" + i + ": patches=" + count + " gap=" + gap);
             if (gap != null || count == 0) {
                 failures.append("Case ").append(i).append(" compile failed: patches=").append(count).append(" gap=").append(gap).append('\n');

@@ -401,8 +401,13 @@ final class ComponentSatelliteInference {
                     if (!hasRoofForPolicy && ("flat".equalsIgnoreCase(rt) || "none".equalsIgnoreCase(rt))) {
                         hasRoofForPolicy = true;
                     }
-                    if (!hasFacadeForPolicy && hasEntrance) {
+                    String ws = ComponentPlanTypes.getParamString(c.params(), "window_style", "windowStyle");
+                    if (!hasFacadeForPolicy && (hasEntrance || (ws != null && !ws.isBlank()))) {
                         hasFacadeForPolicy = true;
+                    }
+                    String et = ComponentPlanTypes.getParamString(c.params(), "entrance_type", "entranceType");
+                    if (!hasEntranceForPolicy && et != null && !et.isBlank()) {
+                        hasEntranceForPolicy = true;
                     }
                 }
             }
@@ -2234,7 +2239,10 @@ final class ComponentSatelliteInference {
                 || s.contains("platform") && !s.contains("maintenance");
     }
 
-    /** True when another component in the same building_id/slot already provides an explicit satellite. */
+    /**
+     * True when another component in the same building_id/slot — or an adjacent same-slot MASS_MAIN
+     * (e.g. cathedral nave + twin west towers with distinct building_ids) — provides an explicit satellite.
+     */
     private static boolean buildingHasExplicitSatellite(
             Component mass,
             List<Component> components,
@@ -2242,15 +2250,39 @@ final class ComponentSatelliteInference {
     ) {
         if (mass == null || components == null || satelliteType == null) return false;
         String bid = ComponentPlanTypes.getParamString(mass.params(), "building_id");
-        if (bid == null || bid.isBlank() || "null".equalsIgnoreCase(bid)) return false;
+        boolean hasBid = bid != null && !bid.isBlank() && !"null".equalsIgnoreCase(bid);
         String want = satelliteType.trim().toUpperCase(Locale.ROOT);
+        var massBounds = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(mass);
+        java.util.Set<String> adjacentHostIds = new java.util.HashSet<>();
+        if (massBounds != null) {
+            for (Component other : components) {
+                if (other == null || other == mass) continue;
+                if (!java.util.Objects.equals(other.slotId(), mass.slotId())) continue;
+                String ot = ComponentPlanTypes.normalizeType(other.componentType());
+                if (!"MASS_MAIN".equals(ot) && !"MAIN_MASS".equals(ot)) continue;
+                var ob = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(other);
+                if (ob == null) continue;
+                boolean nearX = massBounds.minX() - 1 <= ob.maxX() && ob.minX() - 1 <= massBounds.maxX();
+                boolean nearZ = massBounds.minZ() - 1 <= ob.maxZ() && ob.minZ() - 1 <= massBounds.maxZ();
+                if (nearX && nearZ) {
+                    String oid = ComponentPlanTypes.paramIdentity(other);
+                    if (oid != null && !oid.isBlank()) adjacentHostIds.add(oid);
+                }
+            }
+        }
         for (Component other : components) {
             if (other == null || other == mass) continue;
             if (!java.util.Objects.equals(other.slotId(), mass.slotId())) continue;
             String ot = ComponentPlanTypes.normalizeType(other.componentType());
             if (!want.equals(ot)) continue;
-            String obid = ComponentPlanTypes.getParamString(other.params(), "building_id");
-            if (bid.equals(obid)) return true;
+            if (hasBid) {
+                String obid = ComponentPlanTypes.getParamString(other.params(), "building_id");
+                if (bid.equals(obid)) return true;
+            }
+            if (!adjacentHostIds.isEmpty()) {
+                String ohid = ComponentPlanTypes.getParamString(other.params(), "host_id", "hostId");
+                if (ohid != null && adjacentHostIds.contains(ohid)) return true;
+            }
         }
         return false;
     }

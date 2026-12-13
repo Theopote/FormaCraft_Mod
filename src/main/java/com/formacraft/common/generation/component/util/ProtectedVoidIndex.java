@@ -352,6 +352,7 @@ public final class ProtectedVoidIndex {
         }
 
         /** @deprecated Prefer {@link #authorizedClearCells()}; same filter. */
+        @Deprecated
         public Set<Long> clearCells() {
             return authorizedClearCells();
         }
@@ -598,6 +599,7 @@ public final class ProtectedVoidIndex {
     }
 
     /** @deprecated Prefer {@link #authorizedClearCells()}. */
+    @Deprecated
     public static Set<Long> clearCells() {
         return authorizedClearCells();
     }

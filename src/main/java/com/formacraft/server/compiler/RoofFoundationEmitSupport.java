@@ -475,6 +475,7 @@ final class RoofFoundationEmitSupport {
     }
 
     /** @deprecated use bindBeforeGenerate + clipOpenSky */
+    @Deprecated
     static Optional<CapabilityGap> prepareAndClip(Component roof, List<BlockPatch> shiftedPatches) {
         if (roof == null || shiftedPatches == null) return Optional.empty();
         String host = RoofHostBinding.hostIdOf(roof);

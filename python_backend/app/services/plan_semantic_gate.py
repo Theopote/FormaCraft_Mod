@@ -264,6 +264,21 @@ def _has_tower_morphology(plan: Dict[str, Any]) -> bool:
         params = c.get("params") if isinstance(c.get("params"), dict) else {}
         if ctype.startswith("TOWER"):
             return True
+        # Composable ASSEMBLY superstructures (e.g. steel truss towers, spires, lattice masts)
+        # are valid tower morphology — not residential MASS_MAIN+gable houses.
+        if ctype == "ASSEMBLY" and isinstance(params.get("assembly"), dict):
+            asm = params["assembly"]
+            ops = asm.get("ops") if isinstance(asm.get("ops"), list) else []
+            has_non_stair_ops = any(
+                isinstance(op, dict) and str(op.get("op") or "").upper() not in ("STAIR_SYSTEM", "PUSH_ORIGIN", "POP_ORIGIN", "CLEAR_BOX")
+                for op in ops
+            )
+            if has_non_stair_ops or asm.get("graph") or asm.get("preset"):
+                dims = c.get("dimensions") if isinstance(c.get("dimensions"), dict) else {}
+                rp = c.get("relative_position") if isinstance(c.get("relative_position"), dict) else {}
+                top_y = int(rp.get("y") or 0) + int(dims.get("height") or 0)
+                if top_y >= 16 or int(dims.get("height") or 0) >= 12:
+                    return True
         # Explicit taper tiers without a house kit.
         if params.get("tier_index") is not None or (
             isinstance(params.get("eave_tiers"), (int, float)) and int(params.get("eave_tiers")) >= 2

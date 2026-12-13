@@ -384,8 +384,8 @@ final class StairAndHeightSealBinder {
 
     /**
      * When the height clause explicitly describes a plinth/foundation (台基/基座/底座/plinth/podium)
-     * and the plan already has a FOUNDATION component matching that height, do not force it onto
-     * a MASS_MAIN/MASS_SECONDARY building host.
+     * and the plan already has a FOUNDATION component or PRIMITIVE/BASE plinth matching that height,
+     * do not force it onto a MASS_MAIN/MASS_SECONDARY building host.
      */
     private static boolean isPlinthHeightAlreadySatisfied(
             UserConstraintContract.HeightBinding binding,
@@ -397,21 +397,47 @@ final class StairAndHeightSealBinder {
                 || src.contains("plinth") || src.contains("podium") || src.contains("foundation");
         if (!plinthClause) return false;
         int targetH = binding.blocks();
+        int plinthMinY = Integer.MAX_VALUE;
+        int plinthMaxTop = Integer.MIN_VALUE;
+        boolean massSitsAtTarget = false;
         for (Component c : allComponents) {
             if (c == null || c.dimensions() == null || c.componentType() == null) continue;
-            if (!"FOUNDATION".equalsIgnoreCase(c.componentType().trim())) continue;
-            if (Math.abs(c.dimensions().height() - targetH) <= 1) {
+            String type = c.componentType().trim().toUpperCase(Locale.ROOT);
+            if ("FOUNDATION".equals(type) && Math.abs(c.dimensions().height() - targetH) <= 1) {
                 return true;
             }
+            if ("MASS_MAIN".equals(type) && c.relativePosition() != null
+                    && Math.abs(c.relativePosition().y() - targetH) <= 1) {
+                massSitsAtTarget = true;
+            }
+            if (("PRIMITIVE".equals(type) || "BASE".equals(type) || "FOUNDATION".equals(type))
+                    && c.relativePosition() != null) {
+                String cid = BuildingHostResolver.massId(c);
+                String lowerId = cid == null ? "" : cid.toLowerCase(Locale.ROOT);
+                if ("FOUNDATION".equals(type) || "BASE".equals(type)
+                        || lowerId.contains("platform") || lowerId.contains("plinth")
+                        || lowerId.contains("podium") || lowerId.contains("base")) {
+                    int y = c.relativePosition().y();
+                    int top = y + Math.max(1, c.dimensions().height());
+                    plinthMinY = Math.min(plinthMinY, y);
+                    plinthMaxTop = Math.max(plinthMaxTop, top);
+                }
+            }
         }
-        return false;
+        if (plinthMinY != Integer.MAX_VALUE && plinthMaxTop > plinthMinY
+                && Math.abs((plinthMaxTop - plinthMinY) - targetH) <= 1) {
+            return true;
+        }
+        return massSitsAtTarget && plinthMaxTop != Integer.MIN_VALUE
+                && Math.abs(plinthMaxTop - targetH) <= 1;
     }
 
     /**
-     * When all design hosts belong to one multi-mass building (shared non-blank building_id,
-     * e.g. cathedral nave + twin west towers) and the building's total vertical span already
-     * matches the player's overall height cue within ±1 block, honor the AI's multi-mass
-     * proportioning instead of rejecting as unscoped or overwriting the nave height.
+     * When all design hosts belong to one multi-mass building (either shared non-blank building_id
+     * OR spatially connected masses in the same slot, e.g. cathedral nave + twin west towers) and
+     * the building's total vertical span already matches the player's overall height cue within ±1
+     * block, honor the AI's multi-mass proportioning instead of rejecting as unscoped or overwriting
+     * the nave height.
      */
     private static boolean isSingleBuildingEnvelopeHeightAlreadySatisfied(
             UserConstraintContract.HeightBinding binding,
@@ -422,33 +448,88 @@ final class StairAndHeightSealBinder {
             return false;
         }
         String sharedBuildingId = null;
+        boolean allShareBuildingId = true;
+        String sharedSlot = hosts.getFirst() == null ? null : hosts.getFirst().slotId();
+        boolean allShareSlot = true;
         for (Component h : hosts) {
-            if (h == null || h.params() == null) return false;
-            Object raw = h.params().get("building_id");
-            if (raw == null) return false;
-            String bid = String.valueOf(raw).trim();
-            if (bid.isEmpty() || "null".equalsIgnoreCase(bid)) return false;
-            if (sharedBuildingId == null) {
+            if (h == null) return false;
+            if (!Objects.equals(sharedSlot, h.slotId())) {
+                allShareSlot = false;
+            }
+            Object raw = h.params() == null ? null : h.params().get("building_id");
+            String bid = raw == null ? "" : String.valueOf(raw).trim();
+            if (bid.isEmpty() || "null".equalsIgnoreCase(bid)) {
+                allShareBuildingId = false;
+            } else if (sharedBuildingId == null) {
                 sharedBuildingId = bid;
             } else if (!sharedBuildingId.equals(bid)) {
-                return false;
+                allShareBuildingId = false;
             }
         }
-        if (sharedBuildingId == null) return false;
+        if (allShareBuildingId && sharedBuildingId != null) {
+            int minY = Integer.MAX_VALUE;
+            int maxTop = Integer.MIN_VALUE;
+            for (Component c : allComponents) {
+                if (c == null || c.relativePosition() == null || c.dimensions() == null || c.params() == null) continue;
+                Object raw = c.params().get("building_id");
+                if (raw == null || !sharedBuildingId.equals(String.valueOf(raw).trim())) continue;
+                int y = c.relativePosition().y();
+                int top = y + Math.max(1, c.dimensions().height());
+                minY = Math.min(minY, y);
+                maxTop = Math.max(maxTop, top);
+            }
+            if (minY != Integer.MAX_VALUE && maxTop > minY
+                    && Math.abs((maxTop - minY) - binding.blocks()) <= 1) {
+                return true;
+            }
+        }
+        if (!allShareSlot || !hostsAreSpatiallyConnected(hosts)) {
+            return false;
+        }
         int minY = Integer.MAX_VALUE;
         int maxTop = Integer.MIN_VALUE;
         for (Component c : allComponents) {
-            if (c == null || c.relativePosition() == null || c.dimensions() == null || c.params() == null) continue;
-            Object raw = c.params().get("building_id");
-            if (raw == null || !sharedBuildingId.equals(String.valueOf(raw).trim())) continue;
+            if (c == null || c.relativePosition() == null || c.dimensions() == null) continue;
+            if (!Objects.equals(sharedSlot, c.slotId())) continue;
             int y = c.relativePosition().y();
             int top = y + Math.max(1, c.dimensions().height());
             minY = Math.min(minY, y);
             maxTop = Math.max(maxTop, top);
         }
         if (minY == Integer.MAX_VALUE || maxTop <= minY) return false;
-        int totalHeight = maxTop - minY;
-        return Math.abs(totalHeight - binding.blocks()) <= 1;
+        return Math.abs((maxTop - minY) - binding.blocks()) <= 1;
+    }
+
+    private static boolean hostsAreSpatiallyConnected(List<Component> hosts) {
+        if (hosts == null || hosts.size() <= 1) return true;
+        int n = hosts.size();
+        var bounds = new ArrayList<com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds>(n);
+        for (Component h : hosts) {
+            var b = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(h);
+            if (b == null) return false;
+            bounds.add(b);
+        }
+        boolean[] visited = new boolean[n];
+        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        visited[0] = true;
+        q.add(0);
+        int seen = 1;
+        while (!q.isEmpty()) {
+            int cur = q.poll();
+            var a = bounds.get(cur);
+            for (int j = 0; j < n; j++) {
+                if (visited[j]) continue;
+                var b = bounds.get(j);
+                boolean nearX = a.minX() - 1 <= b.maxX() && b.minX() - 1 <= a.maxX();
+                boolean nearZ = a.minZ() - 1 <= b.maxZ() && b.minZ() - 1 <= a.maxZ();
+                if (nearX && nearZ) {
+                    visited[j] = true;
+                    q.add(j);
+                    seen++;
+                }
+            }
+        }
+        return seen == n;
     }
 
     static @NotNull Map<String, Object> getStringObjectMap(UserConstraintContract.HeightBinding b, String target, String hint) {

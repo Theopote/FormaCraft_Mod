@@ -237,6 +237,7 @@ public class PostProcessPipeline {
      * @deprecated use {@link IncrementalEditScope#suppressesAestheticExpansion(com.formacraft.common.llm.dto.LlmPlan)}
      * (requires {@code mode=patch}). Kept package-visible for focused unit tests.
      */
+    @Deprecated
     static boolean isOpeningOnlyPatchPlan(com.formacraft.common.llm.dto.LlmPlan plan) {
         return IncrementalEditScope.suppressesAestheticExpansion(plan);
     }

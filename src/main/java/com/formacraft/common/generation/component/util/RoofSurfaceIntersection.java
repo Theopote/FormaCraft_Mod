@@ -1,9 +1,6 @@
 package com.formacraft.common.generation.component.util;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Continuous + discrete roof surface intersection evidence (Phase 02.4.2.2-B/C).
@@ -301,8 +298,8 @@ public final class RoofSurfaceIntersection {
         long probe;
         long probeB = -1;
         if (!crossings.isEmpty()) {
-            probe = crossings.get(0).cellA();
-            probeB = crossings.get(0).cellB();
+            probe = crossings.getFirst().cellA();
+            probeB = crossings.getFirst().cellB();
         } else if (!discreteIntersect.isEmpty()) {
             probe = discreteIntersect.iterator().next();
         } else if (coplanar != null && !coplanar.isEmpty()) {
@@ -471,11 +468,7 @@ public final class RoofSurfaceIntersection {
         if (max == null) return null;
         Integer min = s.minYAt(xz);
         int lo;
-        if (min != null) {
-            lo = min;
-        } else {
-            lo = max - Math.max(0, s.thickness() - 1);
-        }
+        lo = Objects.requireNonNullElseGet(min, () -> max - Math.max(0, s.thickness() - 1));
         if (lo > max) lo = max;
         return new Interval(lo, max);
     }
@@ -490,9 +483,7 @@ public final class RoofSurfaceIntersection {
         }
         int lo = Math.max(a.min, b.min);
         int hi = Math.min(a.max, b.max);
-        if (lo < hi) return 1;
-        if (lo == hi) return 0;
-        return -1;
+        return Integer.compare(hi, lo);
     }
 
     /**
@@ -520,6 +511,7 @@ public final class RoofSurfaceIntersection {
     }
 
     /** @deprecated Prefer {@link #findSignChangeCrossingsInDomains}; kept for tests. */
+    @Deprecated
     static List<Crossing> findSignChangeCrossings(
             RoofSurfaceQuery.Surface a,
             RoofSurfaceQuery.Surface b,
@@ -574,13 +566,13 @@ public final class RoofSurfaceIntersection {
         LinkedHashSet<Long> remaining = new LinkedHashSet<>(cells);
         List<Set<Long>> out = new ArrayList<>();
         while (!remaining.isEmpty()) {
-            long start = remaining.iterator().next();
+            long start = remaining.getFirst();
             LinkedHashSet<Long> comp = new LinkedHashSet<>();
             ArrayList<Long> q = new ArrayList<>();
             q.add(start);
             remaining.remove(start);
             while (!q.isEmpty()) {
-                long c = q.remove(q.size() - 1);
+                long c = q.removeLast();
                 comp.add(c);
                 int x = MassBooleanComposition.unpackX(c);
                 int z = MassBooleanComposition.unpackZ(c);

@@ -400,7 +400,8 @@ public final class ComponentPlanCompiler {
                     return List.of();
                 }
                 try (var librarySelections = com.formacraft.common.component.ComponentLibraryBatchContext.open(
-                        world == null ? List.of() : components, world == null ? 0 : world.getSeed())) {
+                        world == null ? List.of() : components,
+                        (world == null || world.getServer() == null) ? 0 : world.getSeed())) {
                     for (var selection : librarySelections.plans().entrySet()) {
                         FormacraftMod.LOGGER.info(
                                 "Component suite coordination group={} suite={} selected={} unresolved={}",

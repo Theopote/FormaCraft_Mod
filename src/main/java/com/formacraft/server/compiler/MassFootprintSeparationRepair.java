@@ -63,6 +63,9 @@ final class MassFootprintSeparationRepair {
                 if (!intentionalPair && MassBooleanComposition.peersAreBooleanComposition(a, b)) {
                     intentionalPair = true;
                 }
+                if (!intentionalPair && isEngagedFacadeTowerInMain(a, b, ab, bb)) {
+                    intentionalPair = true;
+                }
                 MassSpatialRelation rel = MassSpatialRelation.classify(ab, bb, intentionalPair);
                 // Phase 02.3.3: explicit junction intent prefers cleanup over nudge/move.
                 if (MassJunctionRepair.junctionHandlesPair(plan, a, b)) {
@@ -522,6 +525,52 @@ final class MassFootprintSeparationRepair {
     private static int volume(Component c) {
         Dimensions d = c.dimensions();
         return Math.max(1, d.width()) * Math.max(1, d.depth()) * Math.max(1, d.height());
+    }
+
+    /**
+     * Engaged facade/corner tower (e.g. twin Gothic west-front towers embedded in nave corners):
+     * a taller, smaller-footprint MASS_SECONDARY tower flush with an outer edge of MASS_MAIN.
+     */
+    private static boolean isEngagedFacadeTowerInMain(
+            Component a,
+            Component b,
+            com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds ab,
+            com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds bb
+    ) {
+        if (a == null || b == null || ab == null || bb == null) return false;
+        String ta = ComponentPlanTypes.normalizeType(a.componentType());
+        String tb = ComponentPlanTypes.normalizeType(b.componentType());
+        Component tower;
+        com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds mainB;
+        com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds towerB;
+        if (("MASS_MAIN".equals(ta) || "MAIN_MASS".equals(ta)) && "MASS_SECONDARY".equals(tb)) {
+            tower = b; mainB = ab; towerB = bb;
+        } else if (("MASS_MAIN".equals(tb) || "MAIN_MASS".equals(tb)) && "MASS_SECONDARY".equals(ta)) {
+            tower = a; mainB = bb; towerB = ab;
+        } else {
+            return false;
+        }
+        if (towerB.maxY() <= mainB.maxY()) return false;
+        String lowerId = idOf(tower).toLowerCase(Locale.ROOT);
+        boolean towerNamed = lowerId.contains("tower") || lowerId.contains("spire")
+                || lowerId.contains("belfry") || lowerId.contains("turret")
+                || lowerId.contains("campanile") || lowerId.contains("塔");
+        if (!towerNamed && tower.features() != null) {
+            for (String f : tower.features()) {
+                if (f != null && (f.toLowerCase(Locale.ROOT).contains("tower") || f.contains("塔"))) {
+                    towerNamed = true;
+                    break;
+                }
+            }
+        }
+        if (!towerNamed) return false;
+        boolean containedXZ = towerB.minX() >= mainB.minX() && towerB.maxX() <= mainB.maxX()
+                && towerB.minZ() >= mainB.minZ() && towerB.maxZ() <= mainB.maxZ();
+        boolean strictlySmaller = (towerB.maxX() - towerB.minX()) < (mainB.maxX() - mainB.minX())
+                || (towerB.maxZ() - towerB.minZ()) < (mainB.maxZ() - mainB.minZ());
+        boolean flushEdge = towerB.minX() == mainB.minX() || towerB.maxX() == mainB.maxX()
+                || towerB.minZ() == mainB.minZ() || towerB.maxZ() == mainB.maxZ();
+        return containedXZ && strictlySmaller && flushEdge;
     }
 
     private static String idOf(Component c) {

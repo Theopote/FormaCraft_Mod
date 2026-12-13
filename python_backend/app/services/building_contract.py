@@ -984,7 +984,39 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
                 plate['dimensions'].update(depth=2,height=2)
                 pp.update(decor_type='planter',foliage_block='minecraft:oak_leaves[persistent=true]',
                           planting_layout_source='terrace_outer_edge')
+    _VANILLA_BLOCK_ID_ALIASES = {
+        'minecraft:smooth_quartz_block': 'minecraft:smooth_quartz',
+        'smooth_quartz_block': 'minecraft:smooth_quartz',
+        'minecraft:stone_brick': 'minecraft:stone_bricks',
+        'stone_brick': 'minecraft:stone_bricks',
+        'minecraft:deepslate_brick': 'minecraft:deepslate_bricks',
+        'deepslate_brick': 'minecraft:deepslate_bricks',
+        'minecraft:deepslate_tile': 'minecraft:deepslate_tiles',
+        'deepslate_tile': 'minecraft:deepslate_tiles',
+        'minecraft:mud_brick': 'minecraft:mud_bricks',
+        'mud_brick': 'minecraft:mud_bricks',
+        'minecraft:red_nether_brick': 'minecraft:red_nether_bricks',
+        'minecraft:polished_blackstone_brick': 'minecraft:polished_blackstone_bricks',
+    }
+
+    def _repair_block_id_aliases(obj):
+        if isinstance(obj, dict):
+            for k, v in list(obj.items()):
+                if isinstance(v, str):
+                    head, sep, rest = v.strip().partition('[')
+                    mapped = _VANILLA_BLOCK_ID_ALIASES.get(head.lower())
+                    if mapped:
+                        obj[k] = f'{mapped}[{rest}' if sep else mapped
+                elif isinstance(v, (dict, list)):
+                    _repair_block_id_aliases(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                if isinstance(item, (dict, list)):
+                    _repair_block_id_aliases(item)
+
+    _repair_block_id_aliases(out.get('style_attributes'))
     for component in components:
+        _repair_block_id_aliases(component.get('params'))
         params = component.get('params') or {}
         roof_aliases = {'chinese_xieshan':'xieshan', 'chinese_xuanshan':'xuanshan', 'chinese_yingshan':'yingshan', 'spire':'pyramid'}
         if params.get('roof_type') in roof_aliases:
