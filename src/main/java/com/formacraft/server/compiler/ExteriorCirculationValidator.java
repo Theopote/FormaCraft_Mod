@@ -97,6 +97,15 @@ final class ExteriorCirculationValidator {
             if (patch == null) continue; // Authored doorway or other absent surface.
             var state = BlockPatchTargetResolver.resolve(patch);
             if (state == null || state.isAir()) continue;
+            if (rejectInteriorSolids && occupancy != null) {
+                var placed = occupancy.placeAt(p);
+                if (placed != null && placed.owner() != null) {
+                    String pt = placed.owner().componentType();
+                    if ("FENCE_OR_WALL".equalsIgnoreCase(pt) || "FENCE".equalsIgnoreCase(pt)) {
+                        continue; // Exterior stair arrival may open a gap in a terrace/podium parapet.
+                    }
+                }
+            }
             return Optional.of(attribute(p, entry.getValue(), patch, occupancy));
         }
         return Optional.empty();

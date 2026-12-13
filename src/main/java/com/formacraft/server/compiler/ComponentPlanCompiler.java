@@ -739,6 +739,7 @@ public final class ComponentPlanCompiler {
             String roofIdentity = getParamString(roof.params(), "component_id");
             String roofHost = getParamString(roof.params(), "host_id");
             int roofBaseY = roof.relativePosition().y() + offset.getY();
+            int roofHeight = roof.dimensions() == null ? 1 : Math.max(1, roof.dimensions().height());
             // Collapse PLACE→REMOVE last-write-wins before ownership filter so a later REMOVE
             // cannot leave a stale PLACE cell in the continuity/shape surface.
             var finalPatches = finalOccupiedPatches(result);
@@ -746,15 +747,19 @@ public final class ComponentPlanCompiler {
                     belongsToRoofAudit(p, roofIdentity, roofHost, roofBaseY, auditOccupancy, false)).toList();
             // Overhang continuity: ROOF writer / this roof id only — not POSTPROCESS cornice,
             // foreign ENTRANCE, or host plate cells that falsely bridge eave columns.
+            // MaterialVariationPostProcessor only weathers existing cells in-place; keep its
+            // weathered cells inside this roof's Y band.
             var roofSurfacePatches = finalPatches.stream().filter(p ->
-                    belongsToRoofSurface(p, roofIdentity, roofBaseY, auditOccupancy)).toList();
+                    belongsToRoofSurface(p, roofIdentity, roofBaseY, roofBaseY + roofHeight, auditOccupancy)).toList();
             boolean domeShellContinuity = com.formacraft.common.generation.component.util.RoofTypeCatalog
                     .extractExplicitType(roof, roof.params())
                     .flatMap(com.formacraft.common.generation.component.util.RoofTypeCatalog::parseExplicit)
                     .map(kind -> kind.isDome() || kind == com.formacraft.common.generation.component.util.RoofTypeKind.ONION_DOME)
                     .orElse(false);
-            var continuityPatches = finalPatches.stream().filter(p ->
-                    belongsToRoofAudit(p, roofIdentity, roofHost, roofBaseY, auditOccupancy, !domeShellContinuity)).toList();
+            var continuityPatches = domeShellContinuity
+                    ? roofSurfacePatches
+                    : finalPatches.stream().filter(p ->
+                            belongsToRoofAudit(p, roofIdentity, roofHost, roofBaseY, auditOccupancy, true)).toList();
             var occludedColumns = new HashSet<BlockPos>();
             // The final shape/continuity gate consumes the same roof-scoped
             // opening evidence as coverage, not the original un-injected plan mask.
@@ -1754,13 +1759,25 @@ public final class ComponentPlanCompiler {
             int roofBaseY,
             PatchOccupancyIndex occupancy
     ) {
+        return belongsToRoofSurface(patch, roofIdentity, roofBaseY, Integer.MAX_VALUE, occupancy);
+    }
+
+    private static boolean belongsToRoofSurface(
+            BlockPatch patch,
+            String roofIdentity,
+            int roofBaseY,
+            int roofMaxYExclusive,
+            PatchOccupancyIndex occupancy
+    ) {
         if (patch == null || !GeneratedSurfaceCapture.occupied(patch)) return false;
         if (patch.dy() < roofBaseY) return false;
         if (occupancy == null || roofIdentity == null) return true;
         var record = occupancy.placeAt(new BlockPos(patch.dx(), patch.dy(), patch.dz()));
         if (record == null || record.owner() == null) return true;
         String ownerId = getParamString(record.owner().params(), "component_id");
-        return roofIdentity.equals(ownerId);
+        if (roofIdentity.equals(ownerId)) return true;
+        String wt = record.writerType() == null ? "" : record.writerType();
+        return wt.contains("MATERIALVARIATION") && patch.dy() < roofMaxYExclusive;
     }
 
     private static boolean hasSoftWarningFor(String code, String componentId) {

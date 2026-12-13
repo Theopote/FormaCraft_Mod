@@ -53,19 +53,36 @@ public class TowerComponentGenerator implements ComponentGenerator {
         boolean hasBattlements = hasFeature(c, "battlements", "battlement", "crenelation");
         boolean hasRoof = hasFeature(c, "roof", "spire", "dome");
 
+        String roofTypeParam = c.params() == null ? null
+                : ComponentParamParsers.stringParam(c.params(), null, "roof_type", "roofType");
+        String roofTypeLower = roofTypeParam == null ? "" : roofTypeParam.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean wantsSpireRoof = "pyramid".equals(roofTypeLower) || "cone".equals(roofTypeLower)
+                || "spire".equals(roofTypeLower) || "pointed_dome".equals(roofTypeLower);
+        String shapeParam = c.params() == null ? null
+                : ComponentParamParsers.stringParam(c.params(), null, "shape", "footprint_shape", "footprintShape");
+        String shapeLower = shapeParam == null ? "" : shapeParam.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean squareShaft = "square".equals(shapeLower) || "rectangle".equals(shapeLower) || "rect".equals(shapeLower)
+                || "pyramid".equals(roofTypeLower);
+        int spireHeight = 0;
+        if (wantsSpireRoof && height >= 6) {
+            int reqRoofH = ComponentParamParsers.intParam(c.params(), Math.max(4, height / 3), "roof_height", "roofHeight");
+            spireHeight = Math.max(3, Math.min(reqRoofH, height - 3));
+        }
+        int shaftHeight = height - spireHeight;
+
         String floorFallback = ComponentMaterialResolver.resolve(
                 semantic, SemanticPart.FLOOR, "minecraft:stone_bricks", "floor_block", "floorBlock");
         String wallFallback = ComponentMaterialResolver.resolve(
-                semantic, SemanticPart.WALL, "minecraft:stone_bricks", "wall_block", "wallBlock");
+                semantic, SemanticPart.WALL, "minecraft:stone_bricks", "wall_block", "wallBlock", "wall_material");
         String windowBlock = ComponentMaterialResolver.resolve(
                 semantic, SemanticPart.WINDOW, "minecraft:glass", "glass_block", "window_block");
         String stairBlockBase = ComponentMaterialResolver.resolve(
                 semantic, SemanticPart.STAIR_STEP, "minecraft:stone_brick_stairs", "stair_block", "stairs_block");
         String roofBlock = ComponentMaterialResolver.resolve(
-                semantic, SemanticPart.ROOF_SURFACE, "minecraft:stone_bricks", "roof_block", "roofBlock");
+                semantic, SemanticPart.ROOF_SURFACE, "minecraft:stone_bricks", "roof_block", "roofBlock", "roof_material");
         if (roofBlock.equals("minecraft:stone_bricks")) {
             roofBlock = ComponentMaterialResolver.resolve(
-                    semantic, SemanticPart.ROOF, "minecraft:stone_bricks", "roof_block", "roofBlock");
+                    semantic, SemanticPart.ROOF, "minecraft:stone_bricks", "roof_block", "roofBlock", "roof_material");
         }
         String battlementBlock = ComponentMaterialResolver.resolve(
                 semantic, SemanticPart.BATTLEMENT, wallFallback, "wall_block", "accent_block");
@@ -74,29 +91,79 @@ public class TowerComponentGenerator implements ComponentGenerator {
                     semantic, SemanticPart.WALL_ACCENT, wallFallback, "wall_block", "accent_block");
         }
 
-        for (int y = 0; y < height; y++) {
+        if (squareShaft) {
+            // Square stone tower shaft + tapered pyramidal/conical spire when authored.
+            Vec3i corner = com.formacraft.common.generation.component.util.ComponentFootprintUtil.resolveLegacyCornerOrigin(c);
+            int w = Math.max(2, d.width());
+            int dep = Math.max(2, d.depth());
+            int wt = Math.max(1, Math.min(wallThickness, Math.min(w, dep) / 2));
+            for (int y = 0; y < shaftHeight; y++) {
+                for (int x = 0; x < w; x++) {
+                    for (int z = 0; z < dep; z++) {
+                        boolean onShell = x < wt || x >= w - wt || z < wt || z >= dep - wt;
+                        if (hasInterior && y > 0 && y < shaftHeight - 1 && !onShell) {
+                            if (storeyed && floorHeight > 0 && y % floorHeight == 0 && y / floorHeight < floors) {
+                                out.add(new BlockPatch(BlockPatch.PLACE, corner.x() + x, corner.y() + y, corner.z() + z, floorFallback));
+                            }
+                            continue;
+                        }
+                        if (hasBattlements && y == shaftHeight - 1 && (x == 0 || x == w - 1 || z == 0 || z == dep - 1) && ((x + z) % 2 == 0)) {
+                            out.add(new BlockPatch(BlockPatch.PLACE, corner.x() + x, corner.y() + y, corner.z() + z, battlementBlock));
+                            continue;
+                        }
+                        out.add(new BlockPatch(BlockPatch.PLACE, corner.x() + x, corner.y() + y, corner.z() + z, wallFallback));
+                    }
+                }
+            }
+            if (spireHeight > 0) {
+                double cx = (w - 1) / 2.0;
+                double cz = (dep - 1) / 2.0;
+                double maxRx = w / 2.0;
+                double maxRz = dep / 2.0;
+                for (int sy = 0; sy < spireHeight; sy++) {
+                    double frac = spireHeight <= 1 ? 0.0 : 1.0 - (double) sy / (spireHeight - 1);
+                    double rx = Math.max(0.5, maxRx * frac);
+                    double rz = Math.max(0.5, maxRz * frac);
+                    int wy = corner.y() + shaftHeight + sy;
+                    for (int x = 0; x < w; x++) {
+                        for (int z = 0; z < dep; z++) {
+                            double dx = Math.abs(x - cx);
+                            double dz = Math.abs(z - cz);
+                            boolean inside = "cone".equals(roofTypeLower)
+                                    ? (dx * dx) / (rx * rx) + (dz * dz) / (rz * rz) <= 1.05
+                                    : dx <= rx + 0.01 && dz <= rz + 0.01;
+                            if (!inside) continue;
+                            out.add(new BlockPatch(BlockPatch.PLACE, corner.x() + x, wy, corner.z() + z, roofBlock));
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+
+        for (int y = 0; y < shaftHeight; y++) {
             for (int x = -radius; x <= radius; x++) {
                 for (int z = -radius; z <= radius; z++) {
                     int distSq = x * x + z * z;
                     if (distSq > radius * radius) continue;
 
-                    if (hasWindows && isWindowPosition(x, z, radius, y, height)) {
+                    if (hasWindows && isWindowPosition(x, z, radius, y, shaftHeight)) {
                         out.add(place(rp, x, y, z, windowBlock));
                         continue;
                     }
 
-                    if (hasStairs && isSpiralStairCell(x, z, y, radius, wallThickness) && y < height - 1) {
+                    if (hasStairs && isSpiralStairCell(x, z, y, radius, wallThickness) && y < shaftHeight - 1) {
                         out.add(place(rp, x, y, z, withFacing(stairBlockBase, spiralFacing(y))));
                         continue;
                     }
 
                     // Roof / battlements before interior skip so hollow towers still get a sealed top.
-                    if (hasBattlements && isBattlementPosition(x, z, radius, y, height)) {
+                    if (hasBattlements && isBattlementPosition(x, z, radius, y, shaftHeight)) {
                         out.add(place(rp, x, y, z, battlementBlock));
                         continue;
                     }
 
-                    if (hasRoof && y >= height - 1) {
+                    if (hasRoof && spireHeight == 0 && y >= shaftHeight - 1) {
                         out.add(place(rp, x, y, z, roofBlock));
                         continue;
                     }
@@ -109,11 +176,26 @@ public class TowerComponentGenerator implements ComponentGenerator {
                         continue;
                     }
 
-                    SemanticPart part = determinePart(y, height, radius, x, z);
+                    SemanticPart part = determinePart(y, shaftHeight, radius, x, z);
                     String block = part == SemanticPart.WALL_BASE
                             ? ComponentMaterialResolver.resolve(semantic, part, floorFallback, "floor_block", "wall_block")
                             : ComponentMaterialResolver.resolve(semantic, part, wallFallback, "wall_block");
                     out.add(place(rp, x, y, z, block));
+                }
+            }
+        }
+
+        if (spireHeight > 0) {
+            for (int sy = 0; sy < spireHeight; sy++) {
+                double frac = spireHeight <= 1 ? 0.0 : 1.0 - (double) sy / (spireHeight - 1);
+                double r = Math.max(0.5, (radius + 0.3) * frac);
+                int rInt = (int) Math.ceil(r);
+                for (int x = -rInt; x <= rInt; x++) {
+                    for (int z = -rInt; z <= rInt; z++) {
+                        if (x * x + z * z <= r * r + 0.15) {
+                            out.add(place(rp, x, shaftHeight + sy, z, roofBlock));
+                        }
+                    }
                 }
             }
         }

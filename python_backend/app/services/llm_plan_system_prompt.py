@@ -174,6 +174,17 @@ Core rules:
   DRUM_DOME for drum+ribbed dome+lantern (radius,domeHeight + profile/ribCount);
   LOUVER_SKIN for parametric screens/brise-soleil (w,h,facing + wave* scalars);
   CANTILEVER_TIER for overhang decks (w,d,slabThickness + overhang*/supportStyle).
+- Architectural plan composition & proportion craft (non-binding guidance):
+  - Requested overall dimensions (e.g. L×W×H) define the bounding envelope; compose authentic
+    multi-part plans inside that envelope (e.g. cruciform nave + transept + apse + front twin
+    towers for a cathedral) rather than one undifferentiated box when the building calls for it.
+  - Center primary entrances symmetrically on the main facade axis (with `entrance_type="arch"` /
+    `"pointed_arch"` for Gothic/Romanesque portals); use `window_style="pointed_arch"` or `"lancet"`
+    for Gothic windows, and `TOWER` with `shape="square"` + `roof_type="pyramid"` + `roof_height`
+    (or separate `ROOF` spires) for pointed cathedral/bell-tower spires sitting flush at the front
+    corners rather than flat cylinders cutting through the roof.
+  - Align roof footprints, overhang, and base Y cleanly to their host wall tops so roof-to-wall
+    junctions sit flush without floating gaps or awkward clipping.
 - Respect outline, protected zones, path corridors, and selection bounds from the request context.
 - Respond with pure JSON only (no markdown fences, no commentary).
 """

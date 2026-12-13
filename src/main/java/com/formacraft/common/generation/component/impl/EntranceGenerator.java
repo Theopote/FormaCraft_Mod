@@ -52,7 +52,14 @@ public class EntranceGenerator implements ComponentGenerator {
 
         boolean hasOverhang = hasFeature(c, "overhang", "canopy", "awning");
         boolean hasDecorativeLintel = hasFeature(c, "decorative_lintel", "lintel", "carving", "ornament", "decorative");
-        boolean hasArch = hasFeature(c, "arched", "arch", "archway");
+        String entranceTypeParam = params == null ? null
+                : ComponentParamParsers.stringParam(params, null, "entrance_type", "entranceType");
+        String entranceTypeLower = entranceTypeParam == null ? "" : entranceTypeParam.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean hasArch = hasFeature(c, "arched", "arch", "archway", "pointed_arch", "gothic_arch")
+                || entranceTypeLower.contains("arch")
+                || "portal".equals(entranceTypeLower)
+                || (styleProfile != null && styleProfile.toLowerCase(java.util.Locale.ROOT).contains("gothic")
+                    && !"flat".equals(entranceTypeLower) && !"rectangular".equals(entranceTypeLower));
         boolean replaceWallRegion = getParamBoolean(params, "replace_wall_region", "replaceWallRegion");
 
         boolean explicitDoorWidth = params != null

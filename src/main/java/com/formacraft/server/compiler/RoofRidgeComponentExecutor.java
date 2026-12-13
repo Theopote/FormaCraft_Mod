@@ -899,7 +899,7 @@ public final class RoofRidgeComponentExecutor {
             String reason = !apex.binding().isAttachable()
                     ? apex.binding().status().name()
                     : "partial_support_" + apex.binding().supportCells().size() + "_of_" + apex.binding().expectedSupportCells();
-            if (spec.strictAttachment()) {
+            if (spec.strictAttachment() && spec.strictAttachmentAuthored()) {
                 return new RoleOutcome(unattachableGap(roofId, roleId, apex.id(), reason),
                         new RoleTrace(roleId, "FAILED", 0, 1, reason, List.of(), List.of()));
             }

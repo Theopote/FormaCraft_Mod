@@ -89,7 +89,19 @@ public final class SizedFacadeWindows {
                 var starts=layout.windowStarts();
                 int bottom=floor+sill;
                 if(bottom+windowHeight>Math.min(height,floor+floorHeight)) continue;
+                String ws = params == null ? "" : String.valueOf(params.getOrDefault("window_style",
+                        params.getOrDefault("windowStyle", ""))).trim().toLowerCase(Locale.ROOT);
+                boolean pointedArch = (ws.contains("lancet") || ws.contains("pointed") || ws.contains("gothic")
+                        || ws.contains("arch")) && windowHeight >= 4 && windowWidth >= 2;
                 for(int start:starts) for(int a=start;a<start+windowWidth;a++) for(int y=bottom;y<bottom+windowHeight;y++) {
+                    if (pointedArch) {
+                        int dyTop = (bottom + windowHeight - 1) - y;
+                        int relA = a - start;
+                        // Pointed / lancet arch crown: narrow the uppermost row(s) toward the center.
+                        if (dyTop == 0 && windowWidth >= 3 && (relA == 0 || relA == windowWidth - 1)) continue;
+                        if (dyTop == 0 && windowWidth == 2 && relA == windowWidth - 1) continue;
+                        if (dyTop == 1 && windowWidth >= 5 && (relA == 0 || relA == windowWidth - 1)) continue;
+                    }
                     int x=xFace?(face==Facing.EAST?0:width-1):a;
                     int z=xFace?a:(face==Facing.SOUTH?0:depth-1);
                     int ix=xFace?(face==Facing.EAST?1:-1):0, iz=xFace?0:(face==Facing.SOUTH?1:-1);

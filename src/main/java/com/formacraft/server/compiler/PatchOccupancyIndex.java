@@ -903,7 +903,8 @@ public final class PatchOccupancyIndex {
             if (tier != null && base != null && tier.minY() >= base.maxY() - 1) return true;
         }
         if (!Set.of("MASS_MAIN", "MAIN_MASS", "MASS_WING", "SIDE_WING", "MASS_SECONDARY", "MASS_ANCILLARY",
-                "TOWER", "TOWER_BASE", "TOWER_MID", "TOWER_TOP", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF", "ASSEMBLY")
+                "TOWER", "TOWER_BASE", "TOWER_MID", "TOWER_TOP", "FOUNDATION", "BALCONY", "TERRACE", "DECOR_DETAIL", "ROOF", "ASSEMBLY",
+                "FENCE_OR_WALL", "FENCE")
                 .contains(previous.writerType())) return false;
         // Bound structural/detail parts may join their own building. The surface
         // ledger still protects roofs and openings from decoration; REMOVE uses

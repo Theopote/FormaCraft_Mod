@@ -169,9 +169,16 @@ def _normalize_dimensions(
     if not isinstance(dims, dict):
         dims = {}
     defaults = _default_dimensions_for_component(ctype, params, mass_dims)
-    width = _coerce_int(dims.get("width"), defaults["width"]) or defaults["width"]
-    depth = _coerce_int(dims.get("depth"), defaults["depth"])
-    height = _coerce_int(dims.get("height"), defaults["height"])
+    raw_w = dims.get("width") if dims.get("width") is not None else dims.get("w")
+    raw_d = (
+        dims.get("depth")
+        if dims.get("depth") is not None
+        else (dims.get("length") if dims.get("length") is not None else dims.get("d"))
+    )
+    raw_h = dims.get("height") if dims.get("height") is not None else dims.get("h")
+    width = _coerce_int(raw_w, defaults["width"]) or defaults["width"]
+    depth = _coerce_int(raw_d, defaults["depth"])
+    height = _coerce_int(raw_h, defaults["height"])
     if width <= 0:
         width = defaults["width"]
     if depth is None or depth <= 0:

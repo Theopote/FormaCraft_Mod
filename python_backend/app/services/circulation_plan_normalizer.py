@@ -628,11 +628,14 @@ def _decompose_two_axis_stair_op(op: dict) -> list[dict] | None:
     adx, ady, adz = abs(dx), abs(dy), abs(dz)
     if adx > 4096 or adz > 4096:
         return None
-    # Pick the longer horizontal axis for the primary rising leg, and offset the second leg by 1
-    # cell along its axis so it does not overwrite the final rising tread of leg 1.
+    # Pick the longer horizontal axis for the primary rising leg, and offset the second leg
+    # clear of leg 1's perpendicular width band so their clearances never collide.
+    width = max(1, int(op.get("width") or 1))
+    clear_offset = max(1, (width // 2) + 1)
     x_first = adx >= adz
     first_run = adx if x_first else adz
-    second_run = (adz if x_first else adx) - 1
+    second_axis_len = adz if x_first else adx
+    second_run = max(0, second_axis_len - clear_offset)
     if first_run + second_run < ady:
         return None
     sign_y = 1 if dy >= 0 else -1
@@ -641,14 +644,16 @@ def _decompose_two_axis_stair_op(op: dict) -> list[dict] | None:
     if x_first:
         leg1_to = _point(b["x"], mid_y, a["z"])
         step_z = 1 if dz > 0 else -1
-        leg2_from = _point(b["x"], mid_y, a["z"] + step_z)
+        leg2_from = _point(b["x"], mid_y, a["z"] + step_z * clear_offset)
     else:
         leg1_to = _point(a["x"], mid_y, b["z"])
         step_x = 1 if dx > 0 else -1
-        leg2_from = _point(a["x"] + step_x, mid_y, b["z"])
+        leg2_from = _point(a["x"] + step_x * clear_offset, mid_y, b["z"])
     leg1 = deepcopy(op)
     leg1["from"] = deepcopy(a)
     leg1["to"] = leg1_to
+    if mid_y == b["y"] and second_axis_len <= clear_offset:
+        return [leg1]
     leg2 = deepcopy(op)
     leg2["from"] = leg2_from
     leg2["to"] = deepcopy(b)

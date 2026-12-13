@@ -59,7 +59,7 @@ final class AssemblyOpStructuralValidator {
                     Integer rv = AssemblyValidationSupport.intOrNull(m.get("r"));
                     if (rv == null) rv = AssemblyValidationSupport.intOrNull(m.get("radius"));
                     if (rv == null) out.add(AssemblyValidationSupport.err(p + ".r", "E_INT_TYPE", "r/radius 必须是整数"));
-                    else if (rv < 2) out.add(AssemblyValidationSupport.err(p + ".r", "E_INT_RANGE", "r/radius 必须 >= 2"));
+                    else if (rv < 1) out.add(AssemblyValidationSupport.err(p + ".r", "E_INT_RANGE", "r/radius 必须 >= 1"));
                 }
                 if (m.get("h") != null || m.get("height") != null) {
                     Integer hv = AssemblyValidationSupport.intOrNull(m.get("h"));

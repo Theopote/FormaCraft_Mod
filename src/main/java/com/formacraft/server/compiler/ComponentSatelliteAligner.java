@@ -726,6 +726,30 @@ final class ComponentSatelliteAligner {
             if (authored.y() >= (roofOrigin.y() - 1)) {
                 roofOrigin = authored;
             }
+        } else if (llmRoof.relativePosition() != null && mass.dimensions() != null && plan != null && plan.components() != null) {
+            // GEOMETRY: multi-eave pagoda / double-eave hall where multiple ROOFs share one
+            // core host at distinct authored intermediate Y levels. Preserve each intermediate
+            // eave's authored Y instead of snapping all tiers onto hostTop.
+            String massId = ComponentPlanTypes.paramIdentity(mass);
+            Vec3i massOrigin = ComponentPlanCompiler.resolveMassOrigin(mass);
+            if (massId != null && !massId.isBlank() && massOrigin != null) {
+                int hostTop = massOrigin.y() + Math.max(1, mass.dimensions().height() - 1);
+                int authoredY = llmRoof.relativePosition().y();
+                long distinctSiblingYs = plan.components().stream()
+                        .filter(c -> c != null && ComponentPlanTypes.isRoofType(ComponentPlanTypes.normalizeType(c.componentType()))
+                                && c.relativePosition() != null
+                                && massId.equals(ComponentPlanTypes.getParamString(c.params(), "host_id", "hostId")))
+                        .mapToInt(c -> c.relativePosition().y())
+                        .distinct()
+                        .count();
+                if (distinctSiblingYs >= 2 && authoredY > massOrigin.y() && authoredY < hostTop) {
+                    roofOrigin = new Vec3i(
+                            roofOrigin == null ? llmRoof.relativePosition().x() : roofOrigin.x(),
+                            authoredY,
+                            roofOrigin == null ? llmRoof.relativePosition().z() : roofOrigin.z());
+                    params.put("intermediate_eave_tier", true);
+                }
+            }
         }
         // A one-layer pavilion body is a deck, not an enclosed four-high house.
         // Its explicitly hosted columns define the roof bearing plane.
@@ -1190,6 +1214,21 @@ final class ComponentSatelliteAligner {
             // Legacy facade names point inward; portal contracts use world outward normals.
             face = switch(face) { case "EAST" -> "WEST"; case "WEST" -> "EAST";
                 case "NORTH" -> "SOUTH"; default -> "NORTH"; };
+        } else if (!params.containsKey("stair_connection") && params.containsKey("facing") && mass.dimensions() != null) {
+            // GEOMETRY: when an authored non-stair entrance already sits directly on the wall
+            // matching the world-outward normal (e.g. facing=WEST at x=origin.x()), keep it on
+            // that wall instead of teleporting it to the opposite side of the building.
+            int minX = origin.x(), maxX = origin.x() + mass.dimensions().width() - 1;
+            int minZ = origin.z(), maxZ = origin.z() + mass.dimensions().depth() - 1;
+            if ("WEST".equals(face) && Math.abs(rp.x() - minX) <= 1 && Math.abs(rp.x() - maxX) > 2) {
+                face = "EAST";
+            } else if ("EAST".equals(face) && Math.abs(rp.x() - maxX) <= 1 && Math.abs(rp.x() - minX) > 2) {
+                face = "WEST";
+            } else if ("NORTH".equals(face) && Math.abs(rp.z() - minZ) <= 1 && Math.abs(rp.z() - maxZ) > 2) {
+                face = "SOUTH";
+            } else if ("SOUTH".equals(face) && Math.abs(rp.z() - maxZ) <= 1 && Math.abs(rp.z() - minZ) > 2) {
+                face = "NORTH";
+            }
         }
         params.put("facing",face);
         boolean side = Set.of("EAST", "WEST").contains(face);

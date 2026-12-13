@@ -2319,7 +2319,7 @@ final class ComponentSatelliteInference {
         return false;
     }
 
-    /** True when a non-circulation ASSEMBLY superstructure is explicitly hosted on this mass. */
+    /** True when a non-circulation ASSEMBLY or tower-tier superstructure is explicitly hosted on this mass. */
     private static boolean hasHostedAssemblySuperstructure(
             Component mass,
             List<Component> components
@@ -2329,11 +2329,17 @@ final class ComponentSatelliteInference {
         if (massId == null || massId.isBlank()) return false;
         for (Component other : components) {
             if (other == null || other == mass) continue;
-            if (!"ASSEMBLY".equals(ComponentPlanTypes.normalizeType(other.componentType()))) continue;
+            String otherType = ComponentPlanTypes.normalizeType(other.componentType());
+            boolean isSuperType = "ASSEMBLY".equals(otherType)
+                    || "TOWER_BASE".equals(otherType)
+                    || "TOWER_MID".equals(otherType)
+                    || "TOWER_TOP".equals(otherType);
+            if (!isSuperType) continue;
             if (!java.util.Objects.equals(other.slotId(), mass.slotId())) continue;
             String hostId = ComponentPlanTypes.getParamString(other.params(), "host_id", "hostId");
             if (massId.equals(hostId)
-                    && !com.formacraft.server.generation.component.impl.AssemblyPatchGenerator.hasCirculation(other)) {
+                    && (!"ASSEMBLY".equals(otherType)
+                    || !com.formacraft.server.generation.component.impl.AssemblyPatchGenerator.hasCirculation(other))) {
                 return true;
             }
         }

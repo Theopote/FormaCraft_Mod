@@ -600,7 +600,8 @@ public class RoofGenerator implements ComponentGenerator {
         if (params != null && (params.containsKey("upper_host_id")
                 || params.containsKey("upper_host_ids")
                 || params.containsKey("roof_tier_order")
-                || params.containsKey("roof_tier_relation"))) {
+                || params.containsKey("roof_tier_relation")
+                || Boolean.TRUE.equals(params.get("intermediate_eave_tier")))) {
             return Math.max(1, height);
         }
         int across = switch (roofType) {

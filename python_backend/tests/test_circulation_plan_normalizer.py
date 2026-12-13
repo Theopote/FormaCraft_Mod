@@ -265,7 +265,7 @@ def test_two_axis_stair_system_decomposes_into_axis_aligned_l_flights():
     assert len(ops) == 2
     assert ops[0]["from"] == {"x": 0, "y": 0, "z": 0}
     assert ops[0]["to"] == {"x": 14, "y": 12, "z": 0}
-    assert ops[1]["from"] == {"x": 14, "y": 12, "z": 1}
+    assert ops[1]["from"] == {"x": 14, "y": 12, "z": 3}
     assert ops[1]["to"] == {"x": 14, "y": 12, "z": 6}
     assert ops[0]["design_sources"]["stairs"] == "AI_PLANNED"
     assert validate_assembly_plan(normalized) == []
