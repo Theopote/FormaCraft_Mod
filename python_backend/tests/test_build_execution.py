@@ -72,7 +72,7 @@ def test_builds_run_concurrently_and_health_remains_responsive(monkeypatch):
 
     monkeypatch.setattr(build, "generate_llm_plan", generate)
     async def scenario():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
             tasks = [asyncio.create_task(client.post("/build", json={"outputFormat": "llmplan", "requestText": "house"})) for _ in range(2)]
             try:
                 await asyncio.gather(*(started(event) for event in entered))

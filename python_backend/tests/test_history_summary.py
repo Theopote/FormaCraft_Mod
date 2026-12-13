@@ -1,5 +1,6 @@
+import asyncio
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import HTTPException
@@ -9,8 +10,8 @@ from app.services import llm_client
 
 
 def summarize(**fields):
-    # summarize_endpoint is sync so it runs on FastAPI's threadpool, not the event loop.
-    return summarize_endpoint(SummarizeRequest(**fields))
+    fake_request = SimpleNamespace(is_disconnected=AsyncMock(return_value=False))
+    return asyncio.run(summarize_endpoint(fake_request, SummarizeRequest(**fields)))
 
 
 def test_empty_transcript_does_not_create_client(monkeypatch):
@@ -52,5 +53,5 @@ def test_client_failure_preserves_http_error(monkeypatch):
     monkeypatch.setattr(llm_client, "build_config", lambda *args, **kwargs: SimpleNamespace(model="test"))
     with pytest.raises(HTTPException) as error:
         summarize(transcript="tower")
-    assert error.value.status_code == 500
+    assert error.value.status_code == 502
     assert error.value.detail == "Failed to summarize: failed"

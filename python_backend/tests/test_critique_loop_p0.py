@@ -183,7 +183,7 @@ class CritiqueLoopTests(unittest.TestCase):
             )
             fallback.assert_not_called()
         self.assertEqual(self.call.call_count, 1)
-        self.assertEqual(self.call.call_args.kwargs['max_tokens'], 4096)
+        self.assertEqual(self.call.call_args.kwargs['max_tokens'], 8192)
         self.assertLessEqual(self.call.call_args.kwargs['timeout_sec'], 45)
 
     def test_second_round_receives_latest_plan_and_errors(self):

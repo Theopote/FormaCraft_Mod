@@ -46,15 +46,17 @@ def test_edit_reaches_client_and_validates_response(monkeypatch, edit_case):
 
 
 @pytest.mark.parametrize("response", [None, "not-json", "{}"])
-def test_invalid_response_preserves_current(monkeypatch, edit_case, response):
+def test_invalid_response_raises_honestly(monkeypatch, edit_case, response):
     edit, current, _ = edit_case
     create = Mock(return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=response))]))
     monkeypatch.setattr(ai_editor, "get_client_from_fields", lambda *args: SimpleNamespace(
         chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
-    assert edit(current, "change it", model="custom") is current
+    with pytest.raises(RuntimeError):
+        edit(current, "change it", model="custom")
 
 
-def test_no_client_preserves_current(monkeypatch, edit_case):
+def test_no_client_raises_honestly(monkeypatch, edit_case):
     edit, current, _ = edit_case
     monkeypatch.setattr(ai_editor, "get_client_from_fields", lambda *args: None)
-    assert edit(current, "change it") is current
+    with pytest.raises(RuntimeError):
+        edit(current, "change it")
