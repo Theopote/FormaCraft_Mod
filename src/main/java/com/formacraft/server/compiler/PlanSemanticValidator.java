@@ -879,8 +879,9 @@ final class PlanSemanticValidator {
             }
             sawPrimaryBoundRoof = true;
             if (wantDoubleEave) {
-                // Per-host: a pavilion double-eave cannot prove the main hall roof.
-                if (!hasDoubleEaveSignal(c)) {
+                // Per-host: a pavilion double-eave cannot prove the main hall roof,
+                // but multi-tier stacked pagoda roofs (r1..r5) on the same building already realize 重檐.
+                if (!hasDoubleEaveSignal(c) && !hasStackedRoofTiersInBuilding(components, c)) {
                     return true;
                 }
                 continue;
@@ -991,6 +992,27 @@ final class PlanSemanticValidator {
             }
         }
         return null;
+    }
+
+    private static boolean hasStackedRoofTiersInBuilding(List<Component> components, Component c) {
+        if (components == null || c == null || c.params() == null) return false;
+        String bid = ComponentPlanTypes.getParamString(c.params(), "building_id");
+        boolean hasBid = bid != null && !bid.isBlank() && !"null".equalsIgnoreCase(bid);
+        java.util.Set<Integer> roofYs = new java.util.HashSet<>();
+        int tiered = 0;
+        for (Component other : components) {
+            if (other == null || other.params() == null) continue;
+            if (!ComponentPlanTypes.isRoofType(ComponentPlanTypes.normalizeType(other.componentType()))) continue;
+            if (!java.util.Objects.equals(other.slotId(), c.slotId())) continue;
+            if (other.params().containsKey("roof_tier_order")) tiered++;
+            if (hasBid) {
+                String obid = ComponentPlanTypes.getParamString(other.params(), "building_id");
+                if (bid.equals(obid) && other.relativePosition() != null) {
+                    roofYs.add(other.relativePosition().y());
+                }
+            }
+        }
+        return roofYs.size() >= 2 || tiered >= 2;
     }
 
     private static boolean hasDoubleEaveSignal(Component c) {

@@ -241,10 +241,41 @@ def _stacked_tower_masses(plan: Dict[str, Any]) -> bool:
     return False
 
 
+def _has_tower_assembly_superstructure(plan: Dict[str, Any]) -> bool:
+    """True when the plan uses a tall non-circulation ASSEMBLY superstructure (e.g. steel truss tower)."""
+    comps = plan.get("components") or []
+    if not isinstance(comps, list):
+        return False
+    for c in comps:
+        if not isinstance(c, dict):
+            continue
+        if str(c.get("component_type") or "").upper() != "ASSEMBLY":
+            continue
+        params = c.get("params") if isinstance(c.get("params"), dict) else {}
+        asm = params.get("assembly")
+        if not isinstance(asm, dict):
+            continue
+        ops = asm.get("ops") if isinstance(asm.get("ops"), list) else []
+        has_non_stair_ops = any(
+            isinstance(op, dict)
+            and str(op.get("op") or "").upper() not in ("STAIR_SYSTEM", "PUSH_ORIGIN", "POP_ORIGIN", "CLEAR_BOX")
+            for op in ops
+        )
+        if has_non_stair_ops or asm.get("graph") or asm.get("preset"):
+            dims = c.get("dimensions") if isinstance(c.get("dimensions"), dict) else {}
+            rp = c.get("relative_position") if isinstance(c.get("relative_position"), dict) else {}
+            top_y = int(rp.get("y") or 0) + int(dims.get("height") or 0)
+            if top_y >= 16 or int(dims.get("height") or 0) >= 12:
+                return True
+    return False
+
+
 def _has_tower_morphology(plan: Dict[str, Any]) -> bool:
     """Tower/pagoda intent needs STRUCTURE/tower typology — residential MASS kits are not towers."""
     types = set(_component_types(plan))
     if _stacked_tower_masses(plan):
+        return True
+    if _has_tower_assembly_superstructure(plan):
         return True
     # Residential kit with windows/doors is never a pagoda, even if LLM tags features "pagoda".
     if {"FACADE_WINDOWS", "ENTRANCE"} <= types and any(t.startswith("MASS") for t in types):
@@ -264,21 +295,6 @@ def _has_tower_morphology(plan: Dict[str, Any]) -> bool:
         params = c.get("params") if isinstance(c.get("params"), dict) else {}
         if ctype.startswith("TOWER"):
             return True
-        # Composable ASSEMBLY superstructures (e.g. steel truss towers, spires, lattice masts)
-        # are valid tower morphology — not residential MASS_MAIN+gable houses.
-        if ctype == "ASSEMBLY" and isinstance(params.get("assembly"), dict):
-            asm = params["assembly"]
-            ops = asm.get("ops") if isinstance(asm.get("ops"), list) else []
-            has_non_stair_ops = any(
-                isinstance(op, dict) and str(op.get("op") or "").upper() not in ("STAIR_SYSTEM", "PUSH_ORIGIN", "POP_ORIGIN", "CLEAR_BOX")
-                for op in ops
-            )
-            if has_non_stair_ops or asm.get("graph") or asm.get("preset"):
-                dims = c.get("dimensions") if isinstance(c.get("dimensions"), dict) else {}
-                rp = c.get("relative_position") if isinstance(c.get("relative_position"), dict) else {}
-                top_y = int(rp.get("y") or 0) + int(dims.get("height") or 0)
-                if top_y >= 16 or int(dims.get("height") or 0) >= 12:
-                    return True
         # Explicit taper tiers without a house kit.
         if params.get("tier_index") is not None or (
             isinstance(params.get("eave_tiers"), (int, float)) and int(params.get("eave_tiers")) >= 2

@@ -302,6 +302,9 @@ final class StairAndHeightSealBinder {
                 List<String> namedHits = DesignOmitBindingResolver.resolveNamedOrRoleHostIds(
                         hosts, hint, b.namedKeys(), b.sourceText());
                 if (namedHits.isEmpty()) {
+                    if (isSingleBuildingEnvelopeHeightAlreadySatisfied(b, hosts, allComponents)) {
+                        continue;
+                    }
                     gap = true;
                     diagnostics.add(Map.of(
                             "code", "E_HEIGHT_HOST_TIE",
@@ -395,7 +398,6 @@ final class StairAndHeightSealBinder {
         String src = binding.sourceText() == null ? "" : binding.sourceText().toLowerCase(Locale.ROOT);
         boolean plinthClause = src.contains("台基") || src.contains("基座") || src.contains("底座")
                 || src.contains("plinth") || src.contains("podium") || src.contains("foundation");
-        if (!plinthClause) return false;
         int targetH = binding.blocks();
         int plinthMinY = Integer.MAX_VALUE;
         int plinthMaxTop = Integer.MIN_VALUE;
@@ -403,20 +405,24 @@ final class StairAndHeightSealBinder {
         for (Component c : allComponents) {
             if (c == null || c.dimensions() == null || c.componentType() == null) continue;
             String type = c.componentType().trim().toUpperCase(Locale.ROOT);
-            if ("FOUNDATION".equals(type) && Math.abs(c.dimensions().height() - targetH) <= 1) {
+            if ("FOUNDATION".equals(type) && Math.abs(c.dimensions().height() - targetH) <= 1 && plinthClause) {
                 return true;
             }
             if ("MASS_MAIN".equals(type) && c.relativePosition() != null
                     && Math.abs(c.relativePosition().y() - targetH) <= 1) {
                 massSitsAtTarget = true;
             }
-            if (("PRIMITIVE".equals(type) || "BASE".equals(type) || "FOUNDATION".equals(type))
+            if (("PRIMITIVE".equals(type) || "BASE".equals(type) || "FOUNDATION".equals(type)
+                    || "MASS_SECONDARY".equals(type))
                     && c.relativePosition() != null) {
                 String cid = BuildingHostResolver.massId(c);
                 String lowerId = cid == null ? "" : cid.toLowerCase(Locale.ROOT);
-                if ("FOUNDATION".equals(type) || "BASE".equals(type)
+                boolean isPlinthPart = "FOUNDATION".equals(type) || "BASE".equals(type)
                         || lowerId.contains("platform") || lowerId.contains("plinth")
-                        || lowerId.contains("podium") || lowerId.contains("base")) {
+                        || lowerId.contains("podium") || lowerId.contains("base")
+                        || ("MASS_SECONDARY".equals(type) && c.relativePosition().y() <= 0
+                            && Math.abs(c.relativePosition().y() + Math.max(1, c.dimensions().height()) - targetH) <= 1);
+                if (isPlinthPart) {
                     int y = c.relativePosition().y();
                     int top = y + Math.max(1, c.dimensions().height());
                     plinthMinY = Math.min(plinthMinY, y);
@@ -424,11 +430,11 @@ final class StairAndHeightSealBinder {
                 }
             }
         }
-        if (plinthMinY != Integer.MAX_VALUE && plinthMaxTop > plinthMinY
+        if (plinthClause && plinthMinY != Integer.MAX_VALUE && plinthMaxTop > plinthMinY
                 && Math.abs((plinthMaxTop - plinthMinY) - targetH) <= 1) {
             return true;
         }
-        return massSitsAtTarget && plinthMaxTop != Integer.MIN_VALUE
+        return massSitsAtTarget && plinthMinY <= 0 && plinthMaxTop != Integer.MIN_VALUE
                 && Math.abs(plinthMaxTop - targetH) <= 1;
     }
 

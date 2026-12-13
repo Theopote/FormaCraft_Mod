@@ -66,6 +66,9 @@ final class MassFootprintSeparationRepair {
                 if (!intentionalPair && isEngagedFacadeTowerInMain(a, b, ab, bb)) {
                     intentionalPair = true;
                 }
+                if (!intentionalPair && isFlushAttachedWingOnMain(a, b, ab, bb)) {
+                    intentionalPair = true;
+                }
                 MassSpatialRelation rel = MassSpatialRelation.classify(ab, bb, intentionalPair);
                 // Phase 02.3.3: explicit junction intent prefers cleanup over nudge/move.
                 if (MassJunctionRepair.junctionHandlesPair(plan, a, b)) {
@@ -100,6 +103,12 @@ final class MassFootprintSeparationRepair {
                 boolean canNudge = pairEligible;
 
                 if (rel == MassSpatialRelation.CONNECTION_SEAM) {
+                    if (intentionalPair) {
+                        if (stampInterlockPeer(out, i, idOf(b)) | stampInterlockPeer(out, j, idOf(a))) {
+                            changed = true;
+                        }
+                        continue;
+                    }
                     // Soft-annex shallow seam → courtyard GAP path (not seam-collapse) — Phase 02.1.
                     if (softAnnexHint && !intentionalPair) {
                         // fall through to AABB3-style GAP nudge below
@@ -108,6 +117,9 @@ final class MassFootprintSeparationRepair {
                             && !authoredCompoundSeamJoin(plan, a, b)) {
                         // P1-01: unlinked seams on non-COMPOUND plans still need allow_mass_separation.
                         // Passage / COMPOUND primary joins authorize GEOMETRY seam-collapse only.
+                        FormacraftMod.LOGGER.warn(
+                                "MassFootprintSeparationRepair: CONNECTION_SEAM conflict {} ({}) vs {} ({}) bounds={} vs {}",
+                                idOf(a), a.componentType(), idOf(b), b.componentType(), ab, bb);
                         AssemblyCompileDiagnostics.set(new CapabilityGap(
                                 "E_MASS_FOOTPRINT_CONFLICT",
                                 "CONNECTION_SEAM overlap without allow_mass_separation opt-in",
@@ -543,14 +555,23 @@ final class MassFootprintSeparationRepair {
         Component tower;
         com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds mainB;
         com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds towerB;
-        if (("MASS_MAIN".equals(ta) || "MAIN_MASS".equals(ta)) && "MASS_SECONDARY".equals(tb)) {
+        boolean aIsBody = "MASS_MAIN".equals(ta) || "MAIN_MASS".equals(ta)
+                || "MASS_WING".equals(ta) || "SIDE_WING".equals(ta);
+        boolean bIsBody = "MASS_MAIN".equals(tb) || "MAIN_MASS".equals(tb)
+                || "MASS_WING".equals(tb) || "SIDE_WING".equals(tb);
+        boolean aIsTowerType = "MASS_SECONDARY".equals(ta) || "TOWER".equals(ta);
+        boolean bIsTowerType = "MASS_SECONDARY".equals(tb) || "TOWER".equals(tb);
+        if (aIsBody && bIsTowerType) {
             tower = b; mainB = ab; towerB = bb;
-        } else if (("MASS_MAIN".equals(tb) || "MAIN_MASS".equals(tb)) && "MASS_SECONDARY".equals(ta)) {
+        } else if (bIsBody && aIsTowerType) {
             tower = a; mainB = bb; towerB = ab;
         } else {
             return false;
         }
-        if (towerB.maxY() <= mainB.maxY()) return false;
+        String towerNorm = ComponentPlanTypes.normalizeType(tower.componentType());
+        boolean explicitTowerType = "TOWER".equals(towerNorm);
+        if (!explicitTowerType && towerB.maxY() <= mainB.maxY()) return false;
+        if (towerB.maxY() <= mainB.minY()) return false;
         String lowerId = idOf(tower).toLowerCase(Locale.ROOT);
         boolean towerNamed = lowerId.contains("tower") || lowerId.contains("spire")
                 || lowerId.contains("belfry") || lowerId.contains("turret")
@@ -570,7 +591,34 @@ final class MassFootprintSeparationRepair {
                 || (towerB.maxZ() - towerB.minZ()) < (mainB.maxZ() - mainB.minZ());
         boolean flushEdge = towerB.minX() == mainB.minX() || towerB.maxX() == mainB.maxX()
                 || towerB.minZ() == mainB.minZ() || towerB.maxZ() == mainB.maxZ();
-        return containedXZ && strictlySmaller && flushEdge;
+        if (containedXZ && strictlySmaller && flushEdge) {
+            return true;
+        }
+        // Also allow seam-attached facade towers (e.g. twin Gothic west-front towers sharing a 1-block wall seam).
+        boolean overlapX = towerB.minX() <= mainB.maxX() && mainB.minX() <= towerB.maxX();
+        boolean overlapZ = towerB.minZ() <= mainB.maxZ() && mainB.minZ() <= towerB.maxZ();
+        return strictlySmaller && overlapX && overlapZ;
+    }
+
+    /**
+     * Flush side aisle / attached wing (MASS_WING / SIDE_WING) sharing a wall seam with MASS_MAIN
+     * (e.g. Gothic cathedral aisles flush against the nave).
+     */
+    private static boolean isFlushAttachedWingOnMain(
+            Component a,
+            Component b,
+            com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds ab,
+            com.formacraft.common.generation.component.util.ComponentFootprintUtil.Bounds bb
+    ) {
+        if (a == null || b == null || ab == null || bb == null) return false;
+        String ta = ComponentPlanTypes.normalizeType(a.componentType());
+        String tb = ComponentPlanTypes.normalizeType(b.componentType());
+        boolean mainAndWing = (("MASS_MAIN".equals(ta) || "MAIN_MASS".equals(ta))
+                && ("MASS_WING".equals(tb) || "SIDE_WING".equals(tb)))
+                || (("MASS_MAIN".equals(tb) || "MAIN_MASS".equals(tb))
+                && ("MASS_WING".equals(ta) || "SIDE_WING".equals(ta)));
+        if (!mainAndWing) return false;
+        return MassSpatialRelation.classify(ab, bb, false) == MassSpatialRelation.CONNECTION_SEAM;
     }
 
     private static String idOf(Component c) {

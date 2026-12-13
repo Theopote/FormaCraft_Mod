@@ -53,13 +53,13 @@ final class OpeningMaterialAudit {
         String id = c.params() == null ? c.componentType()
                 : String.valueOf(c.params().getOrDefault("component_id", c.componentType()));
         String material = explicitWindowMaterial(c);
-        boolean userExplicitOpening = isUserExplicitOpening(c);
+        boolean userExplicitDoor = isUserExplicitDoorOpening(c);
         boolean userExplicitGlass = isUserExplicitWindowMaterial(c);
         for (var cell : cells) {
             var pos = cell.position().add(offset);
             if (cell.role() == GeneratedSurfaceCapture.Role.DOOR_OPENING) {
                 // Soft by default — LLM style frame_block / inferred door_width must not hard-fail.
-                expectations.put(pos, new Expectation(id, cell.role(), material, userExplicitOpening));
+                expectations.put(pos, new Expectation(id, cell.role(), material, userExplicitDoor));
             } else if (cell.role() == GeneratedSurfaceCapture.Role.WINDOW && material != null) {
                 expectations.put(pos, new Expectation(id, cell.role(), material, userExplicitGlass));
             } else {
@@ -174,6 +174,32 @@ final class OpeningMaterialAudit {
      * Bare {@code door_width} / {@code glass_block} presence is insufficient; prefer
      * {@code constraint_source} stamped from request_intent by {@link OpeningConstraintProvenance}.
      */
+    static boolean isUserExplicitDoorOpening(Component c) {
+        if (c == null || c.params() == null) return false;
+        String type = c.componentType() == null ? "" : c.componentType().trim().toUpperCase(Locale.ROOT);
+        if ("ENTRANCE".equals(type) || "ENTRANCE_PORTAL".equals(type) || "DOOR".equals(type)
+                || "GATE".equals(type) || "GATE_STRUCTURE".equals(type)) {
+            return isUserExplicitOpening(c);
+        }
+        // On MASS_* components, window/glass USER_EXPLICIT provenance must not promote an
+        // auto-generated mass doorway (e.g. on a side aisle MASS_WING) into a hard door failure.
+        if (Boolean.TRUE.equals(c.params().get("door_explicit"))) return true;
+        Object sources = c.params().get("constraint_sources");
+        if (sources instanceof Map<?, ?> map) {
+            for (String key : List.of("door", "door_width", "entrance_type", "door_block")) {
+                Object v = map.get(key);
+                if (v != null) {
+                    String s = String.valueOf(v).trim();
+                    if ("USER_EXPLICIT".equalsIgnoreCase(s) || "USER".equalsIgnoreCase(s)
+                            || "PLAYER".equalsIgnoreCase(s)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     static boolean isUserExplicitOpening(Component c) {
         if (c == null || c.params() == null) return false;
         Object src = c.params().get("constraint_source");

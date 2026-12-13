@@ -644,6 +644,12 @@ final class PlanIntentFidelityRepair {
                     FormacraftMod.LOGGER.info(
                             "PlanIntentFidelityRepair: keep authored footprint orientation {}x{} (intent {}x{} is transpose)",
                             dims.width(), dims.depth(), nw, nd);
+                } else if (buildingUnionMatchesFootprint(plan, component, nw, nd)) {
+                    // Multi-mass building (e.g. cathedral nave + aisles, city gate piers + upper hall)
+                    // whose combined footprint already matches the requested WxD: preserve AI massing.
+                    FormacraftMod.LOGGER.info(
+                            "PlanIntentFidelityRepair: keep authored multi-mass footprint {}x{} (building union already satisfies intent {}x{})",
+                            dims.width(), dims.depth(), nw, nd);
                 } else {
                     // Never adjust relativePosition here: for center anchors the coordinate IS the
                     // center, so subtracting (new-old)/2 slides the whole building off the cursor.
@@ -763,6 +769,47 @@ final class PlanIntentFidelityRepair {
         return intentW > 0 && intentD > 0 && authoredW > 0 && authoredD > 0
                 && intentW == authoredD && intentD == authoredW
                 && intentW != intentD;
+    }
+
+    /**
+     * Returns true when a multi-mass building (same building_id or same slot) already spans the
+     * requested W×D (or transposed D×W) across its structural footprints (masses, towers, plinths).
+     */
+    private static boolean buildingUnionMatchesFootprint(LlmPlan plan, Component primary, int intentW, int intentD) {
+        if (plan == null || plan.components() == null || primary == null || intentW <= 0 || intentD <= 0) {
+            return false;
+        }
+        String bid = primary.params() == null ? null : ComponentPlanTypes.getParamString(primary.params(), "building_id");
+        String slot = primary.slotId();
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        int count = 0;
+        for (Component c : plan.components()) {
+            if (c == null || c.dimensions() == null || c.relativePosition() == null) continue;
+            String t = ComponentPlanTypes.normalizeType(c.componentType());
+            boolean structural = "MASS_MAIN".equals(t) || "MAIN_MASS".equals(t)
+                    || "MASS_SECONDARY".equals(t) || "MASS_WING".equals(t) || "SIDE_WING".equals(t)
+                    || "TOWER".equals(t) || "FOUNDATION".equals(t) || "BASE".equals(t);
+            if (!structural) continue;
+            if (bid != null && !bid.isBlank()) {
+                String cbid = c.params() == null ? null : ComponentPlanTypes.getParamString(c.params(), "building_id");
+                if (!bid.equals(cbid)) continue;
+            } else if (slot != null && !slot.isBlank()) {
+                if (!slot.equals(c.slotId())) continue;
+            }
+            var b = com.formacraft.common.generation.component.util.ComponentFootprintUtil.bounds(c);
+            if (b == null) continue;
+            minX = Math.min(minX, b.minX());
+            maxX = Math.max(maxX, b.maxX());
+            minZ = Math.min(minZ, b.minZ());
+            maxZ = Math.max(maxZ, b.maxZ());
+            count++;
+        }
+        if (count < 2 || minX > maxX || minZ > maxZ) return false;
+        int unionW = maxX - minX + 1;
+        int unionD = maxZ - minZ + 1;
+        return (Math.abs(unionW - intentW) <= 1 && Math.abs(unionD - intentD) <= 1)
+                || (Math.abs(unionW - intentD) <= 1 && Math.abs(unionD - intentW) <= 1);
     }
 
     private static boolean corpusContainsOffice(String corpus) {

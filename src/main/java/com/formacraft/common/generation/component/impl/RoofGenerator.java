@@ -61,6 +61,14 @@ public class RoofGenerator implements ComponentGenerator {
         int coreWidth = Math.max(1, d.width());
         int coreDepth = Math.max(1, d.depth());
         ComponentFootprintMask footprint = ComponentFootprintMask.from(semantic, params, coreWidth, coreDepth);
+        // A rectangular upturned-eave roof (HIP/PYRAMID + corner_lift) sitting on a circular host
+        // drum keeps a rectangular roof domain unless the roof itself explicitly authored shape=circle.
+        if (com.formacraft.common.generation.component.util.RoofCornerLift.parse(params).isActive()
+                && !params.containsKey("shape") && !params.containsKey("footprint_shape")
+                && !params.containsKey("footprintShape") && !params.containsKey("footprint_mask")
+                && !footprint.isFullyRectangular()) {
+            footprint = ComponentFootprintMask.from(null, java.util.Map.of("shape", "rectangle"), coreWidth, coreDepth);
+        }
 
         int width = coreWidth;
         int depth = coreDepth;

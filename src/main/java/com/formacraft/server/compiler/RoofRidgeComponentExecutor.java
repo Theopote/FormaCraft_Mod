@@ -309,12 +309,20 @@ public final class RoofRidgeComponentExecutor {
         List<RoofRidgeComponentContract.Spec> ordered = new ArrayList<>(specs);
         ordered.sort(Comparator.comparingInt(s -> rolePriority(s.role())));
 
+        boolean penetratedLowerTier = roof != null && roof.params() != null
+                && ((roof.params().get("upper_host_id") != null && !String.valueOf(roof.params().get("upper_host_id")).isBlank())
+                    || (roof.params().get("upper_host_ids") instanceof java.util.Collection<?> c && !c.isEmpty())
+                    || "penetrated_by_upper_host".equalsIgnoreCase(String.valueOf(roof.params().get("roof_tier_relation")))
+                    || "composite".equalsIgnoreCase(String.valueOf(roof.params().get("roof_tier_relation"))));
+        boolean allowHalfBlockOmit = penetratedLowerTier
+                || (roof != null && roof.params() != null
+                    && com.formacraft.common.generation.component.util.RoofCornerLift.parse(roof.params()).isActive());
         for (RoofRidgeComponentContract.Spec spec : ordered) {
             RoleOutcome outcome = switch (spec.role()) {
-                case APEX_FINIAL -> executeApexFinial(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, scope, placed, placedStateByKey, placedRoleByKey, warnings);
-                case RIDGE_TERMINAL -> executeRidgeTerminals(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, suppressed, scope, placed, placedStateByKey, placedRoleByKey, warnings);
-                case RIDGE_CREST -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.MAIN_RIDGE, supportByXz, occupancy, protectedVoids, suppressed, scope, placed, placedStateByKey, placedRoleByKey, warnings);
-                case HIP_RIDGE -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.HIP_RIDGE, supportByXz, occupancy, protectedVoids, suppressed, scope, placed, placedStateByKey, placedRoleByKey, warnings);
+                case APEX_FINIAL -> executeApexFinial(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, allowHalfBlockOmit, scope, placed, placedStateByKey, placedRoleByKey, warnings);
+                case RIDGE_TERMINAL -> executeRidgeTerminals(roofId, spec, boundTopology, supportByXz, occupancy, protectedVoids, suppressed, penetratedLowerTier, allowHalfBlockOmit, scope, placed, placedStateByKey, placedRoleByKey, warnings);
+                case RIDGE_CREST -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.MAIN_RIDGE, supportByXz, occupancy, protectedVoids, suppressed, allowHalfBlockOmit, penetratedLowerTier, scope, placed, placedStateByKey, placedRoleByKey, warnings);
+                case HIP_RIDGE -> executeLinearEdges(roofId, spec, boundTopology, RoofTopology.EdgeKind.HIP_RIDGE, supportByXz, occupancy, protectedVoids, suppressed, allowHalfBlockOmit, penetratedLowerTier, scope, placed, placedStateByKey, placedRoleByKey, warnings);
             };
             if (outcome.trace() != null) traces.add(outcome.trace());
             if (outcome.gap() != null) {
@@ -401,6 +409,8 @@ public final class RoofRidgeComponentExecutor {
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Set<String> suppressedEdgeIds,
+            boolean allowHalfBlockOmit,
+            boolean penetratedLowerTier,
             RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
@@ -474,7 +484,8 @@ public final class RoofRidgeComponentExecutor {
                     String blockReason = validateUnit(candidates, roleId, supportByXz, occupancy, voids, ownershipScope,
                             placed, placedStateByKey, placedRoleByKey, false);
                     if (blockReason != null) {
-                        if (spec.strictAttachment()) {
+                        boolean softSteepCornerGap = allowHalfBlockOmit && "candidate_vertical_air_gap".equals(blockReason);
+                        if (spec.strictAttachment() && !softSteepCornerGap) {
                             return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), blockReason),
                                     new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
                         }
@@ -555,7 +566,9 @@ public final class RoofRidgeComponentExecutor {
                     }
 
                     if (sliceFail != null) {
-                        if (spec.strictAttachment()) {
+                        boolean softHalfBlock = allowHalfBlockOmit && "half_block_unsupported_top".equals(sliceFail);
+                        boolean softPenetrated = (penetratedLowerTier || allowHalfBlockOmit) && "missing_or_occluded_support".equals(sliceFail);
+                        if (spec.strictAttachment() && !softHalfBlock && !softPenetrated) {
                             return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), sliceFail),
                                     new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, sliceFail, supportEvidence, voxelEvidence));
                         }
@@ -577,7 +590,8 @@ public final class RoofRidgeComponentExecutor {
                     String blockReason = validateUnit(sliceCandidates, roleId, supportByXz, occupancy, voids, ownershipScope,
                             placed, placedStateByKey, placedRoleByKey, false);
                     if (blockReason != null) {
-                        if (spec.strictAttachment()) {
+                        boolean softSteepCornerGap = allowHalfBlockOmit && "candidate_vertical_air_gap".equals(blockReason);
+                        if (spec.strictAttachment() && !softSteepCornerGap) {
                             return new RoleOutcome(unattachableGap(roofId, roleId, edge.id(), blockReason),
                                     new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, blockReason, supportEvidence, voxelEvidence));
                         }
@@ -657,6 +671,8 @@ public final class RoofRidgeComponentExecutor {
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
             Set<String> suppressedEdgeIds,
+            boolean penetratedLowerTier,
+            boolean allowHalfBlockOmit,
             RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
@@ -674,8 +690,9 @@ public final class RoofRidgeComponentExecutor {
             warnings.add("roof " + roofId + " unknown target_edges for " + roleId + ": " + selection.missingExplicitIds());
         }
         List<RoofTopology.RoofEdge> mainRidges = selection.edges();
+        boolean ridgeSuppressed = penetratedLowerTier || (suppressedEdgeIds != null && !suppressedEdgeIds.isEmpty());
         if (mainRidges.isEmpty() || (spec.targetEdges().isEmpty() && topo.degenerateApex())) {
-            if (spec.strictAttachment()) {
+            if (spec.strictAttachment() && !ridgeSuppressed) {
                 return new RoleOutcome(unattachableGap(roofId, roleId, "main_ridge", "no_main_ridge_terminals"),
                         new RoleTrace(roleId, "FAILED", 0, 1, "no_main_ridge_terminals", List.of(), List.of()));
             }
@@ -809,7 +826,8 @@ public final class RoofRidgeComponentExecutor {
             }
 
             if (supportFail != null) {
-                if (spec.strictAttachment()) {
+                boolean softHalfBlock = allowHalfBlockOmit && "half_block_unsupported_top".equals(supportFail);
+                if (spec.strictAttachment() && !softHalfBlock) {
                     return new RoleOutcome(unattachableGap(roofId, roleId, vid, supportFail),
                             new RoleTrace(roleId, "FAILED", placedCount, omittedCount + 1, supportFail, supportEvidence, voxelEvidence));
                 }
@@ -847,6 +865,7 @@ public final class RoofRidgeComponentExecutor {
             Map<Long, SupportSurface> supportByXz,
             PatchOccupancyIndex occupancy,
             ProtectedVoidIndex.Snapshot voids,
+            boolean allowHalfBlockOmit,
             RoofComponentSupportUtil.SupportOwnershipScope ownershipScope,
             Map<Long, BlockPatch> placed,
             Map<Long, BlockState> placedStateByKey,
@@ -909,7 +928,7 @@ public final class RoofRidgeComponentExecutor {
             }
             if (!sup.canSeatBlockAtLocal(lx, lz)) {
                 String reason = "half_block_unsupported_top";
-                if (spec.strictAttachment()) {
+                if (spec.strictAttachment() && !allowHalfBlockOmit) {
                     return new RoleOutcome(unattachableGap(roofId, roleId, apex.id(), reason),
                             new RoleTrace(roleId, "FAILED", 0, 1, reason, supportEvidence, List.of()));
                 }

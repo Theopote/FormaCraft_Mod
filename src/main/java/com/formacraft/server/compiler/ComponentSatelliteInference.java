@@ -388,7 +388,8 @@ final class ComponentSatelliteInference {
             boolean hasFacadeForPolicy = hasFacade;
             boolean hasEntranceForPolicy = hasEntrance;
             boolean hasRoofForPolicy = hasRoofEarly;
-            if ("MASS_SECONDARY".equals(type)) {
+            if ("MASS_SECONDARY".equals(type) || "MASS_WING".equals(type)
+                    || "SIDE_WING".equals(type) || "TOWER".equals(type)) {
                 if (!hasEntranceForPolicy && buildingHasExplicitSatellite(c, components, "ENTRANCE")) {
                     hasEntranceForPolicy = true;
                 }
@@ -409,6 +410,11 @@ final class ComponentSatelliteInference {
                     if (!hasEntranceForPolicy && et != null && !et.isBlank()) {
                         hasEntranceForPolicy = true;
                     }
+                } else if (!hasRoofForPolicy
+                        && ("flat".equalsIgnoreCase(ComponentPlanTypes.getParamString(c.params(), "roof_type", "roofType"))
+                        || "none".equalsIgnoreCase(ComponentPlanTypes.getParamString(c.params(), "roof_type", "roofType")))
+                        && buildingHasExplicitSatellite(c, components, "ROOF")) {
+                    hasRoofForPolicy = true;
                 }
             }
             boolean hasCrown = slotsWithCrown.contains(slotKey);

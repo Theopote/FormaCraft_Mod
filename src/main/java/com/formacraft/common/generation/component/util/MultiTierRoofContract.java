@@ -489,7 +489,10 @@ public final class MultiTierRoofContract {
                             roofId, "params.upper_host_id");
                 }
                 boolean overlaps = dom.overlaps3d(r.minX(), r.maxX(), r.minY(), r.maxY(), r.minZ(), r.maxZ());
-                if (ts.relationMode() == TierRelationMode.PENETRATED_BY_UPPER_HOST && !overlaps) {
+                boolean xzOverlaps = dom.minX() <= r.maxX() && dom.maxX() >= r.minX()
+                        && dom.minZ() <= r.maxZ() && dom.maxZ() >= r.minZ();
+                boolean stackedDirectlyAbove = xzOverlaps && dom.minY() >= r.minY() && dom.minY() <= r.maxY() + 2;
+                if (ts.relationMode() == TierRelationMode.PENETRATED_BY_UPPER_HOST && !overlaps && !stackedDirectlyAbove) {
                     return ResolvedMultiTierLayout.fail("E_ROOF_TIER_INVALID",
                             "Roof '" + roofId + "' declares penetrated_by_upper_host='" + upperHost
                                     + "' but their real 3D domains do not intersect",

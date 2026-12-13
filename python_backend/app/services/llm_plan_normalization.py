@@ -1009,8 +1009,8 @@ _COMPOSITE_ROOF_FORMS: Dict[str, tuple[str, Dict[str, Any]]] = {
 
 
 def _targets_have_stacked_roof_tiers(
-    components: List[Dict[str, Any]],
-    targets: List[Dict[str, Any]],
+    components: list[dict[str, Any]],
+    targets: list[dict[str, Any]],
 ) -> bool:
     """True when the target building already uses >=2 stacked ROOF tiers (e.g. pagoda r1..r5)."""
     target_bids = {

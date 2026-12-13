@@ -198,8 +198,8 @@ public final class AssemblyArchitecturalOps {
 
     public static void applyDrumDome(List<PlannedBlock> out, MetaAssemblyEngine.Context ctx,
                                      BlockPos origin, Map<String, Object> op, Adapter adapter) {
-        int radius = requireInRange(adapter.i(op.get("radius"), -1), 3, 48, "radius");
-        int domeHeight = requireInRange(adapter.i(op.get("domeHeight"), -1), 3, 48, "domeHeight");
+        int radius = requireInRange(adapter.i(op.get("radius"), -1), 1, 48, "radius");
+        int domeHeight = requireInRange(adapter.i(op.get("domeHeight"), -1), 1, 48, "domeHeight");
         int drumHeight = adapter.i(op.get("drumHeight"), -1);
         if (drumHeight < 0) drumHeight = Math.max(2, radius / 3);
         drumHeight = adapter.clamp(drumHeight, 0, 24);

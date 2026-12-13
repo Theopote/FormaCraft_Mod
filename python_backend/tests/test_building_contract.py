@@ -430,6 +430,123 @@ class BuildingContractTest(unittest.TestCase):
         self.assertNotIn('capability_gap', result)
         self.assertEqual(1, result['components'][0]['params']['floor_count'])
 
+    def test_vanilla_block_id_alias_repaired_to_canonical_1_21_id(self):
+        comp = mass()
+        comp['material_overrides'] = {'wall': 'minecraft:smooth_quartz_block', 'accent': 'minecraft:stone_brick'}
+        result = apply_building_contract({'components': [comp]}, '生成一座白色石质建筑', finalize=True)
+        self.assertNotIn('capability_gap', result)
+        overrides = result['components'][0]['material_overrides']
+        self.assertEqual('minecraft:smooth_quartz', overrides['wall'])
+        self.assertEqual('minecraft:stone_bricks', overrides['accent'])
+
+    def test_buttress_array_numeric_outward_normalized_to_cardinal(self):
+        nave = {
+            'component_type': 'MASS_MAIN',
+            'relative_position': {'x': 6, 'y': 0, 'z': 0},
+            'dimensions': {'width': 26, 'depth': 18, 'height': 22},
+            'features': [],
+            'params': {'component_id': 'nave', 'building_id': 'cathedral', 'anchor_mode': 'min_corner'},
+        }
+        buttress = {
+            'component_type': 'ASSEMBLY',
+            'relative_position': {'x': 8, 'y': 0, 'z': -2},
+            'dimensions': {'width': 22, 'depth': 3, 'height': 18},
+            'features': [],
+            'params': {
+                'component_id': 'north_buttresses',
+                'building_id': 'cathedral',
+                'host_id': 'nave',
+                'anchor_mode': 'min_corner',
+                'assembly': {
+                    'ops': [
+                        {
+                            'op': 'BUTTRESS_ARRAY',
+                            'axis': 'X',
+                            'count': 5,
+                            'outward': 3,
+                            'width': 1,
+                            'height': 18,
+                        }
+                    ],
+                },
+            },
+        }
+        result = apply_building_contract({'components': [nave, buttress]}, '生成哥特式教堂', finalize=True)
+        self.assertNotIn('capability_gap', result)
+        outward = result['components'][1]['params']['assembly']['ops'][0]['outward']
+        self.assertIn(outward, ('NORTH', 'SOUTH', 'EAST', 'WEST'))
+
+    def test_stacked_pagoda_roofs_not_forced_into_double_eave(self):
+        from app.services.llm_plan_normalization import _apply_user_explicit_design_sources
+
+        components = []
+        for idx, y in enumerate([6, 12, 18, 24, 30], 1):
+            components.append({
+                'component_type': 'ROOF',
+                'relative_position': {'x': idx, 'y': y, 'z': idx},
+                'dimensions': {'width': 19 - idx * 2, 'depth': 19 - idx * 2, 'height': 3},
+                'features': [],
+                'params': {
+                    'component_id': f'roof_{idx}',
+                    'building_id': 'wood_pagoda',
+                    'roof_type': 'hip',
+                    'corner_lift': 2,
+                },
+            })
+        plan = {'components': components}
+        _apply_user_explicit_design_sources(
+            plan,
+            '生成一座 21x21 格、高 40 格的传统中式五重木塔，往上拥有五层对称的重檐屋顶。',
+        )
+        for comp in plan['components']:
+            self.assertNotEqual(True, comp['params'].get('double_eave'))
+
+    def test_tower_assembly_superstructure_passes_tower_morphology_gate(self):
+        from app.services.plan_semantic_gate import evaluate_plan_semantics
+
+        plan = {
+            'components': [
+                {
+                    'component_type': 'MASS_MAIN',
+                    'relative_position': {'x': 0, 'y': 0, 'z': 0},
+                    'dimensions': {'width': 14, 'depth': 14, 'height': 5},
+                    'features': [],
+                    'params': {'component_id': 'podium', 'building_id': 'truss_tower'},
+                },
+                {
+                    'component_type': 'ENTRANCE',
+                    'relative_position': {'x': 5, 'y': 0, 'z': 13},
+                    'dimensions': {'width': 4, 'depth': 2, 'height': 4},
+                    'features': [],
+                    'params': {'component_id': 'podium_entry', 'host_id': 'podium', 'building_id': 'truss_tower'},
+                },
+                {
+                    'component_type': 'FACADE_WINDOWS',
+                    'relative_position': {'x': 0, 'y': 1, 'z': 0},
+                    'dimensions': {'width': 14, 'depth': 14, 'height': 3},
+                    'features': [],
+                    'params': {'component_id': 'podium_windows', 'host_id': 'podium', 'building_id': 'truss_tower'},
+                },
+                {
+                    'component_type': 'ASSEMBLY',
+                    'relative_position': {'x': 0, 'y': 5, 'z': 0},
+                    'dimensions': {'width': 14, 'depth': 14, 'height': 35},
+                    'features': [],
+                    'params': {
+                        'component_id': 'steel_truss_frame',
+                        'host_id': 'podium',
+                        'building_id': 'truss_tower',
+                        'ops': [{'op': 'TRUSS_TOWER', 'height': 35}],
+                    },
+                },
+            ]
+        }
+        errors = evaluate_plan_semantics(
+            plan,
+            '生成一座高 45 格的赤红钢结构桁架观光铁塔，底部为方形基座，塔身为四腿外扩的红白相间交叉钢架。',
+        )
+        self.assertEqual([], [e for e in errors if 'tower' in e.lower() or '塔' in e])
+
 
 if __name__ == '__main__':
     unittest.main()

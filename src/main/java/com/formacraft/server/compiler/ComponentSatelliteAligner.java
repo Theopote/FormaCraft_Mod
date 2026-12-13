@@ -615,6 +615,19 @@ final class ComponentSatelliteAligner {
             }
         }
         copyFootprintParams(mass.params(), params);
+        // A roof with authored corner_lift (> 0) requires a rectangular roof domain; do not let an
+        // inherited non-rectangular host shape (e.g. shape=circle on a pagoda base) break it.
+        if (hasPositiveCornerLift(params)) {
+            for (String sk : List.of("shape", "footprint_shape", "footprintShape")) {
+                boolean llmSet = llmRoof.params() != null && llmRoof.params().containsKey(sk);
+                if (!llmSet && params.containsKey(sk)) {
+                    String sv = String.valueOf(params.get(sk)).trim().toLowerCase(Locale.ROOT);
+                    if (!"rectangle".equals(sv) && !"rect".equals(sv) && !"box".equals(sv) && !"square".equals(sv)) {
+                        params.remove(sk);
+                    }
+                }
+            }
+        }
         params.put("anchor_mode", "min_corner");
 
         Dimensions templateDims = template.dimensions();
@@ -1212,6 +1225,7 @@ final class ComponentSatelliteAligner {
         if (from == null || to == null) {
             return;
         }
+        boolean roofHasCornerLift = hasPositiveCornerLift(to);
         for (String key : List.of(
                 "plan_type", "planType",
                 "shape", "footprint_shape", "footprintShape",
@@ -1223,9 +1237,32 @@ final class ComponentSatelliteAligner {
                 "corner_radius", "cornerRadius"
         )) {
             if (from.containsKey(key)) {
+                if (roofHasCornerLift
+                        && ("shape".equals(key) || "footprint_shape".equals(key) || "footprintShape".equals(key))
+                        && !to.containsKey(key)) {
+                    String sv = String.valueOf(from.get(key)).trim().toLowerCase(Locale.ROOT);
+                    if (!"rectangle".equals(sv) && !"rect".equals(sv) && !"box".equals(sv) && !"square".equals(sv)) {
+                        continue;
+                    }
+                }
                 to.put(key, from.get(key));
             }
         }
+    }
+
+    private static boolean hasPositiveCornerLift(Map<String, Object> params) {
+        if (params == null) return false;
+        Object raw = params.get("corner_lift");
+        if (raw == null) raw = params.get("cornerLift");
+        if (raw instanceof Number n) return n.doubleValue() > 0;
+        if (raw instanceof String s && !s.isBlank()) {
+            try {
+                return Double.parseDouble(s.trim()) > 0;
+            } catch (NumberFormatException ignored) {
+                return false;
+            }
+        }
+        return false;
     }
 
     private static boolean hasRawOverhangKey(Map<String, Object> params) {

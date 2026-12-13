@@ -815,6 +815,18 @@ public final class ComponentPlanCompiler {
                         occludedColumns.add(new BlockPos(x+offset.getX(),0,z+offset.getZ()));
                 }
             }
+            // Hosted ASSEMBLY/CUPOLA/DOME/CROWN/PRIMITIVE superstructures that overwrite cells inside
+            // this roof's Y range physically occlude those columns (e.g. cupolas sitting on a church roof).
+            for (var fp : finalPatches) {
+                if (!GeneratedSurfaceCapture.occupied(fp)) continue;
+                if (fp.dy() < roofActualMinY || fp.dy() > roofActualMaxY) continue;
+                var rec = auditOccupancy.placeAt(new BlockPos(fp.dx(), fp.dy(), fp.dz()));
+                if (rec == null || rec.writerType() == null) continue;
+                if (Set.of("ASSEMBLY", "CUPOLA", "DOME", "CROWN", "PRIMITIVE", "TOWER_TOP")
+                        .contains(rec.writerType())) {
+                    occludedColumns.add(new BlockPos(fp.dx(), 0, fp.dz()));
+                }
+            }
             for (var p : result) {
                 if (!GeneratedSurfaceCapture.occupied(p) || p.dy() < roofActualMinY) continue;
                 PatchOccupancyIndex.PlaceRecord record = null;

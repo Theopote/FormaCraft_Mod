@@ -249,8 +249,17 @@ final class ComponentEmitPass {
                             var contract=com.formacraft.common.generation.component.util.RoofGeometryContract.effectiveParameters(c.params(),c.features());
                             var kind=com.formacraft.common.generation.component.util.RoofTypeCatalog.extractExplicitType(c,contract)
                                     .flatMap(com.formacraft.common.generation.component.util.RoofTypeCatalog::parseExplicit).orElse(null);
-                            if(kind!=null&&c.dimensions()!=null)com.formacraft.common.generation.component.util.RoofGeometryContract.validateSurfaceParameters(
-                                    kind,contract,com.formacraft.common.generation.component.util.ComponentFootprintMask.from(semantic,contract,c.dimensions().width(),c.dimensions().depth()));
+                            if(kind!=null&&c.dimensions()!=null) {
+                                var roofFp = com.formacraft.common.generation.component.util.ComponentFootprintMask.from(semantic,contract,c.dimensions().width(),c.dimensions().depth());
+                                if (com.formacraft.common.generation.component.util.RoofCornerLift.parse(contract).isActive()
+                                        && !contract.containsKey("shape") && !contract.containsKey("footprint_shape")
+                                        && !contract.containsKey("footprintShape") && !contract.containsKey("footprint_mask")
+                                        && !roofFp.isFullyRectangular()) {
+                                    roofFp = com.formacraft.common.generation.component.util.ComponentFootprintMask.from(
+                                            null, java.util.Map.of("shape", "rectangle"), c.dimensions().width(), c.dimensions().depth());
+                                }
+                                com.formacraft.common.generation.component.util.RoofGeometryContract.validateSurfaceParameters(kind,contract,roofFp);
+                            }
                         }catch(com.formacraft.common.generation.component.util.RoofGeometryContract.ParameterFault fault) {
                             AssemblyCompileDiagnostics.set(fault.gap(baseComponent));return patchOccupancy;
                         }
@@ -918,6 +927,20 @@ final class ComponentEmitPass {
                             }
                             openingExpectations.remove(pos);
                             generatedSurfaces.remove(pos);
+                        }
+                    }
+                    // Intentionally interlocked peer mass/tower (e.g. engaged Gothic corner tower)
+                    // enclosing a portion of its peer's wall supersedes that occluded intrinsic window.
+                    Set<String> peerIds = com.formacraft.common.generation.component.util.MassJunctionIntent.peersOf(c);
+                    if (peerIds != null && !peerIds.isEmpty()) {
+                        for (var patch : shiftedPatches) {
+                            if (patch == null || !GeneratedSurfaceCapture.occupied(patch)) continue;
+                            var pos = new BlockPos(patch.dx(), patch.dy(), patch.dz());
+                            var expected = openingExpectations.get(pos);
+                            if (expected != null && expected.role() == GeneratedSurfaceCapture.Role.WINDOW
+                                    && peerIds.contains(expected.componentId())) {
+                                openingExpectations.remove(pos);
+                            }
                         }
                     }
                     OpeningMaterialAudit.capture(openingExpectations, c, surfaceCells, flightOffset);

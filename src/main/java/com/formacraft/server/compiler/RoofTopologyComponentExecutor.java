@@ -521,7 +521,9 @@ public final class RoofTopologyComponentExecutor {
                         if ("already_placed".equals(phys.failureReason())) {
                             continue;
                         }
-                        if (spec.strictAttachment()) {
+                        boolean softBlockedEaveTrim = spec.kind() == RoofTopologyComponentContract.Kind.EAVE_TRIM
+                                && "blocked_by_occupied_structure".equals(phys.failureReason());
+                        if (spec.strictAttachment() && !softBlockedEaveTrim) {
                             return new ExecOutcome(unattachableGap(roofId, kindId, edge.id(), phys.failureReason()),
                                     new ComponentTrace(kindId, "FAILED", placedEdges, placedVoxels, omittedCount + 1,
                                             phys.failureReason(), usedIds, voxelEvidence));

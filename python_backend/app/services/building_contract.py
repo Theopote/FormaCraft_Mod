@@ -1017,10 +1017,64 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
     _repair_block_id_aliases(out.get('style_attributes'))
     for component in components:
         _repair_block_id_aliases(component.get('params'))
+        _repair_block_id_aliases(component.get('material_overrides'))
         params = component.get('params') or {}
+        if component.get('component_type') == 'ASSEMBLY' and isinstance(params.get('assembly'), dict):
+            ops = params['assembly'].get('ops')
+            if isinstance(ops, list):
+                cid_low = str(params.get('component_id') or '').lower()
+                feat_low = ' '.join(str(f).lower() for f in (component.get('features') or []))
+                blob = f'{cid_low} {feat_low}'
+                for op in ops:
+                    if not isinstance(op, dict) or str(op.get('op') or '').upper() != 'BUTTRESS_ARRAY':
+                        continue
+                    outward = op.get('outward')
+                    if isinstance(outward, str) and outward.strip().upper() in ('NORTH', 'SOUTH', 'EAST', 'WEST'):
+                        op['outward'] = outward.strip().upper()
+                        continue
+                    # FORMAT_REPAIR: LLM often supplies numeric outward distance instead of cardinal direction.
+                    inferred_dir = None
+                    if 'south' in blob:
+                        inferred_dir = 'SOUTH'
+                    elif 'north' in blob:
+                        inferred_dir = 'NORTH'
+                    elif 'east' in blob:
+                        inferred_dir = 'EAST'
+                    elif 'west' in blob:
+                        inferred_dir = 'WEST'
+                    else:
+                        rp = component.get('relative_position') or {}
+                        z = int(rp.get('z') or 0)
+                        x = int(rp.get('x') or 0)
+                        if abs(z) >= abs(x):
+                            inferred_dir = 'SOUTH' if z >= 0 else 'NORTH'
+                        else:
+                            inferred_dir = 'EAST' if x >= 0 else 'WEST'
+                    if isinstance(outward, (int, float)) and not isinstance(outward, bool) and 'reach' not in op:
+                        op['reach'] = max(2, int(outward))
+                    op['outward'] = inferred_dir
         roof_aliases = {'chinese_xieshan':'xieshan', 'chinese_xuanshan':'xuanshan', 'chinese_yingshan':'yingshan', 'spire':'pyramid'}
         if params.get('roof_type') in roof_aliases:
             params['roof_type'] = roof_aliases[params['roof_type']]
+        # FORMAT_REPAIR / TECHNICAL_DEFAULT: ridge_crest / ridge_terminal width=1 cannot center
+        # symmetrically on an even-span roof centerline; omit explicit width=1 so Java centers
+        # symmetrically on the 2-block centerline. Default strict_attachment=False when omitted
+        # so unattachable half-block slab/stair slices omit cleanly instead of aborting the build.
+        if component.get('component_type') in ('ROOF', 'ROOF_STRUCTURE') and isinstance(params.get('roof_ridge_components'), list):
+            dims = component.get('dimensions') or {}
+            rw = int(dims.get('width') or 0)
+            rd = int(dims.get('depth') or 0)
+            cross_span = min(rw, rd) if rw > 0 and rd > 0 else 0
+            for rc in params['roof_ridge_components']:
+                if not isinstance(rc, dict):
+                    continue
+                rc.setdefault('strict_attachment', False)
+                if cross_span > 0 and cross_span % 2 == 0 and str(rc.get('role') or '').lower() in ('ridge_crest', 'ridge_terminal') and rc.get('width') == 1:
+                    rc.pop('width', None)
+        if component.get('component_type') in ('ROOF', 'ROOF_STRUCTURE') and isinstance(params.get('roof_topology_components'), list):
+            for tc in params['roof_topology_components']:
+                if isinstance(tc, dict):
+                    tc.setdefault('strict_attachment', False)
         if (component.get('component_type') == 'MASS_SECONDARY'
                 and params.get('shape') == 'sphere' and not params.get('floor_count')):
             params.update(shape='circle', kind='sphere', volume_geometry='sphere')
