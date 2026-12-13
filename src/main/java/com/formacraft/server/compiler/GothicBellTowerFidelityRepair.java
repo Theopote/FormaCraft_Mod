@@ -367,6 +367,22 @@ final class GothicBellTowerFidelityRepair {
                 || (plan.styleProfile() != null
                 && plan.styleProfile().toLowerCase(Locale.ROOT).contains("gothic"));
         if (!gothic) return false;
+        // Never hijack a Gothic cathedral / church or any plan requesting stained glass / rose window
+        // (would silently overwrite stained-glass lancets with iron bars).
+        if (containsAny(corpus, List.of("教堂", "大教堂", "cathedral", "church", "basilica", "chapel",
+                "彩色玻璃", "花窗", "玫瑰窗", "stained_glass", "stained glass", "rose window", "rose_window"))) {
+            return false;
+        }
+        for (Component c : plan.components()) {
+            if (c == null || c.dimensions() == null || c.componentType() == null) continue;
+            String type = c.componentType().trim().toUpperCase(Locale.ROOT);
+            if ("MASS_MAIN".equals(type) || "MAIN_MASS".equals(type)) {
+                int span = Math.max(c.dimensions().width(), c.dimensions().depth());
+                if (span >= 16 && c.dimensions().height() < (int) Math.ceil(span * 1.5)) {
+                    return false;
+                }
+            }
+        }
         boolean tower = corpus.contains("钟楼") || corpus.contains("bell") || corpus.contains("tower")
                 || corpus.contains("塔") || corpus.contains("clock");
         if (tower) return true;

@@ -1055,6 +1055,57 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
                     if isinstance(outward, (int, float)) and not isinstance(outward, bool) and 'reach' not in op:
                         op['reach'] = max(2, int(outward))
                     op['outward'] = inferred_dir
+                # Align hosted BUTTRESS_ARRAY origin flush to host wall-face center (BUTTRESS_ARRAY
+                # centers length around origin along axis and extends 0..reach-1 outward from origin).
+                host_id = str(params.get('host_id') or '').strip()
+                host = next(
+                    (c for c in components if isinstance(c, dict) and str((c.get('params') or {}).get('component_id') or '').strip() == host_id),
+                    None,
+                ) if host_id else None
+                for op in ops:
+                    if not isinstance(op, dict) or str(op.get('op') or '').upper() != 'BUTTRESS_ARRAY':
+                        continue
+                    outward_dir = str(op.get('outward') or '').strip().upper()
+                    style_low = str(op.get('style') or '').strip().lower()
+                    if style_low in ('', 'gothic', 'flying_buttress') and (
+                        'flying' in blob or '飞扶壁' in text or 'flying buttress' in text.lower()
+                    ):
+                        op['style'] = 'flying'
+                    if host is not None and outward_dir in ('NORTH', 'SOUTH', 'EAST', 'WEST'):
+                        hd = host.get('dimensions') or {}
+                        hrp = host.get('relative_position') or {}
+                        hw, hdep = int(hd.get('width') or 0), int(hd.get('depth') or 0)
+                        if hw > 0 and hdep > 0:
+                            ham = str((host.get('params') or {}).get('anchor_mode') or '').strip().lower()
+                            hx, hy, hz = int(hrp.get('x') or 0), int(hrp.get('y') or 0), int(hrp.get('z') or 0)
+                            if ham == 'min_corner':
+                                min_x, max_x = hx, hx + hw - 1
+                                min_z, max_z = hz, hz + hdep - 1
+                            else:
+                                min_x, max_x = hx - hw // 2, hx - hw // 2 + hw - 1
+                                min_z, max_z = hz - hdep // 2, hz - hdep // 2 + hdep - 1
+                            cx, cz = (min_x + max_x) // 2, (min_z + max_z) // 2
+                            rp = component.setdefault('relative_position', {'x': 0, 'y': hy, 'z': 0})
+                            if outward_dir == 'NORTH':
+                                rp['x'], rp['y'], rp['z'] = cx, hy, min_z - 1
+                                op['axis'] = 'X'
+                                if isinstance(op.get('length'), int):
+                                    op['length'] = min(op['length'], hw)
+                            elif outward_dir == 'SOUTH':
+                                rp['x'], rp['y'], rp['z'] = cx, hy, max_z + 1
+                                op['axis'] = 'X'
+                                if isinstance(op.get('length'), int):
+                                    op['length'] = min(op['length'], hw)
+                            elif outward_dir == 'WEST':
+                                rp['x'], rp['y'], rp['z'] = min_x - 1, hy, cz
+                                op['axis'] = 'Z'
+                                if isinstance(op.get('length'), int):
+                                    op['length'] = min(op['length'], hdep)
+                            elif outward_dir == 'EAST':
+                                rp['x'], rp['y'], rp['z'] = max_x + 1, hy, cz
+                                op['axis'] = 'Z'
+                                if isinstance(op.get('length'), int):
+                                    op['length'] = min(op['length'], hdep)
         roof_aliases = {'chinese_xieshan':'xieshan', 'chinese_xuanshan':'xuanshan', 'chinese_yingshan':'yingshan', 'spire':'pyramid'}
         if params.get('roof_type') in roof_aliases:
             params['roof_type'] = roof_aliases[params['roof_type']]
@@ -1149,8 +1200,11 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
             bp = body.get('params') or {}
             fc = bp.get('floor_count')
             band = max(1, explicit_floor_height(body) or 3)
-            if isinstance(fc, int) and fc == len(tiers) and body['dimensions']['height'] < fc * band:
+            if isinstance(fc, int) and fc >= 2 and len(tiers) >= fc and body['dimensions']['height'] < fc * band:
                 for tier in tiers:
+                    th = int((tier.get('dimensions') or {}).get('height') or 0)
+                    if th < 3:
+                        continue
                     tp = tier.setdefault('params', {})
                     tp['floor_count'] = 1
     for roof in components:
@@ -1651,7 +1705,16 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
                                 for a, b in zip(tiers, tiers[1:]))):
                     return sum(int(t['params'].get('floor_count', 1)) for t in tiers)
                 if not is_host_tier and len(tiers) > 1:
-                    return sum(int(t['params'].get('floor_count', 1)) for t in tiers)
+                    habitable = [t for t in tiers if int((t.get('dimensions') or {}).get('height') or 0) >= 3]
+                    pool = habitable or tiers
+                    total = sum(int(t['params'].get('floor_count', 1)) for t in pool)
+                    if total != expected and len(pool) >= 2:
+                        base_cid = str((pool[0].get('params') or {}).get('component_id') or '').lower()
+                        if any(k in base_cid for k in ('platform', 'plinth', 'podium', 'pedestal', 'base', 'terrace')):
+                            above = sum(int(t['params'].get('floor_count', 1)) for t in pool[1:])
+                            if above == expected:
+                                return above
+                    return total
                 return p.get(key)
             invalid = [c['params']['component_id'] for c in targets if storeys(c) != expected]
         elif key in ('floor_height', 'wall_block', 'floor_block', 'window_style', 'entrance_type', 'gable_windows', 'glass_block'):

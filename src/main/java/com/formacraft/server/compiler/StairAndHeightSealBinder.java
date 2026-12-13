@@ -408,12 +408,12 @@ final class StairAndHeightSealBinder {
             if ("FOUNDATION".equals(type) && Math.abs(c.dimensions().height() - targetH) <= 1 && plinthClause) {
                 return true;
             }
-            if ("MASS_MAIN".equals(type) && c.relativePosition() != null
+            if (("MASS_MAIN".equals(type) || "MASS_SECONDARY".equals(type)) && c.relativePosition() != null
                     && Math.abs(c.relativePosition().y() - targetH) <= 1) {
                 massSitsAtTarget = true;
             }
             if (("PRIMITIVE".equals(type) || "BASE".equals(type) || "FOUNDATION".equals(type)
-                    || "MASS_SECONDARY".equals(type))
+                    || "MASS_MAIN".equals(type) || "MASS_SECONDARY".equals(type))
                     && c.relativePosition() != null) {
                 String cid = BuildingHostResolver.massId(c);
                 String lowerId = cid == null ? "" : cid.toLowerCase(Locale.ROOT);

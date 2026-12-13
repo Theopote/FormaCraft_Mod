@@ -264,7 +264,24 @@ def _has_tower_assembly_superstructure(plan: Dict[str, Any]) -> bool:
         if has_non_stair_ops or asm.get("graph") or asm.get("preset"):
             dims = c.get("dimensions") if isinstance(c.get("dimensions"), dict) else {}
             rp = c.get("relative_position") if isinstance(c.get("relative_position"), dict) else {}
-            top_y = int(rp.get("y") or 0) + int(dims.get("height") or 0)
+            base_y = int(rp.get("y") or 0)
+            top_y = base_y + int(dims.get("height") or 0)
+            # Also inspect actual Y span of assembly ops (e.g. CONNECTOR_LINE truss struts)
+            # when component dimensions still hold a placeholder default.
+            op_ys: List[int] = []
+            for op in ops:
+                if not isinstance(op, dict):
+                    continue
+                for pt_key in ("from", "to", "start", "end", "origin"):
+                    pt = op.get(pt_key)
+                    if isinstance(pt, dict) and isinstance(pt.get("y"), (int, float)):
+                        op_ys.append(base_y + int(pt["y"]))
+                if isinstance(op.get("height"), (int, float)):
+                    op_ys.append(base_y + int(op["height"]))
+            if op_ys:
+                top_y = max(top_y, max(op_ys))
+                if (max(op_ys) - min(op_ys)) >= 12:
+                    return True
             if top_y >= 16 or int(dims.get("height") or 0) >= 12:
                 return True
     return False

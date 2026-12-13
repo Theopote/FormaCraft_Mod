@@ -109,6 +109,10 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             wrapFacade = true;
         }
 
+        if (windowStyle != null && (windowStyle.equalsIgnoreCase("rose") || windowStyle.equalsIgnoreCase("rose_window"))) {
+            return generateRoseWindow(semantic, rp, width, depth, height, params, facing, palette, isLattice, windowStyle);
+        }
+
         int explicitWidth=ComponentParamParsers.intParam(params,"window_width","windowWidth");
         int explicitHeight=ComponentParamParsers.intParam(params,"window_height","windowHeight");
         if(explicitWidth>0 || explicitHeight>0
@@ -690,6 +694,95 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
         h ^= (h >>> 11);
         h *= 1103515245;
         return h;
+    }
+
+    private List<BlockPatch> generateRoseWindow(
+            SemanticComponent semantic,
+            Vec3i rp,
+            int width,
+            int depth,
+            int height,
+            Map<String, Object> params,
+            com.formacraft.common.llm.dto.GlobalConstraints.Facing defaultFacing,
+            Palette palette,
+            boolean isLattice,
+            String windowStyle
+    ) {
+        List<BlockPatch> out = new ArrayList<>();
+        List<String> faces = new ArrayList<>();
+        Object rawFaces = params == null ? null : params.get("faces");
+        if (rawFaces instanceof java.util.Collection<?> col) {
+            for (Object f : col) {
+                if (f != null && !String.valueOf(f).isBlank()) {
+                    faces.add(String.valueOf(f).trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+        }
+        if (faces.isEmpty()) {
+            faces.add(defaultFacing == null ? "south" : defaultFacing.name().toLowerCase(java.util.Locale.ROOT));
+        }
+        String glassBlock = getBlockForWindow(semantic, palette, SemanticPart.WINDOW, isLattice, windowStyle);
+        String frameBlock = getParamString(params, "frame_block", "frameBlock");
+        if (frameBlock == null || frameBlock.isBlank()) frameBlock = "minecraft:deepslate_tiles";
+        String traceryBlock = getParamString(params, "tracery_block", "traceryBlock");
+        if (traceryBlock == null || traceryBlock.isBlank()) traceryBlock = frameBlock;
+
+        int reqRadius = ComponentParamParsers.intParam(params, "rose_radius", "roseRadius");
+        int reqCy = ComponentParamParsers.intParam(params, "rose_center_y", "roseCenterY");
+        int reqCx = ComponentParamParsers.intParam(params, "rose_center_x", "roseCenterX");
+        int reqCz = ComponentParamParsers.intParam(params, "rose_center_z", "roseCenterZ");
+
+        for (String face : faces) {
+            boolean alongZ = "west".equals(face) || "east".equals(face);
+            int span = alongZ ? depth : width;
+            int maxR = Math.max(2, Math.min((span - 2) / 2, (height - 2) / 2));
+            int r = reqRadius > 0 ? Math.min(reqRadius, maxR) : Math.min(4, maxR);
+            if (r < 2) r = 2;
+            int cHoriz = alongZ
+                    ? (reqCz > 0 ? Math.max(r, Math.min(span - 1 - r, reqCz)) : span / 2)
+                    : (reqCx > 0 ? Math.max(r, Math.min(span - 1 - r, reqCx)) : span / 2);
+            int cY = reqCy > 0 ? Math.max(r, Math.min(height - 1 - r, reqCy)) : Math.max(r, (height * 2) / 3);
+            int fixedCoord = switch (face) {
+                case "west" -> 0;
+                case "east" -> width - 1;
+                case "north" -> 0;
+                default -> depth - 1;
+            };
+            double outerSq = (r + 0.35) * (r + 0.35);
+            double innerSq = (r - 0.75) * (r - 0.75);
+            for (int dy = -r; dy <= r; dy++) {
+                int y = cY + dy;
+                if (y < 0 || y >= height) continue;
+                for (int dh = -r; dh <= r; dh++) {
+                    int h = cHoriz + dh;
+                    if (h < 0 || h >= span) continue;
+                    double distSq = dh * dh + dy * dy;
+                    if (distSq > outerSq) continue;
+                    int x = alongZ ? fixedCoord : h;
+                    int z = alongZ ? h : fixedCoord;
+                    int wx = rp.x() + x;
+                    int wy = rp.y() + y;
+                    int wz = rp.z() + z;
+                    String blk;
+                    if (distSq >= innerSq) {
+                        blk = frameBlock;
+                    } else if (dh == 0 && dy == 0) {
+                        blk = traceryBlock;
+                    } else if (r >= 3 && (dh == 0 || dy == 0 || Math.abs(dh) == Math.abs(dy)) && distSq > 1.5 && distSq < innerSq * 0.75) {
+                        blk = traceryBlock;
+                    } else {
+                        blk = glassBlock;
+                    }
+                    if (blk.equals(glassBlock)) {
+                        com.formacraft.common.generation.component.util.RecessedGlazing.emit(
+                                out, wx, wy, wz, 0, 0, 1, blk, false);
+                    } else {
+                        out.add(new BlockPatch(BlockPatch.PLACE, wx, wy, wz, blk));
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     private static String getParamString(Map<String, Object> params, String... keys) {

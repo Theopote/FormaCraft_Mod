@@ -340,8 +340,9 @@ public final class LlmPlanPreviewBuilder {
 
             // Normalize server constraints before any compile path so async workers never see
             // an un-injected plan whose dimensions/height diverge from the delivered preview.
-            final LlmPlan normalizedPlan =
-                    com.formacraft.server.compiler.RequestIntentInjector.ensure(llmPlan, req);
+            final LlmPlan normalizedPlan = llmPlan.hasCapabilityGap()
+                    ? llmPlan
+                    : com.formacraft.server.compiler.RequestIntentInjector.ensure(llmPlan, req);
             final String constraintFp =
                     com.formacraft.server.compiler.RequestIntentInjector.constraintFingerprint(normalizedPlan);
             if (!canOffThreadComponentCompile(normalizedPlan, req)) {

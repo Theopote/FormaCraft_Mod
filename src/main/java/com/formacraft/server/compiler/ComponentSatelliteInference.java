@@ -417,6 +417,9 @@ final class ComponentSatelliteInference {
                     hasRoofForPolicy = true;
                 }
             }
+            if (!hasFacadeForPolicy && hasRoofEarly && hasIntrinsicWindowSpecInMultiTierBuilding(c, components)) {
+                hasFacadeForPolicy = true;
+            }
             boolean hasCrown = slotsWithCrown.contains(slotKey);
             Component crownHost = c;
             boolean wouldInferCrown = !hasCrown
@@ -2249,6 +2252,29 @@ final class ComponentSatelliteInference {
      * True when another component in the same building_id/slot — or an adjacent same-slot MASS_MAIN
      * (e.g. cathedral nave + twin west towers with distinct building_ids) — provides an explicit satellite.
      */
+    private static boolean hasIntrinsicWindowSpecInMultiTierBuilding(Component mass, List<Component> components) {
+        if (mass == null || components == null) return false;
+        String bid = ComponentPlanTypes.getParamString(mass.params(), "building_id");
+        if (bid == null || bid.isBlank() || "null".equalsIgnoreCase(bid)) return false;
+        int sameBuildingMasses = 0;
+        boolean hasIntrinsicWindows = false;
+        for (Component other : components) {
+            if (other == null || other.params() == null) continue;
+            String t = ComponentPlanTypes.normalizeType(other.componentType());
+            if (!ComponentPlanTypes.isMassType(t)) continue;
+            String obid = ComponentPlanTypes.getParamString(other.params(), "building_id");
+            if (!bid.equals(obid)) continue;
+            sameBuildingMasses++;
+            String ws = ComponentPlanTypes.getParamString(other.params(), "window_style", "windowStyle");
+            Object wr = other.params().get("window_ratio");
+            if (ws != null && !ws.isBlank() && !"none".equalsIgnoreCase(ws)
+                    && wr instanceof Number n && n.doubleValue() > 0) {
+                hasIntrinsicWindows = true;
+            }
+        }
+        return sameBuildingMasses >= 2 && hasIntrinsicWindows;
+    }
+
     private static boolean buildingHasExplicitSatellite(
             Component mass,
             List<Component> components,

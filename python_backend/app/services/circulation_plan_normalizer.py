@@ -785,11 +785,31 @@ def normalize_circulation_plan(plan: dict) -> dict:
         payload = params.get("assembly")
         if not isinstance(payload, dict): continue
         if any(isinstance(op,dict) and op.get('op')=='STAIR_SYSTEM' for op in payload.get('ops', [])):
-            # Decompose 2-axis STAIR_SYSTEM ops into two axis-aligned L-turn flights when feasible.
+            # FORMAT_REPAIR: synthesize integer from/to when LLM provides steps+direction instead of from/to,
+            # and decompose 2-axis STAIR_SYSTEM ops into two axis-aligned L-turn flights when feasible.
             rebuilt_ops = []
             decomposed = False
             for op in payload.get('ops', []):
                 if isinstance(op, dict) and op.get('op') == 'STAIR_SYSTEM':
+                    if not (isinstance(op.get('from'), dict) and isinstance(op.get('to'), dict)):
+                        steps_raw = op.get('steps')
+                        dir_raw = str(op.get('direction') or op.get('facing') or '').strip().lower()
+                        dims = comp.get('dimensions') or {}
+                        steps = int(steps_raw) if isinstance(steps_raw, (int, float)) and int(steps_raw) > 0 else int(dims.get('height') or 0)
+                        rise_step = int(op.get('rise') or 1) if isinstance(op.get('rise'), (int, float)) and int(op.get('rise') or 1) > 0 else 1
+                        run_step = int(op.get('run') or 1) if isinstance(op.get('run'), (int, float)) and int(op.get('run') or 1) > 0 else 1
+                        if steps > 0 and dir_raw in ('north', 'south', 'east', 'west'):
+                            total_rise = steps * rise_step
+                            total_run = max(total_rise, steps * run_step)
+                            dx, dz = {'north': (0, -total_run), 'south': (0, total_run), 'east': (total_run, 0), 'west': (-total_run, 0)}[dir_raw]
+                            op = dict(op)
+                            op['from'] = _point(0, 0, 0)
+                            op['to'] = _point(dx, total_rise, dz)
+                            if not op.get('stairs') and op.get('material'):
+                                op['stairs'] = op['material']
+                            op.setdefault('clearHeight', 2)
+                            op.setdefault('support', True)
+                            decomposed = True
                     split = _decompose_two_axis_stair_op(op)
                     if split is not None:
                         rebuilt_ops.extend(split)
