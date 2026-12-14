@@ -578,8 +578,8 @@ def evaluate_capability(plan: Dict[str, Any]) -> List[str]:
             continue
         ctype = str(c.get("component_type") or "").upper()
         params = c.get("params") if isinstance(c.get("params"), dict) else {}
-        # B-06: Reject hallucinated/unregistered component_type so the repair loop catches it.
-        if ctype and ctype not in known_types:
+        # B-06 / D-07: Reject empty or hallucinated/unregistered component_type so the repair loop catches it.
+        if not ctype or ctype not in known_types:
             errors.append(
                 f"capability: unknown component_type={ctype!r} on {params.get('component_id') or '?'}"
             )

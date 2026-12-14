@@ -47,9 +47,12 @@ def test_b02_env_api_key_never_sent_to_request_base_url(monkeypatch):
     req_own = SimpleNamespace(apiKey="sk-caller-own", llmBaseUrl="https://attacker.example/v1", llmProvider="openai")
     assert resolve_api_key(req_own) == "sk-caller-own"
 
-    # SSRF: metadata IP is rejected on request llmBaseUrl
+    # SSRF / R2-04: metadata IP raises UnsafeUrlError (never returns None to reroute caller key to OpenAI)
+    import pytest
+    from app.services.url_safety import UnsafeUrlError
     req_ssrf = SimpleNamespace(apiKey="sk-caller", llmBaseUrl="http://169.254.169.254/latest/meta-data", llmProvider="openai")
-    assert resolve_base_url(req_ssrf) is None
+    with pytest.raises(UnsafeUrlError):
+        resolve_base_url(req_ssrf)
 
     # Local provider (ollama) is still allowed to target loopback
     req_ollama = SimpleNamespace(apiKey=None, llmBaseUrl="http://127.0.0.1:11434/v1", llmProvider="ollama")
@@ -131,5 +134,50 @@ def test_b07_missing_api_key_humanized_message():
     msg = humanize_llm_exception(RuntimeError("OpenAI/LLM client not available (missing API key?)"))
     assert "OPENAI_API_KEY" in msg
     assert "LlmPlan" in msg
+
+
+def test_r2_03_provider_isolation_and_deepseek_key(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-only")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+
+    # Request switching llmProvider to deepseek must NOT receive OPENAI_API_KEY
+    req_ds = SimpleNamespace(apiKey=None, llmBaseUrl=None, llmProvider="deepseek")
+    assert resolve_api_key(req_ds) is None
+
+    # Setting DEEPSEEK_API_KEY works for deepseek
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ds-secret")
+    assert resolve_api_key(req_ds) == "sk-ds-secret"
+
+
+def test_b02_edit_get_client_from_fields_blocks_ssrf():
+    import pytest
+    from app.services.llm_client import get_client_from_fields
+    from app.services.url_safety import UnsafeUrlError
+
+    with pytest.raises(UnsafeUrlError):
+        get_client_from_fields("sk-caller", "openai", "http://169.254.169.254/latest/meta-data")
+
+
+def test_d07_empty_component_type_rejected():
+    from app.services.generation_capability import evaluate_capability
+
+    plan = {
+        "mode": "build",
+        "anchor": {"x": 0, "y": 64, "z": 0},
+        "components": [
+            {
+                "id": "blank_1",
+                "component_type": "",
+                "relative_position": {"x": 0, "y": 0, "z": 0},
+                "dimensions": {"width": 6, "depth": 6, "height": 4},
+                "features": [],
+                "params": {},
+            }
+        ],
+    }
+    errors = evaluate_capability(plan)
+    assert any("unknown component_type=''" in e for e in errors)
+
 
 

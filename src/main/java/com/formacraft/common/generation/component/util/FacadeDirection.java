@@ -22,31 +22,18 @@ public final class FacadeDirection {
     public static final String WEST = "WEST";
 
     /**
-     * Map a world cardinal to the MASS local face label used by {@code MassMainGenerator.isFaceSuppressed}.
-     * When host faces SOUTH (default), world == local. Other host facings rotate the mapping.
+     * Map a world cardinal to the MASS face label used by {@code MassMainGenerator.isFaceSuppressed}.
+     * <p>
+     * R2-01 / J-01: Plan coordinates are directly world-axis-aligned (no hostFacing rotation of the
+     * MASS footprint: z=0 is always NORTH, z=max is always SOUTH, x=0 is always WEST, x=max is always EAST).
+     * Therefore world cardinal == MASS local cardinal for every {@code hostFacing}.
      */
     public static String worldToLocal(String worldFace, GlobalConstraints.Facing hostFacing) {
-        String world = normalize(worldFace);
-        if (world == null) return null;
-        GlobalConstraints.Facing host = hostFacing == null ? GlobalConstraints.Facing.SOUTH : hostFacing;
-        int worldIdx = index(world);
-        if (worldIdx < 0) return world;
-        int hostIdx = index(host.name());
-        // local SOUTH is the building front (= hostFacing in world).
-        // worldFace relative to host: rot = worldIdx - hostIdx; local = SOUTH + rot
-        int localIdx = Math.floorMod(index(SOUTH) + (worldIdx - hostIdx), 4);
-        return name(localIdx);
+        return normalize(worldFace);
     }
 
     public static String localToWorld(String localFace, GlobalConstraints.Facing hostFacing) {
-        String local = normalize(localFace);
-        if (local == null) return null;
-        GlobalConstraints.Facing host = hostFacing == null ? GlobalConstraints.Facing.SOUTH : hostFacing;
-        int localIdx = index(local);
-        if (localIdx < 0) return local;
-        int hostIdx = index(host.name());
-        int worldIdx = Math.floorMod(hostIdx + (localIdx - index(SOUTH)), 4);
-        return name(worldIdx);
+        return normalize(localFace);
     }
 
     /**

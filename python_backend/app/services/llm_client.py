@@ -135,28 +135,32 @@ def _request_supplied_custom_base_url(req: Any) -> Optional[str]:
     return u.rstrip("/")
 
 
+def _validate_request_base_url(raw_url: str, eff_provider: str) -> str:
+    """Validate a caller-supplied LLM base URL against SSRF rules (B-02 / R2-04).
+
+    Never silently returns None on failure (which would reroute caller API keys to api.openai.com).
+    """
+    from .url_safety import validate_reference_url, UnsafeUrlError
+
+    u = _norm(raw_url).rstrip("/")
+    p = urlparse(u)
+    if p.scheme not in ("http", "https") or not p.netloc:
+        raise UnsafeUrlError(f"Invalid llmBaseUrl: {u!r}")
+    validated = validate_reference_url(
+        u,
+        allow_loopback=is_local_provider(eff_provider),
+    )
+    return validated.rstrip("/")
+
+
 def resolve_base_url(req: Any = None, provider: Optional[str] = None) -> Optional[str]:
     if req is not None:
         u = _norm(getattr(req, "llmBaseUrl", None))
         if u:
-            try:
-                p = urlparse(u)
-                if p.scheme in ("http", "https") and p.netloc:
-                    # SSRF protection on request-supplied base_url (B-02): block metadata/private LAN
-                    # unless explicitly targeting a local LLM provider (Ollama/LM Studio/vLLM/etc.).
-                    eff_provider = provider or resolve_provider(req)
-                    from .url_safety import validate_reference_url, UnsafeUrlError
-                    try:
-                        validated = validate_reference_url(
-                            u.rstrip("/"),
-                            allow_loopback=is_local_provider(eff_provider),
-                        )
-                        return validated.rstrip("/")
-                    except UnsafeUrlError:
-                        return None
-            except Exception:
-                pass
-            return None
+            eff_provider = provider or resolve_provider(req)
+            # R2-04: Raise UnsafeUrlError on invalid/unsafe base_url instead of returning None
+            # (returning None would silently fall back to api.openai.com with the caller's key).
+            return _validate_request_base_url(u, eff_provider)
 
     env = _norm(os.getenv("LLM_BASE_URL")) or _norm(os.getenv("OPENAI_BASE_URL"))
     if env:
@@ -172,17 +176,47 @@ def resolve_base_url(req: Any = None, provider: Optional[str] = None) -> Optiona
     return _PROVIDER_BASE_URLS.get(p, None)
 
 
+_PROVIDER_API_KEY_ENVS: Dict[str, Tuple[str, ...]] = {
+    "openai": ("OPENAI_API_KEY",),
+    "openai_compat": ("OPENAI_API_KEY",),
+    "auto": ("OPENAI_API_KEY",),
+    "deepseek": ("DEEPSEEK_API_KEY",),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "openrouter": ("OPENROUTER_API_KEY",),
+    "groq": ("GROQ_API_KEY",),
+    "mistral": ("MISTRAL_API_KEY",),
+    "xai": ("XAI_API_KEY",),
+    "together": ("TOGETHER_API_KEY",),
+    "moonshot": ("MOONSHOT_API_KEY",),
+    "zhipu": ("ZHIPU_API_KEY",),
+    "qwen": ("QWEN_API_KEY", "DASHSCOPE_API_KEY"),
+    "siliconflow": ("SILICONFLOW_API_KEY",),
+}
+
+
 def resolve_api_key(req: Any = None) -> Optional[str]:
     if req is not None:
         k = _norm(getattr(req, "apiKey", None))
         if k:
             return k
-        # B-02 security isolation: never send the server's env OPENAI_API_KEY to an arbitrary
-        # request-supplied llmBaseUrl. Caller-specified endpoints must supply their own apiKey.
+        # B-02 security isolation: never send server env keys to an arbitrary request-supplied llmBaseUrl.
         if _request_supplied_custom_base_url(req) is not None:
             return None
-    env_key = _norm(os.getenv("OPENAI_API_KEY"))
-    return env_key if env_key else None
+    eff_provider = resolve_provider(req)
+    # R2-03: Bind server env keys strictly to their matching provider (never leak OPENAI_API_KEY
+    # to a third-party catalog provider chosen by an untrusted request).
+    for env_name in _PROVIDER_API_KEY_ENVS.get(eff_provider, ()):
+        val = _norm(os.getenv(env_name))
+        if val:
+            return val
+    # Allow OPENAI_API_KEY fallback ONLY when the server operator explicitly configured
+    # LLM_PROVIDER=<eff_provider> in the environment (legacy single-key setup).
+    env_provider = _normalize_provider_id(_norm(os.getenv("LLM_PROVIDER"))) or "openai"
+    if eff_provider == env_provider or eff_provider in ("openai", "openai_compat", "auto"):
+        env_key = _norm(os.getenv("OPENAI_API_KEY"))
+        return env_key if env_key else None
+    return None
 
 
 def resolve_model(req: Any = None, default: Optional[str] = None) -> str:
@@ -251,9 +285,13 @@ def get_client_from_fields(api_key: Optional[str], provider: Optional[str], base
     if not HAS_OPENAI:
         return None
     p = _normalize_provider_id(provider) if provider else "openai"
-    u = _norm(base_url) or None
-    # 本地供应商未显式给 base_url 时，用目录里的默认端点，避免打到 OpenAI 官方。
-    if not u and is_local_provider(p):
+    raw_u = _norm(base_url) or None
+    # B-02 / R2-04: Validate caller-supplied base_url on /edit paths too; never silently fall back to OpenAI.
+    if raw_u:
+        u = _validate_request_base_url(raw_u, p)
+    elif is_local_provider(p):
+        u = _PROVIDER_BASE_URLS.get(p)
+    else:
         u = _PROVIDER_BASE_URLS.get(p)
     k = _norm(api_key) or None
     if is_local_provider(p) and not k:

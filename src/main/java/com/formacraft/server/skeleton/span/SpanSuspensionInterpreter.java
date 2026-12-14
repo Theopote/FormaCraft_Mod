@@ -37,14 +37,21 @@ public final class SpanSuspensionInterpreter implements SkeletonInterpreter<Span
 
     @Override
     public List<PlannedBlock> interpret(SpanSuspensionPlan plan, BlockPos origin, ServerWorld world) {
-        int span = plan.deckCenters.size() - 1;
+        // D-08: Guard against null/empty plan, out-of-bounds tower/cable indices, and int-overflow preallocation.
+        if (plan == null || plan.deckCenters == null || plan.deckCenters.isEmpty()
+                || plan.cableY == null || plan.cableY.length < plan.deckCenters.size()) {
+            return List.of();
+        }
+        int span = Math.min(plan.deckCenters.size() - 1, 512);
         Direction right = facing.rotateYClockwise();
-        int halfW = plan.deckHalfWidth;
-        int z1 = plan.towerIndex1;
-        int z2 = plan.towerIndex2;
-        int towerH = plan.towerHeight;
+        int halfW = Math.max(0, Math.min(64, plan.deckHalfWidth));
+        int z1 = Math.max(0, Math.min(span, plan.towerIndex1));
+        int z2 = Math.max(0, Math.min(span, plan.towerIndex2));
+        int towerH = Math.max(1, Math.min(384, plan.towerHeight));
 
-        List<PlannedBlock> blocks = new ArrayList<>(Math.max(12000, span * (halfW * 2 + 5) * 4));
+        long estimated = (long) Math.max(1, span) * ((long) halfW * 2L + 5L) * 4L;
+        int initialCap = (int) Math.min(65536L, Math.max(256L, estimated));
+        List<PlannedBlock> blocks = new ArrayList<>(initialCap);
 
         // 1) deck + rails
         for (int i = 0; i <= span; i++) {

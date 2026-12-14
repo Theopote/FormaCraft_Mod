@@ -56,7 +56,7 @@ public class FormaCraftCommands {
 
         // Undo 命令
         dispatcher.register(literal("formacraft_undo")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .executes(ctx -> {
                     var player = ctx.getSource().getPlayer();
                     if (player == null) {
@@ -81,7 +81,7 @@ public class FormaCraftCommands {
                 }));
 
         dispatcher.register(literal("formacraft_redo")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .executes(ctx -> {
                     var player = ctx.getSource().getPlayer();
                     if (player == null) {
@@ -103,7 +103,7 @@ public class FormaCraftCommands {
                 }));
 
         dispatcher.register(literal("formacraft_cancel_build")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .executes(ctx -> {
                     var player = ctx.getSource().getPlayer();
                     if (player == null) {
@@ -121,7 +121,7 @@ public class FormaCraftCommands {
 
         // Memory 提交诊断与手动恢复入口
         dispatcher.register(literal("formacraft_memory_commit")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .executes(ctx -> {
                     var service = BuildExecutionService.getInstance();
                     var failed = service.failedMemoryCommits();
@@ -144,7 +144,7 @@ public class FormaCraftCommands {
 
         // 预览命令
         dispatcher.register(literal("forma_preview")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .executes(ctx -> {
                     ServerPlayerEntity player = ctx.getSource().getPlayer();
                     if (player == null) {
@@ -213,7 +213,7 @@ public class FormaCraftCommands {
 
         // 编辑城市命令
         dispatcher.register(literal("forma_edit_city")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .then(argument("command", StringArgumentType.greedyString())
                 .executes(ctx -> {
                     ServerPlayerEntity player = ctx.getSource().getPlayer();
@@ -287,7 +287,7 @@ public class FormaCraftCommands {
 
         // 编辑建筑命令
         dispatcher.register(literal("forma_edit_building")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .then(argument("command", StringArgumentType.greedyString())
                 .executes(ctx -> {
                     ServerPlayerEntity player = ctx.getSource().getPlayer();
@@ -361,7 +361,7 @@ public class FormaCraftCommands {
 
         // 保存蓝图命令
         dispatcher.register(literal("forma_save_blueprint")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .then(argument("name", StringArgumentType.word())
                 .executes(ctx -> {
                     ServerPlayerEntity player = ctx.getSource().getPlayer();
@@ -415,7 +415,7 @@ public class FormaCraftCommands {
 
         // 加载蓝图命令
         dispatcher.register(literal("forma_load_blueprint")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .then(argument("name", StringArgumentType.word())
                 .executes(ctx -> {
                     ServerPlayerEntity player = ctx.getSource().getPlayer();
@@ -519,7 +519,7 @@ public class FormaCraftCommands {
 
         // 列出蓝图命令
         dispatcher.register(literal("forma_list_blueprints")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .executes(ctx -> {
                     ServerPlayerEntity player = ctx.getSource().getPlayer();
                     if (player == null) {
@@ -557,7 +557,7 @@ public class FormaCraftCommands {
 
         // BuildingMass 系统测试命令
         dispatcher.register(literal("formacraft_test_mass")
-                .requires(source -> source.hasPermissionLevel(2))
+                .requires(FormaCommandPermissions::mayBuild)
                 .executes(ctx -> {
                     ServerPlayerEntity player = ctx.getSource().getPlayer();
                     if (player == null) {

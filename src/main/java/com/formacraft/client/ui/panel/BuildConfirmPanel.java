@@ -170,20 +170,21 @@ public class BuildConfirmPanel {
             return;
         }
         // BUILD 与 PREVIEW 统一走 /forma_confirm：服务端从 PreviewStorage 执行（删除 ConfirmBuildPacket 双轨）。
+        // D-01: 质量 ERROR 首击仅武装二次确认，不提前向服务端发 forma_confirm（避免过期 hint 误建造）。
         if (previewQualityError && !previewForceArmed) {
-            runPreviewCommand("forma_confirm");
             previewForceArmed = true;
+            if (client != null && client.player != null) {
+                client.player.sendMessage(
+                        net.minecraft.text.Text.literal("存在质量错误，请再次点击确认以强制建造。"), false);
+            }
             return;
         }
         runPreviewCommand(previewQualityError ? "forma_confirm force" : "forma_confirm");
         hide();
     }
     public void cancel() {
-        if (mode == Mode.PREVIEW) {
-            runPreviewCommand("forma_cancel");
-            hide();
-            return;
-        }
+        // D-01: 无论 PREVIEW / BUILD / PATCH 模式，取消都同步通知服务端释放预览与票据。
+        runPreviewCommand("forma_cancel");
         hide();
     }
 

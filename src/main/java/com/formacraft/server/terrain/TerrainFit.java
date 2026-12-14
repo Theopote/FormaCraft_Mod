@@ -215,7 +215,7 @@ public final class TerrainFit {
                 BlockPos surface = new BlockPos(x, deckY, z);
                 if (BuildConstraintContext.allow(surface)) {
                     BlockState cur = world.getBlockState(surface);
-                    if (!cur.isAir() && cur.getFluidState().isEmpty()) {
+                    if (!cur.isAir() && cur.getFluidState().isEmpty() && !isProtectedFromTerrainOverwrite(cur)) {
                         out.add(new PlannedBlock(surface, fillState, com.formacraft.common.build.GeometrySource.generated("terrain")));
                         fillCount++;
                     }
@@ -227,7 +227,8 @@ public final class TerrainFit {
                     BlockPos p = new BlockPos(x, y, z);
                     if (!BuildConstraintContext.allow(p)) continue;
                     BlockState cur = world.getBlockState(p);
-                    if (!cur.isAir() && (isObstacle(cur) || y <= deckY + Math.min(2, clear))) {
+                    if (!cur.isAir() && !isProtectedFromTerrainOverwrite(cur)
+                            && (isObstacle(cur) || y <= deckY + Math.min(2, clear))) {
                         out.add(new PlannedBlock(p, Blocks.AIR.getDefaultState(), com.formacraft.common.build.GeometrySource.generated("terrain_clearance")));
                         clearCount++;
                     }
@@ -284,11 +285,11 @@ public final class TerrainFit {
                 }
             }
 
-            // Pad surface must be a complete deck: replace dirt/stone/grass, not only plants.
+            // Pad surface must be a complete deck: replace dirt/stone/grass, not containers/bedrock.
             BlockPos surface = new BlockPos(x, targetY, z);
             if (BuildConstraintContext.allow(surface)) {
                 BlockState cur = terrain.apply(surface);
-                if (!cur.isAir() && cur.getFluidState().isEmpty()) {
+                if (!cur.isAir() && cur.getFluidState().isEmpty() && !isProtectedFromTerrainOverwrite(cur)) {
                     out.add(new PlannedBlock(surface, fillState, com.formacraft.common.build.GeometrySource.generated("terrain")));
                     fillCount++;
                 }
@@ -298,7 +299,8 @@ public final class TerrainFit {
                 BlockPos p = new BlockPos(x, y, z);
                 if (!BuildConstraintContext.allow(p)) continue;
                 BlockState cur = terrain.apply(p);
-                if (!cur.isAir() && (isObstacle(cur) || y <= targetY + Math.min(2, clear))) {
+                if (!cur.isAir() && !isProtectedFromTerrainOverwrite(cur)
+                        && (isObstacle(cur) || y <= targetY + Math.min(2, clear))) {
                     // Clear plants always; also shave low dirt mounds immediately above the deck.
                     out.add(new PlannedBlock(p, Blocks.AIR.getDefaultState(), com.formacraft.common.build.GeometrySource.generated("terrain_clearance")));
                     clearCount++;
@@ -376,7 +378,7 @@ public final class TerrainFit {
                         BlockPos p = new BlockPos(x, y, z);
                         if (!BuildConstraintContext.allow(p)) continue;
                         BlockState cur = world.getBlockState(p);
-                        if (!cur.isAir()) {
+                        if (!cur.isAir() && !isProtectedFromTerrainOverwrite(cur)) {
                             out.add(new PlannedBlock(p, Blocks.AIR.getDefaultState(), com.formacraft.common.build.GeometrySource.generated("terrain_clearance")));
                             clearCount++;
                         }
@@ -387,7 +389,7 @@ public final class TerrainFit {
                 BlockPos surface = new BlockPos(x, deckY, z);
                 if (BuildConstraintContext.allow(surface)) {
                     BlockState cur = world.getBlockState(surface);
-                    if (!cur.isAir() && cur.getFluidState().isEmpty()) {
+                    if (!cur.isAir() && cur.getFluidState().isEmpty() && !isProtectedFromTerrainOverwrite(cur)) {
                         out.add(new PlannedBlock(surface, fillState, com.formacraft.common.build.GeometrySource.generated("terrain")));
                         fillCount++;
                     }
@@ -400,7 +402,8 @@ public final class TerrainFit {
                     BlockPos p = new BlockPos(x, y, z);
                     if (!BuildConstraintContext.allow(p)) continue;
                     BlockState cur = world.getBlockState(p);
-                    if (!cur.isAir() && (isObstacle(cur) || y <= deckY + Math.min(2, clear))) {
+                    if (!cur.isAir() && !isProtectedFromTerrainOverwrite(cur)
+                            && (isObstacle(cur) || y <= deckY + Math.min(2, clear))) {
                         out.add(new PlannedBlock(p, Blocks.AIR.getDefaultState(), com.formacraft.common.build.GeometrySource.generated("terrain_clearance")));
                         clearCount++;
                     }
@@ -412,6 +415,25 @@ public final class TerrainFit {
             BuildReportContext.addTerrainPad(fillCount, clearCount);
         }
         return out;
+    }
+
+    /**
+     * D-02: Never overwrite or clear containers/block entities (chests, furnaces, shulkers, signs)
+     * or indestructible/technical blocks (bedrock, barriers, portals, command blocks, spawners)
+     * during automatic terrain pad earthwork.
+     */
+    static boolean isProtectedFromTerrainOverwrite(BlockState state) {
+        if (state == null || state.isAir()) return false;
+        if (state.hasBlockEntity()) return true;
+        return state.isOf(Blocks.BEDROCK)
+                || state.isOf(Blocks.BARRIER)
+                || state.isOf(Blocks.END_PORTAL_FRAME)
+                || state.isOf(Blocks.END_PORTAL)
+                || state.isOf(Blocks.NETHER_PORTAL)
+                || state.isOf(Blocks.SPAWNER)
+                || state.isOf(Blocks.COMMAND_BLOCK)
+                || state.isOf(Blocks.REPEATING_COMMAND_BLOCK)
+                || state.isOf(Blocks.CHAIN_COMMAND_BLOCK);
     }
 
     static int padFillStart(int firstAirY, int targetY, int padDepth) {

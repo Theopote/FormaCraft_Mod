@@ -104,7 +104,9 @@ public final class PatchExecutor {
                 skippedIllegal++;
                 continue;
             }
-            if (Math.abs(p.dx()) > maxOffsetXz || Math.abs(p.dz()) > maxOffsetXz || Math.abs(p.dy()) > maxOffsetY) {
+            if (Math.abs((long) p.dx()) > maxOffsetXz
+                    || Math.abs((long) p.dz()) > maxOffsetXz
+                    || Math.abs((long) p.dy()) > maxOffsetY) {
                 skippedIllegal++;
                 continue;
             }
@@ -130,7 +132,12 @@ public final class PatchExecutor {
                     accepted++;
                 }
                 BlockState after = access.getState(pos);
-                if (write.isFullSuccess() && matchesTargetState(target, after)) {
+                // R2-02: Connecting blocks (panes/fences/walls/stairs) legitimately return STATE_ONLY
+                // when neighbor updates rewrite connection flags right after setBlockState.
+                boolean writeOk = write.isFullSuccess()
+                        || (write == com.formacraft.common.world.SnapshotWriteResult.STATE_ONLY
+                                && isConnectingBlock(target));
+                if (writeOk && matchesTargetState(target, after)) {
                     verified++;
                 } else {
                     failedWrites++;
@@ -144,6 +151,14 @@ public final class PatchExecutor {
         }
         return new ApplyResult(attempted, accepted, verified, skippedHeight, skippedUnloaded,
                 skippedIllegal, sameState, failedWrites);
+    }
+
+    private static boolean isConnectingBlock(BlockState state) {
+        if (state == null) return false;
+        return state.getBlock() instanceof net.minecraft.block.StairsBlock
+                || state.getBlock() instanceof net.minecraft.block.FenceBlock
+                || state.getBlock() instanceof net.minecraft.block.PaneBlock
+                || state.getBlock() instanceof net.minecraft.block.WallBlock;
     }
 
     /**

@@ -726,7 +726,11 @@ def generate_llm_plan(req: BuildRequest) -> dict:
                 finish_reason,
                 first_err,
             )
-            recovery_max_tokens = max(4096, min(32768, int(os.getenv("LLMPLAN_MAX_TOKENS", "8192"))))
+            try:
+                _raw_mt = int(os.getenv("LLMPLAN_MAX_TOKENS", "8192"))
+            except ValueError:
+                _raw_mt = 8192
+            recovery_max_tokens = max(4096, min(32768, _raw_mt))
             recovery_messages = list(messages) + [
                 {
                     "role": "user",

@@ -564,7 +564,11 @@ def repair_llm_plan_validation(
                 repair_messages = list(messages)
                 repair_messages.append({"role": "assistant", "content": json.dumps(normalized, ensure_ascii=False)})
                 repair_messages.append({"role": "user", "content": repair_user})
-                repair_max_tokens = max(2048, min(32768, int(os.getenv("LLMPLAN_REPAIR_MAX_TOKENS", "8192"))))
+                try:
+                    _raw_rmt = int(os.getenv("LLMPLAN_REPAIR_MAX_TOKENS", "8192"))
+                except ValueError:
+                    _raw_rmt = 8192
+                repair_max_tokens = max(2048, min(32768, _raw_rmt))
                 response, _fmt = call_chat_with_llm_plan_response_formats(
                     client,
                     model=model,
