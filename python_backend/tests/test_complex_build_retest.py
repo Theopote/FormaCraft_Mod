@@ -121,7 +121,7 @@ class ComplexBuildRetest(unittest.TestCase):
         response, _ = call_chat_with_llm_plan_response_formats(api, model='test', messages=[], temperature=0,
                 call_with_timeout=watchdog, timeout_sec=180, prefer_json_object=True, transient_retries=1)
         self.assertEqual('ok', response)
-        self.assertEqual([180, 60], calls)
+        self.assertEqual([180, 120], calls)
         api.chat.completions.create = Mock(side_effect=ValueError('invalid credentials'))
         with self.assertRaises(ValueError):
             call_chat_with_llm_plan_response_formats(api, model='test', messages=[], temperature=0,
