@@ -41,8 +41,8 @@ public final class ChatSendSupport {
             return;
         }
 
-        // 如果上一条还在生成，先真中断，避免并发覆盖 UI（本地流式）
-        stopGenerating(host);
+        // 如果上一条还在本地流式打印，先停止本地打字机（不发 forma_cancel，避免与新请求竞态）
+        stopLocalPrinter(host);
 
         // UI 不再展示模式按钮：从用户原文推断 BUILD / PATCH / MODIFY_REGION，
         // 避免「只改局部」仍走整栋重建（Phase 1 A2）。
@@ -294,14 +294,20 @@ public final class ChatSendSupport {
     
     }
 
-    public static void stopGenerating(ChatPanel host) {
-
-        // 停止打字机 + 将消息标记为“已停止生成”
-        if (host.currentPrinter != null) {
+    private static void stopLocalPrinter(ChatPanel host) {
+        if (host != null && host.currentPrinter != null) {
             host.currentPrinter.cancel();
             host.currentPrinter = null;
             host.scrollOffset = 0;
         }
-    
+    }
+
+    public static void stopGenerating(ChatPanel host) {
+        // 停止打字机 + 将消息标记为“已停止生成”
+        stopLocalPrinter(host);
+        // D2-06: 同步通知服务端取消在途生成请求，避免迟到的付费响应覆盖当前预览。
+        if (host != null && host.client != null && host.client.getNetworkHandler() != null) {
+            host.client.getNetworkHandler().sendChatCommand("forma_cancel");
+        }
     }
 }

@@ -178,7 +178,16 @@ public final class SettingsProbeController {
             var r = SettingsHttpProbe.get(host.httpClient, finalUrl, apiKey, Duration.ofSeconds(12));
             return new SettingsPanel.DetectResponse(r.status(), r.body());
         }).thenAccept(resp -> host.client.execute(() -> {
-            if (revision != host.connectionRevision || !identity.equals(currentConnectionIdentity())) return;
+            if (revision != host.connectionRevision || !identity.equals(currentConnectionIdentity())) {
+                // D2-15: If identity changed without bumping revision yet, reset probe state so the button never sticks.
+                if (revision == host.connectionRevision) {
+                    host.detectingModel = false;
+                    if (host.detectModelButton != null) {
+                        host.detectModelButton.setMessage(host.widgets.getDetectModelButtonText());
+                    }
+                }
+                return;
+            }
             host.detectingModel = false;
             if (resp == null) {
                 host.showToast("刷新失败：未知错误（resp=null）", true);
@@ -298,7 +307,17 @@ public final class SettingsProbeController {
             var r = SettingsHttpProbe.get(host.httpClient, finalUrl, apiKey, Duration.ofSeconds(10));
             return new SettingsPanel.DetectResponse(r.status(), r.body());
         }).thenAccept(resp -> host.client.execute(() -> {
-            if (revision != host.connectionRevision || !identity.equals(currentConnectionIdentity())) return;
+            if (revision != host.connectionRevision || !identity.equals(currentConnectionIdentity())) {
+                // D2-15: If identity changed without bumping revision yet, reset probe state so the button never sticks.
+                if (revision == host.connectionRevision) {
+                    host.validatingKey = false;
+                    if (host.testKeyButton != null) {
+                        host.testKeyButton.setMessage(Text.literal("校验 Key"));
+                        host.testKeyButton.active = true;
+                    }
+                }
+                return;
+            }
             host.validatingKey = false;
             if (host.testKeyButton != null) {
                 host.testKeyButton.setMessage(Text.literal("校验 Key"));

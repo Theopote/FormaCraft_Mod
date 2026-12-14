@@ -9,11 +9,12 @@ public final class AssemblySeamMathOps {
     private AssemblySeamMathOps() {}
 
     public static long packXYZ(int x, int y, int z) {
-        // pack 3 signed ints into one long (range-limited; good enough for local coords)
-        long xx = (x & 0x1FFFFF); // 21 bits
-        long yy = (y & 0x3FFFF);  // 18 bits
-        long zz = (z & 0x1FFFFF); // 21 bits
-        return (xx << 42) | (yy << 24) | zz;
+        // D2-13: Use all 64 bits (22 + 20 + 22) without wasted gap bits:
+        // x,z in [-2_097_152, 2_097_151], y in [-524_288, 524_287].
+        long xx = x & 0x3FFFFFL; // 22 bits
+        long yy = y & 0xFFFFFL;  // 20 bits
+        long zz = z & 0x3FFFFFL; // 22 bits
+        return (xx << 42) | (yy << 22) | zz;
     }
 
     public static long packUV(int u, int v) {

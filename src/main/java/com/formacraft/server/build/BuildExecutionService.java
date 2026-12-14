@@ -416,10 +416,19 @@ public class BuildExecutionService {
         long deadlineNanos = System.nanoTime() + SHUTDOWN_ROLLBACK_BUDGET_MS * 1_000_000L;
         int rolledBack = 0;
         boolean budgetExhausted = false;
+        // R3-09: Cancel every unfinished task upfront so budget exhaustion on an earlier task
+        // never leaves later tasks uncancelled.
         for (BuildTask task : snapshot) {
             if (task == null || task.isFinished()) continue;
             try {
                 task.cancel();
+            } catch (RuntimeException e) {
+                FormacraftMod.LOGGER.warn("Failed to cancel active build task on server shutdown", e);
+            }
+        }
+        for (BuildTask task : snapshot) {
+            if (task == null || task.isFinished()) continue;
+            try {
                 int guard = 0;
                 while (!task.isFinished() && guard++ < 4096) {
                     if (System.nanoTime() >= deadlineNanos) {

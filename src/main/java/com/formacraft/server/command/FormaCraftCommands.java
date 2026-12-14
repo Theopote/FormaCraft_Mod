@@ -121,7 +121,7 @@ public class FormaCraftCommands {
 
         // Memory 提交诊断与手动恢复入口
         dispatcher.register(literal("formacraft_memory_commit")
-                .requires(FormaCommandPermissions::mayBuild)
+                .requires(source -> source.hasPermissionLevel(2))
                 .executes(ctx -> {
                     var service = BuildExecutionService.getInstance();
                     var failed = service.failedMemoryCommits();
@@ -633,7 +633,7 @@ public class FormaCraftCommands {
 
         // BuildingMass 系统测试命令
         dispatcher.register(literal("formacraft_test_mass")
-                .requires(FormaCommandPermissions::mayBuild)
+                .requires(source -> source.hasPermissionLevel(2))
                 .executes(ctx -> {
                     ServerPlayerEntity player = ctx.getSource().getPlayer();
                     if (player == null) {

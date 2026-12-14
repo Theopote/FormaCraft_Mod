@@ -150,6 +150,24 @@ def test_r2_03_provider_isolation_and_deepseek_key(monkeypatch):
     assert resolve_api_key(req_ds) == "sk-ds-secret"
 
 
+def test_r3_05_custom_env_base_url_does_not_leak_other_provider_key(monkeypatch):
+    from types import SimpleNamespace
+    from app.services.llm_client import resolve_api_key
+
+    monkeypatch.setenv("LLM_BASE_URL", "https://proxy.example/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-proxy-key")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ds-secret")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+
+    # Matching env LLM_BASE_URL while switching llmProvider to deepseek must NOT send DEEPSEEK_API_KEY to LLM_BASE_URL
+    req_mismatch = SimpleNamespace(apiKey=None, llmBaseUrl="https://proxy.example/v1", llmProvider="deepseek")
+    assert resolve_api_key(req_mismatch) is None
+
+    # Legacy operator setup (LLM_BASE_URL + OPENAI_API_KEY, default provider) still works
+    req_default = SimpleNamespace(apiKey=None, llmBaseUrl=None, llmProvider=None)
+    assert resolve_api_key(req_default) == "sk-proxy-key"
+
+
 def test_b02_edit_get_client_from_fields_blocks_ssrf():
     import pytest
     from app.services.llm_client import get_client_from_fields

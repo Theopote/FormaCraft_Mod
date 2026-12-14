@@ -204,15 +204,18 @@ def resolve_api_key(req: Any = None) -> Optional[str]:
         if _request_supplied_custom_base_url(req) is not None:
             return None
     eff_provider = resolve_provider(req)
-    # R2-03: Bind server env keys strictly to their matching provider (never leak OPENAI_API_KEY
-    # to a third-party catalog provider chosen by an untrusted request).
-    for env_name in _PROVIDER_API_KEY_ENVS.get(eff_provider, ()):
-        val = _norm(os.getenv(env_name))
-        if val:
-            return val
-    # Allow OPENAI_API_KEY fallback ONLY when the server operator explicitly configured
-    # LLM_PROVIDER=<eff_provider> in the environment (legacy single-key setup).
     env_provider = _normalize_provider_id(_norm(os.getenv("LLM_PROVIDER"))) or "openai"
+    env_base_url = _norm(os.getenv("LLM_BASE_URL")) or _norm(os.getenv("OPENAI_BASE_URL"))
+    # R2-03 / R3-05: Bind server env keys strictly to their matching provider.
+    # If an operator configured a custom LLM_BASE_URL without LLM_PROVIDER matching eff_provider,
+    # never send a different provider's env key (e.g. DEEPSEEK_API_KEY) to that custom LLM_BASE_URL.
+    if (not env_base_url) or eff_provider == env_provider:
+        for env_name in _PROVIDER_API_KEY_ENVS.get(eff_provider, ()):
+            val = _norm(os.getenv(env_name))
+            if val:
+                return val
+    # Allow OPENAI_API_KEY fallback ONLY when the server operator explicitly configured
+    # LLM_PROVIDER=<eff_provider> in the environment (or legacy openai/openai_compat/auto setup).
     if eff_provider == env_provider or eff_provider in ("openai", "openai_compat", "auto"):
         env_key = _norm(os.getenv("OPENAI_API_KEY"))
         return env_key if env_key else None

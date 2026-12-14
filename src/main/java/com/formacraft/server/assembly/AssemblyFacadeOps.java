@@ -244,6 +244,7 @@ public final class AssemblyFacadeOps {
                                      Map<String, Object> op,
                                      Adapter adapter) {
         String face = adapter.str(op.get("face"), "NORTH").trim().toUpperCase(Locale.ROOT);
+        if (!isCardinalFace(face)) return;
         String kind = adapter.str(op.get("kind"), "WINDOW_GRID").trim().toUpperCase(Locale.ROOT);
 
         int x0 = adapter.i(op.get("x0"), 0), x1 = adapter.i(op.get("x1"), 0);
@@ -536,6 +537,10 @@ public final class AssemblyFacadeOps {
         }
     }
 
+    private static boolean isCardinalFace(String f) {
+        return "NORTH".equals(f) || "SOUTH".equals(f) || "EAST".equals(f) || "WEST".equals(f);
+    }
+
     private static List<String> expandFacesLocal(String faces) {
         if (faces == null) return List.of("NORTH", "SOUTH", "EAST", "WEST");
         String f = faces.trim().toUpperCase(Locale.ROOT);
@@ -546,11 +551,11 @@ public final class AssemblyFacadeOps {
                 String x = s.trim().toUpperCase(Locale.ROOT);
                 if (x.isBlank()) continue;
                 if (x.equals("ALL") || x.equals("*")) return List.of("NORTH", "SOUTH", "EAST", "WEST");
-                out.add(x);
+                if (isCardinalFace(x)) out.add(x);
             }
-            return out.isEmpty() ? List.of("NORTH", "SOUTH", "EAST", "WEST") : out;
+            return out;
         }
-        return List.of(f);
+        return isCardinalFace(f) ? List.of(f) : List.of();
     }
 
     private static void carveRectOnFace(List<PlannedBlock> out, MetaAssemblyEngine.Context ctx, BlockPos origin,

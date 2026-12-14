@@ -250,4 +250,30 @@ class MetaAssemblyBudgetGuardTest {
         assertEquals("budget_exceeded", ex.code);
         assertEquals("surface_grid", ex.diagnostic().get("layer"));
     }
+
+    @Test
+    void d2_09_facadeUnknownFaceIsConsistentlyNoOp() {
+        var op = new HashMap<String, Object>();
+        op.put("op", "OPENINGS");
+        op.put("face", "DIAGONAL_UNKNOWN");
+        op.put("x0", 0);
+        op.put("y0", 0);
+        op.put("z0", 0);
+        op.put("x1", 8);
+        op.put("y1", 8);
+        op.put("z1", 8);
+        var blocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx());
+        assertTrue(blocks.isEmpty(), "Unknown facade face must be a consistent no-op");
+    }
+
+    @Test
+    void d2_13_packXYZUsesFull64BitsWithoutWastedGapCollision() {
+        long origin = AssemblySeamMathOps.packXYZ(0, 0, 0);
+        assertNotEquals(origin, AssemblySeamMathOps.packXYZ(0, 0, 1 << 21),
+                "22-bit Z must not wrap/collide at 2^21");
+        assertNotEquals(origin, AssemblySeamMathOps.packXYZ(0, 1 << 18, 0),
+                "20-bit Y must not wrap/collide at 2^18");
+        assertNotEquals(origin, AssemblySeamMathOps.packXYZ(1 << 21, 0, 0),
+                "22-bit X must not wrap/collide at 2^21");
+    }
 }

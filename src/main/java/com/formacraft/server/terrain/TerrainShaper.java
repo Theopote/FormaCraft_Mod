@@ -60,8 +60,8 @@ public class TerrainShaper {
                     BlockPos p = new BlockPos(x, y, z);
                     BlockState current = world.getBlockState(p);
                     
-                    // 清除非空气方块
-                    if (!current.isAir()) {
+                    // D-02: 清除非空气方块，但保护容器/BlockEntity/基岩等不可覆盖方块
+                    if (shouldFlattenClear(current)) {
                         emit(operations, p, Blocks.AIR.getDefaultState());
                     }
                 }
@@ -116,11 +116,20 @@ public class TerrainShaper {
     }
 
     /**
+     * D-02: Flatten clearance removes terrain/non-air blocks above targetY while preserving
+     * block entities (chests, furnaces, signs, spawners) and indestructible/technical blocks.
+     */
+    static boolean shouldFlattenClear(BlockState current) {
+        return current != null && !current.isAir() && !TerrainFit.isProtectedFromTerrainOverwrite(current);
+    }
+
+    /**
      * Natural clutter to clear above a build site — logs/leaves (incl. cherry/pale oak via tags)
      * and replaceable / plant vegetation. Solid ground like {@link Blocks#GRASS_BLOCK} is never clutter.
      */
     static boolean isObstacle(BlockState state) {
         if (state == null || state.isAir() || !state.getFluidState().isEmpty()) return false;
+        if (TerrainFit.isProtectedFromTerrainOverwrite(state)) return false;
         try {
             if (state.isIn(BlockTags.LOGS) || state.isIn(BlockTags.LEAVES)) return true;
         } catch (IllegalStateException unbound) {
