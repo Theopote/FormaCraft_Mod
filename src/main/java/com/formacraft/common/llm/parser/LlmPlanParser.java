@@ -151,15 +151,32 @@ public final class LlmPlanParser {
                     throw new PlanParseException("component.dimensions.height must be >= 0 for planar components (type=" + c.componentType() + ")");
                 }
 
-                // J-03: Hard upper bounds prevent runaway LLM dimensions from exhausting server memory.
+                // J-03: Hard upper bounds prevent runaway LLM dimensions/offsets from exhausting server memory.
                 final int maxSpan = 512;
                 if (c.dimensions().width() > maxSpan || c.dimensions().depth() > maxSpan || c.dimensions().height() > 384) {
                     throw new PlanParseException("component.dimensions exceed hard server limits (max 512x512x384, type="
                             + c.componentType() + ")");
                 }
+                if (Math.abs((long) c.relativePosition().x()) > maxSpan
+                        || Math.abs((long) c.relativePosition().z()) > maxSpan
+                        || Math.abs((long) c.relativePosition().y()) > 384) {
+                    throw new PlanParseException("component.relative_position exceeds hard server limits (max |x|,|z|<=512, |y|<=384, type="
+                            + c.componentType() + ")");
+                }
             }
             if (plan.components().size() > 512) {
                 throw new PlanParseException("components[] exceeds hard server limit (max 512)");
+            }
+            long totalVolume = 0L;
+            for (Component c : plan.components()) {
+                if (c == null || c.dimensions() == null) continue;
+                long vol = (long) c.dimensions().width()
+                        * Math.max(1L, c.dimensions().depth())
+                        * Math.max(1L, c.dimensions().height());
+                totalVolume = Math.addExact(totalVolume, vol);
+                if (totalVolume > 4_000_000L) {
+                    throw new PlanParseException("total component bounding volume exceeds hard server budget (max 4000000)");
+                }
             }
         }
 

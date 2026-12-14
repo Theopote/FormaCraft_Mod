@@ -104,6 +104,14 @@ public final class BuildConfirmService {
         }
     }
 
+    public static final double MAX_CONFIRM_DISTANCE_BLOCKS = 96.0;
+
+    /** J-06: Confirm requires player within 96 blocks of the preview origin (parity with PatchConfirmService). */
+    public static boolean isWithinConfirmRange(BlockPos playerPos, BlockPos origin) {
+        if (playerPos == null || origin == null) return true;
+        return playerPos.getSquaredDistance(origin) <= MAX_CONFIRM_DISTANCE_BLOCKS * MAX_CONFIRM_DISTANCE_BLOCKS;
+    }
+
     public static boolean matchesBoundIdentity(
             GeneratedStructure candidate,
             String expectedDigest,
@@ -175,6 +183,12 @@ public final class BuildConfirmService {
         if (meta != null && meta.createdAtMs() > 0L
                 && (System.currentTimeMillis() - meta.createdAtMs()) > previewTtlMs) {
             return Result.of(Status.STALE_PREVIEW);
+        }
+        // J-06: Enforce player distance (<=96 blocks) and loaded chunk at preview origin (parity with PatchConfirmService).
+        if (meta != null && meta.origin() != null) {
+            if (!isWithinConfirmRange(player.getBlockPos(), meta.origin()) || !world.isChunkLoaded(meta.origin())) {
+                return Result.of(Status.CANNOT_BUILD);
+            }
         }
 
         BuildQualityReport quality = PreviewStorage.getQualityReport(player);

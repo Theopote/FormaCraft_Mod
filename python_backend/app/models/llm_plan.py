@@ -327,6 +327,11 @@ class ComponentModel(BaseModel):
         elif dims.height <= 0:
             raise ValueError("dimensions.height must be > 0")
 
+        # B-05: Bound component relative offsets to match Java PatchExecutor / LlmPlanParser caps.
+        rp = self.relative_position
+        if abs(rp.x) > 512 or abs(rp.z) > 512 or abs(rp.y) > 384:
+            raise ValueError("relative_position exceeds hard bounds (max |x|,|z|<=512, |y|<=384)")
+
         return self
 
 
@@ -352,6 +357,20 @@ class LlmPlanModel(BaseModel):
     plan_status: Optional[str] = None
     error: Optional[str] = None
     capability_gap: Optional[CapabilityGapModel] = None
+
+    @model_validator(mode="after")
+    def validate_total_volume_budget(self) -> "LlmPlanModel":
+        # B-05: Cap aggregate component bounding volume to prevent memory/tick DoS from 512x512x384 plans.
+        if self.components:
+            total_volume = sum(
+                c.dimensions.width * max(1, c.dimensions.depth) * max(1, c.dimensions.height)
+                for c in self.components
+            )
+            if total_volume > 4_000_000:
+                raise ValueError(
+                    f"total component bounding volume {total_volume} exceeds hard budget (max 4000000)"
+                )
+        return self
 
     @model_validator(mode="after")
     def validate_patch_mode(self) -> "LlmPlanModel":

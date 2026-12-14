@@ -94,9 +94,14 @@ public final class PatchExecutor {
         int sameState = 0;
         int failedWrites = 0;
 
-        // J-03: Hard offset bounds prevent malformed/hallucinated patches from writing far away.
+        // J-03: Hard offset & batch-size bounds prevent malformed/hallucinated patches from stalling the server.
         final int maxOffsetXz = 512;
         final int maxOffsetY = 384;
+        final int maxBatchSize = 500_000;
+        if (patches.size() > maxBatchSize) {
+            LOG.warn("patch apply rejected oversized batch size={} (max={})", patches.size(), maxBatchSize);
+            return new ApplyResult(patches.size(), 0, 0, 0, 0, patches.size(), 0, 0);
+        }
 
         for (BlockPatch p : patches) {
             attempted++;

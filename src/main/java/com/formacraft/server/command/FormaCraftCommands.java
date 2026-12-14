@@ -237,46 +237,77 @@ public class FormaCraftCommands {
                         return 0;
                     }
 
+                    // D-06: 使用共享配置端点 + BuildRequestGate 闸门 + 调用时刻原点 + 显式异常回报
                     final ServerWorld finalServerWorld = serverWorld;
-                    OrchestratorClient orchestrator = new OrchestratorClient("http://localhost:8000");
+                    final var server = finalServerWorld.getServer();
+                    final var admit = com.formacraft.server.network.BuildRequestGate.tryAdmit(player, server);
+                    if (admit.rejected()) {
+                        ctx.getSource().sendError(admit.rejection().message());
+                        return 0;
+                    }
+                    final var gateTicket = admit.ticket();
+                    final BlockPos invokedOrigin = player.getBlockPos().toImmutable();
+                    final java.util.UUID playerUuid = player.getUuid();
+                    OrchestratorClient orchestrator = com.formacraft.server.network.NetworkOrchestratorProvider.get();
                     orchestrator.editLegacyCitySpec(cityId, currentJson, editCommand)
-                            .thenAcceptAsync(updatedJson -> {
-                                if (updatedJson == null) {
-                                    player.sendMessage(Text.literal("Failed to edit city. Please try again."), false);
-                                    return;
+                            .whenCompleteAsync((updatedJson, err) -> {
+                                try {
+                                    ServerPlayerEntity livePlayer = server.getPlayerManager().getPlayer(playerUuid);
+                                    if (!gateTicket.mayDeliverPreview()) {
+                                        return;
+                                    }
+                                    if (err != null || updatedJson == null) {
+                                        if (err != null) {
+                                            com.formacraft.FormacraftMod.LOGGER.warn("forma_edit_city failed for {}", playerUuid, err);
+                                        }
+                                        if (livePlayer != null) {
+                                            livePlayer.sendMessage(Text.literal("Failed to edit city. Please try again."), false);
+                                        }
+                                        return;
+                                    }
+                                    if (livePlayer == null) {
+                                        return;
+                                    }
+
+                                    // 更新 PlayerSpecRepository
+                                    PlayerSpecRepository.setCitySpec(livePlayer, cityId, updatedJson);
+
+                                    // 反序列化为 CitySpec
+                                    CitySpec updated = JsonUtil.fromJson(updatedJson, CitySpec.class);
+
+                                    // 生成新的结构（使用调用时刻原点）
+                                    CityBuilder cityBuilder = new CityBuilder();
+                                    GeneratedStructure gs = cityBuilder.generate(updated, invokedOrigin, finalServerWorld);
+
+                                    // 设置玩家 UUID
+                                    gs = new GeneratedStructure(
+                                            playerUuid,
+                                            invokedOrigin,
+                                            gs.getDescription(),
+                                            gs.getBlocks()
+                                    );
+
+                                    // 存储结构用于预览
+                                    PreviewStorage.storeStructure(livePlayer, gs);
+
+                                    // 发送预览
+                                    List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(gs.getBlocks());
+                                    FormaCraftServerNetworking.sendPreviewOutline(livePlayer, outline);
+                                    PreviewStorage.setPreview(livePlayer, true);
+
+                                    livePlayer.sendMessage(Text.translatable(
+                                            "formacraft.preview.ready.updated_city"),
+                                            false);
+                                } catch (RuntimeException ex) {
+                                    com.formacraft.FormacraftMod.LOGGER.warn("forma_edit_city callback failed for {}", playerUuid, ex);
+                                    ServerPlayerEntity livePlayer = server.getPlayerManager().getPlayer(playerUuid);
+                                    if (livePlayer != null) {
+                                        livePlayer.sendMessage(Text.literal("Failed to apply edited city: " + ex.getMessage()), false);
+                                    }
+                                } finally {
+                                    com.formacraft.server.network.BuildRequestGate.release(gateTicket);
                                 }
-
-                                // 更新 PlayerSpecRepository
-                                PlayerSpecRepository.setCitySpec(player, cityId, updatedJson);
-
-                                // 反序列化为 CitySpec
-                                CitySpec updated = JsonUtil.fromJson(updatedJson, CitySpec.class);
-
-                                // 生成新的结构
-                                BlockPos origin = player.getBlockPos();
-                                CityBuilder cityBuilder = new CityBuilder();
-                                GeneratedStructure gs = cityBuilder.generate(updated, origin, finalServerWorld);
-
-                                // 设置玩家 UUID
-                                gs = new GeneratedStructure(
-                                        player.getUuid(),
-                                        origin,
-                                        gs.getDescription(),
-                                        gs.getBlocks()
-                                );
-
-                                // 存储结构用于预览
-                                PreviewStorage.storeStructure(player, gs);
-
-                                // 发送预览
-                                List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(gs.getBlocks());
-                                FormaCraftServerNetworking.sendPreviewOutline(player, outline);
-                                PreviewStorage.setPreview(player, true);
-
-                                player.sendMessage(Text.translatable(
-                                        "formacraft.preview.ready.updated_city"),
-                                        false);
-                            }, finalServerWorld.getServer());
+                            }, server);
 
                     ctx.getSource().sendFeedback(
                             () -> Text.literal("Editing city..."),
@@ -311,46 +342,77 @@ public class FormaCraftCommands {
                         return 0;
                     }
 
+                    // D-06: 使用共享配置端点 + BuildRequestGate 闸门 + 调用时刻原点 + 显式异常回报
                     final ServerWorld finalServerWorld = serverWorld;
-                    OrchestratorClient orchestrator = new OrchestratorClient("http://localhost:8000");
+                    final var server = finalServerWorld.getServer();
+                    final var admit = com.formacraft.server.network.BuildRequestGate.tryAdmit(player, server);
+                    if (admit.rejected()) {
+                        ctx.getSource().sendError(admit.rejection().message());
+                        return 0;
+                    }
+                    final var gateTicket = admit.ticket();
+                    final BlockPos invokedOrigin = player.getBlockPos().toImmutable();
+                    final java.util.UUID playerUuid = player.getUuid();
+                    OrchestratorClient orchestrator = com.formacraft.server.network.NetworkOrchestratorProvider.get();
                     orchestrator.editLegacyBuildingSpec(buildingId, currentJson, editCommand)
-                            .thenAcceptAsync(updatedJson -> {
-                                if (updatedJson == null) {
-                                    player.sendMessage(Text.literal("Failed to edit building. Please try again."), false);
-                                    return;
+                            .whenCompleteAsync((updatedJson, err) -> {
+                                try {
+                                    ServerPlayerEntity livePlayer = server.getPlayerManager().getPlayer(playerUuid);
+                                    if (!gateTicket.mayDeliverPreview()) {
+                                        return;
+                                    }
+                                    if (err != null || updatedJson == null) {
+                                        if (err != null) {
+                                            com.formacraft.FormacraftMod.LOGGER.warn("forma_edit_building failed for {}", playerUuid, err);
+                                        }
+                                        if (livePlayer != null) {
+                                            livePlayer.sendMessage(Text.literal("Failed to edit building. Please try again."), false);
+                                        }
+                                        return;
+                                    }
+                                    if (livePlayer == null) {
+                                        return;
+                                    }
+
+                                    // 更新 PlayerSpecRepository
+                                    PlayerSpecRepository.setBuildingSpec(livePlayer, buildingId, updatedJson);
+
+                                    // 反序列化为 BuildingSpec
+                                    BuildingSpec updated = JsonUtil.fromJson(updatedJson, BuildingSpec.class);
+
+                                    // 生成新的结构（使用调用时刻原点）
+                                    StructureGenerator generator = GenerationHub.routeStructure(updated);
+                                    GeneratedStructure gs = generator.generate(updated, invokedOrigin, finalServerWorld);
+
+                                    // 设置玩家 UUID
+                                    gs = new GeneratedStructure(
+                                            playerUuid,
+                                            invokedOrigin,
+                                            gs.getDescription(),
+                                            gs.getBlocks()
+                                    );
+
+                                    // 存储结构用于预览
+                                    PreviewStorage.storeStructure(livePlayer, gs);
+
+                                    // 发送预览
+                                    List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(gs.getBlocks());
+                                    FormaCraftServerNetworking.sendPreviewOutline(livePlayer, outline);
+                                    PreviewStorage.setPreview(livePlayer, true);
+
+                                    livePlayer.sendMessage(Text.translatable(
+                                            "formacraft.preview.ready.updated_building"),
+                                            false);
+                                } catch (RuntimeException ex) {
+                                    com.formacraft.FormacraftMod.LOGGER.warn("forma_edit_building callback failed for {}", playerUuid, ex);
+                                    ServerPlayerEntity livePlayer = server.getPlayerManager().getPlayer(playerUuid);
+                                    if (livePlayer != null) {
+                                        livePlayer.sendMessage(Text.literal("Failed to apply edited building: " + ex.getMessage()), false);
+                                    }
+                                } finally {
+                                    com.formacraft.server.network.BuildRequestGate.release(gateTicket);
                                 }
-
-                                // 更新 PlayerSpecRepository
-                                PlayerSpecRepository.setBuildingSpec(player, buildingId, updatedJson);
-
-                                // 反序列化为 BuildingSpec
-                                BuildingSpec updated = JsonUtil.fromJson(updatedJson, BuildingSpec.class);
-
-                                // 生成新的结构
-                                BlockPos origin = player.getBlockPos();
-                                StructureGenerator generator = GenerationHub.routeStructure(updated);
-                                GeneratedStructure gs = generator.generate(updated, origin, finalServerWorld);
-
-                                // 设置玩家 UUID
-                                gs = new GeneratedStructure(
-                                        player.getUuid(),
-                                        origin,
-                                        gs.getDescription(),
-                                        gs.getBlocks()
-                                );
-
-                                // 存储结构用于预览
-                                PreviewStorage.storeStructure(player, gs);
-
-                                // 发送预览
-                                List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(gs.getBlocks());
-                                FormaCraftServerNetworking.sendPreviewOutline(player, outline);
-                                PreviewStorage.setPreview(player, true);
-
-                                player.sendMessage(Text.translatable(
-                                        "formacraft.preview.ready.updated_building"),
-                                        false);
-                            }, finalServerWorld.getServer());
+                            }, server);
 
                     ctx.getSource().sendFeedback(
                             () -> Text.literal("Editing building..."),

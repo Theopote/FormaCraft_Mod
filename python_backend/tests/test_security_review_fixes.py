@@ -180,4 +180,44 @@ def test_d07_empty_component_type_rejected():
     assert any("unknown component_type=''" in e for e in errors)
 
 
+def test_b05_volume_and_relative_position_budgets():
+    import pytest
+    from app.models.llm_plan import validate_llm_plan_dict, LlmPlanValidationError
+
+    # 300x300x100 = 9,000,000 > 4,000,000 budget even though each dimension <= 512x512x384
+    huge_vol = {
+        "mode": "build",
+        "anchor": {"x": 0, "y": 64, "z": 0},
+        "components": [
+            {
+                "component_type": "MASS_MAIN",
+                "relative_position": {"x": 0, "y": 0, "z": 0},
+                "dimensions": {"width": 300, "depth": 300, "height": 100},
+                "features": [],
+                "params": {},
+            }
+        ],
+    }
+    with pytest.raises(LlmPlanValidationError):
+        validate_llm_plan_dict(huge_vol)
+
+    # relative_position far outside +/-512
+    far_offset = {
+        "mode": "build",
+        "anchor": {"x": 0, "y": 64, "z": 0},
+        "components": [
+            {
+                "component_type": "MASS_MAIN",
+                "relative_position": {"x": 5000, "y": 0, "z": 0},
+                "dimensions": {"width": 10, "depth": 10, "height": 10},
+                "features": [],
+                "params": {},
+            }
+        ],
+    }
+    with pytest.raises(LlmPlanValidationError):
+        validate_llm_plan_dict(far_offset)
+
+
+
 

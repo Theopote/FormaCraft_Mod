@@ -399,24 +399,34 @@ public class BuildExecutionService {
         return c;
     }
 
+    private static final long SHUTDOWN_ROLLBACK_BUDGET_MS = 5_000L;
+    private static final int SHUTDOWN_ROLLBACK_SLICE = 4_096;
+
     /**
-     * J-05: Synchronously cancel and drain rollback for every in-progress build task before
-     * chunks are saved and unloaded on server shutdown.
+     * J-05 / R2-08: Synchronously cancel and drain rollback for every in-progress build task before
+     * chunks are saved and unloaded on server shutdown, bounded by a wall-clock budget so a huge
+     * build cannot hang server stop indefinitely.
      *
-     * @return number of unfinished tasks rolled back
+     * @return number of unfinished tasks rolled back (or partially drained before budget expiry)
      */
     public int rollbackActiveTasksOnShutdown() {
         if (activeTasks.isEmpty()) return 0;
         List<BuildTask> snapshot = new ArrayList<>(activeTasks);
         activeTasks.clear();
+        long deadlineNanos = System.nanoTime() + SHUTDOWN_ROLLBACK_BUDGET_MS * 1_000_000L;
         int rolledBack = 0;
+        boolean budgetExhausted = false;
         for (BuildTask task : snapshot) {
             if (task == null || task.isFinished()) continue;
             try {
                 task.cancel();
                 int guard = 0;
-                while (!task.isFinished() && guard++ < 1024) {
-                    int stepped = task.tick(Integer.MAX_VALUE);
+                while (!task.isFinished() && guard++ < 4096) {
+                    if (System.nanoTime() >= deadlineNanos) {
+                        budgetExhausted = true;
+                        break;
+                    }
+                    int stepped = task.tick(SHUTDOWN_ROLLBACK_SLICE);
                     if (stepped <= 0 && !task.isFinished()) {
                         break;
                     }
@@ -424,14 +434,20 @@ public class BuildExecutionService {
                 rolledBack++;
                 if (!task.isFinished()) {
                     FormacraftMod.LOGGER.warn(
-                            "Shutdown rollback did not reach terminal state for build task");
+                            "Shutdown rollback stopped before terminal state (budgetExhausted={})",
+                            budgetExhausted);
                 }
             } catch (RuntimeException e) {
                 FormacraftMod.LOGGER.warn("Failed to rollback active build task on server shutdown", e);
             }
+            if (budgetExhausted) {
+                break;
+            }
         }
         if (rolledBack > 0) {
-            FormacraftMod.LOGGER.info("Rolled back {} active build task(s) on server shutdown", rolledBack);
+            FormacraftMod.LOGGER.info(
+                    "Shutdown rollback processed {} active build task(s) (budgetExhausted={})",
+                    rolledBack, budgetExhausted);
         }
         return rolledBack;
     }

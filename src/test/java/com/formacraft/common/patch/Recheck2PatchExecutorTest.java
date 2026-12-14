@@ -79,4 +79,12 @@ class Recheck2PatchExecutorTest {
         assertEquals(1, result.skippedIllegal());
         assertEquals(0, result.verified());
     }
+
+    @Test
+    void buildConfirmRangeMatches96BlockLimit() {
+        assertTrue(com.formacraft.server.build.BuildConfirmService.isWithinConfirmRange(
+                new BlockPos(0, 64, 0), new BlockPos(96, 64, 0)));
+        assertFalse(com.formacraft.server.build.BuildConfirmService.isWithinConfirmRange(
+                new BlockPos(0, 64, 0), new BlockPos(97, 64, 0)));
+    }
 }
