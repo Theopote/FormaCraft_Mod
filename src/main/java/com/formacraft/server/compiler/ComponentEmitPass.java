@@ -728,7 +728,8 @@ final class ComponentEmitPass {
                     // Hosted MASS_SECONDARY (e.g. concentric wrap-around porch/veranda) yields to cells
                     // already occupied by its own declared host_id so it preserves the parent core cleanly
                     // without overwriting it or aborting the building. Unrelated peer overlaps still fail.
-                    if ("MASS_SECONDARY".equals(normalizedType) && c.params() != null) {
+                    if ("MASS_SECONDARY".equals(normalizedType) && c.params() != null
+                            && !"plate".equalsIgnoreCase(String.valueOf(c.params().get("extrude_mode")))) {
                         String declaredHostId = ComponentPlanTypes.getParamString(c.params(), "host_id", "hostId");
                         if (declaredHostId != null && !declaredHostId.isBlank()) {
                             int before = shiftedPatches.size();
