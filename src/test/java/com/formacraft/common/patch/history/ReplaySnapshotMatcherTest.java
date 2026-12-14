@@ -43,18 +43,22 @@ class ReplaySnapshotMatcherTest {
                 .with(Properties.NORTH, false), null);
         var fenceB = BlockSnapshot.of(Blocks.OAK_FENCE.getDefaultState()
                 .with(Properties.NORTH, true).with(Properties.EAST, true), null);
-        assertTrue(ReplaySnapshotMatcher.matches(fenceA, fenceB),
-                "Fence cardinal connection rewrite must match");
+        assertFalse(ReplaySnapshotMatcher.matches(fenceA, fenceB),
+                "Phase 1 contract lock: fence connection drift must remain strict");
 
         var wallA = BlockSnapshot.of(Blocks.COBBLESTONE_WALL.getDefaultState()
                 .with(Properties.UP, true), null);
         var wallB = BlockSnapshot.of(Blocks.COBBLESTONE_WALL.getDefaultState()
                 .with(Properties.UP, false), null);
-        assertTrue(ReplaySnapshotMatcher.matches(wallA, wallB),
-                "Wall connection/up rewrite must match");
+        assertFalse(ReplaySnapshotMatcher.matches(wallA, wallB),
+                "Phase 1 contract lock: wall connection drift must remain strict");
 
         var paneDry = BlockSnapshot.of(Blocks.GLASS_PANE.getDefaultState()
                 .with(Properties.WATERLOGGED, false), null);
+        var paneConnected = BlockSnapshot.of(Blocks.GLASS_PANE.getDefaultState()
+                .with(Properties.NORTH, true).with(Properties.WATERLOGGED, false), null);
+        assertTrue(ReplaySnapshotMatcher.matches(paneDry, paneConnected),
+                "Pane cardinal connection rewrite must match");
         var paneWet = BlockSnapshot.of(Blocks.GLASS_PANE.getDefaultState()
                 .with(Properties.WATERLOGGED, true), null);
         assertFalse(ReplaySnapshotMatcher.matches(paneDry, paneWet),
