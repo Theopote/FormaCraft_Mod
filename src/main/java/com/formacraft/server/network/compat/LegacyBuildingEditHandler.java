@@ -70,9 +70,10 @@ public final class LegacyBuildingEditHandler {
 
         // 门禁覆盖“后端编排 + 解析 + 生成 + 预览交付”全过程，仅在结束时释放。
         final LegacyEditPreviewScope scope = new LegacyEditPreviewScope(() -> BuildRequestGate.release(gateTicket));
+        var editFuture = orchestrator.editLegacyBuildingSpec(buildingId, currentJson, req.getRequestText())
+                .orTimeout(605, TimeUnit.SECONDS);
         asyncStarted[0] = true;
-        orchestrator.editLegacyBuildingSpec(buildingId, currentJson, req.getRequestText())
-                .orTimeout(605, TimeUnit.SECONDS)
+        editFuture
                 .exceptionally(ex -> {
                     hbAlive.set(false);
                     FormacraftMod.LOGGER.error("Orchestrator edit building request failed", ex);

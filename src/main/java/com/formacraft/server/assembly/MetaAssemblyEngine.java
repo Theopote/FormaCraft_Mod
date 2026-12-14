@@ -357,8 +357,8 @@ public final class MetaAssemblyEngine {
         if (ctx.paletteId != null && !ctx.paletteId.isBlank()) throw new IllegalArgumentException("Geometry verification requires explicit materials");
         var supported = java.util.Set.of("PUSH_ORIGIN", "POP_ORIGIN", "CYLINDER", "STAIR_SYSTEM", "CLEAR_BOX",
                 "SHELL_BOX", "ROOF_COVER", "SURFACE_PATTERN", "OPENINGS", "ARCH_RIB", "BUTTRESS", "TRUSS_2D",
-                "FRAME_GRID_3D", "LOFT_SURFACE", "REVOLVE_SURFACE", "BEZIER_SURFACE",
-                "SPLINE_SWEEP", "TENSION_CABLE",
+                "FRAME_GRID_3D", "LOFT_SURFACE", "REVOLVE_SURFACE", "BEZIER_SURFACE", "BEZIER_SURFACE_SET",
+                "SURFACE_OFFSET", "SPLINE_SWEEP", "TENSION_CABLE",
                 "ARCADE_SERIES", "BUTTRESS_ARRAY", "DRUM_DOME", "LOUVER_SKIN", "CANTILEVER_TIER");
         for (var op : spec.ops) if (!supported.contains(str(op.get("op"), "").toUpperCase(java.util.Locale.ROOT)))
             throw new IllegalArgumentException("World-dependent or unsupported geometry operation: " + op.get("op"));
@@ -870,6 +870,7 @@ public final class MetaAssemblyEngine {
         try {
             var ident = net.minecraft.util.Identifier.tryParse(id);
             if (ident == null) return null;
+            if (!net.minecraft.registry.Registries.BLOCK.containsId(ident)) return null;
             return net.minecraft.registry.Registries.BLOCK.get(ident).getDefaultState();
         } catch (Exception e) {
             return null;

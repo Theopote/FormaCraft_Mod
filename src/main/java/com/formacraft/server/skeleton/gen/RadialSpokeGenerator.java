@@ -37,10 +37,14 @@ public class RadialSpokeGenerator implements ISkeletonGenerator {
             int endZ = center.getZ() + (int) Math.round(Math.sin(angle) * radius);
             BlockPos end = new BlockPos(endX, center.getY(), endZ);
 
-            for (BlockPos p : GenMath.line(center, end)) {
+            int remaining = ctx.maxOps - patches.size();
+            if (remaining <= 0) {
+                throw new IllegalArgumentException("E_SKELETON_BUDGET: RADIAL_SPOKE exceeds maxOps=" + ctx.maxOps);
+            }
+            for (BlockPos p : GenMath.line(center, end, remaining)) {
                 BlockPos relative = p.subtract(ctx.origin);
-                patches.add(new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block));
-                if (patches.size() >= ctx.maxOps) return patches;
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block),
+                        ctx.maxOps, "RADIAL_SPOKE");
             }
         }
 

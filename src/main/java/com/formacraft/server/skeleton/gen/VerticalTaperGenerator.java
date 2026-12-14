@@ -27,10 +27,14 @@ public class VerticalTaperGenerator implements ISkeletonGenerator {
             double t = y / (double) Math.max(1, height - 1);
             int r = (int) Math.round(r0 + (r1 - r0) * t);
             BlockPos center = ctx.origin.up(y);
-            for (BlockPos p : GenMath.circleXZ(center, r)) {
+            int remaining = ctx.maxOps - patches.size();
+            if (remaining <= 0) {
+                throw new IllegalArgumentException("E_SKELETON_BUDGET: VERTICAL_TAPER exceeds maxOps=" + ctx.maxOps);
+            }
+            for (BlockPos p : GenMath.circleXZ(center, r, remaining)) {
                 BlockPos relative = p.subtract(ctx.origin);
-                patches.add(new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block));
-                if (patches.size() >= ctx.maxOps) return patches;
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block),
+                        ctx.maxOps, "VERTICAL_TAPER");
             }
         }
         return patches;

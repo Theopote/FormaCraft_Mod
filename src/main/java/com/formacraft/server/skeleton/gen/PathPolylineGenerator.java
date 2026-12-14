@@ -39,10 +39,14 @@ public class PathPolylineGenerator implements ISkeletonGenerator {
 
         List<BlockPatch> patches = new ArrayList<>();
         for (int i = 0; i < abs.size() - 1; i++) {
-            for (BlockPos p : GenMath.line(abs.get(i), abs.get(i + 1))) {
+            int remaining = ctx.maxOps - patches.size();
+            if (remaining <= 0) {
+                throw new IllegalArgumentException("E_SKELETON_BUDGET: PATH_POLYLINE exceeds maxOps=" + ctx.maxOps);
+            }
+            for (BlockPos p : GenMath.line(abs.get(i), abs.get(i + 1), remaining)) {
                 BlockPos relative = p.subtract(ctx.origin);
-                patches.add(new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block));
-                if (patches.size() >= ctx.maxOps) return patches;
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block),
+                        ctx.maxOps, "PATH_POLYLINE");
             }
         }
         return patches;

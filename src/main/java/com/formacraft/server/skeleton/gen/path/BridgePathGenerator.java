@@ -43,10 +43,11 @@ public class BridgePathGenerator extends BasePathGenerator implements com.formac
                 BlockPos pos = new BlockPos(node.getX(), avgY, node.getZ());
                 BlockPos relative = pos.subtract(ctx.origin);
 
-                patches.add(new BlockPatch(BlockPatch.PLACE,
-                        relative.getX(), relative.getY(), relative.getZ(), blockId));
-
-                if (patches.size() >= ctx.maxOps) return patches;
+                com.formacraft.server.skeleton.gen.util.GenMath.addBounded(
+                        patches,
+                        new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), blockId),
+                        ctx.maxOps,
+                        "BRIDGE_PATH");
             }
         }
 

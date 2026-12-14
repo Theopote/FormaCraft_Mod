@@ -13,6 +13,9 @@ import java.util.Map;
  * Kept in a dedicated class so {@link MetaAssemblyEngine} can focus on op dispatch.
  */
 public final class AssemblyBezierOps {
+    public static final int MAX_SPLINE_SAMPLES = 4096;
+    public static final int MAX_STEPS_PER_SEGMENT = 2048;
+
     private AssemblyBezierOps() {}
 
     public static List<Vec3d> parseVecPoints(Object v) {
@@ -23,6 +26,7 @@ public final class AssemblyBezierOps {
             double x = AssemblyValueParser.d(pm.get("x"), 0.0);
             double y = AssemblyValueParser.d(pm.get("y"), 0.0);
             double z = AssemblyValueParser.d(pm.get("z"), 0.0);
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) continue;
             out.add(new Vec3d(x, y, z));
         }
         return out;
@@ -35,7 +39,19 @@ public final class AssemblyBezierOps {
     public static List<Vec3d> sampleBezierSpline(List<Vec3d> waypoints, int samplesPerBlock) {
         if (waypoints == null || waypoints.size() < 2) return Collections.emptyList();
         int n = waypoints.size();
-        ArrayList<Vec3d> out = new ArrayList<>();
+        double baseRate = Math.max(2.0, Math.min(40.0, samplesPerBlock));
+        double rawTotalSteps = 0.0;
+        for (int i = 0; i < n - 1; i++) {
+            Vec3d p1 = waypoints.get(i);
+            Vec3d p2 = waypoints.get(i + 1);
+            if (p1 == null || p2 == null) continue;
+            double segLen = p1.distanceTo(p2);
+            if (!Double.isFinite(segLen)) continue;
+            rawTotalSteps += Math.max(6.0, Math.ceil(segLen * baseRate));
+        }
+        double scale = (rawTotalSteps > MAX_SPLINE_SAMPLES) ? (MAX_SPLINE_SAMPLES / rawTotalSteps) : 1.0;
+
+        ArrayList<Vec3d> out = new ArrayList<>((int) Math.min(MAX_SPLINE_SAMPLES, Math.max(16.0, rawTotalSteps)) + 1);
         for (int i = 0; i < n - 1; i++) {
             Vec3d p0 = (i == 0) ? waypoints.getFirst() : waypoints.get(i - 1);
             Vec3d p1 = waypoints.get(i);
@@ -47,9 +63,13 @@ public final class AssemblyBezierOps {
             Vec3d c2 = p2.subtract(p3.subtract(p1).multiply(1.0 / 6.0));
 
             double segLen = p1.distanceTo(p2);
-            int steps = (int) Math.max(6, Math.ceil(segLen * Math.max(2.0, samplesPerBlock)));
+            if (!Double.isFinite(segLen)) continue;
+            double scaledSteps = Math.ceil(segLen * baseRate * scale);
+            int steps = (int) Math.max(2.0, Math.min(MAX_STEPS_PER_SEGMENT,
+                    scale < 1.0 ? scaledSteps : Math.max(6.0, scaledSteps)));
             int start = (i == 0) ? 0 : 1; // avoid duplicates
             for (int s = start; s <= steps; s++) {
+                if (out.size() >= MAX_SPLINE_SAMPLES) return out;
                 double t = s / (double) steps;
                 out.add(bezier(p1, c1, c2, p2, t));
             }

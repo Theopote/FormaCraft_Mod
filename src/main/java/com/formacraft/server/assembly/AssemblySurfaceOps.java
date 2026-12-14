@@ -257,12 +257,17 @@ public final class AssemblySurfaceOps {
         if (!taper) {
             r0 = r;
             r1 = r;
+        } else {
+            r0 = adapter.clamp(r0, 1, 24);
+            r1 = adapter.clamp(r1, 1, 24);
         }
 
         boolean hollow = adapter.bool(op.get("hollow"), false);
         int thickness = adapter.clamp(adapter.i(op.get("thickness"), 1), 1, 8);
         double twistTurns = adapter.d(op.get("twistTurns"), 0.0);
+        if (!Double.isFinite(twistTurns)) twistTurns = 0.0;
         double twistPhase = adapter.d(op.get("twistPhase"), 0.0);
+        if (!Double.isFinite(twistPhase)) twistPhase = 0.0;
 
         BlockState mat = adapter.pick(ctx, op, "material", "PRIMARY_STRUCTURE", 0xA58001L, Blocks.WHITE_CONCRETE.getDefaultState());
         BlockState shell = adapter.pick(ctx, op, "wall", "WALL_BASE", 0xA58002L, mat);
@@ -273,6 +278,7 @@ public final class AssemblySurfaceOps {
         java.util.HashMap<Long, long[]> lastSection = connectSamples ? new java.util.HashMap<>() : null;
         int n = poly.size();
         for (int i = 0; i < n; i++) {
+            MetaAssemblyEngine.meterSample(ctx);
             double tt = (n <= 1) ? 0.0 : (i / (double) (n - 1));
             double rad = AssemblyBezierOps.lerp(r0, r1, tt);
             Vec3d p = poly.get(i);
@@ -370,15 +376,24 @@ public final class AssemblySurfaceOps {
                 if (rings2.isEmpty() || rings2.getFirst().size() < 3) return;
                 double s0 = adapter.d(op.get("profileScale0"), adapter.d(op.get("scale0"), 1.0));
                 double s1 = adapter.d(op.get("profileScale1"), adapter.d(op.get("scale1"), 1.0));
+                if (!Double.isFinite(s0)) s0 = 1.0;
+                if (!Double.isFinite(s1)) s1 = 1.0;
+                s0 = Math.max(0.05, Math.min(32.0, s0));
+                s1 = Math.max(0.05, Math.min(32.0, s1));
                 double sc = AssemblyBezierOps.lerp(s0, s1, tt);
-                if (sc <= 0.05) sc = 0.05;
+                if (!Double.isFinite(sc) || sc <= 0.05) sc = 0.05;
                 int[] bb = AssemblyProfilePolygonOps.boundsRings2D(rings2);
-                int uMin = (int) Math.floor(bb[0] * sc);
-                int uMax = (int) Math.ceil(bb[1] * sc);
-                int vMin = (int) Math.floor(bb[2] * sc);
-                int vMax = (int) Math.ceil(bb[3] * sc);
-                int area2d = (uMax - uMin + 1) * (vMax - vMin + 1);
-                if (area2d > 20000) return;
+                long uMinL = (long) Math.floor(bb[0] * sc);
+                long uMaxL = (long) Math.ceil(bb[1] * sc);
+                long vMinL = (long) Math.floor(bb[2] * sc);
+                long vMaxL = (long) Math.ceil(bb[3] * sc);
+                long du = uMaxL - uMinL + 1L;
+                long dv = vMaxL - vMinL + 1L;
+                if (du <= 0 || dv <= 0 || du > 20000L || dv > 20000L || du * dv > 20000L) return;
+                int uMin = (int) uMinL;
+                int uMax = (int) uMaxL;
+                int vMin = (int) vMinL;
+                int vMax = (int) vMaxL;
 
                 List<List<int[]>> sr = AssemblyProfilePolygonOps.scaleRings(rings2, sc);
 
@@ -577,6 +592,7 @@ public final class AssemblySurfaceOps {
                 int bestJ = -1;
                 boolean bestReverse = false;
                 for (int j = i + 1; j < seamList.size(); j++) {
+                    MetaAssemblyEngine.meterSample(ctx);
                     SeamRef b = seamList.get(j);
                     long kb = (((long) b.patch.hashCode()) << 8) ^ b.edge.ordinal();
                     if (used.contains(kb)) continue;
@@ -1018,11 +1034,13 @@ public final class AssemblySurfaceOps {
         BlockState mat = adapter.pick(ctx, op, "material", "PRIMARY_STRUCTURE", 0x51AFC0L, Blocks.QUARTZ_BLOCK.getDefaultState());
 
         if (kind.equals("BEZIER_SURFACE")) {
+            MetaAssemblyEngine.assertSurfaceGridWithinBudget(uN + 1, vN + 1, "ops[].SURFACE_OFFSET");
             List<int[]> ctrl = AssemblyBezierSurfaceOps.readBezierControlPoints(sm.get("points"));
             if (ctrl == null || ctrl.size() != 16) return;
             int[][][] grid = AssemblyBezierSurfaceOps.sampleBezierSurface(ctrl, uN, vN);
             surfaceOffsetFromGrid(out, ctx, origin, grid, uN, vN, offset, shellT, mode, normalMode, stepLen, dedupe, connect, connectMaxStep, mat, adapter);
         } else if (kind.equals("BEZIER_SURFACE_SET")) {
+            MetaAssemblyEngine.assertSurfaceGridWithinBudget(uN + 1, vN + 1, "ops[].SURFACE_OFFSET");
             Object patchesObj = sm.get("patches");
             if (!(patchesObj instanceof List<?> pl) || pl.isEmpty()) return;
             for (Object po : pl) {
@@ -1060,6 +1078,7 @@ public final class AssemblySurfaceOps {
 
         for (int iu = 0; iu <= uN; iu++) {
             for (int iv = 0; iv <= vN; iv++) {
+                MetaAssemblyEngine.meterSample(ctx);
                 int[] p = grid[iu][iv];
                 if (p == null) continue;
                 int[] pu0 = grid[Math.max(0, iu - 1)][iv];

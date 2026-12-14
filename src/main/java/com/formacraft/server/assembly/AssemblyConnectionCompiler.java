@@ -244,10 +244,13 @@ final class AssemblyConnectionCompiler {
             }
         }
 
-        int routingPad = Math.max(0, AssemblyCompilerUtils.i(conn.get("routingPad"), routingPadDefault));
-        long routingMaxArea = Math.max(2000L, AssemblyCompilerUtils.i(conn.get("routingMaxArea"), (int) routingMaxAreaDefault));
+        int routingPad = Math.max(0, Math.min(AssemblyConnectionRouter.MAX_PAD,
+                AssemblyCompilerUtils.i(conn.get("routingPad"), routingPadDefault)));
+        long routingMaxArea = Math.max(2000L, Math.min(AssemblyConnectionRouter.MAX_AREA_CAP,
+                AssemblyCompilerUtils.i(conn.get("routingMaxArea"), (int) routingMaxAreaDefault)));
         int routingMaxNodesRaw = AssemblyCompilerUtils.i(conn.get("routingMaxNodes"), routingMaxNodesDefault);
-        int routingMaxNodes = (routingMaxNodesRaw == 0) ? 0 : Math.max(2000, routingMaxNodesRaw); // preserve 0=auto
+        int routingMaxNodes = (routingMaxNodesRaw == 0) ? 0
+                : Math.max(2000, Math.min(AssemblyConnectionRouter.MAX_NODES_CAP, routingMaxNodesRaw)); // preserve 0=auto
 
         int preferStraight = Math.max(0, AssemblyCompilerUtils.i(conn.get("routingPreferStraight"), preferStraightDefault)); // turn penalty weight
 
@@ -280,8 +283,8 @@ final class AssemblyConnectionCompiler {
         // - MANHATTAN: use |dx|+|dz| (legacy-ish)
         String leadRing = AssemblyCompilerUtils.str(conn.get("routingLeadRing"), "STEPS").trim().toUpperCase(Locale.ROOT);
         if (!"MANHATTAN".equals(leadRing)) leadRing = "STEPS";
-        int leadInStepsMaxNodes = AssemblyCompilerUtils.i(conn.get("routingLeadInStepsMaxNodes"), 0);
-        if (leadInStepsMaxNodes < 0) leadInStepsMaxNodes = 0;
+        int leadInStepsMaxNodes = Math.max(0, Math.min(AssemblyConnectionRouter.MAX_NODES_CAP,
+                AssemblyCompilerUtils.i(conn.get("routingLeadInStepsMaxNodes"), 0)));
 
         // avoid routing: if any segment crosses an avoid rect, auto-insert detours.
         if (!avoids.isEmpty()) {
@@ -294,6 +297,10 @@ final class AssemblyConnectionCompiler {
                 int leadInSeg = (useAStar && effectiveLeadSoft && i + 2 == chain.size()) ? leadIn : 0;
                 List<int[]> detour = AssemblyConnectionRouter.computeDetour(pA, pB, avoids, useAStar, routingPad, routingMaxArea, routingMaxNodes, preferStraight, preferAxis, preferAxisWeight,
                         leadOutSeg, leadInSeg, a.port, b.port, leadOutWeight, leadInWeight, leadRing, leadInStepsMaxNodes);
+                if (detour == null || detour.isEmpty()) {
+                    // Fail closed instead of silently routing straight through an avoidance zone.
+                    return;
+                }
                 expanded.addAll(detour);
             }
             chain = expanded;

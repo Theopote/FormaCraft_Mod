@@ -3,6 +3,7 @@ package com.formacraft.server.skeleton.gen;
 import com.formacraft.common.skeleton.ExecutableSkeletonPlan;
 
 import com.formacraft.common.patch.BlockPatch;
+import com.formacraft.server.skeleton.gen.util.GenMath;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.ArrayList;
@@ -39,16 +40,12 @@ public class TerracedGenerator implements ISkeletonGenerator {
 
             // 画台地边界
             for (int x = 0; x <= w; x++) {
-                patches.add(new BlockPatch(BlockPatch.PLACE, x, y, 0, block));
-                if (patches.size() >= ctx.maxOps) return patches;
-                patches.add(new BlockPatch(BlockPatch.PLACE, x, y, d, block));
-                if (patches.size() >= ctx.maxOps) return patches;
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, x, y, 0, block), ctx.maxOps, "TERRACED");
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, x, y, d, block), ctx.maxOps, "TERRACED");
             }
             for (int z = 0; z <= d; z++) {
-                patches.add(new BlockPatch(BlockPatch.PLACE, 0, y, z, block));
-                if (patches.size() >= ctx.maxOps) return patches;
-                patches.add(new BlockPatch(BlockPatch.PLACE, w, y, z, block));
-                if (patches.size() >= ctx.maxOps) return patches;
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, 0, y, z, block), ctx.maxOps, "TERRACED");
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, w, y, z, block), ctx.maxOps, "TERRACED");
             }
         }
 

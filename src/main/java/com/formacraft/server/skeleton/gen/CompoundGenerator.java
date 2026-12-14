@@ -3,6 +3,7 @@ package com.formacraft.server.skeleton.gen;
 import com.formacraft.common.skeleton.ExecutableSkeletonPlan;
 
 import com.formacraft.common.patch.BlockPatch;
+import com.formacraft.server.skeleton.gen.util.GenMath;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,8 +29,7 @@ public class CompoundGenerator implements ISkeletonGenerator {
             ISkeletonGenerator g = registry.get(child.type);
             List<BlockPatch> part = g.generate(ctx, child);
             for (BlockPatch patch : part) {
-                patches.add(patch);
-                if (patches.size() >= ctx.maxOps) return patches;
+                GenMath.addBounded(patches, patch, ctx.maxOps, "COMPOUND");
             }
         }
         return patches;

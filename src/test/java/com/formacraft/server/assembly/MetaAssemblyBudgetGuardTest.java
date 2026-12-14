@@ -140,4 +140,114 @@ class MetaAssemblyBudgetGuardTest {
         long unique = blocks.stream().map(b -> b.getPos()).distinct().count();
         assertEquals(unique, blocks.size());
     }
+
+    @Test
+    void d2_01_unknownBlockIdFallsBackInsteadOfSilentlyEmittingAir() {
+        var op = new HashMap<String, Object>();
+        op.put("op", "REVOLVE_SURFACE");
+        op.put("profilePoints", List.of(
+                Map.of("x", 3, "y", 0),
+                Map.of("x", 3, "y", 3)));
+        op.put("segments", 8);
+        op.put("thickness", 1);
+        op.put("connectSamples", false);
+        op.put("material", "minecraft:nonexistent_block_xyz");
+        var blocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx());
+        assertFalse(blocks.isEmpty());
+        assertTrue(blocks.stream().noneMatch(b -> b.getTargetState().isAir()),
+                "Unknown block ID must fall back to default material instead of silently emitting AIR");
+    }
+
+    @Test
+    void d2_02_splineSweepCapsHugeWaypointsAndExtremeTaperRadii() {
+        var op = new HashMap<String, Object>();
+        op.put("op", "SPLINE_SWEEP");
+        op.put("points", List.of(
+                Map.of("x", 0, "y", 0, "z", 0),
+                Map.of("x", 1_000_000, "y", 0, "z", 0)));
+        op.put("samplesPerBlock", 40);
+        op.put("r0", 99999);
+        op.put("r1", 99999);
+        op.put("material", "minecraft:quartz_block");
+        // Must either throw FbdException (budget_exceeded) or finish bounded without OOM
+        try {
+            var blocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx());
+            assertTrue(blocks.size() <= FbdLimits.DEFAULT.writes());
+        } catch (FbdException ex) {
+            assertEquals("budget_exceeded", ex.code);
+        }
+    }
+
+    @Test
+    void d2_02_splineSweepPolyNaNScaleDoesNotBypassAreaCheck() {
+        var op = new HashMap<String, Object>();
+        op.put("op", "SPLINE_SWEEP");
+        op.put("points", List.of(
+                Map.of("x", 0, "y", 0, "z", 0),
+                Map.of("x", 4, "y", 0, "z", 0)));
+        op.put("profile", "POLY");
+        op.put("profilePoints", List.of(
+                List.of(-1000, -1000),
+                List.of(1000, -1000),
+                List.of(1000, 1000),
+                List.of(-1000, 1000)));
+        op.put("scale0", Double.NaN);
+        op.put("scale1", 1e9);
+        op.put("material", "minecraft:quartz_block");
+        assertDoesNotThrow(() -> new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx()));
+    }
+
+    @Test
+    void d2_05_connectionRouterRejectsOverflowBoundsAndDoesNotPunchThroughAvoid() {
+        // 1) Extreme pad / coordinates must not int-overflow area check or OOM
+        var avoids = List.of(new AssemblyConnectionRouter.Rect2(-10, -10, 10, 10));
+        var overflowResult = AssemblyConnectionRouter.routeAStar2D(
+                new int[]{-1_000_000_000, 0, 0},
+                new int[]{1_000_000_000, 0, 0},
+                avoids,
+                Integer.MAX_VALUE,
+                Long.MAX_VALUE,
+                Integer.MAX_VALUE,
+                0, "AUTO", 0, 0, 0, null, null, 0, 0, "STEPS", Integer.MAX_VALUE);
+        assertNull(overflowResult, "Overflow bounds must cleanly return null instead of bypassing area cap");
+
+        // 2) Completely blocked avoidance zone must return empty instead of silently punching through
+        var enclosingAvoid = List.of(new AssemblyConnectionRouter.Rect2(-5, -5, 5, 5));
+        var blocked = AssemblyConnectionRouter.computeDetour(
+                new int[]{0, 0, 0}, // inside avoid rect
+                new int[]{10, 0, 0},
+                enclosingAvoid,
+                true, 2, 10000L, 4000, 0, "AUTO", 0, 0, 0, null, null, 0, 0, "STEPS", 0);
+        assertTrue(blocked.isEmpty(), "Failed avoidance must return empty list instead of routing through avoid rect");
+    }
+
+    @Test
+    void d2_12_valueParserRejectsNaNAndInfinityInDoubleAndClamp() {
+        assertEquals(1.5, AssemblyValueParser.d(Double.NaN, 1.5));
+        assertEquals(2.0, AssemblyValueParser.d("NaN", 2.0));
+        assertEquals(3.0, AssemblyValueParser.d(Double.POSITIVE_INFINITY, 3.0));
+        assertEquals(1.0, AssemblyValueParser.clamp(Double.NaN, 1.0, 10.0));
+        assertEquals(1.0, AssemblyValueParser.clamp(Double.POSITIVE_INFINITY, 1.0, 10.0));
+        assertEquals(5.0, AssemblyValueParser.clamp(5.0, 1.0, 10.0));
+    }
+
+    @Test
+    void d2_07_surfaceOffsetRejectsOversizedGridBeforeAllocating() {
+        List<Map<String, Object>> points = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) {
+                points.add(Map.of("x", i * 4, "y", 0, "z", j * 4));
+            }
+        }
+        var op = new HashMap<String, Object>();
+        op.put("op", "SURFACE_OFFSET");
+        op.put("source", Map.of("kind", "BEZIER_SURFACE", "points", points));
+        op.put("uSamples", 512);
+        op.put("vSamples", 512);
+        op.put("material", "minecraft:quartz_block");
+        var ex = assertThrows(FbdException.class,
+                () -> new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx()));
+        assertEquals("budget_exceeded", ex.code);
+        assertEquals("surface_grid", ex.diagnostic().get("layer"));
+    }
 }

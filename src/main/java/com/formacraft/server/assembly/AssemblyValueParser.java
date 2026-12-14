@@ -24,8 +24,11 @@ public final class AssemblyValueParser {
 
     public static double d(Object v, double def) {
         try {
-            if (v instanceof Number n) return n.doubleValue();
-            if (v != null) return Double.parseDouble(String.valueOf(v).trim());
+            double parsed;
+            if (v instanceof Number n) parsed = n.doubleValue();
+            else if (v != null) parsed = Double.parseDouble(String.valueOf(v).trim());
+            else return def;
+            return Double.isFinite(parsed) ? parsed : def;
         } catch (Exception e) {
             LOG.debug("parse double failed value={} def={}", v, def);
         }
@@ -51,6 +54,7 @@ public final class AssemblyValueParser {
     }
 
     public static double clamp(double v, double min, double max) {
+        if (!Double.isFinite(v)) return min;
         if (v < min) return min;
         return Math.min(v, max);
     }

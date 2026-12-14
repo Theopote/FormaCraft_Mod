@@ -40,7 +40,7 @@ public final class RoadAStar {
                                           int localSlopePenalty,
                                           int bridgePenalty) {
         if (start == null || goal == null || analyzer == null) return List.of();
-        int budget = Math.max(500, maxSearch);
+        int budget = Math.max(500, Math.min(100_000, maxSearch));
         int stepP = Math.max(0, stepPenalty);
         int slopeP = Math.max(0, localSlopePenalty);
         int bridgeP = Math.max(0, bridgePenalty);
@@ -53,7 +53,7 @@ public final class RoadAStar {
         BlockPos goalPos = g0.pos();
 
         PriorityQueue<RoadNode> open = new PriorityQueue<>(Comparator.comparingInt(RoadNode::fCost));
-        Map<Long, Integer> best = new HashMap<>(budget * 2);
+        Map<Long, Integer> best = new HashMap<>(Math.min(budget * 2, 262_144));
 
         open.add(new RoadNode(startPos, 0, heuristic(startPos, goalPos), null));
         best.put(keyXZ(startPos), 0);

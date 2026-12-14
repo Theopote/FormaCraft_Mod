@@ -45,17 +45,21 @@ public class SpanSuspensionGenerator implements ISkeletonGenerator {
         for (int i = 0; i < towerH; i++) {
             BlockPos relA = a.up(i).subtract(ctx.origin);
             BlockPos relB = b.up(i).subtract(ctx.origin);
-            patches.add(new BlockPatch(BlockPatch.PLACE, relA.getX(), relA.getY(), relA.getZ(), tower));
-            if (patches.size() >= ctx.maxOps) return patches;
-            patches.add(new BlockPatch(BlockPatch.PLACE, relB.getX(), relB.getY(), relB.getZ(), tower));
-            if (patches.size() >= ctx.maxOps) return patches;
+            GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relA.getX(), relA.getY(), relA.getZ(), tower),
+                    ctx.maxOps, "SPAN_SUSPENSION");
+            GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relB.getX(), relB.getY(), relB.getZ(), tower),
+                    ctx.maxOps, "SPAN_SUSPENSION");
         }
 
         // deck line
-        for (BlockPos p : GenMath.line(a.up(2), b.up(2))) {
+        int remaining = ctx.maxOps - patches.size();
+        if (remaining <= 0) {
+            throw new IllegalArgumentException("E_SKELETON_BUDGET: SPAN_SUSPENSION exceeds maxOps=" + ctx.maxOps);
+        }
+        for (BlockPos p : GenMath.line(a.up(2), b.up(2), remaining)) {
             BlockPos relative = p.subtract(ctx.origin);
-            patches.add(new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), deck));
-            if (patches.size() >= ctx.maxOps) return patches;
+            GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), deck),
+                    ctx.maxOps, "SPAN_SUSPENSION");
         }
 
         return patches;

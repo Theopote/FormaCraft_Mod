@@ -28,10 +28,10 @@ public class RadialRingGenerator implements ISkeletonGenerator {
         BlockPos center = ctx.origin.add(0, y, 0);
 
         List<BlockPatch> patches = new ArrayList<>();
-        for (BlockPos p : GenMath.circleXZ(center, radius)) {
+        for (BlockPos p : GenMath.circleXZ(center, radius, ctx.maxOps)) {
             BlockPos relative = p.subtract(ctx.origin);
-            patches.add(new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block));
-            if (patches.size() >= ctx.maxOps) return patches;
+            GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block),
+                    ctx.maxOps, "RADIAL_RING");
         }
         return patches;
     }

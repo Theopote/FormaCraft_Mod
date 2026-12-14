@@ -3,6 +3,7 @@ package com.formacraft.server.skeleton.gen;
 import com.formacraft.common.skeleton.ExecutableSkeletonPlan;
 
 import com.formacraft.common.patch.BlockPatch;
+import com.formacraft.server.skeleton.gen.util.GenMath;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.ArrayList;
@@ -29,15 +30,15 @@ public class GridGenerator implements ISkeletonGenerator {
         for (int x = 0; x <= w; x += step) {
             for (int z = 0; z <= d; z++) {
                 BlockPos relative = new BlockPos(x, 0, z);
-                patches.add(new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block));
-                if (patches.size() >= ctx.maxOps) return patches;
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block),
+                        ctx.maxOps, "GRID");
             }
         }
         for (int z = 0; z <= d; z += step) {
             for (int x = 0; x <= w; x++) {
                 BlockPos relative = new BlockPos(x, 0, z);
-                patches.add(new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block));
-                if (patches.size() >= ctx.maxOps) return patches;
+                GenMath.addBounded(patches, new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), block),
+                        ctx.maxOps, "GRID");
             }
         }
         return patches;

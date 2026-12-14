@@ -37,6 +37,7 @@ public final class BuildConfirmService {
         QUALITY_REJECTED,
         QUEUE_FULL,
         CANNOT_BUILD,
+        OUT_OF_RANGE,
         PREVIEW_IDENTITY_MISMATCH
     }
 
@@ -106,9 +107,9 @@ public final class BuildConfirmService {
 
     public static final double MAX_CONFIRM_DISTANCE_BLOCKS = 96.0;
 
-    /** J-06: Confirm requires player within 96 blocks of the preview origin (parity with PatchConfirmService). */
+    /** J-06/R3-07: Confirm requires player within 96 blocks of the preview origin (fail-closed on null). */
     public static boolean isWithinConfirmRange(BlockPos playerPos, BlockPos origin) {
-        if (playerPos == null || origin == null) return true;
+        if (playerPos == null || origin == null) return false;
         return playerPos.getSquaredDistance(origin) <= MAX_CONFIRM_DISTANCE_BLOCKS * MAX_CONFIRM_DISTANCE_BLOCKS;
     }
 
@@ -168,10 +169,11 @@ public final class BuildConfirmService {
         }
 
         PreviewStorage.PreviewMeta meta = PreviewStorage.getMeta(player);
+        if (meta == null || meta.origin() == null) {
+            return Result.of(Status.STALE_PREVIEW);
+        }
         Identifier currentDim = world.getRegistryKey().getValue();
-        boolean dimensionMatch = meta == null
-                || meta.dimension() == null
-                || meta.dimension().equals(currentDim);
+        boolean dimensionMatch = meta.dimension() == null || meta.dimension().equals(currentDim);
         if (!dimensionMatch) {
             return Result.of(Status.WORLD_MISMATCH);
         }
@@ -180,15 +182,16 @@ public final class BuildConfirmService {
         }
         // J-06: Enforce preview TTL (15 minutes) so stale previews cannot silently overwrite later world edits.
         final long previewTtlMs = 15L * 60L * 1000L;
-        if (meta != null && meta.createdAtMs() > 0L
+        if (meta.createdAtMs() > 0L
                 && (System.currentTimeMillis() - meta.createdAtMs()) > previewTtlMs) {
             return Result.of(Status.STALE_PREVIEW);
         }
-        // J-06: Enforce player distance (<=96 blocks) and loaded chunk at preview origin (parity with PatchConfirmService).
-        if (meta != null && meta.origin() != null) {
-            if (!isWithinConfirmRange(player.getBlockPos(), meta.origin()) || !world.isChunkLoaded(meta.origin())) {
-                return Result.of(Status.CANNOT_BUILD);
-            }
+        // J-06/R3-07: Enforce player distance (<=96 blocks) and loaded chunk at preview origin (fail-closed).
+        if (!isWithinConfirmRange(player.getBlockPos(), meta.origin())) {
+            return Result.of(Status.OUT_OF_RANGE);
+        }
+        if (!world.isChunkLoaded(meta.origin())) {
+            return Result.of(Status.CANNOT_BUILD);
         }
 
         BuildQualityReport quality = PreviewStorage.getQualityReport(player);

@@ -76,7 +76,9 @@ public final class SpanSuspensionInterpreter implements SkeletonInterpreter<Span
 
         for (int i = 0; i <= span; i++) {
             BlockPos c = plan.deckCenters.get(i);
-            int yCable = plan.cableY[i];
+            long minCableY = c.getY();
+            long maxCableY = (long) c.getY() + towerH;
+            int yCable = (int) Math.max(minCableY, Math.min(maxCableY, plan.cableY[i]));
             blocks.add(new PlannedBlock(new BlockPos(c.getX() + lx, yCable, c.getZ() + lz), cable));
             blocks.add(new PlannedBlock(new BlockPos(c.getX() + rx, yCable, c.getZ() + rz), cable));
 

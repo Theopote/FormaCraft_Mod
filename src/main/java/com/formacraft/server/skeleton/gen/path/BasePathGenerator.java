@@ -93,24 +93,28 @@ public abstract class BasePathGenerator {
             int toY = computeTargetY(ctx, to, terrainPolicy);
 
             // 生成路径段（简化：直线插值）
-            int steps = Math.max(1, (int) Math.ceil(Math.sqrt(
-                    (to.getX() - from.getX()) * (to.getX() - from.getX()) +
-                    (to.getZ() - from.getZ()) * (to.getZ() - from.getZ())
-            )));
+            long dx = (long) to.getX() - from.getX();
+            long dz = (long) to.getZ() - from.getZ();
+            long stepsL = Math.max(1L, (long) Math.ceil(Math.hypot(dx, dz)));
+            if (stepsL + 1L > (long) ctx.maxOps - patches.size()) {
+                throw new IllegalArgumentException("E_SKELETON_BUDGET: PATH segment exceeds maxOps=" + ctx.maxOps);
+            }
+            int steps = (int) stepsL;
 
             for (int j = 0; j <= steps; j++) {
                 double t = (double) j / steps;
-                int x = (int) Math.round(from.getX() + (to.getX() - from.getX()) * t);
-                int y = (int) Math.round(fromY + (toY - fromY) * t);
-                int z = (int) Math.round(from.getZ() + (to.getZ() - from.getZ()) * t);
+                int x = (int) Math.round(from.getX() + dx * t);
+                int y = (int) Math.round(fromY + ((long) toY - fromY) * t);
+                int z = (int) Math.round(from.getZ() + dz * t);
 
                 BlockPos pos = new BlockPos(x, y, z);
                 BlockPos relative = pos.subtract(ctx.origin);
 
-                patches.add(new BlockPatch(BlockPatch.PLACE,
-                        relative.getX(), relative.getY(), relative.getZ(), blockId));
-
-                if (patches.size() >= ctx.maxOps) return patches;
+                com.formacraft.server.skeleton.gen.util.GenMath.addBounded(
+                        patches,
+                        new BlockPatch(BlockPatch.PLACE, relative.getX(), relative.getY(), relative.getZ(), blockId),
+                        ctx.maxOps,
+                        "BASE_PATH");
             }
         }
 

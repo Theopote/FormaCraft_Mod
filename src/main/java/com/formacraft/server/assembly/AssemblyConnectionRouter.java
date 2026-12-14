@@ -7,6 +7,9 @@ import java.util.List;
  */
 final class AssemblyConnectionRouter {
     private static final int[][] DIR4 = new int[][]{{1,0},{-1,0},{0,1},{0,-1}};
+    static final int MAX_PAD = 64;
+    static final long MAX_AREA_CAP = 250_000L;
+    static final int MAX_NODES_CAP = 120_000;
 
     private AssemblyConnectionRouter() {}
 
@@ -74,7 +77,7 @@ final class AssemblyConnectionRouter {
             }
         }
 
-        return best != null ? best : List.of(b);
+        return best != null ? best : List.of();
     }
 
     /**
@@ -99,24 +102,37 @@ final class AssemblyConnectionRouter {
                                             int leadInWeight,
                                             String leadRing,
                                             int leadInStepsMaxNodes) {
-        // Bounds: endpoints + avoid rects + padding
-        int minX = Math.min(a[0], b[0]);
-        int maxX = Math.max(a[0], b[0]);
-        int minZ = Math.min(a[2], b[2]);
-        int maxZ = Math.max(a[2], b[2]);
-        for (Rect2 r : avoids) {
-            minX = Math.min(minX, r.xMin);
-            maxX = Math.max(maxX, r.xMax);
-            minZ = Math.min(minZ, r.zMin);
-            maxZ = Math.max(maxZ, r.zMax);
-        }
-        minX -= pad; maxX += pad; minZ -= pad; maxZ += pad;
+        int safePad = Math.max(0, Math.min(MAX_PAD, pad));
+        long safeMaxArea = Math.max(1L, Math.min(MAX_AREA_CAP, maxArea));
 
-        int w = maxX - minX + 1;
-        int h = maxZ - minZ + 1;
-        long area = (long) w * (long) h;
+        // Bounds: endpoints + avoid rects + padding (use long to prevent int overflow bypassing area cap)
+        long minXL = Math.min(a[0], b[0]);
+        long maxXL = Math.max(a[0], b[0]);
+        long minZL = Math.min(a[2], b[2]);
+        long maxZL = Math.max(a[2], b[2]);
+        for (Rect2 r : avoids) {
+            minXL = Math.min(minXL, r.xMin);
+            maxXL = Math.max(maxXL, r.xMax);
+            minZL = Math.min(minZL, r.zMin);
+            maxZL = Math.max(maxZL, r.zMax);
+        }
+        minXL -= safePad; maxXL += safePad; minZL -= safePad; maxZL += safePad;
+        if (minXL < Integer.MIN_VALUE || maxXL > Integer.MAX_VALUE
+                || minZL < Integer.MIN_VALUE || maxZL > Integer.MAX_VALUE) {
+            return null;
+        }
+        long wL = maxXL - minXL + 1L;
+        long hL = maxZL - minZL + 1L;
+        if (wL <= 0 || hL <= 0 || wL > safeMaxArea || hL > safeMaxArea) return null;
+        long area = wL * hL;
         // hard cap to avoid runaway compile time
-        if (area > maxArea) return null;
+        if (area > safeMaxArea) return null;
+        int minX = (int) minXL;
+        int maxX = (int) maxXL;
+        int minZ = (int) minZL;
+        int maxZ = (int) maxZL;
+        int w = (int) wL;
+        int h = (int) hL;
 
         int y = (a[1] != 0) ? a[1] : b[1];
         int[] outDir = (leadOut > 0) ? dirFromPort(fromPort) : null; // [dx,dz] outward
@@ -136,7 +152,7 @@ final class AssemblyConnectionRouter {
         open.add(new Node(start, 0, heuristic(a[0], a[2], b[0], b[2])));
 
         int maxNodes = maxNodesOverride > 0
-                ? maxNodesOverride
+                ? Math.min(MAX_NODES_CAP, maxNodesOverride)
                 : (int) Math.min(80000L, Math.max(12000L, area)); // scale with area but capped
         int visited = 0;
 
@@ -237,6 +253,7 @@ final class AssemblyConnectionRouter {
     }
 
     static int[] computeDistToGoalSteps(int minX, int minZ, int w, int h, int goalX, int goalZ, List<Rect2> avoids, int maxNodes) {
+        if (w <= 0 || h <= 0 || (long) w * (long) h > MAX_AREA_CAP) return null;
         int[] dist = new int[w * h];
         java.util.Arrays.fill(dist, -1);
         if (goalX < minX || goalX > (minX + w - 1) || goalZ < minZ || goalZ > (minZ + h - 1)) return dist;

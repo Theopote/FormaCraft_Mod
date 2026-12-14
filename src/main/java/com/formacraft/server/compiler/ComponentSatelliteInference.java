@@ -385,8 +385,7 @@ final class ComponentSatelliteInference {
                     && !hasEntrance && !windowsDisabled && !entranceDisabled;
 
             boolean hasRoofEarly = hasSatelliteForMass(c, components, inferred, "ROOF")
-                    || hasSatelliteForMass(c, components, inferred, "DOME")
-                    || hasSatelliteForMass(c, components, inferred, "CUPOLA");
+                    || hasSatelliteForMass(c, components, inferred, "DOME");
             boolean hasFacadeForPolicy = hasFacade;
             boolean hasEntranceForPolicy = hasEntrance;
             boolean hasRoofForPolicy = hasRoofEarly;
@@ -511,7 +510,8 @@ final class ComponentSatelliteInference {
             if (windowDelegation.isActive() || doorDelegation.isActive()) {
                 c = suppressMassOpenings(c, windowDelegation, doorDelegation);
             }
-            boolean hasRoof = hasSatelliteForMass(c, components, inferred, "ROOF");
+            boolean hasRoof = hasSatelliteForMass(c, components, inferred, "ROOF")
+                    || hasSatelliteForMass(c, components, inferred, "DOME");
             if (AssemblyCompileDiagnostics.hasGap()) {
                 return new PreparedComponents(List.of(), Set.of());
             }

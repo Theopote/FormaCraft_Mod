@@ -180,7 +180,14 @@ public class BuildConfirmPanel {
             return;
         }
         runPreviewCommand(previewQualityError ? "forma_confirm force" : "forma_confirm");
-        hide();
+        // D-01/R3-07: 等待服务端验收并下发 ClearOutlinePayload 后再关闭面板，避免超距/过期被拒后无从重试。
+    }
+
+    /** 仅在 BUILD/PREVIEW 模式下收到服务端清除预览包时关闭确认面板。 */
+    public void hideIfBuildOrPreview() {
+        if (visible && mode != Mode.PATCH) {
+            hide();
+        }
     }
     public void cancel() {
         // D-01: 无论 PREVIEW / BUILD / PATCH 模式，取消都同步通知服务端释放预览与票据。

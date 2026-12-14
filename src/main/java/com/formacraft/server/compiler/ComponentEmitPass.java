@@ -715,9 +715,8 @@ final class ComponentEmitPass {
                         int before = shiftedPatches.size();
                         shiftedPatches.removeIf(p -> {
                             BlockPos pos = new BlockPos(p.dx(), p.dy(), p.dz());
-                            return BlockPatch.PLACE.equalsIgnoreCase(p.action())
-                                    && (surfaceLedger.isProtectedFromDecoration(c, pos)
-                                    || patchOccupancy.placeAt(pos) != null);
+                            return surfaceLedger.isProtectedFromDecoration(c, pos)
+                                    || patchOccupancy.placeAt(pos) != null;
                         });
                         if (before != shiftedPatches.size()) {
                             AssemblyCompileDiagnostics.addSoftWarning("CANOPY_CLIPPED",
@@ -734,7 +733,6 @@ final class ComponentEmitPass {
                         if (declaredHostId != null && !declaredHostId.isBlank()) {
                             int before = shiftedPatches.size();
                             shiftedPatches.removeIf(p -> {
-                                if (!BlockPatch.PLACE.equalsIgnoreCase(p.action())) return false;
                                 var prev = patchOccupancy.placeAt(new BlockPos(p.dx(), p.dy(), p.dz()));
                                 if (prev == null || prev.owner() == null) return false;
                                 return declaredHostId.equals(ComponentPlanTypes.paramIdentity(prev.owner()));

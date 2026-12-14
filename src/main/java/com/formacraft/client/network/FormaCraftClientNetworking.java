@@ -140,6 +140,7 @@ public final class FormaCraftClientNetworking {
         ClientPlayNetworking.registerGlobalReceiver(FormaCraftNetworking.ClearOutlinePayload.ID, (payload, context) -> context.client().execute(() -> {
             com.formacraft.client.preview.OutlinePreviewState.clear();
             com.formacraft.client.preview.SkeletonPreviewState.clear();
+            com.formacraft.client.ui.panel.BuildConfirmPanel.INSTANCE.hideIfBuildOrPreview();
             FormacraftMod.LOGGER.info("Preview outline cleared");
         }));
 
