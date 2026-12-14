@@ -575,7 +575,7 @@ def repair_llm_plan_validation(
                     messages=repair_messages,
                     temperature=0.2,
                     call_with_timeout=call_with_timeout,
-                    timeout_sec=min(timeout_sec, 45.0),
+                    timeout_sec=min(timeout_sec, 90.0),
                     max_tokens=repair_max_tokens,
                     prefer_json_object=prefer_json_object,
                 )
@@ -588,7 +588,13 @@ def repair_llm_plan_validation(
                 raw = response.choices[0].message.content
                 if not raw or not str(raw).strip():
                     raise ValueError("Empty LlmPlan repair response")
-                repaired = json.loads(raw)
+                raw_clean = str(raw).strip()
+                if raw_clean.startswith("```"):
+                    raw_clean = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", raw_clean)
+                    raw_clean = re.sub(r"\s*```$", "", raw_clean).strip()
+                if not raw_clean.startswith("{") and "{" in raw_clean and "}" in raw_clean:
+                    raw_clean = raw_clean[raw_clean.find("{"):raw_clean.rfind("}") + 1]
+                repaired = json.loads(raw_clean)
                 if not isinstance(repaired, dict):
                     raise ValueError("LlmPlan repair response must be an object")
                 repaired_norm = resolve_delegated_entrances(normalize_fn(repaired, req), user_text)

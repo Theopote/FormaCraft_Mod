@@ -239,4 +239,10 @@ def build_llm_plan_system_prompt(req: BuildRequest | None = None) -> str:
     except Exception:
         cap_block = ""
     cap_section = ("\n" + cap_block + "\n") if cap_block else ""
-    return _CORE + extra + "\n" + _SCHEMA_HINT.strip() + "\n" + cap_section + "\n" + _assembly_geometry_index() + "\n"
+    geom_notes = (
+        "\nGEOMETRY CONTRACT NOTES:\n"
+        "- roof_corner_lift / corner_lift is ONLY supported on rectangular roof_type='hip' or 'pyramid' (NOT 'xieshan' or 'gable').\n"
+        "- For upturned eaves on Chinese/East-Asian roofs, use roof_type='hip' or 'pyramid' with roof_corner_lift, or 'xieshan' without corner_lift.\n"
+        "- Do not overlap a hosted MASS_SECONDARY footprint with its parent MASS_MAIN solid walls; place wings adjacent or stacked above.\n"
+    )
+    return _CORE + extra + "\n" + _SCHEMA_HINT.strip() + "\n" + cap_section + geom_notes + "\n" + _assembly_geometry_index() + "\n"

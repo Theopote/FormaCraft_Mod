@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from ..models.city_spec import CitySpec
 from ..models.building_spec import BuildingSpec
-from .llm_client import get_client_from_fields, build_config
+from .llm_client import get_client_from_fields, resolve_model
 
 
 logger = logging.getLogger(__name__)
@@ -31,10 +31,10 @@ def _clamp_temperature(v: Optional[float], default: float) -> float:
 
 
 def _resolve_model_from_fields(model: Optional[str], llm_provider: Optional[str], llm_base_url: Optional[str], default: str) -> str:
-    """按 provider/base_url 解析默认模型（DeepSeek 等）"""
+    """按 provider/base_url 解析默认模型（DeepSeek 等），不触发 base_url DNS 校验。"""
     fields = SimpleNamespace(apiKey=None, model=model,
                              llmProvider=llm_provider, llmBaseUrl=llm_base_url)
-    return build_config(fields, default_model=default).model
+    return resolve_model(fields, default=default)
 
 
 def _build_city_edit_system_prompt() -> str:

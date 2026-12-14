@@ -384,7 +384,9 @@ final class ComponentSatelliteInference {
                     && !hasFacade
                     && !hasEntrance && !windowsDisabled && !entranceDisabled;
 
-            boolean hasRoofEarly = hasSatelliteForMass(c, components, inferred, "ROOF");
+            boolean hasRoofEarly = hasSatelliteForMass(c, components, inferred, "ROOF")
+                    || hasSatelliteForMass(c, components, inferred, "DOME")
+                    || hasSatelliteForMass(c, components, inferred, "CUPOLA");
             boolean hasFacadeForPolicy = hasFacade;
             boolean hasEntranceForPolicy = hasEntrance;
             boolean hasRoofForPolicy = hasRoofEarly;

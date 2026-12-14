@@ -710,6 +710,41 @@ final class ComponentEmitPass {
                                 "装饰已避让门窗及屋顶，跳过 " + (before - shiftedPatches.size()) + " 条操作",
                                 c.componentType(), ComponentPlanTypes.paramIdentity(c));
                     }
+                    // Hosted ENTRANCE_CANOPY yields to protected openings & already-placed host blocks instead of aborting.
+                    if ("ENTRANCE_CANOPY".equals(normalizedType)) {
+                        int before = shiftedPatches.size();
+                        shiftedPatches.removeIf(p -> {
+                            BlockPos pos = new BlockPos(p.dx(), p.dy(), p.dz());
+                            return BlockPatch.PLACE.equalsIgnoreCase(p.action())
+                                    && (surfaceLedger.isProtectedFromDecoration(c, pos)
+                                    || patchOccupancy.placeAt(pos) != null);
+                        });
+                        if (before != shiftedPatches.size()) {
+                            AssemblyCompileDiagnostics.addSoftWarning("CANOPY_CLIPPED",
+                                    "入口雨棚已避让已有墙体与门窗，跳过 " + (before - shiftedPatches.size()) + " 条操作",
+                                    c.componentType(), ComponentPlanTypes.paramIdentity(c));
+                        }
+                    }
+                    // Hosted MASS_SECONDARY (e.g. concentric wrap-around porch/veranda) yields to cells
+                    // already occupied by its own declared host_id so it preserves the parent core cleanly
+                    // without overwriting it or aborting the building. Unrelated peer overlaps still fail.
+                    if ("MASS_SECONDARY".equals(normalizedType) && c.params() != null) {
+                        String declaredHostId = ComponentPlanTypes.getParamString(c.params(), "host_id", "hostId");
+                        if (declaredHostId != null && !declaredHostId.isBlank()) {
+                            int before = shiftedPatches.size();
+                            shiftedPatches.removeIf(p -> {
+                                if (!BlockPatch.PLACE.equalsIgnoreCase(p.action())) return false;
+                                var prev = patchOccupancy.placeAt(new BlockPos(p.dx(), p.dy(), p.dz()));
+                                if (prev == null || prev.owner() == null) return false;
+                                return declaredHostId.equals(ComponentPlanTypes.paramIdentity(prev.owner()));
+                            });
+                            if (before != shiftedPatches.size()) {
+                                AssemblyCompileDiagnostics.addSoftWarning("HOSTED_MASS_JOIN_CLIPPED",
+                                        "附属体量已保留宿主已有结构，跳过重叠操作 " + (before - shiftedPatches.size()),
+                                        c.componentType(), ComponentPlanTypes.paramIdentity(c));
+                            }
+                        }
+                    }
                     // Garden walls / gates / landscape must not punch into building interiors or block doors.
                     // Hosted stair/balcony rails are interior DECOR — do not treat them as site peripherals.
                     if (isSitePeripheral(normalizedType) && !isHostedRailing(c)) {

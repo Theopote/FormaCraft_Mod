@@ -617,7 +617,7 @@ def evaluate_capability(plan: Dict[str, Any]) -> List[str]:
                 "colonnade", "column_ring", "radial_colonnade", "columns",
                 "gear", "cog", "industrial_gear",
                 "cross", "crucifix",
-                "spiral", "spiral_stair",
+                "spiral", "spiral_stair", "stair", "stairs",
                 "truss", "lattice", "x_brace",
             )
             is_parametric = False
