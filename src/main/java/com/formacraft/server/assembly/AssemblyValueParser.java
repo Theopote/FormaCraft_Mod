@@ -54,7 +54,9 @@ public final class AssemblyValueParser {
     }
 
     public static double clamp(double v, double min, double max) {
-        if (!Double.isFinite(v)) return min;
+        if (Double.isNaN(v)) return min;
+        if (v == Double.POSITIVE_INFINITY) return max;
+        if (v == Double.NEGATIVE_INFINITY) return min;
         if (v < min) return min;
         return Math.min(v, max);
     }

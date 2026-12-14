@@ -294,7 +294,7 @@ public final class ChatSendSupport {
     
     }
 
-    private static void stopLocalPrinter(ChatPanel host) {
+    public static void stopLocalPrinter(ChatPanel host) {
         if (host != null && host.currentPrinter != null) {
             host.currentPrinter.cancel();
             host.currentPrinter = null;
@@ -303,10 +303,15 @@ public final class ChatSendSupport {
     }
 
     public static void stopGenerating(ChatPanel host) {
+        boolean hadActiveGeneration = host != null
+                && (host.currentPrinter != null || host.pendingRequestToken > 0L);
         // 停止打字机 + 将消息标记为“已停止生成”
         stopLocalPrinter(host);
-        // D2-06: 同步通知服务端取消在途生成请求，避免迟到的付费响应覆盖当前预览。
-        if (host != null && host.client != null && host.client.getNetworkHandler() != null) {
+        if (host != null) {
+            host.pendingRequestToken = 0L;
+        }
+        // D2-06 / R4-01: 仅在确实处于生成态时通知服务端取消在途请求，避免空闲状态下误清待确认预览。
+        if (hadActiveGeneration && host.client != null && host.client.getNetworkHandler() != null) {
             host.client.getNetworkHandler().sendChatCommand("forma_cancel");
         }
     }

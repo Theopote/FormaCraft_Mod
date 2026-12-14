@@ -221,6 +221,10 @@ class Recheck3P1GuardsTest {
         var circleEx = assertThrows(IllegalArgumentException.class,
                 () -> GenMath.circleXZ(BlockPos.ORIGIN, 100_000_000, 100));
         assertTrue(circleEx.getMessage().contains("E_SKELETON_BUDGET"));
+
+        // R4-07: Caller budget > 65536 (e.g. maxOps=100_000) must be honored up to MAX_HARD_POINTS
+        var longLine = GenMath.line(BlockPos.ORIGIN, new BlockPos(70_000, 0, 0), 100_000);
+        assertEquals(70_001, longLine.size());
     }
 
     @Test

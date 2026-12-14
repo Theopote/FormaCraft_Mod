@@ -152,10 +152,18 @@ class MetaAssemblyBudgetGuardTest {
         op.put("thickness", 1);
         op.put("connectSamples", false);
         op.put("material", "minecraft:nonexistent_block_xyz");
-        var blocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx());
-        assertFalse(blocks.isEmpty());
-        assertTrue(blocks.stream().noneMatch(b -> b.getTargetState().isAir()),
-                "Unknown block ID must fall back to default material instead of silently emitting AIR");
+        AssemblyCompileDiagnostics.clear();
+        try {
+            var blocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx());
+            assertFalse(blocks.isEmpty());
+            assertTrue(blocks.stream().noneMatch(b -> b.getTargetState().isAir()),
+                    "Unknown block ID must fall back to default material instead of silently emitting AIR");
+            assertTrue(AssemblyCompileDiagnostics.softWarnings().stream()
+                            .anyMatch(w -> "ASSEMBLY_UNKNOWN_BLOCK_FALLBACK".equals(w.code())),
+                    "Unknown block fallback must emit ASSEMBLY_UNKNOWN_BLOCK_FALLBACK soft warning");
+        } finally {
+            AssemblyCompileDiagnostics.clear();
+        }
     }
 
     @Test
@@ -222,12 +230,13 @@ class MetaAssemblyBudgetGuardTest {
     }
 
     @Test
-    void d2_12_valueParserRejectsNaNAndInfinityInDoubleAndClamp() {
+    void d2_12_valueParserRejectsNaNAndClampsInfinityToCorrectBounds() {
         assertEquals(1.5, AssemblyValueParser.d(Double.NaN, 1.5));
         assertEquals(2.0, AssemblyValueParser.d("NaN", 2.0));
         assertEquals(3.0, AssemblyValueParser.d(Double.POSITIVE_INFINITY, 3.0));
         assertEquals(1.0, AssemblyValueParser.clamp(Double.NaN, 1.0, 10.0));
-        assertEquals(1.0, AssemblyValueParser.clamp(Double.POSITIVE_INFINITY, 1.0, 10.0));
+        assertEquals(10.0, AssemblyValueParser.clamp(Double.POSITIVE_INFINITY, 1.0, 10.0));
+        assertEquals(1.0, AssemblyValueParser.clamp(Double.NEGATIVE_INFINITY, 1.0, 10.0));
         assertEquals(5.0, AssemblyValueParser.clamp(5.0, 1.0, 10.0));
     }
 
@@ -262,8 +271,58 @@ class MetaAssemblyBudgetGuardTest {
         op.put("x1", 8);
         op.put("y1", 8);
         op.put("z1", 8);
-        var blocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx());
-        assertTrue(blocks.isEmpty(), "Unknown facade face must be a consistent no-op");
+        AssemblyCompileDiagnostics.clear();
+        try {
+            var blocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx());
+            assertTrue(blocks.isEmpty(), "Unknown facade face must be a consistent no-op");
+            assertTrue(AssemblyCompileDiagnostics.softWarnings().stream()
+                            .anyMatch(w -> "ASSEMBLY_UNKNOWN_FACE".equals(w.code())),
+                    "Unknown facade face must emit ASSEMBLY_UNKNOWN_FACE soft warning");
+        } finally {
+            AssemblyCompileDiagnostics.clear();
+        }
+    }
+
+    @Test
+    void r4_02_splineWithTooManyWaypointsFailsLoudInsteadOfTruncatingTail() {
+        List<net.minecraft.util.math.Vec3d> pts = new ArrayList<>();
+        for (int i = 0; i < 3000; i++) {
+            pts.add(new net.minecraft.util.math.Vec3d(i, 0, 0));
+        }
+        var ex = assertThrows(FbdException.class,
+                () -> AssemblyBezierOps.sampleBezierSpline(pts, 4));
+        assertEquals("budget_exceeded", ex.code);
+        assertEquals("spline_samples", ex.diagnostic().get("layer"));
+    }
+
+    @Test
+    void r4_03_connectionAvoidanceFailureEmitsSoftWarningInsteadOfSilentDrop() {
+        AssemblyCompileDiagnostics.clear();
+        try {
+            List<Map<String, Object>> ops = new ArrayList<>();
+            Map<String, Object> conn = new HashMap<>();
+            conn.put("from", "a.center");
+            conn.put("to", "b.center");
+            conn.put("type", "PATH");
+            conn.put("routing", "ASTAR");
+            conn.put("avoid", List.of(Map.of("x0", -5, "z0", -5, "x1", 5, "z1", 5)));
+            Map<String, Map<String, Object>> byId = Map.of(
+                    "a", Map.of("id", "a"),
+                    "b", Map.of("id", "b"));
+            Map<String, int[]> originById = Map.of(
+                    "a", new int[]{0, 0, 0}, // inside avoid rect -> impossible detour
+                    "b", new int[]{10, 0, 0});
+            Map<String, Map<String, int[]>> portsById = Map.of(
+                    "a", Map.of("center", new int[]{0, 0, 0}),
+                    "b", Map.of("center", new int[]{10, 0, 0}));
+            AssemblyConnectionCompiler.emitConnection(ops, conn, byId, originById, portsById);
+            assertTrue(ops.isEmpty(), "Failed avoidance must not emit segment punching through avoid rect");
+            assertTrue(AssemblyCompileDiagnostics.softWarnings().stream()
+                            .anyMatch(w -> "ROUTING_AVOIDANCE_FAILED".equals(w.code())),
+                    "Failed avoidance must record ROUTING_AVOIDANCE_FAILED soft warning");
+        } finally {
+            AssemblyCompileDiagnostics.clear();
+        }
     }
 
     @Test
@@ -275,5 +334,161 @@ class MetaAssemblyBudgetGuardTest {
                 "20-bit Y must not wrap/collide at 2^18");
         assertNotEquals(origin, AssemblySeamMathOps.packXYZ(1 << 21, 0, 0),
                 "22-bit X must not wrap/collide at 2^21");
+    }
+
+    @Test
+    void d3_01_extrudePolygonRejectsOversizedBboxAndWarnsOnBadPoints() {
+        var hugePoly = new HashMap<String, Object>();
+        hugePoly.put("op", "EXTRUDE_POLYGON");
+        hugePoly.put("shape", "POLYGON");
+        hugePoly.put("points", List.of(
+                Map.of("x", 0, "z", 0),
+                Map.of("x", 10_000, "z", 0),
+                Map.of("x", 10_000, "z", 10_000)));
+        hugePoly.put("material", "minecraft:stone_bricks");
+        var ex = assertThrows(FbdException.class,
+                () -> new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(hugePoly)), plainCtx()));
+        assertEquals("budget_exceeded", ex.code);
+        assertEquals("polygon_bbox", ex.diagnostic().get("layer"));
+
+        AssemblyCompileDiagnostics.clear();
+        try {
+            var badPtPoly = new HashMap<String, Object>();
+            badPtPoly.put("op", "EXTRUDE_POLYGON");
+            badPtPoly.put("shape", "POLYGON");
+            badPtPoly.put("points", List.of(
+                    Map.of("x", 0, "z", 0),
+                    Map.of("x", "not_a_number", "z", 0),
+                    Map.of("x", 4, "z", 0),
+                    Map.of("x", 2, "z", 4)));
+            badPtPoly.put("h", 2);
+            badPtPoly.put("material", "minecraft:stone_bricks");
+            new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(badPtPoly)), plainCtx());
+            assertTrue(AssemblyCompileDiagnostics.softWarnings().stream()
+                            .anyMatch(w -> "EXTRUDE_POLYGON_BAD_POINT".equals(w.code())),
+                    "Malformed polygon points must emit EXTRUDE_POLYGON_BAD_POINT soft warning");
+        } finally {
+            AssemblyCompileDiagnostics.clear();
+        }
+    }
+
+    @Test
+    void d3_02_structuralOpsAndRasterizeLineEnforcePreAllocBudgets() {
+        // 1) FRAME_GRID_3D rejects huge division grid before allocating xs/ys/zs
+        var hugeGrid = new HashMap<String, Object>();
+        hugeGrid.put("op", "FRAME_GRID_3D");
+        hugeGrid.put("x0", 0);
+        hugeGrid.put("y0", 0);
+        hugeGrid.put("z0", 0);
+        hugeGrid.put("x1", 10_000);
+        hugeGrid.put("y1", 10_000);
+        hugeGrid.put("z1", 10_000);
+        hugeGrid.put("step", 1);
+        hugeGrid.put("material", "minecraft:iron_bars");
+        var gridEx = assertThrows(FbdException.class,
+                () -> new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(hugeGrid)), plainCtx()));
+        assertEquals("budget_exceeded", gridEx.code);
+        assertEquals("frame_grid", gridEx.diagnostic().get("layer"));
+
+        // 2) rasterizeLine2D rejects huge span before allocating ArrayList
+        var lineEx = assertThrows(FbdException.class,
+                () -> AssemblyRasterOps.rasterizeLine2D(BlockPos.ORIGIN, new BlockPos(1_000_000, 0, 0), null, false, 0));
+        assertEquals("budget_exceeded", lineEx.code);
+
+        // 3) ARCH_RIB clamps explicit extreme samples/rise instead of spinning millions of iterations
+        var rib = new HashMap<String, Object>();
+        rib.put("op", "ARCH_RIB");
+        rib.put("from", Map.of("x", 0, "y", 0, "z", 0));
+        rib.put("to", Map.of("x", 10, "y", 0, "z", 0));
+        rib.put("samples", 999_999);
+        rib.put("rise", 999_999);
+        rib.put("material", "minecraft:stone_bricks");
+        var blocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(rib)), plainCtx());
+        assertFalse(blocks.isEmpty());
+        assertTrue(blocks.size() <= FbdLimits.DEFAULT.writes());
+    }
+
+    @Test
+    void d3_09_normalizerRejectsExcessiveNestingDepthBeforeStackOverflow() {
+        Map<String, Object> root = new HashMap<>();
+        Map<String, Object> cur = root;
+        for (int i = 0; i < 80; i++) {
+            Map<String, Object> child = new HashMap<>();
+            cur.put("nested", child);
+            cur = child;
+        }
+        var ex = assertThrows(IllegalArgumentException.class,
+                () -> com.formacraft.server.assembly.validation.AssemblySpecNormalizer.normalize(root));
+        assertTrue(ex.getMessage().contains("E_ASSEMBLY_SPEC_DEPTH"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void d3_04_presetStringNumberStillClampedByParamSpecAndRejectsNaN() {
+        Map<String, Object> input = new HashMap<>();
+        input.put("preset", "gothic_shell_box");
+        input.put("presetParams", Map.of("height", "999999", "width", "NaN"));
+        var res = com.formacraft.server.assembly.preset.AssemblyPresetApplier.apply(input);
+        assertTrue(res.applied());
+        Map<String, Object> root = (Map<String, Object>) res.assembly();
+        Map<String, Object> graph = (Map<String, Object>) root.get("graph");
+        List<Map<String, Object>> comps = (List<Map<String, Object>>) graph.get("components");
+        int h = ((Number) comps.getFirst().get("h")).intValue();
+        assertTrue(h <= 128, "String numeric param must be clamped by ParamSpec, got h=" + h);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void d3_05_macroMissingPrimaryTargetWarnsInsteadOfMutatingFirstComponent() {
+        Map<String, Object> first = new HashMap<>(Map.of("id", "MainHall", "type", "SHELL_BOX", "w", 10, "d", 10, "h", 10));
+        Map<String, Object> graph = new HashMap<>();
+        graph.put("components", new ArrayList<>(List.of(first)));
+        Map<String, Object> macro = new HashMap<>();
+        macro.put("primaryComponent", "NonExistentTower");
+        macro.put("heightScale", 2.0);
+        Map<String, Object> root = new HashMap<>();
+        root.put("graph", graph);
+        root.put("macro", macro);
+
+        var res = com.formacraft.server.assembly.macro.AssemblyMacroApplier.apply(root);
+        assertTrue(res.issues().stream().anyMatch(i -> "W_MACRO_PRIMARY_NOT_FOUND".equals(i.code())),
+                "Missing explicit primaryComponent must emit W_MACRO_PRIMARY_NOT_FOUND");
+        assertEquals(10, ((Number) first.get("h")).intValue(),
+                "First component must NOT be silently mutated when explicit primaryComponent is missing");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void d3_06_subtractHolesInheritsPrimaryOffsetExactOddWidthAndActualCount() {
+        Map<String, Object> primary = new HashMap<>(Map.of(
+                "id", "Core", "type", "SHELL_BOX",
+                "at", Map.of("x", 20, "y", 5, "z", 10),
+                "w", 15, "d", 15, "h", 8));
+        List<Object> comps = new ArrayList<>();
+        comps.add(primary);
+        Map<String, Object> graph = new HashMap<>();
+        graph.put("components", comps);
+        Map<String, Object> macro = new HashMap<>();
+        macro.put("subtractHoles", List.of(
+                Map.of("type", "RECTANGLE", "w", 3, "d", 5, "at", Map.of("x", 0, "z", 0)),
+                Map.of("type", "UNSUPPORTED_CIRCLE", "w", 3, "d", 3) // skipped
+        ));
+        Map<String, Object> root = new HashMap<>();
+        root.put("graph", graph);
+        root.put("macro", macro);
+
+        var res = com.formacraft.server.assembly.macro.AssemblyMacroApplier.apply(root);
+        assertEquals(2, comps.size(), "Only 1 valid hole should be injected");
+        Map<String, Object> hole = (Map<String, Object>) comps.get(1);
+        assertEquals(Map.of("x", 20, "y", 5, "z", 10), hole.get("at"), "Hole must inherit primary 'at' offset");
+        int x0 = ((Number) hole.get("x0")).intValue();
+        int x1 = ((Number) hole.get("x1")).intValue();
+        int z0 = ((Number) hole.get("z0")).intValue();
+        int z1 = ((Number) hole.get("z1")).intValue();
+        assertEquals(3, x1 - x0 + 1, "Odd width=3 must span exactly 3 blocks");
+        assertEquals(5, z1 - z0 + 1, "Odd depth=5 must span exactly 5 blocks");
+        assertTrue(res.issues().stream().anyMatch(i ->
+                "W_MACRO_SUBTRACT_HOLES".equals(i.code()) && i.message().contains("injected 1 ")),
+                "Warning must report actual injected count (1), not raw input size (2)");
     }
 }

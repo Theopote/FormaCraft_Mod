@@ -140,7 +140,11 @@ public final class FormaCraftClientNetworking {
         ClientPlayNetworking.registerGlobalReceiver(FormaCraftNetworking.ClearOutlinePayload.ID, (payload, context) -> context.client().execute(() -> {
             com.formacraft.client.preview.OutlinePreviewState.clear();
             com.formacraft.client.preview.SkeletonPreviewState.clear();
-            com.formacraft.client.ui.panel.BuildConfirmPanel.INSTANCE.hideIfBuildOrPreview();
+            // R4-01/R4-04: ClearOutlinePayload 仅由 forma_confirm(ACCEPTED) 或 forma_cancel 下发，
+            // 此时服务端已清票据，无论 BUILD/PREVIEW/PATCH 模式均应关闭面板避免残留死票据。
+            if (com.formacraft.client.ui.panel.BuildConfirmPanel.INSTANCE.isVisible()) {
+                com.formacraft.client.ui.panel.BuildConfirmPanel.INSTANCE.hide();
+            }
             FormacraftMod.LOGGER.info("Preview outline cleared");
         }));
 

@@ -244,7 +244,14 @@ public final class AssemblyFacadeOps {
                                      Map<String, Object> op,
                                      Adapter adapter) {
         String face = adapter.str(op.get("face"), "NORTH").trim().toUpperCase(Locale.ROOT);
-        if (!isCardinalFace(face)) return;
+        if (!isCardinalFace(face)) {
+            AssemblyCompileDiagnostics.addSoftWarning(
+                    "ASSEMBLY_UNKNOWN_FACE",
+                    "OPENINGS 立面朝向 '" + face + "' 无效，已跳过",
+                    "OPENINGS",
+                    "face");
+            return;
+        }
         String kind = adapter.str(op.get("kind"), "WINDOW_GRID").trim().toUpperCase(Locale.ROOT);
 
         int x0 = adapter.i(op.get("x0"), 0), x1 = adapter.i(op.get("x1"), 0);
@@ -551,11 +558,25 @@ public final class AssemblyFacadeOps {
                 String x = s.trim().toUpperCase(Locale.ROOT);
                 if (x.isBlank()) continue;
                 if (x.equals("ALL") || x.equals("*")) return List.of("NORTH", "SOUTH", "EAST", "WEST");
-                if (isCardinalFace(x)) out.add(x);
+                if (isCardinalFace(x)) {
+                    out.add(x);
+                } else {
+                    AssemblyCompileDiagnostics.addSoftWarning(
+                            "ASSEMBLY_UNKNOWN_FACE",
+                            "立面朝向 '" + x + "' 无效，已跳过",
+                            "ASSEMBLY",
+                            "face");
+                }
             }
             return out;
         }
-        return isCardinalFace(f) ? List.of(f) : List.of();
+        if (isCardinalFace(f)) return List.of(f);
+        AssemblyCompileDiagnostics.addSoftWarning(
+                "ASSEMBLY_UNKNOWN_FACE",
+                "立面朝向 '" + f + "' 无效，已跳过",
+                "ASSEMBLY",
+                "face");
+        return List.of();
     }
 
     private static void carveRectOnFace(List<PlannedBlock> out, MetaAssemblyEngine.Context ctx, BlockPos origin,

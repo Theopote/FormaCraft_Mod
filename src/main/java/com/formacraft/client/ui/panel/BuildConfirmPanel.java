@@ -153,6 +153,7 @@ public class BuildConfirmPanel {
         this.previewQualityErrorHint = false;
         this.previewQualityError = false;
         this.previewForceArmed = false;
+        this.lastConfirmSentAtMs = 0L;
 
         BuildingPreviewState.clear();
         OutlinePreviewState.clear(); // 关闭预览线框
@@ -164,6 +165,9 @@ public class BuildConfirmPanel {
     public boolean isVisible() {
         return visible;
     }
+    private long lastConfirmSentAtMs = 0L;
+    private static final long CONFIRM_DEBOUNCE_MS = 1200L;
+
     public void confirm() {
         if (mode == Mode.PATCH) {
             applyPatch();
@@ -179,6 +183,12 @@ public class BuildConfirmPanel {
             }
             return;
         }
+        // R4-04: 短防抖避免连击重复下发 /forma_confirm，同时允许被拒后靠近重试。
+        long now = System.currentTimeMillis();
+        if (now - lastConfirmSentAtMs < CONFIRM_DEBOUNCE_MS) {
+            return;
+        }
+        lastConfirmSentAtMs = now;
         runPreviewCommand(previewQualityError ? "forma_confirm force" : "forma_confirm");
         // D-01/R3-07: 等待服务端验收并下发 ClearOutlinePayload 后再关闭面板，避免超距/过期被拒后无从重试。
     }

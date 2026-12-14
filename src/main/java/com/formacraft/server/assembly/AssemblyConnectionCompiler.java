@@ -298,7 +298,12 @@ final class AssemblyConnectionCompiler {
                 List<int[]> detour = AssemblyConnectionRouter.computeDetour(pA, pB, avoids, useAStar, routingPad, routingMaxArea, routingMaxNodes, preferStraight, preferAxis, preferAxisWeight,
                         leadOutSeg, leadInSeg, a.port, b.port, leadOutWeight, leadInWeight, leadRing, leadInStepsMaxNodes);
                 if (detour == null || detour.isEmpty()) {
-                    // Fail closed instead of silently routing straight through an avoidance zone.
+                    // Fail closed with explicit soft warning instead of silently routing through or silently dropping.
+                    AssemblyCompileDiagnostics.addSoftWarning(
+                            "ROUTING_AVOIDANCE_FAILED",
+                            "连接绕行避让失败，已跳过连线：" + a.componentId + " -> " + b.componentId,
+                            opName,
+                            a.componentId + "->" + b.componentId);
                     return;
                 }
                 expanded.addAll(detour);

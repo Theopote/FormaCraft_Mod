@@ -39,6 +39,13 @@ public final class AssemblyBezierOps {
     public static List<Vec3d> sampleBezierSpline(List<Vec3d> waypoints, int samplesPerBlock) {
         if (waypoints == null || waypoints.size() < 2) return Collections.emptyList();
         int n = waypoints.size();
+        // R4-02: Fail loud instead of silently truncating multi-segment splines that cannot fit MAX_SPLINE_SAMPLES.
+        long minSamplesNeeded = (long) (n - 1) * 2L + 1L;
+        if (minSamplesNeeded > MAX_SPLINE_SAMPLES) {
+            throw com.formacraft.common.dsl.FbdException.budget(
+                    "geometry", null, "ops[].SPLINE_SWEEP", "spline_samples",
+                    MAX_SPLINE_SAMPLES, minSamplesNeeded);
+        }
         double baseRate = Math.max(2.0, Math.min(40.0, samplesPerBlock));
         double rawTotalSteps = 0.0;
         for (int i = 0; i < n - 1; i++) {
@@ -50,6 +57,13 @@ public final class AssemblyBezierOps {
             rawTotalSteps += Math.max(6.0, Math.ceil(segLen * baseRate));
         }
         double scale = (rawTotalSteps > MAX_SPLINE_SAMPLES) ? (MAX_SPLINE_SAMPLES / rawTotalSteps) : 1.0;
+        if (scale < 1.0) {
+            AssemblyCompileDiagnostics.addSoftWarning(
+                    "SPLINE_DOWNSAMPLED",
+                    "SPLINE_SWEEP 原始采样点数 " + (long) Math.ceil(rawTotalSteps)
+                            + " 超过上限 " + MAX_SPLINE_SAMPLES + "，已按比例降采样",
+                    "SPLINE_SWEEP", "points");
+        }
 
         ArrayList<Vec3d> out = new ArrayList<>((int) Math.min(MAX_SPLINE_SAMPLES, Math.max(16.0, rawTotalSteps)) + 1);
         for (int i = 0; i < n - 1; i++) {
@@ -69,7 +83,11 @@ public final class AssemblyBezierOps {
                     scale < 1.0 ? scaledSteps : Math.max(6.0, scaledSteps)));
             int start = (i == 0) ? 0 : 1; // avoid duplicates
             for (int s = start; s <= steps; s++) {
-                if (out.size() >= MAX_SPLINE_SAMPLES) return out;
+                if (out.size() >= MAX_SPLINE_SAMPLES) {
+                    throw com.formacraft.common.dsl.FbdException.budget(
+                            "geometry", null, "ops[].SPLINE_SWEEP", "spline_samples",
+                            MAX_SPLINE_SAMPLES, (long) out.size() + 1L);
+                }
                 double t = s / (double) steps;
                 out.add(bezier(p1, c1, c2, p2, t));
             }

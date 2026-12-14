@@ -86,9 +86,11 @@ public final class AssemblyStructuralOps {
         int dist2d = Math.max(Math.abs(dx), Math.abs(dz));
         int rise = adapter.i(op.get("rise"), adapter.i(op.get("sagitta"), -1));
         if (rise <= 0) rise = adapter.clamp(Math.max(2, dist2d / 6), 2, 48);
+        else rise = adapter.clamp(rise, 1, 64);
 
         int samples = adapter.i(op.get("samples"), adapter.i(op.get("steps"), -1));
         if (samples <= 0) samples = adapter.clamp(dist2d * 3, 12, 4096);
+        else samples = adapter.clamp(samples, 2, 4096);
 
         BlockState mat = adapter.pick(ctx, op, "material", "STRUCTURAL_BEAM", 0xA57410L, Blocks.IRON_BARS.getDefaultState());
 
@@ -127,8 +129,10 @@ public final class AssemblyStructuralOps {
         int dist2d = Math.max(Math.abs(dx), Math.abs(dz));
         int rise = adapter.i(op.get("rise"), adapter.i(op.get("sagitta"), -1));
         if (rise <= 0) rise = adapter.clamp(Math.max(2, dist2d / 6), 2, 48);
+        else rise = adapter.clamp(rise, 1, 64);
         int samples = adapter.i(op.get("samples"), adapter.i(op.get("steps"), -1));
         if (samples <= 0) samples = adapter.clamp(dist2d * 3, 12, 4096);
+        else samples = adapter.clamp(samples, 2, 4096);
         int pierDown = adapter.i(op.get("pierDown"), adapter.i(op.get("pier_down"), 6));
         pierDown = adapter.clamp(pierDown, 0, 256);
 
@@ -180,17 +184,23 @@ public final class AssemblyStructuralOps {
 
         int sag = adapter.i(op.get("sag"), adapter.i(op.get("droop"), -1));
         if (sag <= 0) sag = adapter.clamp(Math.max(1, dist / 12), 1, 48);
+        else sag = adapter.clamp(sag, 1, 64);
 
         int samples = adapter.i(op.get("samples"), adapter.i(op.get("steps"), -1));
-        if (samples <= 0) samples = adapter.clamp(dist * 4, 12, 8192);
+        if (samples <= 0) samples = adapter.clamp(dist * 4, 12, 4096);
+        else samples = adapter.clamp(samples, 2, 4096);
 
         BlockState mat = adapter.pick(ctx, op, "material", "STRUCTURAL_CABLE", 0xA57430L,
                 adapter.pick(ctx, op, "material", "STRUCTURAL_BEAM", 0xA57431L, Blocks.IRON_BARS.getDefaultState()));
 
         int hangersEvery = adapter.i(op.get("hangersEvery"), adapter.i(op.get("hangerEvery"), 0));
-        int hangersToY = adapter.i(op.get("hangersToY"), adapter.i(op.get("hangerToY"), Integer.MIN_VALUE));
+        int hangersToYRaw = adapter.i(op.get("hangersToY"), adapter.i(op.get("hangerToY"), Integer.MIN_VALUE));
+        int minAnchorY = Math.min(p0[1], p1[1]);
+        int hangersToY = (hangersToYRaw == Integer.MIN_VALUE)
+                ? Integer.MIN_VALUE
+                : (int) Math.max((long) minAnchorY - 128L, hangersToYRaw);
         BlockState hangMat = adapter.pick(ctx, op, "hangersMaterial", "STRUCTURAL_CABLE", 0xA57432L, mat);
-        boolean doHangers = hangersEvery > 0 && hangersToY != Integer.MIN_VALUE;
+        boolean doHangers = hangersEvery > 0 && hangersToYRaw != Integer.MIN_VALUE;
 
         int cableCount = adapter.clamp(adapter.i(op.get("cableCount"), adapter.i(op.get("count"), 1)), 1, 32);
         int cableSpacing = adapter.clamp(adapter.i(op.get("cableSpacing"), adapter.i(op.get("spacing"), 3)), 1, 64);
@@ -258,9 +268,21 @@ public final class AssemblyStructuralOps {
 
         BlockState mat = adapter.pick(ctx, op, "material", "STRUCTURAL_BEAM", 0xA57460L, Blocks.IRON_BARS.getDefaultState());
 
-        List<Integer> xs = new ArrayList<>();
-        List<Integer> ys = new ArrayList<>();
-        List<Integer> zs = new ArrayList<>();
+        // D3-02: Enforce pre-allocation budget on FRAME_GRID_3D divisions before building axis lists.
+        long nxL = ((long) x1 - (long) x0) / stepX + 2L;
+        long nyL = ((long) y1 - (long) y0) / stepY + 2L;
+        long nzL = ((long) z1 - (long) z0) / stepZ + 2L;
+        if (nxL > 256L || nyL > 256L || nzL > 256L
+                || nxL * nyL * nzL > MetaAssemblyEngine.MAX_SURFACE_GRID_CELLS) {
+            long totalNodes = (nxL <= 1024L && nyL <= 1024L && nzL <= 1024L) ? (nxL * nyL * nzL) : Long.MAX_VALUE;
+            throw com.formacraft.common.dsl.FbdException.budget(
+                    "geometry", null, "ops[].FRAME_GRID_3D", "frame_grid",
+                    MetaAssemblyEngine.MAX_SURFACE_GRID_CELLS, totalNodes);
+        }
+
+        List<Integer> xs = new ArrayList<>((int) nxL);
+        List<Integer> ys = new ArrayList<>((int) nyL);
+        List<Integer> zs = new ArrayList<>((int) nzL);
         for (int x = x0; x <= x1; x += stepX) xs.add(x);
         if (xs.isEmpty() || xs.getLast() != x1) xs.add(x1);
         for (int y = y0; y <= y1; y += stepY) ys.add(y);

@@ -323,19 +323,27 @@ public final class AssemblyPresetApplier {
             return null;
         }
         Object v = params.get(name);
+        double val;
         if (v instanceof Number n) {
-            double val = n.doubleValue();
-            AssemblyPresetDefinition.ParamSpec spec = preset.parameters().get(name);
-            if (spec != null) {
-                val = clamp(val, spec.min(), spec.max());
+            val = n.doubleValue();
+        } else if (v != null) {
+            try {
+                val = Double.parseDouble(String.valueOf(v).trim());
+            } catch (NumberFormatException e) {
+                return null;
             }
-            return val;
-        }
-        try {
-            return Double.parseDouble(String.valueOf(v).trim());
-        } catch (NumberFormatException e) {
+        } else {
             return null;
         }
+        // D3-04: Reject NaN/Infinity and apply ParamSpec clamp uniformly for both Number and String inputs.
+        if (!Double.isFinite(val)) {
+            return null;
+        }
+        AssemblyPresetDefinition.ParamSpec spec = preset.parameters().get(name);
+        if (spec != null) {
+            val = clamp(val, spec.min(), spec.max());
+        }
+        return val;
     }
 
     @SuppressWarnings("unchecked")
@@ -387,12 +395,25 @@ public final class AssemblyPresetApplier {
         return out;
     }
 
+    private static final int MAX_COPY_DEPTH = 64;
+    private static final int MAX_COPY_NODES = 100_000;
+
     private static Object deepCopyValue(Object v) {
+        return deepCopyValueBounded(v, 0, new int[]{0});
+    }
+
+    private static Object deepCopyValueBounded(Object v, int depth, int[] nodeCount) {
+        if (depth > MAX_COPY_DEPTH) {
+            throw new IllegalArgumentException("E_ASSEMBLY_PRESET_DEPTH: preset nesting depth exceeds " + MAX_COPY_DEPTH);
+        }
+        if (++nodeCount[0] > MAX_COPY_NODES) {
+            throw new IllegalArgumentException("E_ASSEMBLY_PRESET_BUDGET: preset node count exceeds " + MAX_COPY_NODES);
+        }
         if (v instanceof Map<?, ?> m) {
             Map<String, Object> out = new LinkedHashMap<>();
             for (Map.Entry<?, ?> e : m.entrySet()) {
                 if (e.getKey() != null) {
-                    out.put(String.valueOf(e.getKey()), deepCopyValue(e.getValue()));
+                    out.put(String.valueOf(e.getKey()), deepCopyValueBounded(e.getValue(), depth + 1, nodeCount));
                 }
             }
             return out;
@@ -400,7 +421,7 @@ public final class AssemblyPresetApplier {
         if (v instanceof List<?> list) {
             List<Object> out = new ArrayList<>(list.size());
             for (Object it : list) {
-                out.add(deepCopyValue(it));
+                out.add(deepCopyValueBounded(it, depth + 1, nodeCount));
             }
             return out;
         }
@@ -424,6 +445,7 @@ public final class AssemblyPresetApplier {
     }
 
     private static double clamp(double v, double min, double max) {
+        if (Double.isNaN(v)) return min;
         if (min <= max) {
             if (v < min) return min;
             if (v > max) return max;

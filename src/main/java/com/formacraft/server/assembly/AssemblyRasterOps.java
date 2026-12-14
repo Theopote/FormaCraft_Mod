@@ -36,13 +36,20 @@ public final class AssemblyRasterOps {
         // Bresenham in XZ; Y is taken from a/b (or terrain if followTerrain)
         int x0 = a.getX(), z0 = a.getZ();
         int x1 = b.getX(), z1 = b.getZ();
-        int dx = Math.abs(x1 - x0);
-        int dz = Math.abs(z1 - z0);
+        long dxL = Math.abs((long) x1 - (long) x0);
+        long dzL = Math.abs((long) z1 - (long) z0);
+        long lenL = Math.max(dxL, dzL) + 1L;
+        if (lenL > 65536L) {
+            throw com.formacraft.common.dsl.FbdException.budget(
+                    "geometry", null, "ops[].rasterizeLine2D", "line_length", 65536L, lenL);
+        }
+        int dx = (int) dxL;
+        int dz = (int) dzL;
         int sx = x0 < x1 ? 1 : -1;
         int sz = z0 < z1 ? 1 : -1;
         int err = dx - dz;
 
-        List<BlockPos> pts = new ArrayList<>(Math.max(dx, dz) + 1);
+        List<BlockPos> pts = new ArrayList<>((int) lenL);
         List<Integer> ground = new ArrayList<>();
 
         int x = x0, z = z0;

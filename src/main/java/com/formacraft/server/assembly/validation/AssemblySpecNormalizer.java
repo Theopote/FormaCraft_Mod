@@ -726,7 +726,20 @@ public final class AssemblySpecNormalizer {
         return d <= 2 ? d : -1;
     }
 
+    private static final int MAX_COPY_DEPTH = 64;
+    private static final int MAX_COPY_NODES = 100_000;
+
     private static Object deepCopy(Object v) {
+        return deepCopyBounded(v, 0, new int[]{0});
+    }
+
+    private static Object deepCopyBounded(Object v, int depth, int[] nodeCount) {
+        if (depth > MAX_COPY_DEPTH) {
+            throw new IllegalArgumentException("E_ASSEMBLY_SPEC_DEPTH: assembly spec nesting depth exceeds " + MAX_COPY_DEPTH);
+        }
+        if (++nodeCount[0] > MAX_COPY_NODES) {
+            throw new IllegalArgumentException("E_ASSEMBLY_SPEC_BUDGET: assembly spec node count exceeds " + MAX_COPY_NODES);
+        }
         switch (v) {
             case null -> {
                 return null;
@@ -735,13 +748,13 @@ public final class AssemblySpecNormalizer {
                 Map<String, Object> out = new LinkedHashMap<>();
                 for (Map.Entry<?, ?> e : mm.entrySet()) {
                     if (e.getKey() == null) continue;
-                    out.put(String.valueOf(e.getKey()), deepCopy(e.getValue()));
+                    out.put(String.valueOf(e.getKey()), deepCopyBounded(e.getValue(), depth + 1, nodeCount));
                 }
                 return out;
             }
             case List<?> ll -> {
                 List<Object> out = new ArrayList<>(ll.size());
-                for (Object it : ll) out.add(deepCopy(it));
+                for (Object it : ll) out.add(deepCopyBounded(it, depth + 1, nodeCount));
                 return out;
             }
             default -> {

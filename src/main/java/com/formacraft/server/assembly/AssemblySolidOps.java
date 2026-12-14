@@ -51,14 +51,27 @@ public final class AssemblySolidOps {
             pts.add(new int[]{-hx, hz});
         } else {
             Object pointsObj = op.get("points");
+            int badPoints = 0;
             if (pointsObj instanceof List<?> list) {
                 for (Object p : list) {
-                    if (p instanceof Map<?, ?> pm) {
-                        int px = adapter.i(pm.get("x"), 0);
-                        int pz = adapter.i(pm.get("z"), 0);
+                    if (p instanceof Map<?, ?> pm && pm.get("x") != null && pm.get("z") != null) {
+                        Integer px = AssemblyValueParser.asInt(pm.get("x"));
+                        Integer pz = AssemblyValueParser.asInt(pm.get("z"));
+                        if (px == null || pz == null) {
+                            badPoints++;
+                            continue;
+                        }
                         pts.add(new int[]{px, pz});
+                    } else {
+                        badPoints++;
                     }
                 }
+            }
+            if (badPoints > 0) {
+                AssemblyCompileDiagnostics.addSoftWarning(
+                        "EXTRUDE_POLYGON_BAD_POINT",
+                        "EXTRUDE_POLYGON 跳过 " + badPoints + " 个无效多边形顶点",
+                        "EXTRUDE_POLYGON", "points");
             }
             if (pts.size() < 3) return;
         }
@@ -68,9 +81,21 @@ public final class AssemblySolidOps {
 
         int[] bb = bounds(pts);
         int xMin = bb[0], xMax = bb[1], zMin = bb[2], zMax = bb[3];
+        // D3-01: Enforce bounding-box scan budget before iterating XZ cells.
+        long wL = (long) xMax - (long) xMin + 1L;
+        long dL = (long) zMax - (long) zMin + 1L;
+        if (wL <= 0 || dL <= 0 || wL > MetaAssemblyEngine.MAX_SURFACE_GRID_CELLS
+                || dL > MetaAssemblyEngine.MAX_SURFACE_GRID_CELLS
+                || wL * dL > MetaAssemblyEngine.MAX_SURFACE_GRID_CELLS) {
+            long actual = (wL > 0 && dL > 0 && wL <= Long.MAX_VALUE / Math.max(1L, dL)) ? (wL * dL) : Long.MAX_VALUE;
+            throw com.formacraft.common.dsl.FbdException.budget(
+                    "geometry", null, "ops[].EXTRUDE_POLYGON", "polygon_bbox",
+                    MetaAssemblyEngine.MAX_SURFACE_GRID_CELLS, actual);
+        }
 
         for (int x = xMin; x <= xMax; x++) {
             for (int z = zMin; z <= zMax; z++) {
+                MetaAssemblyEngine.meterSample(ctx);
                 boolean inside = AssemblyProfilePolygonOps.pointInPolyXZ(x, z, pts);
                 if (!inside) continue;
                 for (int y = 0; y < h; y++) {

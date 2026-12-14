@@ -358,7 +358,7 @@ public final class MetaAssemblyEngine {
         var supported = java.util.Set.of("PUSH_ORIGIN", "POP_ORIGIN", "CYLINDER", "STAIR_SYSTEM", "CLEAR_BOX",
                 "SHELL_BOX", "ROOF_COVER", "SURFACE_PATTERN", "OPENINGS", "ARCH_RIB", "BUTTRESS", "TRUSS_2D",
                 "FRAME_GRID_3D", "LOFT_SURFACE", "REVOLVE_SURFACE", "BEZIER_SURFACE", "BEZIER_SURFACE_SET",
-                "SURFACE_OFFSET", "SPLINE_SWEEP", "TENSION_CABLE",
+                "SURFACE_OFFSET", "EXTRUDE_POLYGON", "SPLINE_SWEEP", "TENSION_CABLE",
                 "ARCADE_SERIES", "BUTTRESS_ARRAY", "DRUM_DOME", "LOUVER_SKIN", "CANTILEVER_TIER");
         for (var op : spec.ops) if (!supported.contains(str(op.get("op"), "").toUpperCase(java.util.Locale.ROOT)))
             throw new IllegalArgumentException("World-dependent or unsupported geometry operation: " + op.get("op"));
@@ -742,12 +742,28 @@ public final class MetaAssemblyEngine {
             case "MARCHING_CUBES" -> AssemblyIsoSurfaceOps.applyMarchingCubes(out, ctx, curOrigin, op, ISO_SURFACE_OPS_ADAPTER);
             case "REVOLVE_SURFACE" -> AssemblySurfaceOps.applyRevolveSurface(out, ctx, curOrigin, op, SURFACE_OPS_ADAPTER);
             case "LOFT_SURFACE" -> AssemblySurfaceOps.applyLoftSurface(out, ctx, curOrigin, op, SURFACE_OPS_ADAPTER);
-            case "PATH_ROUTE" -> AssemblyRouteOps.applyPathRoute(out, ctx, curOrigin, op, ROUTE_OPS_ADAPTER);
-            case "WALL_ROUTE" -> AssemblyRouteOps.applyWallRoute(out, ctx, curOrigin, op, ROUTE_OPS_ADAPTER);
-            case "BRIDGE_ROUTE" -> AssemblyRouteOps.applyBridgeRoute(out, ctx, curOrigin, op, ROUTE_OPS_ADAPTER);
+            case "PATH_ROUTE" -> {
+                int before = out.size();
+                AssemblyRouteOps.applyPathRoute(out, ctx, curOrigin, op, ROUTE_OPS_ADAPTER);
+                meterDirectAppends(out, before, ctx);
+            }
+            case "WALL_ROUTE" -> {
+                int before = out.size();
+                AssemblyRouteOps.applyWallRoute(out, ctx, curOrigin, op, ROUTE_OPS_ADAPTER);
+                meterDirectAppends(out, before, ctx);
+            }
+            case "BRIDGE_ROUTE" -> {
+                int before = out.size();
+                AssemblyRouteOps.applyBridgeRoute(out, ctx, curOrigin, op, ROUTE_OPS_ADAPTER);
+                meterDirectAppends(out, before, ctx);
+            }
             case "EXTRUDE_POLYGON" -> AssemblySolidOps.applyExtrudePolygon(out, ctx, curOrigin, op, SOLID_OPS_ADAPTER);
             case "ROOF_COVER" -> AssemblySolidOps.applyRoofCover(out, ctx, curOrigin, op, SOLID_OPS_ADAPTER);
-            case "BSP_FLOOR_PLAN" -> AssemblyInteriorOps.applyBspFloorPlan(out, ctx, curOrigin, op, INTERIOR_OPS_ADAPTER);
+            case "BSP_FLOOR_PLAN" -> {
+                int before = out.size();
+                AssemblyInteriorOps.applyBspFloorPlan(out, ctx, curOrigin, op, INTERIOR_OPS_ADAPTER);
+                meterDirectAppends(out, before, ctx);
+            }
             case "SPLINE_SWEEP", "SPLINE_TUBE" -> AssemblySurfaceOps.applySplineSweep(out, ctx, curOrigin, op, SURFACE_OPS_ADAPTER);
             case "SURFACE_PATTERN" -> AssemblyFacadeOps.applySurfacePattern(out, ctx, curOrigin, op, FACADE_OPS_ADAPTER);
             case "FACADE_GRID" -> AssemblyFacadeOps.applyFacadeGrid(out, ctx, curOrigin, op, FACADE_OPS_ADAPTER);
@@ -774,6 +790,17 @@ public final class MetaAssemblyEngine {
 
     public static void meterSample(Context ctx) {
         if (ctx != null && ctx.fbdBudget != null) ctx.fbdBudget.sample();
+    }
+
+    /** D3-03: Meter ops that append PlannedBlocks directly to {@code out} (Route/BSP) against FbdExecutionBudget. */
+    private static void meterDirectAppends(List<PlannedBlock> out, int beforeSize, Context ctx) {
+        if (ctx == null || ctx.fbdBudget == null) return;
+        for (int k = beforeSize; k < out.size(); k++) {
+            PlannedBlock pb = out.get(k);
+            if (pb != null && pb.getPos() != null) {
+                ctx.fbdBudget.beforeWrite(pb.getPos());
+            }
+        }
     }
 
     /** Reject CLEAR_BOX volumes that cannot fit under the write budget (HARD_CONSTRAINT / resource cap). */
@@ -856,8 +883,16 @@ public final class MetaAssemblyEngine {
                     ? PaletteResolver.pick(ctx.world, ctx.paletteId, key, ctx.origin, salt, roleFallback) : roleFallback;
         }
         if (ov != null) {
-            BlockState parsed = parseBlockId(ctx.world, String.valueOf(ov).trim());
+            String raw = String.valueOf(ov).trim();
+            BlockState parsed = parseBlockId(ctx.world, raw);
             if (parsed != null) return parsed;
+            if (!raw.isEmpty()) {
+                AssemblyCompileDiagnostics.addSoftWarning(
+                        "ASSEMBLY_UNKNOWN_BLOCK_FALLBACK",
+                        "未知方块 ID '" + raw + "' 已回退到默认材质",
+                        "ASSEMBLY",
+                        overrideKey);
+            }
         }
         if (ctx.paletteId != null && !ctx.paletteId.isBlank()) {
             return PaletteResolver.pick(ctx.world, ctx.paletteId, semanticKey, ctx.origin, salt, fallback);

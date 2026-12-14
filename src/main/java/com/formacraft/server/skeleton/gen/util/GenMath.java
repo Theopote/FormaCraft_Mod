@@ -11,6 +11,7 @@ import java.util.List;
  */
 public final class GenMath {
     public static final int DEFAULT_MAX_POINTS = 65536;
+    public static final int MAX_HARD_POINTS = 1_000_000;
 
     private GenMath() {}
 
@@ -30,7 +31,7 @@ public final class GenMath {
     }
 
     public static List<BlockPos> line(BlockPos a, BlockPos b, int maxPoints) {
-        int cap = Math.max(1, Math.min(DEFAULT_MAX_POINTS, maxPoints));
+        int cap = Math.max(1, Math.min(MAX_HARD_POINTS, maxPoints));
         long dx = (long) b.getX() - a.getX();
         long dy = (long) b.getY() - a.getY();
         long dz = (long) b.getZ() - a.getZ();
@@ -62,7 +63,7 @@ public final class GenMath {
     }
 
     public static List<BlockPos> circleXZ(BlockPos center, int radius, int maxPoints) {
-        int cap = Math.max(1, Math.min(DEFAULT_MAX_POINTS, maxPoints));
+        int cap = Math.max(1, Math.min(MAX_HARD_POINTS, maxPoints));
         int cx = center.getX();
         int cy = center.getY();
         int cz = center.getZ();

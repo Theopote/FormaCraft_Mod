@@ -335,7 +335,8 @@ public class ChatPanel extends BasePanel {
     }
 
     public void startNewConversation() {
-        stopGenerating();
+        // R4-01: 新建会话仅停止本地流式打印，不自动发 forma_cancel，避免静默销毁待确认的预览与 Patch 票据。
+        com.formacraft.client.ui.panel.chat.ChatSendSupport.stopLocalPrinter(this);
         resetSession();
     }
 
