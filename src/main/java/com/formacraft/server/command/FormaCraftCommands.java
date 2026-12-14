@@ -366,10 +366,14 @@ public class FormaCraftCommands {
                     }
                     final var gateTicket = admit.ticket();
                     final BlockPos invokedOrigin = player.getBlockPos().toImmutable();
+                    final var invokedDimKey = finalServerWorld.getRegistryKey();
                     final java.util.UUID playerUuid = player.getUuid();
-                    OrchestratorClient orchestrator = com.formacraft.server.network.NetworkOrchestratorProvider.get();
-                    orchestrator.editLegacyBuildingSpec(buildingId, currentJson, editCommand)
-                            .whenCompleteAsync((updatedJson, err) -> {
+                    boolean asyncStarted = false;
+                    try {
+                        OrchestratorClient orchestrator = com.formacraft.server.network.NetworkOrchestratorProvider.get();
+                        var future = orchestrator.editLegacyBuildingSpec(buildingId, currentJson, editCommand);
+                        asyncStarted = true;
+                        future.whenCompleteAsync((updatedJson, err) -> {
                                 try {
                                     ServerPlayerEntity livePlayer = server.getPlayerManager().getPlayer(playerUuid);
                                     if (!gateTicket.mayDeliverPreview()) {
@@ -385,6 +389,11 @@ public class FormaCraftCommands {
                                         return;
                                     }
                                     if (livePlayer == null) {
+                                        return;
+                                    }
+                                    if (!(livePlayer.getEntityWorld() instanceof ServerWorld liveWorld)
+                                            || !liveWorld.getRegistryKey().equals(invokedDimKey)) {
+                                        livePlayer.sendMessage(Text.literal("维度已切换，已取消建筑编辑预览。"), false);
                                         return;
                                     }
 
@@ -427,6 +436,11 @@ public class FormaCraftCommands {
                                     com.formacraft.server.network.BuildRequestGate.release(gateTicket);
                                 }
                             }, server);
+                    } finally {
+                        if (!asyncStarted) {
+                            com.formacraft.server.network.BuildRequestGate.release(gateTicket);
+                        }
+                    }
 
                     ctx.getSource().sendFeedback(
                             () -> Text.literal("Editing building..."),

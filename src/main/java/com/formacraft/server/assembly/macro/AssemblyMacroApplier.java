@@ -43,19 +43,30 @@ public final class AssemblyMacroApplier {
 
         String targetId = AssemblyMacroSupport.str(macro.get("primaryComponent"), AssemblyMacroSupport.str(macro.get("primaryComponentId"), null));
         if (targetId != null) targetId = targetId.trim();
+        boolean hasExplicitTarget = targetId != null && !targetId.isBlank();
 
         Map<String, Object> primary = null;
+        Map<String, Object> firstComp = null;
         if (compsObj instanceof List<?> comps) {
             for (Object it : comps) {
                 if (!(it instanceof Map<?, ?> cm)) continue;
                 Map<String, Object> c = AssemblyMacroSupport.safeMap(cm);
                 if (c == null) continue;
-                if (primary == null) primary = c;
-                if (targetId != null && targetId.equals(AssemblyMacroSupport.str(c.get("id"), "").trim())) {
+                if (firstComp == null) firstComp = c;
+                if (hasExplicitTarget && targetId.equals(AssemblyMacroSupport.str(c.get("id"), "").trim())) {
                     primary = c;
                     break;
                 }
             }
+        }
+        if (!hasExplicitTarget) {
+            primary = firstComp;
+        } else if (primary == null) {
+            // D3-05: Never silently redirect an explicit primaryComponent target to the first component.
+            issues.add(AssemblyMacroSupport.warn(
+                    "$.macro.primaryComponent",
+                    "W_MACRO_PRIMARY_NOT_FOUND",
+                    "primaryComponent '" + targetId + "' 未在组件列表中找到，已跳过主组件宏"));
         }
 
         if (primary != null) {

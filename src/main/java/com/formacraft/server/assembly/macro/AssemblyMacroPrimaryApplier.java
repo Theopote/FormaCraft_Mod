@@ -22,6 +22,14 @@ final class AssemblyMacroPrimaryApplier {
         if (vpObj == null) return primary;
         if (!(vpObj instanceof List<?> vpList)) return primary;
         if (vpList.isEmpty()) return primary;
+        // D3-05: Bound verticalProfile segment count before expanding into SHELL_BOX components.
+        if (vpList.size() > 32) {
+            issues.add(AssemblyMacroSupport.warn(
+                    "$.macro.verticalProfile",
+                    "W_MACRO_VERTICAL_PROFILE_LIMIT",
+                    "verticalProfile 分段数 (" + vpList.size() + ") 超过上限 32，已跳过展开"));
+            return primary;
+        }
 
         String pType = AssemblyMacroSupport.str(primary.get("type"), AssemblyMacroSupport.str(primary.get("op"), "")).trim().toUpperCase(Locale.ROOT);
         if (!(pType.contains("SHELL_BOX") || pType.contains("BOX_SHELL"))) {

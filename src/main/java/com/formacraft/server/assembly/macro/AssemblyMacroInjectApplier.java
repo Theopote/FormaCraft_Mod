@@ -273,6 +273,20 @@ final class AssemblyMacroInjectApplier {
             if (!id0.isEmpty()) used.add(id0);
         }
 
+        // D3-06: Inherit primary component's 'at' offset so CLEAR_BOX holes align with the primary mass.
+        int baseX = 0, baseY = 0, baseZ = 0;
+        Object primaryAt = primary.get("at");
+        if (primaryAt instanceof Map<?, ?> pam) {
+            Integer px = AssemblyMacroSupport.intOrNull(pam.get("x"));
+            Integer py = AssemblyMacroSupport.intOrNull(pam.get("y"));
+            Integer pz = AssemblyMacroSupport.intOrNull(pam.get("z"));
+            if (px != null) baseX = px;
+            if (py != null) baseY = py;
+            if (pz != null) baseZ = pz;
+        }
+        Map<String, Object> primaryAtMap = java.util.Map.of("x", baseX, "y", baseY, "z", baseZ);
+
+        int injectedCount = 0;
         for (int i = 0; i < holesList.size(); i++) {
             Object holeObj = holesList.get(i);
             if (!(holeObj instanceof Map<?, ?> holeMap)) continue;
@@ -294,12 +308,13 @@ final class AssemblyMacroInjectApplier {
                 hcz = AssemblyMacroSupport.intOrNull(atMap.get("z")) != null ? AssemblyMacroSupport.intOrNull(atMap.get("z")) : 0;
             }
 
+            // Exact width hw and depth hd for both odd and even dimensions.
             int x0 = hcx - hw / 2;
-            int x1 = hcx + hw / 2 - 1;
+            int x1 = x0 + hw - 1;
             int z0 = hcz - hd / 2;
-            int z1 = hcz + hd / 2 - 1;
+            int z1 = z0 + hd - 1;
             int y0 = 0;
-            int y1 = ph - 1;
+            int y1 = Math.max(0, ph - 1);
 
             String holeId = AssemblyMacroSupport.uniqueId("Hole" + (i + 1), used);
             used.add(holeId);
@@ -307,6 +322,7 @@ final class AssemblyMacroInjectApplier {
             Map<String, Object> clearBox = new java.util.LinkedHashMap<>();
             clearBox.put("id", holeId);
             clearBox.put("type", "CLEAR_BOX");
+            clearBox.put("at", primaryAtMap);
             clearBox.put("x0", x0);
             clearBox.put("y0", y0);
             clearBox.put("z0", z0);
@@ -315,10 +331,12 @@ final class AssemblyMacroInjectApplier {
             clearBox.put("z1", z1);
 
             comps.add(clearBox);
+            injectedCount++;
         }
 
-        if (!holesList.isEmpty()) {
-            issues.add(AssemblyMacroSupport.warn("$.macro.subtractHoles", "W_MACRO_SUBTRACT_HOLES", "subtractHoles injected " + holesList.size() + " CLEAR_BOX components"));
+        if (injectedCount > 0) {
+            issues.add(AssemblyMacroSupport.warn("$.macro.subtractHoles", "W_MACRO_SUBTRACT_HOLES",
+                    "subtractHoles injected " + injectedCount + " CLEAR_BOX components"));
         }
     }
 }

@@ -429,8 +429,8 @@ class MetaAssemblyBudgetGuardTest {
         input.put("preset", "gothic_shell_box");
         input.put("presetParams", Map.of("height", "999999", "width", "NaN"));
         var res = com.formacraft.server.assembly.preset.AssemblyPresetApplier.apply(input);
-        assertTrue(res.applied());
-        Map<String, Object> root = (Map<String, Object>) res.assembly();
+        assertNotNull(res.applied());
+        Map<String, Object> root = (Map<String, Object>) res.applied();
         Map<String, Object> graph = (Map<String, Object>) root.get("graph");
         List<Map<String, Object>> comps = (List<Map<String, Object>>) graph.get("components");
         int h = ((Number) comps.getFirst().get("h")).intValue();
