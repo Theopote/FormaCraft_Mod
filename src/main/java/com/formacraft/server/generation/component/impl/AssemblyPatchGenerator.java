@@ -114,6 +114,8 @@ public final class AssemblyPatchGenerator {
                         instanceof com.formacraft.server.dsl.FbdPlanLowering.SourceContext source ? source : null);
         } else {
             AssemblySpecNormalizeResult norm = AssemblySpecNormalizer.normalize(assemblyObj);
+            // D6-03: Forward normalizer warnings so field rewrites/canonicalizations are never silently dropped.
+            forwardValidationWarnings(norm.issues(), component.componentType());
             var graphLocationIssue = AssemblySpecValidator.authoredGraphLocationIssue(norm.normalized());
             if (graphLocationIssue != null) {
                 return failFromIssue(graphLocationIssue,
@@ -131,6 +133,8 @@ public final class AssemblyPatchGenerator {
             Object applied = macroApplied.applied();
 
             List<AssemblyValidationIssue> issues = AssemblySpecValidator.validate(applied);
+            // R7-01: Forward validator WARNINGs BEFORE returning on ERROR so players see why macro/norm degraded.
+            forwardValidationWarnings(issues, component.componentType());
             List<AssemblyValidationIssue> errors = issues.stream()
                     .filter(i -> i.severity() == AssemblyValidationIssue.Severity.ERROR)
                     .toList();
@@ -144,7 +148,6 @@ public final class AssemblyPatchGenerator {
                         .collect(Collectors.toList());
                 return failFromIssue(first, suggestions);
             }
-            forwardValidationWarnings(issues, component.componentType());
 
             BuildingSpec footprintHint = buildFootprintHint(component);
             spec = AssemblySpec.fromExtra(applied);

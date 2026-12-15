@@ -744,6 +744,7 @@ public final class LlmPlanPreviewBuilder {
                 List<com.formacraft.common.patch.BlockPatch> patchCompiled = compilation.patches();
                 if (patchCompiled == null || patchCompiled.isEmpty()) {
                     hbAlive.set(false);
+                    flushSoftWarningsToPlayer(player, "Patch empty");
                     LlmPlanRoutingMetrics.recordError((player == null ? null : player.getName().getString()), req, "patch_components_empty");
                     ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildErrorPayload(
                             "增量 components[] 编译结果为空，无法应用局部修改。"));
@@ -1901,6 +1902,20 @@ public final class LlmPlanPreviewBuilder {
         );
     }
 
+    private static void flushSoftWarningsToPlayer(ServerPlayerEntity player, String context) {
+        var softs = com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings();
+        if (softs.isEmpty()) return;
+        for (var warn : softs) {
+            if (warn == null) continue;
+            FormacraftMod.LOGGER.warn("{} soft warning [{}] ({}): {}",
+                    context, warn.code(), warn.componentId(), warn.message());
+        }
+        String summary = formatSoftWarningsSummary(softs);
+        if (!summary.isEmpty() && player != null) {
+            ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildStatusPayload(summary));
+        }
+    }
+
     private static void reportCapabilityGap(
             ServerPlayerEntity player,
             FormaRequest req,
@@ -1908,6 +1923,8 @@ public final class LlmPlanPreviewBuilder {
             com.formacraft.common.llm.dto.CapabilityGap gap
     ) {
         hbAlive.set(false);
+        // R7-01: Surface compile/macro/normalizer warnings alongside capability gap errors before finally clears them.
+        flushSoftWarningsToPlayer(player, "CapabilityGap");
         LlmPlanRoutingMetrics.recordError((player == null ? null : player.getName().getString()), req, gap.code() != null ? gap.code() : "capability_gap");
         IntentFidelityMetrics.recordCompileAttempt(
                 player, req, null, true, false, IntentFidelityMetrics.fromGap(gap));

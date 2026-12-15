@@ -50,4 +50,11 @@ class ServerLlmConfigTest {
         assertNull(integrated.getSystemPrompt());
         assertNull(integrated.getUserPrompt());
     }
+
+    @Test void d6_24_proxyModelsStripsClientBearerOnDedicated() {
+        assertNotEquals("client-bearer-secret",
+                ServerLlmConfig.resolveProxyModelsBearer("client-bearer-secret", true));
+        assertEquals("client-bearer-secret",
+                ServerLlmConfig.resolveProxyModelsBearer("client-bearer-secret", false));
+    }
 }

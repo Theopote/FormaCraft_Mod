@@ -350,8 +350,14 @@ public final class ComponentCaptureSelectionController {
         int maxX = Math.max(start.getX(), end.getX());
         int maxY = Math.max(start.getY(), end.getY());
         int maxZ = Math.max(start.getZ(), end.getZ());
-        // R6-04: Validate volume BEFORE mutating/clearing the previous valid selection.
+        // R6-04 / R7-03: Validate volume BEFORE mutating draft, and restore SelectionTool to previous valid AABB.
         if (boxVolume(new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ)) > MAX_CAPTURE_BOX_VOLUME) {
+            var prevSel = ComponentTool.INSTANCE.getState().captureDraft.selection;
+            if (prevSel.aabbMin != null && prevSel.aabbMax != null) {
+                SelectionTool.INSTANCE.setSelection(prevSel.aabbMin, prevSel.aabbMax);
+            } else {
+                SelectionTool.INSTANCE.clearSelection();
+            }
             com.formacraft.client.ui.toast.HudToast.show("选区体积超过上限（最多 64×64×64），请缩小框选范围", true);
             return;
         }

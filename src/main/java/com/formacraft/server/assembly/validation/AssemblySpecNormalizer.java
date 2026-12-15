@@ -380,7 +380,8 @@ public final class AssemblySpecNormalizer {
             if (!sb.isEmpty()) sb.append(',');
             sb.append(x);
         }
-        return sb.isEmpty() ? "ALL" : sb.toString();
+        // D6-04: Do not turn empty comma-only strings like "," into "ALL".
+        return sb.isEmpty() ? s : sb.toString();
     }
 
     private static String normalizeFaceToken(String t) {
@@ -400,13 +401,20 @@ public final class AssemblySpecNormalizer {
     private static String normalizeTerrainMode(String s) {
         String u = (s == null ? "" : s.trim()).toUpperCase(Locale.ROOT);
         if (u.isEmpty()) return s;
-        if (u.equals("CUT_AND_FILL")) return "FLATTEN";
-        if (u.contains("FLAT") || u.contains("CUT")) return "FLATTEN";
-        if (u.contains("DRAPE") || u.contains("FOLLOW_GROUND")) return "DRAPE";
-        if (u.contains("ANCHOR") || u.contains("PILE") || u.contains("FOUNDATION")) return "ANCHOR";
-        if (u.contains("EMBED") || u.contains("BURY")) return "EMBED";
-        if (u.contains("FLOAT") || u.contains("SKY")) return "FLOAT";
-        return u;
+        // D6-04: Preserve negated/unknown modes unchanged so validator rejects them instead of inverting semantics
+        // (e.g. "NOT_FLAT" must NEVER normalize to "FLATTEN").
+        if (u.startsWith("NOT_") || u.startsWith("NO_") || u.startsWith("NON_")
+                || u.startsWith("NEVER_") || u.startsWith("DONT_") || u.startsWith("UN")) {
+            return u;
+        }
+        return switch (u) {
+            case "FLATTEN", "FLAT", "CUT_AND_FILL", "FLATTEN_AREA", "LEVEL" -> "FLATTEN";
+            case "DRAPE", "FOLLOW", "FOLLOW_GROUND", "FOLLOW_TERRAIN" -> "DRAPE";
+            case "ANCHOR", "PILE", "FOUNDATION", "STILT" -> "ANCHOR";
+            case "EMBED", "BURY", "BURIED" -> "EMBED";
+            case "FLOAT", "FLOATING", "SKY" -> "FLOAT";
+            default -> u;
+        };
     }
 
     private static String normalizeBaseLevel(String s) {

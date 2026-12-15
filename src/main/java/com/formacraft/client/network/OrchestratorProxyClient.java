@@ -50,7 +50,9 @@ public final class OrchestratorProxyClient {
         }
         JsonObject body = new JsonObject();
         body.addProperty("query", query == null ? "" : query);
-        if (bearer != null && !bearer.isBlank()) {
+        // D6-24: Never send client LLM bearer tokens over C2S on multiplayer servers.
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc != null && mc.isInSingleplayer() && bearer != null && !bearer.isBlank()) {
             body.addProperty("bearer", bearer);
         }
         return request("models", body.toString());

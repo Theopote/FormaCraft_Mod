@@ -50,6 +50,17 @@ public final class ServerLlmConfig {
     }
 
     /**
+     * D6-24: Dedicated proxy {@code /models}: never trust or forward a client-supplied bearer token;
+     * substitute the dedicated server's configured API key (or null). Integrated servers pass through.
+     */
+    public static String resolveProxyModelsBearer(String clientBearer, boolean dedicated) {
+        if (!dedicated) {
+            return clientBearer;
+        }
+        return value("FORMACRAFT_API_KEY", "apiKey");
+    }
+
+    /**
      * Dedicated proxy {@code /summarize}: drop client {@code apiKey}/{@code llmBaseUrl}
      * (and provider/model) then inject server credentials. Integrated servers pass through.
      */

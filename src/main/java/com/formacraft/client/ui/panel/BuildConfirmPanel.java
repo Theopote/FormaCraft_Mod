@@ -82,6 +82,9 @@ public class BuildConfirmPanel {
         this.patchList = null;
         this.buildId = UUID.randomUUID();
         this.visible = true;
+        this.previewQualityErrorHint = false;
+        this.previewQualityError = false;
+        this.previewForceArmed = false;
         releaseChatKeyboardFocus();
 
         // 激活世界预览（与确认面板生命周期绑定）
@@ -96,7 +99,9 @@ public class BuildConfirmPanel {
         this.patchList = null;
         this.buildId = UUID.randomUUID();
         this.visible = true;
+        // D6-08: Consume quality error hint once so it never leaks into subsequent previews.
         this.previewQualityError = previewQualityErrorHint;
+        this.previewQualityErrorHint = false;
         this.previewForceArmed = false;
         releaseChatKeyboardFocus();
         PreviewModalState.lockBuild();
@@ -124,7 +129,9 @@ public class BuildConfirmPanel {
         this.rejectedPatchList = (rejected != null) ? new java.util.ArrayList<>(rejected) : new java.util.ArrayList<>();
         this.patchWarnings = new java.util.ArrayList<>();
         this.awaitingPatchApplyResult = false;
+        this.patchApplySentAtMs = 0L;
         this.previewQualityError = previewQualityErrorHint;
+        this.previewQualityErrorHint = false;
         this.previewForceArmed = false;
         // 乐观启用：真实可用性由服务端在首次 apply/undo/redo 后回传校正
         this.patchCanUndo = true;
@@ -167,6 +174,8 @@ public class BuildConfirmPanel {
     }
     private long lastConfirmSentAtMs = 0L;
     private static final long CONFIRM_DEBOUNCE_MS = 1200L;
+    private long patchApplySentAtMs = 0L;
+    private static final long PATCH_APPLY_TIMEOUT_MS = 10_000L;
 
     public void confirm() {
         if (mode == Mode.PATCH) {
@@ -211,7 +220,8 @@ public class BuildConfirmPanel {
             hide();
             return;
         }
-        if (awaitingPatchApplyResult) return;
+        long now = System.currentTimeMillis();
+        if (awaitingPatchApplyResult && (now - patchApplySentAtMs) < PATCH_APPLY_TIMEOUT_MS) return;
         // 与 BUILD 对齐：质量 ERROR 时需二次点击强制确认
         if (previewQualityError && !previewForceArmed) {
             previewForceArmed = true;
@@ -219,15 +229,19 @@ public class BuildConfirmPanel {
             patchWarnings.addFirst("存在质量错误，请再次确认以强制应用。");
             return;
         }
-        PatchPreviewState.clear();
         awaitingPatchApplyResult = true;
+        patchApplySentAtMs = now;
         if (applyPatchButton != null) applyPatchButton.active = false;
         FormaCraftClientNetworking.sendPatchConfirm(previewTicketId, previewQualityError);
     }
     public void onPatchApplyResult(String operation, String summary, boolean canUndo, boolean canRedo) {
         awaitingPatchApplyResult = false;
+        patchApplySentAtMs = 0L;
         patchCanUndo = canUndo;
         patchCanRedo = canRedo;
+        if ("apply".equals(operation)) {
+            PatchPreviewState.clear();
+        }
         if (summary == null || summary.isBlank()) return;
         if (mode != Mode.PATCH || !visible) return;
         if (patchWarnings == null) patchWarnings = new java.util.ArrayList<>();

@@ -608,4 +608,25 @@ class MetaAssemblyBudgetGuardTest {
         assertEquals("budget_exceeded", wallEx.code);
         assertEquals("wall_route_volume", wallEx.diagnostic().get("layer"));
     }
+
+    @Test
+    void d6_04_normalizerPreservesNegatedTerrainModesAndEmptyCommaFaces() {
+        Map<String, Object> raw = new HashMap<>();
+        raw.put("terrainAdaptation", new HashMap<>(Map.of("mode", "NOT_FLAT")));
+        raw.put("faces", ",");
+        var norm = com.formacraft.server.assembly.validation.AssemblySpecNormalizer.normalize(raw);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> out = (Map<String, Object>) norm.normalized();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ta = (Map<String, Object>) out.get("terrainAdaptation");
+        assertEquals("NOT_FLAT", ta.get("mode"), "NOT_FLAT must never invert to FLATTEN");
+        assertEquals(",", out.get("faces"), "Comma-only faces must not silently expand to ALL");
+
+        Map<String, Object> raw2 = new HashMap<>();
+        raw2.put("terrainAdaptation", new HashMap<>(Map.of("mode", "CUT_AND_FILL")));
+        var norm2 = com.formacraft.server.assembly.validation.AssemblySpecNormalizer.normalize(raw2);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ta2 = (Map<String, Object>) ((Map<String, Object>) norm2.normalized()).get("terrainAdaptation");
+        assertEquals("FLATTEN", ta2.get("mode"));
+    }
 }

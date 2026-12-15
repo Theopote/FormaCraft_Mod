@@ -41,15 +41,17 @@ public final class FormaCraftServerNetworking {
         return true;
     }
 
-    /** @return true when selection AABB exceeds {@link #MAX_SELECTION_VOLUME} */
+    /** @return true when selection AABB exceeds {@link #MAX_SELECTION_VOLUME} (overflow-safe) */
     static boolean selectionVolumeTooLarge(BlockPos min, BlockPos max) {
         if (min == null || max == null) return false;
         long dx = Math.abs((long) max.getX() - min.getX()) + 1L;
         long dy = Math.abs((long) max.getY() - min.getY()) + 1L;
         long dz = Math.abs((long) max.getZ() - min.getZ()) + 1L;
-        if (dx > Integer.MAX_VALUE || dy > Integer.MAX_VALUE || dz > Integer.MAX_VALUE) return true;
-        long vol = dx * dy * dz;
-        return vol < 0 || vol > MAX_SELECTION_VOLUME;
+        // D6-06: Guard each axis and partial product against MAX_SELECTION_VOLUME so dx*dy*dz cannot wrap around 2^64.
+        if (dx > MAX_SELECTION_VOLUME || dy > MAX_SELECTION_VOLUME || dz > MAX_SELECTION_VOLUME) return true;
+        long xy = dx * dy;
+        if (xy > MAX_SELECTION_VOLUME) return true;
+        return xy > MAX_SELECTION_VOLUME / dz;
     }
 
     static boolean originTooFar(ServerPlayerEntity player, BlockPos origin) {

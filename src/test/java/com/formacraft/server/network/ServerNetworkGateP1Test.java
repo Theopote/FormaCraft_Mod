@@ -16,6 +16,14 @@ class ServerNetworkGateP1Test {
     }
 
     @Test
+    void d6_06_selectionVolumeRejectsLongOverflowWraparound() {
+        // 67,108,864 * 4,096 * 67,108,864 == 2^64 == 0L in 64-bit signed arithmetic.
+        BlockPos min = new BlockPos(0, 0, 0);
+        BlockPos max = new BlockPos(67_108_863, 4_095, 67_108_863);
+        assertTrue(FormaCraftServerNetworking.selectionVolumeTooLarge(min, max));
+    }
+
+    @Test
     void selectionVolumeAllows64Cubed() {
         BlockPos min = new BlockPos(0, 0, 0);
         BlockPos max = new BlockPos(63, 63, 63); // 64^3

@@ -10,6 +10,10 @@ import java.util.List;
 
 /** BlockPatch / ProtectedZone 列表的网络编解码（Patch 预览与确认共用）。 */
 public final class BlockPatchPacket {
+    public static final int MAX_WIRE_PATCHES = 200_000;
+    public static final int MAX_WIRE_ZONES = 1_024;
+    private static final int MAX_INITIAL_CAPACITY = 1_024;
+
     private BlockPatchPacket() {}
 
     public static void writePatches(PacketByteBuf buf, List<BlockPatch> patches) {
@@ -34,7 +38,11 @@ public final class BlockPatchPacket {
 
     public static List<BlockPatch> readPatches(PacketByteBuf buf) {
         int n = buf.readVarInt();
-        List<BlockPatch> ps = new ArrayList<>(Math.max(0, n));
+        if (n < 0 || n > MAX_WIRE_PATCHES) {
+            throw new IllegalArgumentException("Invalid patch list size: " + n);
+        }
+        // D6-05: Bound initial allocation so truncated/malicious packets cannot OOM before reading entries.
+        List<BlockPatch> ps = new ArrayList<>(Math.min(n, MAX_INITIAL_CAPACITY));
         for (int i = 0; i < n; i++) {
             int dx = buf.readVarInt();
             int dy = buf.readVarInt();
@@ -64,7 +72,10 @@ public final class BlockPatchPacket {
 
     public static List<ProtectedZone> readProtectedZones(PacketByteBuf buf) {
         int zn = buf.readVarInt();
-        List<ProtectedZone> zs = new ArrayList<>(Math.max(0, zn));
+        if (zn < 0 || zn > MAX_WIRE_ZONES) {
+            throw new IllegalArgumentException("Invalid protected zone list size: " + zn);
+        }
+        List<ProtectedZone> zs = new ArrayList<>(Math.min(zn, 256));
         for (int i = 0; i < zn; i++) {
             boolean present = buf.readBoolean();
             if (!present) continue;

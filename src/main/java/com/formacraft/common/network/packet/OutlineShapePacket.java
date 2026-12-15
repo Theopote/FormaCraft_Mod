@@ -9,6 +9,8 @@ import java.util.List;
 
 /** OutlineShape 网络编解码（轮廓同步与 Patch 过滤共用）。 */
 public final class OutlineShapePacket {
+    public static final int MAX_WIRE_VERTICES = 4_096;
+
     private OutlineShapePacket() {}
 
     public static void writeOutline(PacketByteBuf buf, OutlineShape shape) {
@@ -49,7 +51,11 @@ public final class OutlineShapePacket {
             return new OutlineShape("circle", List.of(), center, radius, minY, maxY);
         }
         int n = buf.readVarInt();
-        List<BlockPos> vertices = new ArrayList<>(Math.max(0, n));
+        if (n < 0 || n > MAX_WIRE_VERTICES) {
+            throw new IllegalArgumentException("Invalid outline vertex count: " + n);
+        }
+        // D6-05: Bound initial allocation so truncated/malicious packets cannot OOM.
+        List<BlockPos> vertices = new ArrayList<>(Math.min(n, 256));
         for (int i = 0; i < n; i++) {
             vertices.add(buf.readBlockPos());
         }
