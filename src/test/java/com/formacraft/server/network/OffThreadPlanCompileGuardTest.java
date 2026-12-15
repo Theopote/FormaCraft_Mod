@@ -180,6 +180,22 @@ class OffThreadPlanCompileGuardTest {
         return req;
     }
 
+    @Test
+    void formatSoftWarningsSummaryDeduplicatesAndCapsPlayerNotice() {
+        assertEquals("", LlmPlanPreviewBuilder.formatSoftWarningsSummary(List.of()));
+        var softs = List.of(
+                new com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning("UNKNOWN_BLOCK_FALLBACK", "未知方块 foo 回退为 stone", null, null),
+                new com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning("UNKNOWN_BLOCK_FALLBACK", "未知方块 foo 回退为 stone", null, null),
+                new com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning("POLYGON_POINT_SKIPPED", "跳过无效点", null, null),
+                new com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning("FACADE_OPENING_SKIPPED", "开窗参数非法已跳过", null, null),
+                new com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning("DECOR_CLIPPED", "装饰越界已裁剪", null, null)
+        );
+        String summary = LlmPlanPreviewBuilder.formatSoftWarningsSummary(softs);
+        assertTrue(summary.contains("共 4 项"), "Expected deduplicated count 4, got: " + summary);
+        assertTrue(summary.contains("[UNKNOWN_BLOCK_FALLBACK]"));
+        assertTrue(summary.contains("其余 1 项见日志"));
+    }
+
     private static Set<String> signature(List<BlockPatch> patches) {
         return patches.stream()
                 .filter(Objects::nonNull)

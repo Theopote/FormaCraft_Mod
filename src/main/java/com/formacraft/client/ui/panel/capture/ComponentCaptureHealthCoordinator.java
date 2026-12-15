@@ -186,7 +186,8 @@ public final class ComponentCaptureHealthCoordinator {
         try {
             def = JsonUtil.fromJson(json, ComponentDefinition.class);
             if (def == null) {
-                return SavePrepareOutcome.continueWith(json, null, null);
+                // D4-05: Fail-closed when ComponentDefinition fails to parse.
+                return SavePrepareOutcome.blocked(json, null, "保存失败：构件定义解析失败");
             }
 
             var healthResult = ComponentHealthChecker.check(def);
@@ -199,13 +200,24 @@ public final class ComponentCaptureHealthCoordinator {
             }
 
             var fixReport = ComponentHealthAutoFix.apply(def, healthResult);
+            int autoFixedCount = 0;
             if (!fixReport.isEmpty()) {
-                FormacraftMod.LOGGER.debug("[HealthCoordinator] pre-save auto-fix: {} items", fixReport.size());
+                autoFixedCount = fixReport.size();
+                FormacraftMod.LOGGER.debug("[HealthCoordinator] pre-save auto-fix: {} items", autoFixedCount);
                 for (var fix : fixReport.getFixes()) {
                     FormacraftMod.LOGGER.debug("  {}", fix);
                 }
+                applyDefinitionFixToDraft(def);
                 json = JsonUtil.toJson(def);
                 healthResult = ComponentHealthChecker.check(def);
+            }
+
+            var validationResult = ComponentValidator.validate(def);
+            if (validationResult.hasErrors()) {
+                FormacraftMod.LOGGER.warn("[HealthCoordinator] structural validation errors: {}",
+                        validationResult.errors().size());
+                return SavePrepareOutcome.blocked(json, def,
+                        "保存失败：结构校验未通过（" + validationResult.errors().size() + " 项错误）");
             }
 
             String warnToast = null;
@@ -213,19 +225,17 @@ public final class ComponentCaptureHealthCoordinator {
                 int warnCount = (int) healthResult.getItems().stream()
                         .filter(item -> item.level == HealthCheckResult.Level.WARN)
                         .count();
-                warnToast = "警告：构件有 " + warnCount + " 个风险项，但仍将保存";
-            }
-
-            var validationResult = ComponentValidator.validate(def);
-            if (validationResult.hasErrors()) {
-                FormacraftMod.LOGGER.warn("[HealthCoordinator] structural validation errors: {}",
-                        validationResult.errors().size());
+                warnToast = autoFixedCount > 0
+                        ? ("已自动修复 " + autoFixedCount + " 项；仍有 " + warnCount + " 个风险项，将保存")
+                        : ("警告：构件有 " + warnCount + " 个风险项，但仍将保存");
+            } else if (autoFixedCount > 0) {
+                warnToast = "保存前已自动修复 " + autoFixedCount + " 个问题";
             }
 
             return SavePrepareOutcome.continueWith(json, def, warnToast);
         } catch (Throwable t) {
             FormacraftMod.LOGGER.error("[HealthCoordinator] pre-save health check failed", t);
-            return SavePrepareOutcome.continueWith(json, def, null);
+            return SavePrepareOutcome.blocked(json, def, "保存失败：健康检查异常，请检查构件定义");
         }
     }
 

@@ -285,8 +285,20 @@ public class InputRouter {
         // - 鼠标/字符输入/滚轮全部拦截
         // - 键盘：ESC/Enter/CtrlZ/CtrlY 给确认面板；侧栏内可继续打字；其余放行 WASD
         if (isPreviewLocked()) {
+            // D4-03: If the sidebar chat/text input currently holds keyboard focus, let it consume
+            // typing, Enter, and Ctrl+Z/Y first so pressing Enter in chat never accidentally confirms a build.
+            BasePanel focusedPanel = FormacraftUIState.isOpen ? getPanel() : null;
+            boolean sidebarTyping = focusedPanel != null && focusedPanel.wantsKeyboardInput();
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                if (sidebarTyping) {
+                    focusedPanel.blurKeyboardFocus();
+                    return true;
+                }
                 BuildConfirmPanel.INSTANCE.cancel();
+                return true;
+            }
+            if (sidebarTyping) {
+                focusedPanel.keyPressed(keyCode, scanCode, modifiers);
                 return true;
             }
             if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {

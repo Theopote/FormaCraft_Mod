@@ -52,7 +52,7 @@ public final class ChatInputSupport {
 
         initWidgets(host);
 
-        boolean generating = host.currentPrinter != null;
+        boolean generating = host.currentPrinter != null || host.pendingRequestToken > 0L;
 
         double mouseX = host.getScaledMouseX();
         double mouseY = host.getScaledMouseY();

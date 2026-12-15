@@ -19,7 +19,19 @@ public final class SemanticClassifier {
      * @return 语义部位
      */
     public static SemanticPart classify(BlockPos pos, BlockPatch patch) {
-        if (patch == null) {
+        if (pos == null || patch == null) {
+            return SemanticPart.UNKNOWN;
+        }
+        int inferredBaseY = pos.getY() - patch.dy();
+        return classify(pos, patch, inferredBaseY);
+    }
+
+    /**
+     * D4-02: Classify using relative height (pos.y - baseY) rather than absolute world Y,
+     * so surface buildings at y=64 are not misclassified as ROOF.
+     */
+    public static SemanticPart classify(BlockPos pos, BlockPatch patch, int baseY) {
+        if (pos == null || patch == null) {
             return SemanticPart.UNKNOWN;
         }
         
@@ -35,16 +47,16 @@ public final class SemanticClassifier {
         
         String blockLower = targetBlock.toLowerCase();
         
-        // 高度判断（简单规则）
-        int y = pos.getY();
-        if (y < 2) {
+        // 相对建筑底高的高度判断
+        int relY = pos.getY() - baseY;
+        if (relY < 2) {
             return SemanticPart.FOUNDATION;
         }
         
         // 方块类型判断
         if (blockLower.contains("stairs") || blockLower.contains("slab")) {
             // 楼梯和台阶通常用于屋顶或路径
-            if (y > 10) {
+            if (relY >= 4) {
                 return SemanticPart.ROOF;
             } else {
                 return SemanticPart.PATH;
@@ -64,16 +76,16 @@ public final class SemanticClassifier {
             return SemanticPart.PATH;
         }
         
-        // 高处的方块更可能是屋顶
-        if (y > 10) {
-            return SemanticPart.ROOF;
-        }
-        
         // 装饰性方块（花、旗帜、灯笼等）
         if (blockLower.contains("flower") || blockLower.contains("banner") || 
             blockLower.contains("lantern") || blockLower.contains("torch") ||
             blockLower.contains("candle")) {
             return SemanticPart.DECORATION;
+        }
+        
+        // 相对高度较高处的方块更可能是屋顶
+        if (relY > 10) {
+            return SemanticPart.ROOF;
         }
         
         // 默认归类为墙体

@@ -491,4 +491,114 @@ class MetaAssemblyBudgetGuardTest {
                 "W_MACRO_SUBTRACT_HOLES".equals(i.code()) && i.message().contains("injected 1 ")),
                 "Warning must report actual injected count (1), not raw input size (2)");
     }
+
+    @Test
+    void d4_06_surfaceOffsetAxisInwardMatchesDdaDirection() {
+        List<Map<String, Object>> points = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) {
+                points.add(Map.of("x", i * 3, "y", 10, "z", j * 3));
+            }
+        }
+        var axisOp = new HashMap<String, Object>();
+        axisOp.put("op", "SURFACE_OFFSET");
+        axisOp.put("source", Map.of("kind", "BEZIER_SURFACE", "points", points));
+        axisOp.put("uSamples", 4);
+        axisOp.put("vSamples", 4);
+        axisOp.put("mode", "IN");
+        axisOp.put("normalMode", "AXIS");
+        axisOp.put("offset", 2);
+        axisOp.put("shellThickness", 1);
+        axisOp.put("material", "minecraft:quartz_block");
+
+        var ddaOp = new HashMap<>(axisOp);
+        ddaOp.put("normalMode", "DDA");
+
+        var axisBlocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(axisOp)), plainCtx());
+        var ddaBlocks = new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(ddaOp)), plainCtx());
+        assertFalse(axisBlocks.isEmpty());
+        assertFalse(ddaBlocks.isEmpty());
+        int axisY = axisBlocks.getFirst().getPos().getY();
+        int ddaY = ddaBlocks.getFirst().getPos().getY();
+        assertEquals(ddaY, axisY,
+                "AXIS inward offset must place blocks on the same side as DDA (expected y=" + ddaY + ", got " + axisY + ")");
+    }
+
+    @Test
+    void r5_03_extrudePolygonRejectsExcessiveVertexCountBeforeScanning() {
+        List<Map<String, Object>> manyPts = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            manyPts.add(Map.of("x", i % 5, "z", (i / 5) % 5));
+        }
+        var op = new HashMap<String, Object>();
+        op.put("op", "EXTRUDE_POLYGON");
+        op.put("shape", "POLYGON");
+        op.put("points", manyPts);
+        op.put("h", 4);
+        op.put("material", "minecraft:stone_bricks");
+        var ex = assertThrows(FbdException.class,
+                () -> new MetaAssemblyEngine().executeGeometry(AssemblySpec.of(null, null, List.of(op)), plainCtx()));
+        assertEquals("budget_exceeded", ex.code);
+        assertEquals("polygon_vertices", ex.diagnostic().get("layer"));
+    }
+
+    @Test
+    void r5_02_routeSpanAndBspVolumeRejectOversizedInputsBeforeGeneration() {
+        var routeEx = assertThrows(FbdException.class,
+                () -> AssemblyRouteOps.assertRouteSpanWithinBudget(
+                        new int[]{0, 0, 0}, new int[]{10_000, 0, 0}, "ops[].PATH_ROUTE"));
+        assertEquals("budget_exceeded", routeEx.code);
+        assertEquals("route_span", routeEx.diagnostic().get("layer"));
+
+        var bspOp = new HashMap<String, Object>();
+        bspOp.put("w", 129);
+        bspOp.put("d", 129);
+        bspOp.put("h", 255); // 129*129*255 = 4,243,455 > MAX_BSP_VOLUME (1,000,000)
+        var bspEx = assertThrows(FbdException.class,
+                () -> AssemblyInteriorOps.applyBspFloorPlan(new ArrayList<>(), plainCtx(), BlockPos.ORIGIN, bspOp,
+                        new AssemblyInteriorOps.Adapter() {
+                            @Override public net.minecraft.block.BlockState pick(MetaAssemblyEngine.Context ctx, Map<?, ?> op, String k, String s, long salt, net.minecraft.block.BlockState fb) { return fb; }
+                            @Override public int i(Object v, int def) { return AssemblyValueParser.i(v, def); }
+                            @Override public int clamp(int v, int min, int max) { return AssemblyValueParser.clamp(v, min, max); }
+                        }));
+        assertEquals("budget_exceeded", bspEx.code);
+        assertEquals("bsp_volume", bspEx.diagnostic().get("layer"));
+    }
+
+    @Test
+    void batch3_subtractHolesCapsCountAndSize_andVerticalProfileHandlesNaNScaleTop() {
+        List<Object> holes = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            holes.add(new HashMap<>(Map.of("type", "RECTANGLE", "w", i == 0 ? 500 : 3, "d", 3)));
+        }
+        Map<String, Object> primary = new HashMap<>(Map.of("id", "Main", "type", "SHELL_BOX", "w", 20, "d", 20, "h", 10));
+        Map<String, Object> spec = new HashMap<>();
+        spec.put("graph", new HashMap<>(Map.of("components", new ArrayList<>(List.of(primary)))));
+        spec.put("macro", new HashMap<>(Map.of("subtractHoles", holes)));
+
+        var holeRes = com.formacraft.server.assembly.macro.AssemblyMacroApplier.apply(spec);
+        assertTrue(holeRes.issues().stream().anyMatch(i -> "W_MACRO_SUBTRACT_HOLES_LIMIT".equals(i.code())));
+        assertTrue(holeRes.issues().stream().anyMatch(i -> "W_MACRO_SUBTRACT_HOLE_CLAMPED".equals(i.code())));
+        assertTrue(holeRes.issues().stream().anyMatch(i ->
+                "W_MACRO_SUBTRACT_HOLES".equals(i.code()) && i.message().contains("injected 32 ")));
+
+        Map<String, Object> vpPrimary = new HashMap<>(Map.of("id", "Tower", "type", "SHELL_BOX", "w", 10, "d", 10, "h", 12));
+        List<Object> segs = List.of(
+                new HashMap<>(Map.of("height", 6, "scaleTop", Double.NaN)),
+                new HashMap<>(Map.of("height", 300, "scaleTop", "Infinity"))
+        );
+        Map<String, Object> vpSpec = new HashMap<>();
+        vpSpec.put("graph", new HashMap<>(Map.of("components", new ArrayList<>(List.of(vpPrimary)))));
+        vpSpec.put("macro", new HashMap<>(Map.of("verticalProfile", segs)));
+
+        var vpRes = com.formacraft.server.assembly.macro.AssemblyMacroApplier.apply(vpSpec);
+        assertTrue(vpRes.issues().stream().anyMatch(i -> "W_MACRO_VERTICAL_PROFILE_HEIGHT_CLAMPED".equals(i.code())));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> comps = (List<Map<String, Object>>)
+                ((Map<String, Object>) ((Map<String, Object>) vpRes.applied()).get("graph")).get("components");
+        assertEquals(2, comps.size());
+        // NaN scaleTop must fall back to 1.0 (w=10), not collapse to 3.
+        assertEquals(10, comps.get(1).get("w"));
+        assertEquals(256, comps.get(1).get("h"));
+    }
 }

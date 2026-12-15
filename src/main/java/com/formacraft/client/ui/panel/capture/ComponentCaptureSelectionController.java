@@ -24,11 +24,31 @@ import java.util.Set;
 public final class ComponentCaptureSelectionController {
     private static final boolean DEBUG = false;
     private static final int POINT_SELECT_RENDER_THRESHOLD = 400;
+    /** D4-04: Align client capture box volume cap with server selection cap (64^3). */
+    public static final long MAX_CAPTURE_BOX_VOLUME = 64L * 64L * 64L;
+    private static final long COUNT_CACHE_TTL_MS = 250L;
 
     private ComponentSelectionMode mode = ComponentSelectionMode.BOX_SELECT;
     private final Set<BlockPos> selectedBlocks = new HashSet<>();
     private boolean isDragging = false;
     private Runnable onSelectionChanged;
+    private BlockPos cachedCountMin;
+    private BlockPos cachedCountMax;
+    private int cachedCount = -1;
+    private long cachedCountAtMs = 0L;
+
+    static long boxVolume(BlockPos min, BlockPos max) {
+        if (min == null || max == null) return 0L;
+        long dx = Math.abs((long) max.getX() - (long) min.getX()) + 1L;
+        long dy = Math.abs((long) max.getY() - (long) min.getY()) + 1L;
+        long dz = Math.abs((long) max.getZ() - (long) min.getZ()) + 1L;
+        if (dx > MAX_CAPTURE_BOX_VOLUME || dy > MAX_CAPTURE_BOX_VOLUME || dz > MAX_CAPTURE_BOX_VOLUME) {
+            return Long.MAX_VALUE;
+        }
+        long xy = dx * dy;
+        if (xy > MAX_CAPTURE_BOX_VOLUME) return Long.MAX_VALUE;
+        return xy * dz;
+    }
 
     public ComponentSelectionMode getMode() {
         return mode;
@@ -114,6 +134,15 @@ public final class ComponentCaptureSelectionController {
         if (min == null || max == null) {
             return 0;
         }
+        // D4-04: Never run an unbounded triple-loop per frame on huge box selections.
+        if (boxVolume(min, max) > MAX_CAPTURE_BOX_VOLUME) {
+            return 0;
+        }
+        long now = System.currentTimeMillis();
+        if (cachedCount >= 0 && min.equals(cachedCountMin) && max.equals(cachedCountMax)
+                && (now - cachedCountAtMs) < COUNT_CACHE_TTL_MS) {
+            return cachedCount;
+        }
 
         int count = 0;
         for (int x = min.getX(); x <= max.getX(); x++) {
@@ -125,6 +154,10 @@ public final class ComponentCaptureSelectionController {
                 }
             }
         }
+        cachedCountMin = min.toImmutable();
+        cachedCountMax = max.toImmutable();
+        cachedCount = count;
+        cachedCountAtMs = now;
         return count;
     }
 
@@ -306,6 +339,10 @@ public final class ComponentCaptureSelectionController {
         int maxX = Math.max(start.getX(), end.getX());
         int maxY = Math.max(start.getY(), end.getY());
         int maxZ = Math.max(start.getZ(), end.getZ());
+        if (boxVolume(new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ)) > MAX_CAPTURE_BOX_VOLUME) {
+            com.formacraft.client.ui.toast.HudToast.show("选区体积超过上限（最多 64×64×64），请缩小框选范围", true);
+            return;
+        }
 
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {

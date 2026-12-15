@@ -286,8 +286,19 @@ final class AssemblyMacroInjectApplier {
         }
         Map<String, Object> primaryAtMap = java.util.Map.of("x", baseX, "y", baseY, "z", baseZ);
 
+        int maxHoles = 32;
+        int maxHoleDim = 256;
+        int limit = holesList.size();
+        if (limit > maxHoles) {
+            issues.add(AssemblyMacroSupport.warn(
+                    "$.macro.subtractHoles",
+                    "W_MACRO_SUBTRACT_HOLES_LIMIT",
+                    "subtractHoles 数量 (" + limit + ") 超过上限 " + maxHoles + "，已截断至前 " + maxHoles + " 个"));
+            limit = maxHoles;
+        }
+
         int injectedCount = 0;
-        for (int i = 0; i < holesList.size(); i++) {
+        for (int i = 0; i < limit; i++) {
             Object holeObj = holesList.get(i);
             if (!(holeObj instanceof Map<?, ?> holeMap)) continue;
             @SuppressWarnings("unchecked")
@@ -300,6 +311,14 @@ final class AssemblyMacroInjectApplier {
             Integer hd = AssemblyMacroSupport.intOrNull(hole.get("d"));
             if (hw == null || hd == null) continue;
             if (hw <= 0 || hd <= 0) continue;
+            if (hw > maxHoleDim || hd > maxHoleDim) {
+                issues.add(AssemblyMacroSupport.warn(
+                        "$.macro.subtractHoles[" + i + "]",
+                        "W_MACRO_SUBTRACT_HOLE_CLAMPED",
+                        "subtractHoles 尺寸 (" + hw + "x" + hd + ") 超过上限 " + maxHoleDim + "，已钳制"));
+                hw = Math.min(hw, maxHoleDim);
+                hd = Math.min(hd, maxHoleDim);
+            }
 
             Object atObj = hole.get("at");
             int hcx = 0, hcz = 0;

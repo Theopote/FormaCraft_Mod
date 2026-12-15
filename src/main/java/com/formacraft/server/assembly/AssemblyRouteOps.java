@@ -23,7 +23,20 @@ import java.util.Map;
  * Route/path/bridge assembly ops extracted from {@link MetaAssemblyEngine}.
  */
 public final class AssemblyRouteOps {
+    public static final int MAX_ROUTE_SPAN = 512;
+
     private AssemblyRouteOps() {}
+
+    /** R5-02: Enforce route span cap BEFORE invoking Path/Wall/Bridge generators. */
+    static void assertRouteSpanWithinBudget(int[] p0, int[] p1, String opPath) {
+        long dx = Math.abs((long) p1[0] - (long) p0[0]);
+        long dz = Math.abs((long) p1[2] - (long) p0[2]);
+        long span = Math.max(dx, dz);
+        if (span > MAX_ROUTE_SPAN) {
+            throw com.formacraft.common.dsl.FbdException.budget(
+                    "geometry", null, opPath, "route_span", MAX_ROUTE_SPAN, span);
+        }
+    }
 
     public interface Adapter {
         BlockState pick(MetaAssemblyEngine.Context ctx, Map<?, ?> op, String overrideKey, String semanticKey, long salt, BlockState fallback);
@@ -42,6 +55,7 @@ public final class AssemblyRouteOps {
 
         int[] p0 = AssemblyRasterOps.parsePoint(op.get("from"));
         int[] p1 = AssemblyRasterOps.parsePoint(op.get("to"));
+        assertRouteSpanWithinBudget(p0, p1, "ops[].PATH_ROUTE");
         PathSpec ps = new PathSpec();
         ps.setFrom(new PathSpec.Point(p0[0], p0[1], p0[2]));
         ps.setTo(new PathSpec.Point(p1[0], p1[1], p1[2]));
@@ -64,6 +78,7 @@ public final class AssemblyRouteOps {
                                       Adapter adapter) {
         int[] p0 = AssemblyRasterOps.parsePoint(op.get("from"));
         int[] p1 = AssemblyRasterOps.parsePoint(op.get("to"));
+        assertRouteSpanWithinBudget(p0, p1, "ops[].WALL_ROUTE");
         int height = adapter.clamp(adapter.i(op.get("wallHeight"), adapter.i(op.get("height"), 10)), 4, 120);
         int thickness = adapter.clamp(adapter.i(op.get("wallThickness"), adapter.i(op.get("thickness"), 5)), 3, 31);
         int towerSpacing = adapter.clamp(adapter.i(op.get("towerSpacing"), 48), 8, 512);
@@ -112,6 +127,7 @@ public final class AssemblyRouteOps {
                                         Adapter adapter) {
         int[] p0 = AssemblyRasterOps.parsePoint(op.get("from"));
         int[] p1 = AssemblyRasterOps.parsePoint(op.get("to"));
+        assertRouteSpanWithinBudget(p0, p1, "ops[].BRIDGE_ROUTE");
         int width = adapter.clamp(adapter.i(op.get("width"), 5), 3, 25);
 
         int dx = p1[0] - p0[0];

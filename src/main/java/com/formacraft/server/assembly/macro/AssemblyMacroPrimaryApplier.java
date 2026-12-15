@@ -84,7 +84,15 @@ final class AssemblyMacroPrimaryApplier {
             Map<String, Object> seg = (Map<String, Object>) segMap;
             Integer segH = AssemblyMacroSupport.intOrNull(seg.get("height"));
             if (segH == null || segH <= 0) continue;
+            if (segH > 256) {
+                issues.add(AssemblyMacroSupport.warn(
+                        "$.macro.verticalProfile",
+                        "W_MACRO_VERTICAL_PROFILE_HEIGHT_CLAMPED",
+                        "verticalProfile 单段高度 (" + segH + ") 超过上限 256，已钳制为 256"));
+                segH = 256;
+            }
             double scaleTop = AssemblyMacroSupport.d(seg.get("scaleTop"), AssemblyMacroSupport.d(seg.get("scale_top"), 1.0));
+            if (!Double.isFinite(scaleTop)) scaleTop = 1.0;
             if (scaleTop < 0.1) scaleTop = 0.1;
             if (scaleTop > 3.0) scaleTop = 3.0;
             segments.add(new Segment(segH, scaleTop));

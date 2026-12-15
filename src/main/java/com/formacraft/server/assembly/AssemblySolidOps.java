@@ -16,6 +16,8 @@ import java.util.Map;
  * Solid/polygon/roof assembly ops extracted from {@link MetaAssemblyEngine}.
  */
 public final class AssemblySolidOps {
+    public static final int MAX_POLYGON_VERTICES = 256;
+
     private AssemblySolidOps() {}
 
     public interface Adapter {
@@ -74,6 +76,12 @@ public final class AssemblySolidOps {
                         "EXTRUDE_POLYGON", "points");
             }
             if (pts.size() < 3) return;
+            // R5-03: Cap polygon vertex count before O(bbox_cells * vertices) pointInPolyXZ scan.
+            if (pts.size() > MAX_POLYGON_VERTICES) {
+                throw com.formacraft.common.dsl.FbdException.budget(
+                        "geometry", null, "ops[].EXTRUDE_POLYGON", "polygon_vertices",
+                        MAX_POLYGON_VERTICES, pts.size());
+            }
         }
 
         BlockState solid = adapter.pick(ctx, op, "material", "PRIMARY_STRUCTURE", 0xA55401L, Blocks.STONE_BRICKS.getDefaultState());
@@ -98,22 +106,21 @@ public final class AssemblySolidOps {
                 MetaAssemblyEngine.meterSample(ctx);
                 boolean inside = AssemblyProfilePolygonOps.pointInPolyXZ(x, z, pts);
                 if (!inside) continue;
-                for (int y = 0; y < h; y++) {
-                    if (!hollow) {
-                        adapter.put(out, ctx, origin, x, y, z, solid);
-                    } else {
-                        boolean boundary = false;
-                        for (int k = 1; k <= thickness && !boundary; k++) {
-                            if (!AssemblyProfilePolygonOps.pointInPolyXZ(x + k, z, pts)
-                                    || !AssemblyProfilePolygonOps.pointInPolyXZ(x - k, z, pts)
-                                    || !AssemblyProfilePolygonOps.pointInPolyXZ(x, z + k, pts)
-                                    || !AssemblyProfilePolygonOps.pointInPolyXZ(x, z - k, pts)) {
-                                boundary = true;
-                            }
+                // R5-03: Hoist hollow boundary test out of the Y loop (invariant across Y).
+                boolean boundary = false;
+                if (hollow) {
+                    for (int k = 1; k <= thickness && !boundary; k++) {
+                        if (!AssemblyProfilePolygonOps.pointInPolyXZ(x + k, z, pts)
+                                || !AssemblyProfilePolygonOps.pointInPolyXZ(x - k, z, pts)
+                                || !AssemblyProfilePolygonOps.pointInPolyXZ(x, z + k, pts)
+                                || !AssemblyProfilePolygonOps.pointInPolyXZ(x, z - k, pts)) {
+                            boundary = true;
                         }
-                        if (boundary) adapter.put(out, ctx, origin, x, y, z, wall);
-                        else adapter.put(out, ctx, origin, x, y, z, Blocks.AIR.getDefaultState());
                     }
+                }
+                BlockState cellState = !hollow ? solid : (boundary ? wall : Blocks.AIR.getDefaultState());
+                for (int y = 0; y < h; y++) {
+                    adapter.put(out, ctx, origin, x, y, z, cellState);
                 }
             }
         }

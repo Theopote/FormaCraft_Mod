@@ -20,8 +20,15 @@ final class AssemblyMacroSupport {
 
     static double d(Object v, double def) {
         try {
-            if (v instanceof Number n) return n.doubleValue();
-            if (v != null) return Double.parseDouble(String.valueOf(v).trim());
+            double parsed;
+            if (v instanceof Number n) {
+                parsed = n.doubleValue();
+            } else if (v != null) {
+                parsed = Double.parseDouble(String.valueOf(v).trim());
+            } else {
+                return def;
+            }
+            return Double.isFinite(parsed) ? parsed : def;
         } catch (Exception e) {
             LOG.debug("parse double failed value={} def={}", v, def);
         }

@@ -22,6 +22,8 @@ public final class AssemblyInteriorOps {
         int clamp(int v, int min, int max);
     }
 
+    public static final long MAX_BSP_VOLUME = 1_000_000L;
+
     public static void applyBspFloorPlan(List<PlannedBlock> out,
                                          MetaAssemblyEngine.Context ctx,
                                          BlockPos origin,
@@ -30,6 +32,11 @@ public final class AssemblyInteriorOps {
         int w = adapter.clamp(adapter.i(op.get("w"), 19), 7, 129);
         int d = adapter.clamp(adapter.i(op.get("d"), 19), 7, 129);
         int h = adapter.clamp(adapter.i(op.get("h"), 30), 8, 255);
+        long volume = (long) w * (long) d * (long) h;
+        if (volume > MAX_BSP_VOLUME) {
+            throw com.formacraft.common.dsl.FbdException.budget(
+                    "geometry", null, "ops[].BSP_FLOOR_PLAN", "bsp_volume", MAX_BSP_VOLUME, volume);
+        }
 
         Object cfgObj = op.get("floor_plan_logic");
         if (cfgObj == null) cfgObj = op.get("config");

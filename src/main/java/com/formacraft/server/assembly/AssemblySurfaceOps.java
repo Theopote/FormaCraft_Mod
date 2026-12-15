@@ -1120,7 +1120,8 @@ public final class AssemblySurfaceOps {
                         }
                     }
                     if (inSide) {
-                        int base = -offset;
+                        // D4-06: Match DDA inward convention (-dx * (offset + t)) instead of double-negating offset.
+                        int base = offset;
                         for (int t = 0; t < shellT; t++) {
                             int k = base + t;
                             adapter.put(out, ctx, origin, p[0] - dx * k, p[1] - dy * k, p[2] - dz * k, mat);

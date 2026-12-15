@@ -28,7 +28,7 @@ public final class ChatInteraction {
         ChatPanel.InputBounds bounds = host.computeInputBounds(layout);
         int chatAreaBottom = layout.chatBottom();
 
-        boolean generating = host.currentPrinter != null;
+        boolean generating = host.currentPrinter != null || host.pendingRequestToken > 0L;
 
         Click click = new Click(mouseX, mouseY, new MouseInput(button, 0));
         host.referenceButton.setPosition(bounds.btnX(), bounds.btnY() - ChatPanel.SEND_BUTTON_SIZE - 1);

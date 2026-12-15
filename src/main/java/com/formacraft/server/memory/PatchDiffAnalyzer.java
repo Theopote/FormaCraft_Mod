@@ -33,6 +33,28 @@ public class PatchDiffAnalyzer {
             return List.of();
         }
         
+        // D4-01: First pass discovers any existing buildings directly hit or flush-adjacent (1 block)
+        // so extensions attached to an existing building merge into EXTEND instead of spawning a duplicate CREATE.
+        ProjectMemory adjacentHost = null;
+        for (BlockPatch patch : patches) {
+            if (patch == null) continue;
+            BlockPos worldPos = origin.add(patch.dx(), patch.dy(), patch.dz());
+            List<ProjectMemory> hit = memoryManager.findAtPosition(dimension, worldPos);
+            if (!hit.isEmpty()) {
+                adjacentHost = hit.getFirst();
+                break;
+            }
+            for (BlockPos nb : new BlockPos[]{
+                    worldPos.north(), worldPos.south(), worldPos.east(), worldPos.west(), worldPos.up(), worldPos.down()}) {
+                List<ProjectMemory> nHit = memoryManager.findAtPosition(dimension, nb);
+                if (!nHit.isEmpty()) {
+                    adjacentHost = nHit.getFirst();
+                    break;
+                }
+            }
+            if (adjacentHost != null) break;
+        }
+
         // 按建筑 UUID 分组
         Map<UUID, PatchImpact> impacts = new HashMap<>();
         
@@ -47,6 +69,10 @@ public class PatchDiffAnalyzer {
             
             // Removing an unregistered block does not create a building memory.
             if (memory == null && BlockPatch.REMOVE.equals(patch.action())) continue;
+            // Attach out-of-bounds extension patches to the adjacent/touched host building when present.
+            if (memory == null && adjacentHost != null) {
+                memory = adjacentHost;
+            }
             UUID buildingId = (memory != null) ? UUID.fromString(memory.getUuid()) : null;
             
             // 获取或创建 PatchImpact
@@ -66,8 +92,11 @@ public class PatchDiffAnalyzer {
             // 扩展边界
             impact.expandBounds(worldPos);
             
-            // 分类语义部位
-            SemanticPart part = SemanticClassifier.classify(worldPos, patch);
+            // D4-02: 使用相对建筑底高分类语义部位
+            int baseY = (memory != null && memory.getBounds() != null && memory.getBounds().getMinPos() != null)
+                    ? memory.getBounds().getMinPos().getY()
+                    : origin.getY();
+            SemanticPart part = SemanticClassifier.classify(worldPos, patch, baseY);
             impact.addAffectedPart(part);
             
             // 如果是移除操作，标记为 REMOVE

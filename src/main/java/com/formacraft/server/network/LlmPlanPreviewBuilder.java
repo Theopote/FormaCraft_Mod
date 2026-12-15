@@ -786,6 +786,9 @@ public final class LlmPlanPreviewBuilder {
             var buildingAssets = com.formacraft.common.component.BuildingAssetCapture.Data.empty();
             var circulation = new ArrayList<com.formacraft.server.assembly.AssemblyCirculationConstraints.Flight>();
 
+            // Clear server-thread diagnostics before any compile path so prior preview
+            // warnings cannot leak into PlanProgram or subsequent builds.
+            com.formacraft.server.assembly.AssemblyCompileDiagnostics.clear();
             if (llmPlan.usesPlanProgramMode()) {
                 if (!llmPlan.hasValidPlanProgramContent()) {
                     if (llmPlan.usesComponentMode()) {
@@ -1283,9 +1286,11 @@ public final class LlmPlanPreviewBuilder {
                     !fixedBase && !landingSites.isEmpty()
             );
 
+            List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> previewSoftWarnings = List.of();
             if (pipeline.report() != null) {
                 var softs = com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings();
                 if (!softs.isEmpty()) {
+                    previewSoftWarnings = List.copyOf(softs);
                     for (var warn : softs) {
                         if (warn == null) continue;
                         pipeline.report().add(
@@ -1367,6 +1372,12 @@ public final class LlmPlanPreviewBuilder {
                         pipeline.report().summaryZh()
                 ));
             }
+            String softWarningSummary = formatSoftWarningsSummary(previewSoftWarnings);
+            if (!softWarningSummary.isEmpty()) {
+                ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildStatusPayload(
+                        softWarningSummary
+                ));
+            }
             ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildStatusPayload(
                     "LlmPlan preview ready. Use /forma_confirm to build or /forma_cancel to cancel."
             ));
@@ -1392,9 +1403,38 @@ public final class LlmPlanPreviewBuilder {
             ));
             return true;
         } finally {
+            com.formacraft.server.assembly.AssemblyCompileDiagnostics.clear();
             com.formacraft.common.component.query.ComponentRetriever.setViewerPlayer(previousAssetViewer);
             com.formacraft.server.preview.GenerationRequestContext.clear();
         }
+    }
+
+    static String formatSoftWarningsSummary(
+            List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> softs
+    ) {
+        if (softs == null || softs.isEmpty()) {
+            return "";
+        }
+        List<String> distinct = new ArrayList<>();
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+        for (var warn : softs) {
+            if (warn == null) continue;
+            String code = (warn.code() == null || warn.code().isBlank()) ? "SOFT_WARNING" : warn.code().trim();
+            String msg = (warn.message() == null || warn.message().isBlank()) ? "" : warn.message().trim();
+            String entry = msg.isEmpty() ? "[" + code + "]" : "[" + code + "] " + msg;
+            if (seen.add(entry)) {
+                distinct.add(entry);
+            }
+        }
+        if (distinct.isEmpty()) {
+            return "";
+        }
+        int limit = Math.min(3, distinct.size());
+        String body = String.join("；", distinct.subList(0, limit));
+        if (distinct.size() > limit) {
+            body += "（其余 " + (distinct.size() - limit) + " 项见日志）";
+        }
+        return "编译降级提示（共 " + distinct.size() + " 项）：" + body;
     }
 
     /**

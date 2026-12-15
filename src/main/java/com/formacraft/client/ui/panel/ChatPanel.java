@@ -335,8 +335,13 @@ public class ChatPanel extends BasePanel {
     }
 
     public void startNewConversation() {
-        // R4-01: 新建会话仅停止本地流式打印，不自动发 forma_cancel，避免静默销毁待确认的预览与 Patch 票据。
-        com.formacraft.client.ui.panel.chat.ChatSendSupport.stopLocalPrinter(this);
+        // R5-01: 若存在在途请求，必须取消服务端请求并清掉 pendingRequestToken，防止旧响应迟到污染新会话；
+        // 若当前空闲（已有待确认预览），则仅停本地打字机不误清待确认预览。
+        if (pendingRequestToken > 0L) {
+            stopGenerating();
+        } else {
+            com.formacraft.client.ui.panel.chat.ChatSendSupport.stopLocalPrinter(this);
+        }
         resetSession();
     }
 
