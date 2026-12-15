@@ -10,7 +10,8 @@ import java.util.List;
 
 /** BlockPatch / ProtectedZone 列表的网络编解码（Patch 预览与确认共用）。 */
 public final class BlockPatchPacket {
-    public static final int MAX_WIRE_PATCHES = 200_000;
+    // R8-02: Keep wire patch cap above server MAX_SELECTION_VOLUME (64^3 = 262,144) so legal selections never fail decode.
+    public static final int MAX_WIRE_PATCHES = 300_000;
     public static final int MAX_WIRE_ZONES = 1_024;
     private static final int MAX_INITIAL_CAPACITY = 1_024;
 

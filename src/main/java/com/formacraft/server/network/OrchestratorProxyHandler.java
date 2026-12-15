@@ -74,8 +74,9 @@ public final class OrchestratorProxyHandler {
         return switch (op) {
             case "models" -> {
                 ParsedModelsRequest req = ParsedModelsRequest.parse(raw);
+                String query = ServerLlmConfig.rewriteProxyModelsQuery(req.query(), dedicated);
                 String bearer = ServerLlmConfig.resolveProxyModelsBearer(req.bearer(), dedicated);
-                yield client.proxyGetModels(req.query(), bearer);
+                yield client.proxyGetModels(query, bearer);
             }
             case "summarize" -> {
                 String body = ServerLlmConfig.rewriteProxySummarizeJson(raw, dedicated);

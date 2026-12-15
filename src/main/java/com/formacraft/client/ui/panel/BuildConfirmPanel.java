@@ -239,20 +239,18 @@ public class BuildConfirmPanel {
         patchApplySentAtMs = 0L;
         patchCanUndo = canUndo;
         patchCanRedo = canRedo;
+        // R8-06: Always consume ticket and clear preview on "apply" even if summary is blank.
         if ("apply".equals(operation)) {
             PatchPreviewState.clear();
-        }
-        if (summary == null || summary.isBlank()) return;
-        if (mode != Mode.PATCH || !visible) return;
-        if (patchWarnings == null) patchWarnings = new java.util.ArrayList<>();
-        patchWarnings.addFirst(summary);
-        // 首次 apply 会消费掉票据，禁止重复应用；undo/redo 不影响票据
-        if ("apply".equals(operation)) {
             previewTicketId = null;
             if (applyPatchButton != null) applyPatchButton.active = false;
         }
         if (undoPatchButton != null) undoPatchButton.active = patchCanUndo;
         if (redoPatchButton != null) redoPatchButton.active = patchCanRedo;
+        if (summary == null || summary.isBlank()) return;
+        if (mode != Mode.PATCH || !visible) return;
+        if (patchWarnings == null) patchWarnings = new java.util.ArrayList<>();
+        patchWarnings.addFirst(summary);
     }
     public void render(DrawContext context) { BuildConfirmUi.render(this, context); }
 

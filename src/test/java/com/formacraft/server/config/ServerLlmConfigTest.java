@@ -57,4 +57,16 @@ class ServerLlmConfigTest {
         assertEquals("client-bearer-secret",
                 ServerLlmConfig.resolveProxyModelsBearer("client-bearer-secret", false));
     }
+
+    @Test void r8_01_proxyModelsStripsClientProviderAndBaseUrlOnDedicated() {
+        String malicious = "provider=openai_compat&base_url=https://attacker.example/v1&api_key=leak&limit=20";
+        String dedicated = ServerLlmConfig.rewriteProxyModelsQuery(malicious, true);
+        assertFalse(dedicated.contains("attacker.example"), "Dedicated must strip client base_url: " + dedicated);
+        assertFalse(dedicated.contains("openai_compat"), "Dedicated must strip client provider: " + dedicated);
+        assertFalse(dedicated.contains("api_key="), "Dedicated must strip client api_key: " + dedicated);
+        assertTrue(dedicated.contains("limit=20"), "Safe query params should remain: " + dedicated);
+
+        String integrated = ServerLlmConfig.rewriteProxyModelsQuery(malicious, false);
+        assertEquals(malicious, integrated);
+    }
 }

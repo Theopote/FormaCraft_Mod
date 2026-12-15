@@ -61,6 +61,50 @@ public final class ServerLlmConfig {
     }
 
     /**
+     * R8-01 (P0): Dedicated proxy {@code /models}: strip client-supplied {@code provider}, {@code base_url},
+     * and credential query params so a player can NEVER exfiltrate the dedicated server's
+     * {@code FORMACRAFT_API_KEY} to an attacker-controlled endpoint. Inject server-configured values instead.
+     */
+    public static String rewriteProxyModelsQuery(String clientQuery, boolean dedicated) {
+        if (!dedicated) {
+            return clientQuery == null ? "" : clientQuery;
+        }
+        StringBuilder out = new StringBuilder();
+        if (clientQuery != null && !clientQuery.isBlank()) {
+            String trimmed = clientQuery.startsWith("?") ? clientQuery.substring(1) : clientQuery;
+            for (String part : trimmed.split("&")) {
+                if (part.isEmpty()) continue;
+                int eq = part.indexOf('=');
+                String rawKey = eq >= 0 ? part.substring(0, eq) : part;
+                String key;
+                try {
+                    key = java.net.URLDecoder.decode(rawKey, java.nio.charset.StandardCharsets.UTF_8)
+                            .trim().toLowerCase(java.util.Locale.ROOT);
+                } catch (IllegalArgumentException e) {
+                    key = rawKey.trim().toLowerCase(java.util.Locale.ROOT);
+                }
+                if (key.equals("provider") || key.equals("llm_provider") || key.equals("llmprovider")
+                        || key.equals("base_url") || key.equals("baseurl")
+                        || key.equals("llm_base_url") || key.equals("llmbaseurl")
+                        || key.equals("api_key") || key.equals("apikey") || key.equals("bearer")) {
+                    continue;
+                }
+                if (!out.isEmpty()) out.append('&');
+                out.append(part);
+            }
+        }
+        appendQueryParam(out, "provider", value("FORMACRAFT_LLM_PROVIDER", "llmProvider"));
+        appendQueryParam(out, "base_url", value("FORMACRAFT_LLM_BASE_URL", "llmBaseUrl"));
+        return out.toString();
+    }
+
+    private static void appendQueryParam(StringBuilder out, String key, String val) {
+        if (val == null || val.isBlank()) return;
+        if (!out.isEmpty()) out.append('&');
+        out.append(key).append('=').append(java.net.URLEncoder.encode(val, java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
      * Dedicated proxy {@code /summarize}: drop client {@code apiKey}/{@code llmBaseUrl}
      * (and provider/model) then inject server credentials. Integrated servers pass through.
      */

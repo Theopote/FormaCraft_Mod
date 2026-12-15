@@ -425,7 +425,8 @@ public final class LlmPlanPreviewBuilder {
                                                     LOG.warn("Rejected invalid flat roof repair proposal");
                                                 }
                                                 deliverPreview(finish, () -> {
-                                                    reportCapabilityGap(player, req, hbAlive, originalGap);
+                                                    reportCapabilityGap(player, req, hbAlive, originalGap,
+                                                            artifact != null ? artifact.softWarnings() : List.of());
                                                     return true;
                                                 });
                                             }));
@@ -457,7 +458,8 @@ public final class LlmPlanPreviewBuilder {
                                                     LOG.warn("Rejected invalid geometry feedback repair candidate: {}", outcome.rejectionReason());
                                                 }
                                                 deliverPreview(finish, () -> {
-                                                    reportCapabilityGap(player, req, hbAlive, originalGap);
+                                                    reportCapabilityGap(player, req, hbAlive, originalGap,
+                                                            artifact != null ? artifact.softWarnings() : List.of());
                                                     return true;
                                                 });
                                             }));
@@ -473,7 +475,8 @@ public final class LlmPlanPreviewBuilder {
                                                 "Off-thread components[] compile failed.",
                                                 "compile",
                                                 List.of());
-                                reportCapabilityGap(player, req, hbAlive, withRoofRetryFailure(originalRoofGap, gap));
+                                reportCapabilityGap(player, req, hbAlive, withRoofRetryFailure(originalRoofGap, gap),
+                                        artifact != null ? artifact.softWarnings() : List.of());
                                 return true;
                             });
                             return;
@@ -492,7 +495,7 @@ public final class LlmPlanPreviewBuilder {
                         if (originalRoofGap != null) {
                             reportCapabilityGap(player, req, hbAlive, withRoofRetryFailure(originalRoofGap,
                                     new CapabilityGap("E_REPAIR_COMPILE_FAILED", "屋顶修订方案后台编译失败。",
-                                            "compile", List.of())));
+                                            "compile", List.of())), List.of());
                             return true;
                         }
                         LlmPlanRoutingMetrics.recordError((player == null ? null : player.getName().getString()), req, "off_thread_compile_failed");
@@ -517,7 +520,7 @@ public final class LlmPlanPreviewBuilder {
                     if (originalRoofGap != null) {
                         reportCapabilityGap(player, req, hbAlive, withRoofRetryFailure(originalRoofGap,
                                 new CapabilityGap("E_REPAIR_COMPILE_BUSY", "服务器编译队列已满，屋顶修订未能编译。",
-                                        "compile", List.of("请稍后重试。"))));
+                                        "compile", List.of("请稍后重试。"))), List.of());
                         return true;
                     }
                     LlmPlanRoutingMetrics.recordError(
@@ -594,14 +597,62 @@ public final class LlmPlanPreviewBuilder {
     ) {
         BlockPos planOrigin = origin;
         if (llmPlan.anchor() != null) {
-            planOrigin = new BlockPos(
+            BlockPos candidate = new BlockPos(
                     llmPlan.anchor().x(),
                     llmPlan.anchor().y(),
                     llmPlan.anchor().z()
             );
+            planOrigin = clampPlanOriginToReach(origin, candidate);
         }
         return FixedBasePlacement.origin(req, planOrigin,
                 serverWorld.getBottomY(), serverWorld.getBottomY() + serverWorld.getHeight() - 1);
+    }
+
+    /** D7-01: Reject out-of-range LLM-reported anchors beyond 96 blocks from the player cursor origin. */
+    static BlockPos clampPlanOriginToReach(BlockPos requestedOrigin, BlockPos candidateAnchor) {
+        if (candidateAnchor == null) {
+            return requestedOrigin;
+        }
+        if (requestedOrigin == null) {
+            return candidateAnchor;
+        }
+        double maxDist = FormaCraftServerNetworking.MAX_PATCH_ORIGIN_DISTANCE;
+        if (candidateAnchor.getSquaredDistance(requestedOrigin) > maxDist * maxDist) {
+            com.formacraft.server.assembly.AssemblyCompileDiagnostics.addSoftWarning(
+                    "ANCHOR_DISTANCE_CLAMPED",
+                    "方案自报锚点超出距离上限（>" + (int) maxDist + " 格），已回退到当前光标原点",
+                    "anchor",
+                    null);
+            return requestedOrigin;
+        }
+        return candidateAnchor;
+    }
+
+    /** D7-07: Never silently turn unknown terrain fill block IDs into AIR (which digs pits). */
+    static BlockState resolveTerrainFillMaterial(String rawMaterial) {
+        BlockState fallback = Blocks.COBBLESTONE.getDefaultState();
+        if (rawMaterial == null || rawMaterial.isBlank()) {
+            return fallback;
+        }
+        String mat = rawMaterial.trim();
+        String id = mat.contains(":") ? mat : "minecraft:" + mat;
+        try {
+            net.minecraft.util.Identifier bid = net.minecraft.util.Identifier.tryParse(id);
+            if (bid != null && net.minecraft.registry.Registries.BLOCK.containsId(bid)) {
+                BlockState state = net.minecraft.registry.Registries.BLOCK.get(bid).getDefaultState();
+                if (!state.isAir()) {
+                    return state;
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("resolve fill material failed mat={}", mat, e);
+        }
+        com.formacraft.server.assembly.AssemblyCompileDiagnostics.addSoftWarning(
+                "TERRAIN_FILL_MATERIAL_FALLBACK",
+                "地形填充材质无效或为空气（" + mat + "），已回退为 minecraft:cobblestone",
+                "terrain",
+                null);
+        return fallback;
     }
 
     /**
@@ -1038,21 +1089,9 @@ public final class LlmPlanPreviewBuilder {
                         }
 
                         // 选择填充材料
-                        BlockState fillMaterial = Blocks.COBBLESTONE.getDefaultState();
-                        if (b) {
-                            String mat = llmPlan.styleAttributes().floorMaterial().trim();
-                            if (!mat.isEmpty()) {
-                                String id = mat.startsWith("minecraft:") ? mat : "minecraft:" + mat;
-                                try {
-                                    net.minecraft.util.Identifier bid = net.minecraft.util.Identifier.tryParse(id);
-                                    if (bid != null) {
-                                        fillMaterial = net.minecraft.registry.Registries.BLOCK.get(bid).getDefaultState();
-                                    }
-                                } catch (Exception e) {
-                                    LOG.debug("resolve fill material failed mat={}", mat, e);
-                                }
-                            }
-                        }
+                        BlockState fillMaterial = b
+                                ? resolveTerrainFillMaterial(llmPlan.styleAttributes().floorMaterial())
+                                : Blocks.COBBLESTONE.getDefaultState();
 
                         // 生成平整地坪的 PlannedBlock
                         final int finalMinX = minX;
@@ -1189,21 +1228,9 @@ public final class LlmPlanPreviewBuilder {
                         fd = new FoundationPlanner.Decision(fd.type(), 1, fd.clearHeight(), fd.stilt());
                     }
 
-                    BlockState fillMaterial = Blocks.COBBLESTONE.getDefaultState();
-                    if (b) {
-                        String mat = llmPlan.styleAttributes().floorMaterial().trim();
-                        if (!mat.isEmpty()) {
-                            String id = mat.startsWith("minecraft:") ? mat : "minecraft:" + mat;
-                            try {
-                                net.minecraft.util.Identifier bid = net.minecraft.util.Identifier.tryParse(id);
-                                if (bid != null) {
-                                    fillMaterial = net.minecraft.registry.Registries.BLOCK.get(bid).getDefaultState();
-                                }
-                            } catch (Exception e) {
-                                LOG.debug("resolve floor fill material failed mat={}", mat, e);
-                            }
-                        }
-                    }
+                    BlockState fillMaterial = b
+                            ? resolveTerrainFillMaterial(llmPlan.styleAttributes().floorMaterial())
+                            : Blocks.COBBLESTONE.getDefaultState();
 
                     int baseY = minY;
                     // 创建 final 变量供 lambda 使用
@@ -1902,9 +1929,12 @@ public final class LlmPlanPreviewBuilder {
         );
     }
 
-    private static void flushSoftWarningsToPlayer(ServerPlayerEntity player, String context) {
-        var softs = com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings();
-        if (softs.isEmpty()) return;
+    private static void flushSoftWarningsToPlayer(
+            ServerPlayerEntity player,
+            String context,
+            List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> softs
+    ) {
+        if (softs == null || softs.isEmpty()) return;
         for (var warn : softs) {
             if (warn == null) continue;
             FormacraftMod.LOGGER.warn("{} soft warning [{}] ({}): {}",
@@ -1916,15 +1946,30 @@ public final class LlmPlanPreviewBuilder {
         }
     }
 
+    private static void flushSoftWarningsToPlayer(ServerPlayerEntity player, String context) {
+        flushSoftWarningsToPlayer(player, context, com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings());
+    }
+
     private static void reportCapabilityGap(
             ServerPlayerEntity player,
             FormaRequest req,
             AtomicBoolean hbAlive,
             com.formacraft.common.llm.dto.CapabilityGap gap
     ) {
+        reportCapabilityGap(player, req, hbAlive, gap,
+                com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings());
+    }
+
+    private static void reportCapabilityGap(
+            ServerPlayerEntity player,
+            FormaRequest req,
+            AtomicBoolean hbAlive,
+            com.formacraft.common.llm.dto.CapabilityGap gap,
+            List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> softs
+    ) {
         hbAlive.set(false);
-        // R7-01: Surface compile/macro/normalizer warnings alongside capability gap errors before finally clears them.
-        flushSoftWarningsToPlayer(player, "CapabilityGap");
+        // R7-01 / R8-03: Surface explicit/off-thread or current-thread warnings alongside capability gap errors.
+        flushSoftWarningsToPlayer(player, "CapabilityGap", softs);
         LlmPlanRoutingMetrics.recordError((player == null ? null : player.getName().getString()), req, gap.code() != null ? gap.code() : "capability_gap");
         IntentFidelityMetrics.recordCompileAttempt(
                 player, req, null, true, false, IntentFidelityMetrics.fromGap(gap));

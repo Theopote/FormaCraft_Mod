@@ -196,6 +196,29 @@ class OffThreadPlanCompileGuardTest {
         assertTrue(summary.contains("其余 1 项见日志"));
     }
 
+    @Test
+    void d7_01_and_d7_07_clampFarAnchorAndRejectUnknownAirTerrainFill() {
+        com.formacraft.server.assembly.AssemblyCompileDiagnostics.clear();
+        try {
+            BlockPos origin = new BlockPos(0, 64, 0);
+            BlockPos nearby = new BlockPos(20, 64, 20);
+            BlockPos farAway = new BlockPos(500, 64, 500);
+            assertEquals(nearby, LlmPlanPreviewBuilder.clampPlanOriginToReach(origin, nearby));
+            assertEquals(origin, LlmPlanPreviewBuilder.clampPlanOriginToReach(origin, farAway));
+            assertTrue(com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings().stream()
+                    .anyMatch(w -> "ANCHOR_DISTANCE_CLAMPED".equals(w.code())));
+
+            var unknownFill = LlmPlanPreviewBuilder.resolveTerrainFillMaterial("minecraft:nonexistent_block_xyz");
+            assertFalse(unknownFill.isAir(), "Unknown terrain fill must never resolve to AIR");
+            var airFill = LlmPlanPreviewBuilder.resolveTerrainFillMaterial("minecraft:air");
+            assertFalse(airFill.isAir(), "Air terrain fill must fall back to solid cobblestone");
+            assertTrue(com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings().stream()
+                    .anyMatch(w -> "TERRAIN_FILL_MATERIAL_FALLBACK".equals(w.code())));
+        } finally {
+            com.formacraft.server.assembly.AssemblyCompileDiagnostics.clear();
+        }
+    }
+
     private static Set<String> signature(List<BlockPatch> patches) {
         return patches.stream()
                 .filter(Objects::nonNull)

@@ -14,6 +14,9 @@ class PacketDecodeBudgetTest {
 
     @Test
     void blockPatchPacketRejectsExcessiveAndNegativeCounts() {
+        // R8-02: Wire patch cap must accommodate a full legal 64^3 selection.
+        assertTrue(BlockPatchPacket.MAX_WIRE_PATCHES >= 64 * 64 * 64);
+
         PacketByteBuf huge = new PacketByteBuf(Unpooled.buffer());
         huge.writeVarInt(Integer.MAX_VALUE);
         assertThrows(IllegalArgumentException.class, () -> BlockPatchPacket.readPatches(huge));
