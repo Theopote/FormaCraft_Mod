@@ -24,6 +24,7 @@ import java.util.Map;
  */
 public final class AssemblyRouteOps {
     public static final int MAX_ROUTE_SPAN = 512;
+    public static final long MAX_WALL_ROUTE_VOLUME = 500_000L;
 
     private AssemblyRouteOps() {}
 
@@ -35,6 +36,18 @@ public final class AssemblyRouteOps {
         if (span > MAX_ROUTE_SPAN) {
             throw com.formacraft.common.dsl.FbdException.budget(
                     "geometry", null, opPath, "route_span", MAX_ROUTE_SPAN, span);
+        }
+    }
+
+    /** R6-11: Enforce wall volume cap (span * height * thickness) BEFORE invoking LinearWallInterpreter. */
+    static void assertWallRouteVolumeWithinBudget(int[] p0, int[] p1, int height, int thickness, String opPath) {
+        long dx = Math.abs((long) p1[0] - (long) p0[0]);
+        long dz = Math.abs((long) p1[2] - (long) p0[2]);
+        long span = Math.max(dx, dz) + 1L;
+        long volume = span * Math.max(1L, height) * Math.max(1L, thickness);
+        if (volume > MAX_WALL_ROUTE_VOLUME) {
+            throw com.formacraft.common.dsl.FbdException.budget(
+                    "geometry", null, opPath, "wall_route_volume", MAX_WALL_ROUTE_VOLUME, volume);
         }
     }
 
@@ -81,6 +94,7 @@ public final class AssemblyRouteOps {
         assertRouteSpanWithinBudget(p0, p1, "ops[].WALL_ROUTE");
         int height = adapter.clamp(adapter.i(op.get("wallHeight"), adapter.i(op.get("height"), 10)), 4, 120);
         int thickness = adapter.clamp(adapter.i(op.get("wallThickness"), adapter.i(op.get("thickness"), 5)), 3, 31);
+        assertWallRouteVolumeWithinBudget(p0, p1, height, thickness, "ops[].WALL_ROUTE");
         int towerSpacing = adapter.clamp(adapter.i(op.get("towerSpacing"), 48), 8, 512);
         int foundationDepth = adapter.clamp(adapter.i(op.get("foundationDepth"), 3), 0, 16);
         int maxStep = adapter.clamp(adapter.i(op.get("maxStep"), 1), 0, 8);

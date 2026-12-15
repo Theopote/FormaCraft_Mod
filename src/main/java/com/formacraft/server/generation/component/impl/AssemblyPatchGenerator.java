@@ -125,7 +125,9 @@ public final class AssemblyPatchGenerator {
                     return failFromIssue(issue, List.of("Fix preset id or presetParams.", "See ai-assembly-schema.json presets."));
                 }
             }
+            forwardValidationWarnings(presetApplied.issues(), component.componentType());
             AssemblyMacroApplyResult macroApplied = AssemblyMacroApplier.apply(presetApplied.applied());
+            forwardValidationWarnings(macroApplied.issues(), component.componentType());
             Object applied = macroApplied.applied();
 
             List<AssemblyValidationIssue> issues = AssemblySpecValidator.validate(applied);
@@ -142,6 +144,7 @@ public final class AssemblyPatchGenerator {
                         .collect(Collectors.toList());
                 return failFromIssue(first, suggestions);
             }
+            forwardValidationWarnings(issues, component.componentType());
 
             BuildingSpec footprintHint = buildFootprintHint(component);
             spec = AssemblySpec.fromExtra(applied);
@@ -230,6 +233,16 @@ public final class AssemblyPatchGenerator {
         AssemblyCompileDiagnostics.set(gap);
         FormacraftMod.LOGGER.warn("AssemblyPatchGenerator: {} at {} — {}", code, path, message);
         return GenerateResult.failed(gap);
+    }
+
+    private static void forwardValidationWarnings(List<AssemblyValidationIssue> issues, String componentType) {
+        if (issues == null || issues.isEmpty()) return;
+        for (AssemblyValidationIssue issue : issues) {
+            if (issue == null || issue.severity() != AssemblyValidationIssue.Severity.WARNING) continue;
+            String code = (issue.code() == null || issue.code().isBlank()) ? "ASSEMBLY_VALIDATION_WARNING" : issue.code();
+            String msg = (issue.message() == null || issue.message().isBlank()) ? code : issue.message();
+            AssemblyCompileDiagnostics.addSoftWarning(code, msg, componentType, issue.path());
+        }
     }
 
     private static GenerateResult failFromIssue(AssemblyValidationIssue issue, List<String> suggestions) {

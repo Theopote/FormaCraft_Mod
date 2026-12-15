@@ -207,7 +207,6 @@ public final class ComponentCaptureHealthCoordinator {
                 for (var fix : fixReport.getFixes()) {
                     FormacraftMod.LOGGER.debug("  {}", fix);
                 }
-                applyDefinitionFixToDraft(def);
                 json = JsonUtil.toJson(def);
                 healthResult = ComponentHealthChecker.check(def);
             }
@@ -218,6 +217,10 @@ public final class ComponentCaptureHealthCoordinator {
                         validationResult.errors().size());
                 return SavePrepareOutcome.blocked(json, def,
                         "保存失败：结构校验未通过（" + validationResult.errors().size() + " 项错误）");
+            }
+            // R6-09: Only sync auto-fixed anchor back to draft after validation passes.
+            if (autoFixedCount > 0) {
+                applyDefinitionFixToDraft(def);
             }
 
             String warnToast = null;

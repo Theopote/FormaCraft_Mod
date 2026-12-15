@@ -1287,18 +1287,22 @@ public final class LlmPlanPreviewBuilder {
             );
 
             List<com.formacraft.server.assembly.AssemblyCompileDiagnostics.SoftWarning> previewSoftWarnings = List.of();
-            if (pipeline.report() != null) {
-                var softs = com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings();
-                if (!softs.isEmpty()) {
-                    previewSoftWarnings = List.copyOf(softs);
-                    for (var warn : softs) {
-                        if (warn == null) continue;
+            var rawSofts = com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings();
+            if (!rawSofts.isEmpty()) {
+                previewSoftWarnings = List.copyOf(rawSofts);
+                for (var warn : previewSoftWarnings) {
+                    if (warn == null) continue;
+                    FormacraftMod.LOGGER.warn("Assembly soft warning [{}] ({}): {}",
+                            warn.code(), warn.componentId(), warn.message());
+                    if (pipeline.report() != null) {
                         pipeline.report().add(
                                 com.formacraft.server.build.quality.BuildQualitySeverity.WARNING,
                                 warn.code() == null ? "DECOR_COMPONENT_SKIPPED" : warn.code(),
                                 warn.message()
                         );
                     }
+                }
+                if (pipeline.report() != null) {
                     PreviewStorage.storeQualityReport(player, pipeline.report());
                 }
             }
@@ -1336,6 +1340,12 @@ public final class LlmPlanPreviewBuilder {
                 if (pipeline.report() != null) {
                     ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildErrorPayload(
                             pipeline.report().summaryZh()
+                    ));
+                }
+                String failedSoftSummary = formatSoftWarningsSummary(previewSoftWarnings);
+                if (!failedSoftSummary.isEmpty()) {
+                    ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildStatusPayload(
+                            failedSoftSummary
                     ));
                 }
                 hbAlive.set(false);
@@ -1819,6 +1829,19 @@ public final class LlmPlanPreviewBuilder {
         }
 
         hbAlive.set(false);
+        var patchSofts = com.formacraft.server.assembly.AssemblyCompileDiagnostics.softWarnings();
+        if (!patchSofts.isEmpty()) {
+            for (var warn : patchSofts) {
+                if (warn == null) continue;
+                FormacraftMod.LOGGER.warn("Patch soft warning [{}] ({}): {}",
+                        warn.code(), warn.componentId(), warn.message());
+            }
+            String patchSoftSummary = formatSoftWarningsSummary(patchSofts);
+            if (!patchSoftSummary.isEmpty()) {
+                ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildStatusPayload(
+                        patchSoftSummary));
+            }
+        }
         ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildStatusPayload(
                 "Patch 预览已就绪：检查改动后点击「应用」（可 Undo/Redo）"));
         LlmPlanRoutingMetrics.recordSuccess((player == null ? null : player.getName().getString()), req, finalPatches.size(), finalPatches.size());

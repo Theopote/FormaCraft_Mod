@@ -11,6 +11,9 @@ class ServerLlmConfigTest {
         request.setLlmBaseUrl("https://attacker.invalid/v1");
         request.setLlmProvider("client-provider");
         request.setModel("client-model");
+        request.setSearchApiKey("client-tavily-secret");
+        request.setSearchProvider("tavily");
+        request.setGoogleCseCx("client-cse-cx");
         return request;
     }
     @Test void dedicatedServerReplacesClientCredentialsAndDestination() {
@@ -20,12 +23,17 @@ class ServerLlmConfigTest {
         assertNotEquals("https://attacker.invalid/v1", request.getLlmBaseUrl());
         assertNotEquals("client-provider", request.getLlmProvider());
         assertNotEquals("client-model", request.getModel());
+        assertNotEquals("client-tavily-secret", request.getSearchApiKey());
+        assertNotEquals("tavily", request.getSearchProvider());
+        assertNotEquals("client-cse-cx", request.getGoogleCseCx());
     }
     @Test void integratedServerPreservesLocalSettings() {
         FormaRequest request = clientRequest();
         ServerLlmConfig.apply(request, false);
         assertEquals("client-secret", request.getApiKey());
         assertEquals("https://attacker.invalid/v1", request.getLlmBaseUrl());
+        assertEquals("client-tavily-secret", request.getSearchApiKey());
+        assertEquals("client-cse-cx", request.getGoogleCseCx());
     }
     @Test void clearsClientInjectedPromptsOnDedicatedAndIntegrated() {
         FormaRequest dedicated = clientRequest();

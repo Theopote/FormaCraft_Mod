@@ -43,6 +43,10 @@ public final class ServerLlmConfig {
         request.setLlmBaseUrl(value("FORMACRAFT_LLM_BASE_URL", "llmBaseUrl"));
         request.setLlmProvider(value("FORMACRAFT_LLM_PROVIDER", "llmProvider"));
         request.setModel(value("FORMACRAFT_LLM_MODEL", "model"));
+        // D5-01: Dedicated servers own search credentials; strip any client-supplied search keys.
+        request.setSearchApiKey(value("FORMACRAFT_SEARCH_API_KEY", "searchApiKey"));
+        request.setSearchProvider(value("FORMACRAFT_SEARCH_PROVIDER", "searchProvider"));
+        request.setGoogleCseCx(value("FORMACRAFT_GOOGLE_CSE_CX", "googleCseCx"));
     }
 
     /**

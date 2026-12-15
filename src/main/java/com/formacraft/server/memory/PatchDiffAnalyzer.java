@@ -33,26 +33,52 @@ public class PatchDiffAnalyzer {
             return List.of();
         }
         
-        // D4-01: First pass discovers any existing buildings directly hit or flush-adjacent (1 block)
-        // so extensions attached to an existing building merge into EXTEND instead of spawning a duplicate CREATE.
-        ProjectMemory adjacentHost = null;
+        // D4-01 / R6-01: Assign out-of-bounds extension patches to an existing host ONLY via
+        // 6-connected patch components (excluding REMOVE patches), so a distant new building
+        // in the same batch stays CREATE instead of being swallowed into an unrelated host.
+        Map<BlockPos, ProjectMemory> directHostByPos = new HashMap<>();
+        Set<BlockPos> additivePositions = new HashSet<>();
         for (BlockPatch patch : patches) {
             if (patch == null) continue;
             BlockPos worldPos = origin.add(patch.dx(), patch.dy(), patch.dz());
             List<ProjectMemory> hit = memoryManager.findAtPosition(dimension, worldPos);
             if (!hit.isEmpty()) {
-                adjacentHost = hit.getFirst();
-                break;
+                directHostByPos.put(worldPos, hit.getFirst());
             }
-            for (BlockPos nb : new BlockPos[]{
-                    worldPos.north(), worldPos.south(), worldPos.east(), worldPos.west(), worldPos.up(), worldPos.down()}) {
-                List<ProjectMemory> nHit = memoryManager.findAtPosition(dimension, nb);
-                if (!nHit.isEmpty()) {
-                    adjacentHost = nHit.getFirst();
-                    break;
+            if (!BlockPatch.REMOVE.equals(patch.action())) {
+                additivePositions.add(worldPos);
+            }
+        }
+
+        Map<BlockPos, ProjectMemory> propagatedHostByPos = new HashMap<>();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        for (BlockPos pos : additivePositions) {
+            ProjectMemory host = directHostByPos.get(pos);
+            if (host == null) {
+                for (BlockPos nb : new BlockPos[]{
+                        pos.north(), pos.south(), pos.east(), pos.west(), pos.up(), pos.down()}) {
+                    List<ProjectMemory> nHit = memoryManager.findAtPosition(dimension, nb);
+                    if (!nHit.isEmpty()) {
+                        host = nHit.getFirst();
+                        break;
+                    }
                 }
             }
-            if (adjacentHost != null) break;
+            if (host != null) {
+                propagatedHostByPos.put(pos, host);
+                queue.add(pos);
+            }
+        }
+        while (!queue.isEmpty()) {
+            BlockPos cur = queue.poll();
+            ProjectMemory host = propagatedHostByPos.get(cur);
+            for (BlockPos nb : new BlockPos[]{
+                    cur.north(), cur.south(), cur.east(), cur.west(), cur.up(), cur.down()}) {
+                if (additivePositions.contains(nb) && !propagatedHostByPos.containsKey(nb)) {
+                    propagatedHostByPos.put(nb, host);
+                    queue.add(nb);
+                }
+            }
         }
 
         // 按建筑 UUID 分组
@@ -64,14 +90,13 @@ public class PatchDiffAnalyzer {
             BlockPos worldPos = origin.add(patch.dx(), patch.dy(), patch.dz());
             
             // 查找这个位置属于哪个建筑
-            List<ProjectMemory> memories = memoryManager.findAtPosition(dimension, worldPos);
-            ProjectMemory memory = memories.isEmpty() ? null : memories.getFirst();
+            ProjectMemory memory = directHostByPos.get(worldPos);
             
             // Removing an unregistered block does not create a building memory.
             if (memory == null && BlockPatch.REMOVE.equals(patch.action())) continue;
-            // Attach out-of-bounds extension patches to the adjacent/touched host building when present.
-            if (memory == null && adjacentHost != null) {
-                memory = adjacentHost;
+            // Attach out-of-bounds extension patches only when connected to an existing host.
+            if (memory == null) {
+                memory = propagatedHostByPos.get(worldPos);
             }
             UUID buildingId = (memory != null) ? UUID.fromString(memory.getUuid()) : null;
             

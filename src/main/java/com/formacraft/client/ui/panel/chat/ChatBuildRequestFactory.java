@@ -121,10 +121,12 @@ public final class ChatBuildRequestFactory {
         if (!baseUrl.isEmpty()) req.setLlmBaseUrl(baseUrl);
         String searchProvider = cfg.searchProvider != null ? cfg.searchProvider.trim() : "";
         if (!searchProvider.isEmpty()) req.setSearchProvider(searchProvider);
-        String searchApiKey = cfg.searchApiKey != null ? cfg.searchApiKey.trim() : "";
-        if (!searchApiKey.isEmpty()) req.setSearchApiKey(searchApiKey);
-        String googleCseCx = cfg.googleCseCx != null ? cfg.googleCseCx.trim() : "";
-        if (!googleCseCx.isEmpty()) req.setGoogleCseCx(googleCseCx);
+        if (client.isInSingleplayer()) {
+            String searchApiKey = cfg.searchApiKey != null ? cfg.searchApiKey.trim() : "";
+            if (!searchApiKey.isEmpty()) req.setSearchApiKey(searchApiKey);
+            String googleCseCx = cfg.googleCseCx != null ? cfg.googleCseCx.trim() : "";
+            if (!googleCseCx.isEmpty()) req.setGoogleCseCx(googleCseCx);
+        }
 
         return req;
     }

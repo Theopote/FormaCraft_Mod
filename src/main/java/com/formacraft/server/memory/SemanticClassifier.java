@@ -46,48 +46,40 @@ public final class SemanticClassifier {
         }
         
         String blockLower = targetBlock.toLowerCase();
-        
-        // 相对建筑底高的高度判断
         int relY = pos.getY() - baseY;
-        if (relY < 2) {
-            return SemanticPart.FOUNDATION;
-        }
-        
-        // 方块类型判断
-        if (blockLower.contains("stairs") || blockLower.contains("slab")) {
-            // 楼梯和台阶通常用于屋顶或路径
-            if (relY >= 4) {
-                return SemanticPart.ROOF;
-            } else {
-                return SemanticPart.PATH;
-            }
-        }
-        
-        if (blockLower.contains("glass") || blockLower.contains("pane")) {
-            return SemanticPart.WINDOW;
-        }
-        
+
+        // R6-02: Functional/material semantics take precedence over relative-height heuristics,
+        // so ground-floor doors/windows are never misclassified as FOUNDATION and upper-story
+        // walls are not misclassified as ROOF.
         if (blockLower.contains("door") || blockLower.contains("gate")) {
             return SemanticPart.DOOR;
         }
-        
-        if (blockLower.contains("path") || blockLower.contains("road") || 
-            blockLower.contains("planks") && (blockLower.contains("path") || blockLower.contains("slab"))) {
-            return SemanticPart.PATH;
+
+        if (blockLower.contains("glass") || blockLower.contains("pane")) {
+            return SemanticPart.WINDOW;
         }
-        
+
         // 装饰性方块（花、旗帜、灯笼等）
-        if (blockLower.contains("flower") || blockLower.contains("banner") || 
+        if (blockLower.contains("flower") || blockLower.contains("banner") ||
             blockLower.contains("lantern") || blockLower.contains("torch") ||
             blockLower.contains("candle")) {
             return SemanticPart.DECORATION;
         }
-        
-        // 相对高度较高处的方块更可能是屋顶
-        if (relY > 10) {
-            return SemanticPart.ROOF;
+
+        if (blockLower.contains("path") || blockLower.contains("road") ||
+            blockLower.contains("planks") && (blockLower.contains("path") || blockLower.contains("slab"))) {
+            return SemanticPart.PATH;
         }
-        
+
+        if (blockLower.contains("stairs") || blockLower.contains("slab")) {
+            return relY >= 4 ? SemanticPart.ROOF : SemanticPart.PATH;
+        }
+
+        // Height fallback only for generic structural blocks
+        if (relY <= 0) {
+            return SemanticPart.FOUNDATION;
+        }
+
         // 默认归类为墙体
         return SemanticPart.WALL;
     }

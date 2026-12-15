@@ -600,5 +600,12 @@ class MetaAssemblyBudgetGuardTest {
         // NaN scaleTop must fall back to 1.0 (w=10), not collapse to 3.
         assertEquals(10, comps.get(1).get("w"));
         assertEquals(256, comps.get(1).get("h"));
+
+        // R6-11: WALL_ROUTE volume cap (span * height * thickness)
+        var wallEx = assertThrows(FbdException.class,
+                () -> AssemblyRouteOps.assertWallRouteVolumeWithinBudget(
+                        new int[]{0, 0, 0}, new int[]{512, 0, 0}, 120, 31, "ops[].WALL_ROUTE"));
+        assertEquals("budget_exceeded", wallEx.code);
+        assertEquals("wall_route_volume", wallEx.diagnostic().get("layer"));
     }
 }

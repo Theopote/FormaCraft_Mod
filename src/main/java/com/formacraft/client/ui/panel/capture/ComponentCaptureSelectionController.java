@@ -36,6 +36,9 @@ public final class ComponentCaptureSelectionController {
     private BlockPos cachedCountMax;
     private int cachedCount = -1;
     private long cachedCountAtMs = 0L;
+    private int cachedExplicitSize = -1;
+    private int cachedExplicitCount = -1;
+    private long cachedExplicitAtMs = 0L;
 
     static long boxVolume(BlockPos min, BlockPos max) {
         if (min == null || max == null) return 0L;
@@ -117,12 +120,25 @@ public final class ComponentCaptureSelectionController {
         if (st.captureDraft.selection.explicit
                 && st.captureDraft.selection.blocks != null
                 && !st.captureDraft.selection.blocks.isEmpty()) {
+            // R6-08: Bound and cache explicit-selection block counting to avoid per-frame full scans.
+            int rawSize = st.captureDraft.selection.blocks.size();
+            if (rawSize > MAX_CAPTURE_BOX_VOLUME) {
+                return 0;
+            }
+            long now = System.currentTimeMillis();
+            if (cachedExplicitCount >= 0 && rawSize == cachedExplicitSize
+                    && (now - cachedExplicitAtMs) < COUNT_CACHE_TTL_MS) {
+                return cachedExplicitCount;
+            }
             int count = 0;
             for (BlockPos pos : st.captureDraft.selection.blocks) {
                 if (pos != null && !client.world.getBlockState(pos).isAir()) {
                     count++;
                 }
             }
+            cachedExplicitSize = rawSize;
+            cachedExplicitCount = count;
+            cachedExplicitAtMs = now;
             return count;
         }
 
@@ -183,6 +199,8 @@ public final class ComponentCaptureSelectionController {
 
     public void clearSelection() {
         selectedBlocks.clear();
+        cachedCount = -1;
+        cachedExplicitCount = -1;
         isDragging = false;
         SelectionTool.INSTANCE.clearSelection();
 
@@ -326,23 +344,24 @@ public final class ComponentCaptureSelectionController {
             return;
         }
 
-        var st = ComponentTool.INSTANCE.getState();
-        selectedBlocks.clear();
-        st.captureDraft.selection.blocks = null;
-        st.captureDraft.selection.explicit = false;
-        st.captureDraft.selection.aabbMin = null;
-        st.captureDraft.selection.aabbMax = null;
-
         int minX = Math.min(start.getX(), end.getX());
         int minY = Math.min(start.getY(), end.getY());
         int minZ = Math.min(start.getZ(), end.getZ());
         int maxX = Math.max(start.getX(), end.getX());
         int maxY = Math.max(start.getY(), end.getY());
         int maxZ = Math.max(start.getZ(), end.getZ());
+        // R6-04: Validate volume BEFORE mutating/clearing the previous valid selection.
         if (boxVolume(new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ)) > MAX_CAPTURE_BOX_VOLUME) {
             com.formacraft.client.ui.toast.HudToast.show("选区体积超过上限（最多 64×64×64），请缩小框选范围", true);
             return;
         }
+
+        var st = ComponentTool.INSTANCE.getState();
+        selectedBlocks.clear();
+        st.captureDraft.selection.blocks = null;
+        st.captureDraft.selection.explicit = false;
+        st.captureDraft.selection.aabbMin = null;
+        st.captureDraft.selection.aabbMax = null;
 
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
