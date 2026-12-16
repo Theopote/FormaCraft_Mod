@@ -143,29 +143,37 @@ public final class MassJunctionGeometry {
         int width = Math.max(1, doorWidth);
         int height = Math.max(2, doorHeight);
         int slab = Math.max(1, slabThickness);
-        int y0 = floorSlabBottomY + slab; // openings start above floor slab
+        long bottom = (long) floorSlabBottomY + slab;
+        if (bottom + height > Integer.MAX_VALUE || (long) width * height > contactCellsA.size()
+                || !MassBooleanComposition.inPackRange3(0, floorSlabBottomY, 0)) {
+            return OpeningResult.insufficient(faceATowardB);
+        }
+        int y0 = (int) bottom;
         int y1 = y0 + height;
-
         int[] normal = normalOf(faceATowardB);
         if (normal == null) return OpeningResult.insufficient(faceATowardB);
         int ndx = normal[0], ndz = normal[1];
 
-        // Continuous contact regions in the tangential plane at opening Y band.
-        List<List<Vec3i>> regions = contactRegions(contactCellsA, faceATowardB, y0, y1);
-        List<Vec3i> chosen = pickRegionFitting(regions, faceATowardB, width, height, y0, y1);
-        if (chosen == null || chosen.isEmpty()) {
-            return OpeningResult.insufficient(faceATowardB);
+        // All candidate regions are confined to the requested vertical band.
+        // Keep the widest complete centered aperture, retaining input order on ties.
+        List<Vec3i> aperture = List.of();
+        int bestSpan = 0;
+        for (List<Vec3i> region : contactRegions(contactCellsA, faceATowardB, y0, y1)) {
+            if (region.size() < width * height) continue;
+            int span = spanAlongTangent(region, faceATowardB);
+            if (span < width || span <= bestSpan) continue;
+            // The region lies on one plane. Both ends of the normal extrusion
+            // must fit before emitting any carve, omit or floor coordinates.
+            Vec3i c = region.getFirst();
+            if (!MassBooleanComposition.inPackRange3(c.x() - ndx * (tA - 1), y0, c.z() - ndz * (tA - 1))
+                    || !MassBooleanComposition.inPackRange3(c.x() + ndx * tB, y0, c.z() + ndz * tB)) continue;
+            List<Vec3i> candidate = clipToDoorSize(region, faceATowardB, width, height, y0);
+            if (!candidate.isEmpty()) {
+                aperture = candidate;
+                bestSpan = span;
+            }
         }
-        // Authored size must fit the contact region — never silent-shrink (02.3.4 A1).
-        if (spanAlongTangent(chosen, faceATowardB) < width || ySpan(chosen) < height) {
-            return OpeningResult.insufficient(faceATowardB);
-        }
-
-        List<Vec3i> aperture = clipToDoorSize(chosen, faceATowardB, width, height, y0, y1);
-        // Full width×height rectangle must lie on real contact cells — no synthesize.
-        if (aperture.size() < width * height) {
-            return OpeningResult.insufficient(faceATowardB);
-        }
+        if (aperture.isEmpty()) return OpeningResult.insufficient(faceATowardB);
 
         Set<Long> omitA = new LinkedHashSet<>();
         Set<Long> omitB = new LinkedHashSet<>();
@@ -191,12 +199,14 @@ public final class MassJunctionGeometry {
                 addPacked(omitB, x, y, z);
                 addPacked(carve, x, y, z);
             }
-            // Floor continuity across seam at slab Y
-            for (int s = 0; s < tA; s++) {
-                addPacked(floorPlace, cell.x() - ndx * s, floorSlabBottomY, cell.z() - ndz * s);
-            }
-            for (int s = 0; s <= tB; s++) {
-                addPacked(floorPlace, cell.x() + ndx * s, floorSlabBottomY, cell.z() + ndz * s);
+            // Each aperture column contributes its floor once, at the slab datum.
+            if (cell.y() == y0) {
+                for (int s = 0; s < tA; s++) {
+                    addPacked(floorPlace, cell.x() - ndx * s, floorSlabBottomY, cell.z() - ndz * s);
+                }
+                for (int s = 1; s <= tB; s++) {
+                    addPacked(floorPlace, cell.x() + ndx * s, floorSlabBottomY, cell.z() + ndz * s);
+                }
             }
         }
 
@@ -261,14 +271,6 @@ public final class MassJunctionGeometry {
                 inBand.add(MassBooleanComposition.pack3(c.x(), c.y(), c.z()));
             }
         }
-        // If contact was sampled only on shell surface Y outside band, relax to any Y and filter later.
-        if (inBand.isEmpty()) {
-            for (Vec3i c : cells) {
-                if (MassBooleanComposition.inPackRange3(c.x(), c.y(), c.z())) {
-                    inBand.add(MassBooleanComposition.pack3(c.x(), c.y(), c.z()));
-                }
-            }
-        }
         List<List<Vec3i>> regions = new ArrayList<>();
         Set<Long> seen = new LinkedHashSet<>();
         boolean xAxis = "EAST".equalsIgnoreCase(face) || "WEST".equalsIgnoreCase(face);
@@ -300,66 +302,29 @@ public final class MassJunctionGeometry {
         return regions;
     }
 
-    private static List<Vec3i> pickRegionFitting(
-            List<List<Vec3i>> regions, String face, int width, int height, int y0, int y1
-    ) {
-        List<Vec3i> best = null;
-        int bestScore = -1;
-        for (List<Vec3i> region : regions) {
-            List<Vec3i> inY = new ArrayList<>();
-            for (Vec3i c : region) {
-                if (c.y() >= y0 && c.y() < y1) inY.add(c);
-            }
-            if (inY.isEmpty()) inY = region;
-            int span = spanAlongTangent(inY, face);
-            int ySpan = ySpan(inY);
-            // Require full authored height — never Math.min(height, 2) soft pass (02.3.4 A1).
-            if (span >= width && ySpan >= height) {
-                int score = span * ySpan;
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = inY;
-                }
-            }
-        }
-        return best;
-    }
-
     /**
      * Clip to door size using <strong>only</strong> real contact cells.
      * Missing cells → empty list (caller emits capability_gap; no synthesize).
      */
     private static List<Vec3i> clipToDoorSize(
-            List<Vec3i> region, String face, int width, int height, int y0, int y1
+            List<Vec3i> region, String face, int width, int height, int y0
     ) {
-        if (region.isEmpty()) return List.of();
         boolean xAxis = "EAST".equalsIgnoreCase(face) || "WEST".equalsIgnoreCase(face);
         Set<Long> regionKeys = new LinkedHashSet<>();
         int tMin = Integer.MAX_VALUE, tMax = Integer.MIN_VALUE;
-        int yMin = Integer.MAX_VALUE, yMax = Integer.MIN_VALUE;
         for (Vec3i c : region) {
-            if (!MassBooleanComposition.inPackRange3(c.x(), c.y(), c.z())) continue;
             regionKeys.add(MassBooleanComposition.pack3(c.x(), c.y(), c.z()));
             int t = xAxis ? c.z() : c.x();
             tMin = Math.min(tMin, t);
             tMax = Math.max(tMax, t);
-            yMin = Math.min(yMin, c.y());
-            yMax = Math.max(yMax, c.y());
         }
-        if (regionKeys.isEmpty()) return List.of();
-        int mid = (tMin + tMax) / 2;
-        int half = width / 2;
-        int t0 = mid - half;
+        // Center by free cells, independent of the sign of plan coordinates.
+        int t0 = tMin + (tMax - tMin + 1 - width) / 2;
         int t1 = t0 + width;
-        int yy0 = Math.max(y0, yMin);
-        int yy1 = Math.min(y0 + height, yMax + 1);
-        if (yy1 - yy0 < height) {
-            return List.of(); // contact band shorter than authored door height
-        }
         int faceCoord = xAxis ? region.getFirst().x() : region.getFirst().z();
         List<Vec3i> out = new ArrayList<>(width * height);
         for (int t = t0; t < t1; t++) {
-            for (int y = yy0; y < yy0 + height; y++) {
+            for (int y = y0; y < y0 + height; y++) {
                 int x = xAxis ? faceCoord : t;
                 int z = xAxis ? t : faceCoord;
                 if (!MassBooleanComposition.inPackRange3(x, y, z)) return List.of();
@@ -381,16 +346,6 @@ public final class MassJunctionGeometry {
             int t = xAxis ? c.z() : c.x();
             min = Math.min(min, t);
             max = Math.max(max, t);
-        }
-        return max - min + 1;
-    }
-
-    private static int ySpan(List<Vec3i> cells) {
-        if (cells.isEmpty()) return 0;
-        int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
-        for (Vec3i c : cells) {
-            min = Math.min(min, c.y());
-            max = Math.max(max, c.y());
         }
         return max - min + 1;
     }

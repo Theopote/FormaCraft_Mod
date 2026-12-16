@@ -1148,3 +1148,14 @@ No prior entry is deleted. Live online LLM API execution (no live API key in thi
 - EXPLICIT_TEMPLATE (user only). preset_authorization.requested_preset_id shares literal extraction across ASSEMBLY and landmark MODULE. Multiple directives or a detected denial in the same clause withhold authorization. Registry checks remain separate. No style or building inference.
 - HARD_CONSTRAINT. auto_apply_assembly_presets preserves malformed envelopes and partial graph/ops input for validation. Empty assembly objects still accept an authorized preset. Existing repair and capability_gap rules apply.
 - Coverage in test_preset_authorization.py. No new preset, design default, schema enum or Java executor.
+
+## 2026-12-16 — Landmark misroute diagnostics
+
+- LandmarkMisrouteRepair only diagnoses the existing ASSEMBLY office_ring signature under the existing Eiffel detection scope. Names and IDs are NONBINDING_HINT evidence for diagnostics, never executor selection. The earlier capability gap has priority.
+- Removed redundant opt-in substring checks and broad representation/ID checks. No new preset, style, schema enum, design default or geometry substitution. LandmarkMisrouteRepairTest covers unchanged authored plans, misleading request text and gap precedence.
+
+## 2026-12-16 — Contact aperture coordinates
+
+- GEOMETRY. MassJunctionGeometry.throughThicknessOpening centers the requested width by splitting spare cells, with the extra cell on the higher coordinate side. The widest fully supported centered aperture wins among disconnected regions. Equal spans retain input order.
+- HARD_CONSTRAINT. Enforce full height, real contact, packed coordinates on both wall ends and the floor. No synthetic contact, lateral search within a damaged region or silent shrinking. Existing insufficient-contact reporting stays in MassJunctionRepair.
+- JunctionApertureGeometryTest covers translations, even widths, floor order, disconnected contacts, missing cells and overflow. No new style rules, plan fields, presets or defaults.

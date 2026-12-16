@@ -1,5 +1,6 @@
 package com.formacraft.server.compiler;
 
+import com.formacraft.common.llm.dto.CapabilityGap;
 import com.formacraft.common.llm.dto.Component;
 import com.formacraft.common.llm.dto.Dimensions;
 import com.formacraft.common.llm.dto.LlmPlan;
@@ -88,5 +89,46 @@ class LandmarkMisrouteRepairTest {
         assertTrue(out.hasCapabilityGap(),
                 "landmark: feature tag is semantic only — not a STRUCTURE executor");
         assertEquals("ASSEMBLY", out.components().getFirst().componentType());
+    }
+
+    @Test
+    void authoredCompositionsAreNotOfficeRings() {
+        for (String text : List.of("Eiffel tower", "do not use preset:eiffel_tower",
+                "preset:eiffel_tower_extra", "Eiffel-inspired cloud loom", "preset:eiffel_tower")) {
+            for (Map<String, Object> params : List.<Map<String, Object>>of(
+                    Map.of("component_id", "spring_lattice", "assembly", Map.of("ops", List.of())),
+                    Map.of("component_id", "legs", "fbd_program", Map.of("kind", "lattice")),
+                    Map.of("component_id", "viewing_ring"))) {
+                Component authored = new Component("ASSEMBLY", "landmark", new Vec3i(0, 0, 0),
+                        new Dimensions(41, 37, 113), List.of(), params);
+                LlmPlan plan = LlmPlanTestFixtures.builder().planMeta(Map.of("request_intent_text", text))
+                        .components(List.of(authored)).build();
+                assertSame(plan, LandmarkMisrouteRepair.apply(plan), text + " " + params);
+            }
+        }
+    }
+
+    @Test
+    void requestTextCannotBypassOfficeRingDiagnostic() {
+        for (String text : List.of("preset:eiffel_tower", "never use preset:eiffel_tower",
+                "preset:eiffel_tower_extra", "typology:eiffel_tower")) {
+            Component ring = new Component("ASSEMBLY", "landmark", new Vec3i(0, 0, 0),
+                    new Dimensions(40, 40, 100), List.of("eiffel"), Map.of("component_id", "office_ring"));
+            LlmPlan plan = LlmPlanTestFixtures.builder().planMeta(Map.of("request_intent_text", text))
+                    .components(List.of(ring)).build();
+            LlmPlan out = LandmarkMisrouteRepair.apply(plan);
+            assertEquals("E_LANDMARK_ROUTE_UNSUPPORTED", out.capabilityGap().code(), text);
+            assertEquals(plan.components(), out.components());
+        }
+    }
+
+    @Test
+    void earlierCapabilityGapHasPriority() {
+        var gap = new CapabilityGap(
+                "E_ORIGINAL", "Earlier failure", "test", List.of());
+        Component ring = new Component("ASSEMBLY", "landmark", new Vec3i(0, 0, 0),
+                new Dimensions(40, 40, 100), List.of("eiffel"), Map.of("component_id", "office_ring"));
+        LlmPlan plan = LlmPlanTestFixtures.builder().components(List.of(ring)).capabilityGap(gap).build();
+        assertSame(plan, LandmarkMisrouteRepair.apply(plan));
     }
 }

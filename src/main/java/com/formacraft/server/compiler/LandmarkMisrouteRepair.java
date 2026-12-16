@@ -10,34 +10,27 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Detects landmark-named plans that arrived as FBD/ASSEMBLY office rings.
- * Never silently replaces AI assemblies with a fixed-dimension STRUCTURE module
- * (DESIGN_OVERRIDE). A semantic landmark feature/tag alone is not an executor —
- * only STRUCTURE with matching {@code module_id}, or player request-text
- * {@code module:}/{@code typology:}/{@code preset:} opt-in, skips the gap.
+ * Diagnose the known office-ring misroute without selecting a landmark executor.
+ * Request tags and ASSEMBLY/FBD representation alone do not prove a mismatch.
  */
 final class LandmarkMisrouteRepair {
     private LandmarkMisrouteRepair() {}
 
     static LlmPlan apply(LlmPlan plan) {
-        if (plan == null || plan.components() == null || plan.components().isEmpty()) return plan;
+        if (plan == null || plan.hasCapabilityGap() || plan.components() == null || plan.components().isEmpty()) return plan;
         String landmark = detectLandmark(plan);
         if (landmark == null) return plan;
         if (alreadyLandmarkRouted(plan, landmark)) {
             return plan;
         }
-        // Player request-text opt-in without a STRUCTURE executor still gaps when misrouted —
-        // tags must not pretend the fixed landmark module already runs.
-        if (explicitLandmarkOptIn(plan, landmark) && !looksMisrouted(plan)) {
-            return plan;
-        }
-        if (!looksMisrouted(plan)) return plan;
+        if (!hasOfficeRingAssembly(plan)) return plan;
 
         FormacraftMod.LOGGER.info(
                 "LandmarkMisrouteRepair: refusing silent STRUCTURE rewrite for landmark={}", landmark);
         return PlanComponentRewrite.withCapabilityGap(plan, new CapabilityGap(
                 "E_LANDMARK_ROUTE_UNSUPPORTED",
-                "地标「" + landmark + "」方案为 ASSEMBLY/FBD 组合，已拒绝用固定尺寸 STRUCTURE 模板覆盖；请保留开放组合并修正路由，或显式 module/typology/preset 选择地标模块",
+                "地标「" + landmark + "」方案含 office_ring 办公环构件，可能与地标意图不符。"
+                        + "已保留原方案和尺寸，请核对构件用途后重新规划。",
                 "LandmarkMisrouteRepair",
                 List.of(
                         "Keep authored height/width on the open composition",
@@ -59,30 +52,12 @@ final class LandmarkMisrouteRepair {
         return false;
     }
 
-    /**
-     * Explicit player opt-in from request text only — never AI-forged component params
-     * or landmark: feature tags (those are semantic labels, not executor selection).
-     */
-    private static boolean explicitLandmarkOptIn(LlmPlan plan, String landmark) {
-        String blob = requestTextBlob(plan);
-        String lower = landmark.toLowerCase(Locale.ROOT);
-        return blob.contains("module:" + lower)
-                || blob.contains("module_id=" + lower)
-                || blob.contains("typology:" + lower)
-                || blob.contains("preset:" + lower)
-                || blob.contains("preset:<" + lower);
-    }
-
-    private static boolean looksMisrouted(LlmPlan plan) {
+    // NONBINDING_HINT: diagnose only the known assembly signature. Generic
+    // ring IDs, FBD programs and landmark labels are valid in open compositions.
+    private static boolean hasOfficeRingAssembly(LlmPlan plan) {
         for (Component c : plan.components()) {
-            if (c == null || c.params() == null) continue;
-            if (c.params().containsKey("fbd_program") || c.params().containsKey("fbdProgram")) return true;
-            if ("ASSEMBLY".equalsIgnoreCase(c.componentType())) return true;
-            Object id = c.params().get("component_id");
-            if (id != null) {
-                String s = String.valueOf(id).toLowerCase(Locale.ROOT);
-                if (s.contains("atrium") || s.contains("office") || s.contains("ring")) return true;
-            }
+            if (c == null || c.params() == null || !"ASSEMBLY".equalsIgnoreCase(c.componentType())) continue;
+            if ("office_ring".equalsIgnoreCase(String.valueOf(c.params().get("component_id")))) return true;
         }
         return false;
     }
