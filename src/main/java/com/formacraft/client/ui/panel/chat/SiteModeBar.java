@@ -23,12 +23,27 @@ final class SiteModeBar {
         int index=hit(layout,x,y);
         if(index<0) return false;
         if(!WorkPlaneTool.INSTANCE.state().fixed() && SiteMode.parse(host.inputBox.getText())==SiteMode.NORMAL)
+        {
             host.siteMode=MODES[index];
+            host.siteModeChosen=true;
+        }
         return true;
+    }
+
+    static SiteMode resolve(ChatPanel host,String text) {
+        if(host.siteModeChosen) return host.siteMode;
+        if(!text.equals(host.siteModeDraft)) {
+            host.suggestedMode=com.formacraft.client.ai.prompt.PromptModeResolver.fromUserText(text)
+                    ==com.formacraft.client.ai.prompt.PromptMode.BUILD
+                    ? com.formacraft.common.model.request.SiteIntent.read(text).mode() : SiteMode.NORMAL;
+            host.siteModeDraft=text;
+        }
+        return host.suggestedMode;
     }
 
     static void draw(ChatPanel host,DrawContext ctx,ChatPanel.ChatLayout layout,double mx,double my) {
         if(layout.inputY()-layout.chatBottom()<HEIGHT) {
+            host.siteModeChosen=false;
             host.siteMode=SiteMode.NORMAL;
             return;
         }
@@ -36,12 +51,13 @@ final class SiteModeBar {
         int hover=hit(layout,mx,my);
         var font=host.client.textRenderer;
         if(WorkPlaneTool.INSTANCE.state().fixed()) {
+            host.siteModeChosen=false;
             host.siteMode=SiteMode.NORMAL;
             ctx.drawTextWithShadow(font,"固定标高 · 选址关闭",x+2,y+3,0xffceb58a);
             return;
         }
         var typed=SiteMode.parse(host.inputBox.getText());
-        var active=typed==SiteMode.NORMAL ? host.siteMode : typed;
+        var active=typed==SiteMode.NORMAL ? resolve(host,host.inputBox.getText()) : typed;
         for(int i=0;i<MODES.length;i++) {
             int left=x+i*w/MODES.length,right=x+(i+1)*w/MODES.length;
             var mode=MODES[i];

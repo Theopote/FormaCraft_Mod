@@ -58,7 +58,7 @@ public final class ChatSendSupport {
 
         FormaRequest req = com.formacraft.client.ui.panel.chat.ChatBuildRequestFactory.fromChat(
                 text, effectiveMode, host.sessionId, history);
-        String siteText=host.siteMode.apply(text,effectiveMode==PromptMode.BUILD,req.getFixedBaseY()!=null);
+        String siteText=SiteModeBar.resolve(host,text).apply(text,effectiveMode==PromptMode.BUILD,req.getFixedBaseY()!=null);
         if(!text.equals(siteText)) {
             req.setRequestText(siteText);
             req.setUserMessage(siteText);
@@ -82,6 +82,7 @@ public final class ChatSendSupport {
 
         // 追加玩家消息（显示原始输入，避免聊天内容被“系统拼接”污染）
         host.messages.add(new ChatMessage(siteText, true));
+        host.siteModeChosen=false;
         host.siteMode=com.formacraft.common.model.request.SiteMode.NORMAL;
         host.scrollOffset = 0; // 回到底部，显示最新消息
 

@@ -6,6 +6,8 @@ import com.formacraft.common.network.LlmPlanTerrainBounds.Bounds;
 import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 import java.util.List;
+import com.formacraft.common.model.request.SiteMode;
+import com.formacraft.common.model.request.SiteIntent;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SitePlacementTest {
@@ -129,5 +131,28 @@ class SitePlacementTest {
             assertEquals("住宅",mode.apply("住宅",true,true));
             assertEquals("【自动选址】【临街朝向】住宅",mode.apply("【自动选址】【临街朝向】住宅",true,false));
         }
+    }
+
+    @Test void naturalIntentNeedsClearPermissionToMove() {
+        for(String text:List.of("河岸住宅，面向道路","只修步道","不要自动选址","如何自动选址？",
+                "自动选址，但位置不变","河边找一块平地，但不要移动建筑","帮我选址，还是原地建"))
+            assertEquals(SiteMode.NORMAL,SiteIntent.read(text).mode(),text);
+        var intent=SiteIntent.read("在河岸附近找一块比较平坦的地方，建三栋住宅，入口朝向道路，中间设置公共庭院，尽量不要破坏原有地形");
+        assertEquals(SiteMode.STREET,intent.mode());
+        assertTrue(intent.waterfront());
+        assertTrue(intent.lightTouch());
+        assertEquals(SiteMode.AUTO,SiteIntent.read("自动选址，但不要修步道").mode());
+        assertEquals(SiteMode.AUTO,SiteIntent.read("自动选址，不要入口朝向道路").mode());
+        assertEquals(SiteMode.WALK,SiteIntent.read("自动选址，用步道连接三栋住宅，不要庭院广场").mode());
+        assertEquals(SiteMode.PLAZA,SiteIntent.read("自动选址，铺设人行步道，设置庭院广场").mode());
+    }
+
+    @Test void riverPreferenceChangesRankingOnFlatLand() {
+        var req=request((x,z)->x==-12 ? new SiteSurvey.Column(64,'~',60,null,null) : FLAT,List.of());
+        assertEquals(0,SitePlacement.choose(req,BOX,64).dx());
+        req.setUserMessage("【自动选址】靠近河岸建住宅");
+        assertEquals(3,SitePlacement.choose(req,BOX,64).dx());
+        req.setUserMessage("【自动选址】远离河岸");
+        assertEquals(0,SitePlacement.choose(req,BOX,64).dx());
     }
 }

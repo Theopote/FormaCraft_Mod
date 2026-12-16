@@ -147,6 +147,9 @@ public class ChatPanel extends BasePanel {
     public boolean readingReferenceImage;
 
     // Prompt 模式：默认 BUILD（不再显示按钮，直接使用默认模式）
+    public String siteModeDraft;
+    public com.formacraft.common.model.request.SiteMode suggestedMode;
+    public boolean siteModeChosen;
     public com.formacraft.common.model.request.SiteMode siteMode = com.formacraft.common.model.request.SiteMode.NORMAL;
     public PromptMode promptMode = PromptMode.BUILD;
 

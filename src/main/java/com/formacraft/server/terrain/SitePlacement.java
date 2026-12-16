@@ -78,6 +78,7 @@ public final class SitePlacement {
         var max=limits.selectionMax!=null ? limits.selectionMax : limits.brushMax;
         var sum=grid.sum;
         var square=grid.square;
+        var intent=com.formacraft.common.model.request.SiteIntent.from(req);
         var order=Comparator.comparingLong(Candidate::variance).thenComparingInt(Candidate::distance)
                 .thenComparingInt(Candidate::x).thenComparingInt(Candidate::z);
         var shortlist=new TreeSet<>(order);
@@ -93,8 +94,8 @@ public final class SitePlacement {
                 int dy=oy+g.groundRelY()[z][x]-floor;
                 if(box.minY()+dy<min.getY() || box.maxY()+dy>max.getY()) continue;
             }
-            var c=new Candidate(x,z,Math.abs(dx)+Math.abs(dz),variance);
-            if(c.distance==0) original=c;
+            var c=new Candidate(x,z,intent.locationCost(g,x,z,w,h,Math.abs(dx)+Math.abs(dz)),variance);
+            if(dx==0 && dz==0) original=c;
             count++;
             shortlist.add(c);
             if(shortlist.size()>12) shortlist.pollLast();
@@ -113,7 +114,7 @@ public final class SitePlacement {
                 int gap=y-oy-g.groundRelY()[z][x];
                 if(gap>0) fill+=gap; else cut-=gap;
             }
-            long cost=2L*cut+fill+2L*c.distance;
+            long cost=(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*c.distance;
             if(cost>=score) continue;
             score=cost;
             int cx=c.x+w/2,cz=c.z+h/2,bestAccess=Integer.MAX_VALUE;
