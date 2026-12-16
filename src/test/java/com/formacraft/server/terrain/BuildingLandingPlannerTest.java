@@ -683,4 +683,74 @@ class BuildingLandingPlannerTest {
         var req=compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null));
         assertEquals(1,ClusterPlacement.choose(req,List.of(a,c,b),blocks).groups());
     }
+
+    private static BuildingLandingPlanner.Result twoDoors(int rise,boolean second) {
+        var blocks=new ArrayList<>(house(site(-13,64),true));
+        blocks.addAll(house(site(4,64+rise),second));
+        return new BuildingLandingPlanner.Result(blocks,0,null,0,0);
+    }
+
+    @Test void walkwayRequiresExplicitRequestAndAvoidsWaterAndProtectedCells() {
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(65,x==0 && z==-1?'~':'.',null,null,null));
+        req.setUserMessage("【自动选址】两栋小屋");
+        assertFalse(ClusterWalkways.requested(req));
+        req.setUserMessage("【自动选址】【内部步道】两栋小屋");
+        assertTrue(ClusterWalkways.requested(req));
+        req.setProtectedZones(List.of(new com.formacraft.common.model.constraint.ProtectedZone(
+                new BlockPos(0,64,-2),new BlockPos(0,66,15))));
+        var plan=ClusterWalkways.plan(req,List.of(site(-13,64),site(4,64)),twoDoors(0,true),ground((x,z)->65));
+        assertFalse(plan.edits().isEmpty(),plan.status());
+        assertTrue(plan.edits().stream().anyMatch(c->c.getPos().getX()==0 && c.getPos().getZ()<=-3));
+        assertTrue(plan.edits().stream().allMatch(c->c.getPos().getZ()<0 && c.getTargetState().isOf(Blocks.STONE_BRICKS)));
+        assertEquals(plan.edits().size(),plan.edits().stream().map(PlannedBlock::getPos).distinct().count());
+    }
+
+    @Test void walkwayClimbsAndDescendsFacingUphill() {
+        for(int rise:new int[]{1,-1}) {
+            var req=compoundRequest((x,z)->new SiteSurvey.Column(x<0?65:65+rise,'.',null,null,null));
+            var plan=ClusterWalkways.plan(req,List.of(site(-13,64),site(4,64+rise)),twoDoors(rise,true),
+                    ground((x,z)->x<0?65:65+rise));
+            var stairs=plan.edits().stream().filter(c->c.getTargetState().isOf(Blocks.STONE_BRICK_STAIRS)).toList();
+            assertEquals(1,stairs.size(),plan.status());
+            assertEquals(rise==1?net.minecraft.util.math.Direction.EAST:net.minecraft.util.math.Direction.WEST,
+                    stairs.getFirst().getTargetState().get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+            assertEquals(new BlockPos(rise==1?-1:0,rise==1?65:64,-1),stairs.getFirst().getPos());
+        }
+    }
+
+    @Test void walkwayFailsAsOneUnitAtMissingDoorBarrierOrChangedGround() {
+        var units=List.of(site(-13,64),site(4,64));
+        var flat=compoundRequest((x,z)->new SiteSurvey.Column(65,'.',null,null,null));
+        assertTrue(ClusterWalkways.plan(flat,units,twoDoors(0,false),ground((x,z)->65)).edits().isEmpty());
+        assertTrue(ClusterWalkways.plan(flat,units,twoDoors(0,true),ground((x,z)->66)).edits().isEmpty());
+        for(char hazard:new char[]{'~','L','!','#','T','R','?'}) {
+            var req=compoundRequest((x,z)->x==0 && hazard=='?' ? null :
+                    new SiteSurvey.Column(65,x==0?hazard:'.',null,null,null));
+            assertTrue(ClusterWalkways.plan(req,units,twoDoors(0,true),ground((x,z)->65)).edits().isEmpty());
+        }
+    }
+
+    @Test void optionalPlazaWidensFlatRouteAndFallsBackInNarrowCorridor() {
+        var units=List.of(site(-13,64),site(4,64));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(65,'.',null,null,null));
+        req.setUserMessage("【自动选址】【内部步道】【庭院广场】");
+        var plan=ClusterWalkways.plan(req,units,twoDoors(0,true),ground((x,z)->65));
+        assertEquals(24,plan.edits().size(),plan.status());
+        assertTrue(plan.status().contains("3×3"));
+        var narrow=compoundRequest((x,z)->new SiteSurvey.Column(65,z==-1?'.':'#',null,null,null));
+        narrow.setUserMessage(req.getUserMessage());
+        var fallback=ClusterWalkways.plan(narrow,units,twoDoors(0,true),ground((x,z)->65));
+        assertEquals(18,fallback.edits().size());
+        assertTrue(fallback.status().contains("省略广场"));
+    }
+
+    @Test void threeEntrancesShareOnePavedNetwork() {
+        var a=site(-14,64); var b=site(-4,64); var c=site(6,64);
+        var blocks=new ArrayList<>(house(a,true));
+        blocks.addAll(house(b,true)); blocks.addAll(house(c,true));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(65,'.',null,null,null));
+        var plan=ClusterWalkways.plan(req,List.of(a,b,c),
+                new BuildingLandingPlanner.Result(blocks,0,null,0,0),ground((x,z)->65));
+        assertEquals(21,plan.edits().size(),plan.status());
+    }
 }

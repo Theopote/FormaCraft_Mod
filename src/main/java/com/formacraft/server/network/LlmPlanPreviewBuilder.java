@@ -25,6 +25,7 @@ import com.formacraft.server.terrain.TerrainAdaptationEngine;
 import com.formacraft.server.terrain.TerrainFit;
 import com.formacraft.server.terrain.SitePlacement;
 import com.formacraft.server.terrain.ClusterPlacement;
+import com.formacraft.server.terrain.ClusterWalkways;
 import com.formacraft.server.terrain.StreetRotation;
 import com.formacraft.server.terrain.BuildingLandingPlanner;
 
@@ -987,6 +988,7 @@ public final class LlmPlanPreviewBuilder {
             SitePlacement.Choice placement = null;
             ClusterPlacement.Result compound = null;
             String landingSummary = "";
+            String walkwaySummary = ClusterWalkways.requested(req) ? "内部步道需要多个独立落地单元。" : "";
             BuildingLandingPlanner.Site rotatedSite = null;
             String orientation = "保留原朝向";
             if (SitePlacement.requested(req)) {
@@ -1056,11 +1058,16 @@ public final class LlmPlanPreviewBuilder {
                 var landingStrategy = llmPlan.globalConstraints() != null && llmPlan.globalConstraints().terrainStrategy() != null
                         ? llmPlan.globalConstraints().terrainStrategy() : GlobalConstraints.TerrainStrategy.ADAPTIVE;
                 final List<PlannedBlock> landingInput = plannedBlocks;
+                boolean linkDoors=compound!=null && ClusterWalkways.requested(req);
+                var requestedPolicy=com.formacraft.server.terrain.TerrainSupportPolicy.fromRequest(req);
+                var landingPolicy=linkDoors ? new com.formacraft.server.terrain.TerrainSupportPolicy(
+                        requestedPolicy.mode(),false,requestedPolicy.material(),requestedPolicy.cutMode(),
+                        requestedPolicy.clearAboveFoundation()) : requestedPolicy;
                 var landing = BuildConstraintContext.withRequest(req, () ->
                         com.formacraft.server.terrain.BuildingLandingPlanner.prepare(landingInput, landingSites,
                                 com.formacraft.server.terrain.BuildingLandingPlanner.ground(serverWorld), landingStrategy,
                                 LlmPlanTerrainBounds.wantsStiltFoundation(req), Blocks.COBBLESTONE.getDefaultState(),
-                                com.formacraft.server.terrain.TerrainSupportPolicy.fromRequest(req)));
+                                landingPolicy));
                 if (landing.problem() != null) {
                     hbAlive.set(false);
                     ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildErrorPayload(landing.problem()));
@@ -1074,6 +1081,14 @@ public final class LlmPlanPreviewBuilder {
                     return true;
                 }
                 plannedBlocks = landing.blocks();
+                if(linkDoors) {
+                    var walkways=ClusterWalkways.plan(req,landingSites,landing,BuildingLandingPlanner.ground(serverWorld));
+                    walkwaySummary=walkways.status();
+                    if(!walkways.edits().isEmpty()) {
+                        plannedBlocks=new ArrayList<>(plannedBlocks);
+                        plannedBlocks.addAll(walkways.edits());
+                    }
+                }
                 if (compound!=null) {
                     var levels=new java.util.IntSummaryStatistics();
                     for(var unit:landingSites) {
@@ -1490,6 +1505,7 @@ public final class LlmPlanPreviewBuilder {
             var surveyed = com.formacraft.server.terrain.SiteSurveyService.bindSurface(
                     serverWorld, structure.withAssetLock(assetLockId), req.getSiteContext());
             PreviewStorage.storeStructure(player, surveyed, activeSnapFp, true);
+            if(!walkwaySummary.isEmpty()) player.sendMessage(net.minecraft.text.Text.literal(walkwaySummary),false);
             if (compound!=null) {
                 player.sendMessage(net.minecraft.text.Text.literal("建筑群选址："+compound.shells()+" 个单元，初筛通过 "
                         +placement.count()+" 处，整体偏移 X "+placement.dx()+"、Z "+placement.dz()+"，保留各栋朝向。"

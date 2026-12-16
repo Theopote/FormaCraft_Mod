@@ -65,6 +65,12 @@ public final class SiteMapBuilder {
                 data[3*(r*width+c)+2]|=flag;
     }
 
+    void walkway(BlockPos p) {
+        if(p.getX()<x || p.getX()>maxX || p.getZ()<z || p.getZ()>maxZ) return;
+        int i=index(p.getX(),p.getZ());
+        if(data[i]=='.') data[i]='P';
+    }
+
     void cell(BlockPos p,int flags) {
         if(p.getX()<x || p.getX()>maxX || p.getZ()<z || p.getZ()>maxZ) { clipped=true; return; }
         data[index(p.getX(),p.getZ())+2]|=flags;

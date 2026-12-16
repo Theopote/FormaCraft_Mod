@@ -47,7 +47,7 @@ public final class SiteImpact {
                 if (firstConflict==null) firstConflict=p.toImmutable();
             }
         }
-        if ("terrain".equals(producer) || "terrain_clearance".equals(producer) || "landing".equals(producer)) {
+        if ("terrain".equals(producer) || "terrain_clearance".equals(producer) || "landing".equals(producer) || "cluster_walkway".equals(producer)) {
             if (map!=null) map.cell(p,liquid ? com.formacraft.common.network.SiteMapPayload.WET :
                     clearing ? com.formacraft.common.network.SiteMapPayload.CUT :
                     empty ? com.formacraft.common.network.SiteMapPayload.FILL : com.formacraft.common.network.SiteMapPayload.REPLACE);
@@ -69,6 +69,8 @@ public final class SiteImpact {
         int lastX=Integer.MIN_VALUE, lastZ=Integer.MIN_VALUE;
         for (var cell:plan.getBlocks()) {
             var p=cell.getPos();
+            if(map!=null && cell.getSource()!=null && "cluster_walkway".equals(cell.getSource().producer()))
+                map.walkway(p);
             if(map!=null && !cell.getTargetState().isAir())
                 map.cell(p,com.formacraft.common.network.SiteMapPayload.BODY);
             int x=p.getX()>>4, z=p.getZ()>>4;

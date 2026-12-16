@@ -597,7 +597,7 @@ public final class BuildingLandingPlanner {
     }
 
     /** Air / door void, or an approach stair tread already planted on the facade threshold. */
-    private static boolean isEntranceOpening(BlockState low, BlockState high) {
+    static boolean isEntranceOpening(BlockState low, BlockState high) {
         return isEntranceCell(low) && isEntranceCell(high);
     }
 

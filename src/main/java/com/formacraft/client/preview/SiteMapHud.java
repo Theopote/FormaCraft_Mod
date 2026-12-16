@@ -65,6 +65,7 @@ public final class SiteMapHud {
             if((flags&ZONE)!=0 || code=='!') return palette[2];
             if((flags&EXISTING)!=0) return palette[1];
             if(code=='?') return palette[7];
+            if(code=='P') return 0xffffab45;
             if((flags&BODY)!=0) return palette[0];
             return switch(code) {
                 case '~' -> palette[3]; case 'R' -> palette[4]; case 'T' -> palette[5];
@@ -122,7 +123,9 @@ public final class SiteMapHud {
             ctx.fill(a,b+1,a+6,b+7,COLORS[layer][i]);
             ctx.drawTextWithShadow(font,LABELS[layer][i],a+8,b,0xffd5e3e9);
         }
-        ctx.drawTextWithShadow(font,"入口 "+map.access()+(map.clipped()?"  部分图外":""),x+5,bottom+45,0xffffd49b);
+        if(layer==0 && "分栋".equals(map.access())) {
+            ctx.drawTextWithShadow(font,"橙色 · 内部步道"+(map.clipped()?"  部分图外":""),x+5,bottom+45,0xffffab45);
+        } else ctx.drawTextWithShadow(font,"入口 "+map.access()+(map.clipped()?"  部分图外":""),x+5,bottom+45,0xffffd49b);
         ctx.drawTextWithShadow(font,"/forma_site 切换",x+5,bottom+57,0xff7ce2ca);
     }
 }
