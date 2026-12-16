@@ -63,7 +63,7 @@ class SiteSurveyTest {
         var impact=new SiteImpact();
         var edge=new BlockPos(-22,63,12);
         impact.record(site,edge,"terrain",true,false,false,false);
-        impact.record(site,edge.down(),"terrain",false,false,false,false);
+        impact.record(site,edge.down(),"landing",false,false,false,false);
         impact.record(site,edge.down(2),"terrain_clearance",false,false,true,false);
         impact.record(site,edge.down(3),"terrain",false,true,false,false);
         var empty=new BuildQualityReport();
@@ -93,5 +93,24 @@ class SiteSurveyTest {
         assertFalse(impact.unchanged(report.siteFingerprint()));
         impact.report(report);
         assertEquals(BuildQualityGate.Decision.DENY_FATAL,BuildQualityGate.decide(report,true));
+    }
+
+    @Test void foundationLimitsAndNarrowPierSpacing() {
+        var profile=new FoundationProfile();
+        for(int i=0;i<100;i++) profile.add(-10,false);
+        profile.add(1,true);
+        assertEquals(1,profile.elevation(32));
+        assertTrue(FoundationProfile.continuous(4,false,true,false));
+        assertFalse(FoundationProfile.continuous(4,false,false,false));
+        assertFalse(FoundationProfile.continuous(1,true,true,false));
+        assertFalse(FoundationProfile.continuous(1,false,true,true));
+        for(int span=1;span<=128;span++) {
+            int previous=-1;
+            for(int i=0;i<span;i++) if(FoundationProfile.supportAxis(i,span)) {
+                assertTrue(i-previous<=6);
+                previous=i;
+            }
+            assertTrue(previous>=0 && span-1-previous<=2);
+        }
     }
 }

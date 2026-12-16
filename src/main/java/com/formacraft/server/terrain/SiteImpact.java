@@ -46,7 +46,7 @@ public final class SiteImpact {
                 if (firstConflict==null) firstConflict=p.toImmutable();
             }
         }
-        if ("terrain".equals(producer) || "terrain_clearance".equals(producer)) {
+        if ("terrain".equals(producer) || "terrain_clearance".equals(producer) || "landing".equals(producer)) {
             if (liquid) wet++;
             else if (clearing) cut++;
             else if (empty) fill++;

@@ -183,6 +183,47 @@ class BuildingLandingPlannerTest {
         var finalBlocks=finalMap(result.blocks());
         for(var block:input) assertEquals(block.getTargetState(),finalBlocks.get(block.getPos().up(result.dy())));
     }
+    private static BuildingLandingPlanner.Ground pond(boolean courtyard, BlockState liquid) {
+        return new BuildingLandingPlanner.Ground() {
+            public int surfaceY(int x,int z) { return 63; }
+            public int placementY(int x,int z) { return courtyard ? (x==4 && z==3 ? 68 : 63) : 64; }
+            public int bottomY() { return -64; }
+            public BlockState state(BlockPos p) {
+                return p.getY()<63 ? Blocks.STONE.getDefaultState()
+                        : p.getY()<placementY(p.getX(),p.getZ()) ? liquid : Blocks.AIR.getDefaultState();
+            }
+        };
+    }
+
+    @Test void shallowWaterKeepsChannelsBetweenSupports() {
+        var s=site(-12,64);
+        var result=BuildingLandingPlanner.prepare(house(s,false),List.of(s),pond(false,Blocks.WATER.getDefaultState()),
+                GlobalConstraints.TerrainStrategy.ADAPTIVE,false,Blocks.COBBLESTONE.getDefaultState());
+        assertNull(result.problem());
+        assertEquals(0,result.dy());
+        var map=finalMap(result.blocks());
+        assertTrue(map.get(new BlockPos(-10,63,2)).isOf(Blocks.COBBLESTONE));
+        assertNull(map.get(new BlockPos(-9,63,2)));
+        assertTrue(result.supports()>0 && result.supports()<12);
+    }
+
+    @Test void emptyCourtyardPondDoesNotRaiseFloor() {
+        var s=site(0,64);
+        var input=house(s,false);
+        input.removeIf(b->b.getPos().getX()==4 && b.getPos().getZ()==3);
+        var result=BuildingLandingPlanner.prepare(input,List.of(s),pond(true,Blocks.WATER.getDefaultState()),
+                GlobalConstraints.TerrainStrategy.ADAPTIVE,false,Blocks.COBBLESTONE.getDefaultState());
+        assertNull(result.problem());
+        assertEquals(-1,result.dy());
+        assertFalse(result.blocks().stream().anyMatch(b->b.getPos().getX()==4 && b.getPos().getZ()==3));
+    }
+
+    @Test void moltenFoundationIsRejected() {
+        var s=site(0,64);
+        var result=prepare(house(s,false),List.of(s),pond(false,Blocks.LAVA.getDefaultState()));
+        assertNotNull(result.problem());
+    }
+
     @Test void riverKeepsFloorAboveWaterAndAnchorsPiersToBed() {
         var s=site(0,64);
         var water=new BuildingLandingPlanner.Ground() {

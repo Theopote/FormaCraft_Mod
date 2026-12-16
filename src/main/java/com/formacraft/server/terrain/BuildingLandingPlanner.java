@@ -434,18 +434,23 @@ public final class BuildingLandingPlanner {
             public boolean bearing(BlockPos p) { return ground.bearing(p); }
             public int bottomY() { return ground.bottomY(); }
         };
-        List<Integer> offsets = new ArrayList<>();
+        var profile = new FoundationProfile();
         Map<BlockPos,BlockState> authored = new HashMap<>();
         input.forEach(p -> authored.put(p.getPos(),p.getTargetState()));
         for (Site site : sites) {
             var b = site.body();
-            for (int x=b.minX(); x<=b.maxX(); x++) for (int z=b.minZ(); z<=b.maxZ(); z++)
-                if (authored.containsKey(new BlockPos(x,b.minY(),z)) && !authored.get(new BlockPos(x,b.minY(),z)).isAir())
-                    offsets.add(cached.placementY(x,z)-b.minY());
+            for (int x=b.minX(); x<=b.maxX(); x++) for (int z=b.minZ(); z<=b.maxZ(); z++) {
+                var floor = authored.get(new BlockPos(x,b.minY(),z));
+                if (floor==null || floor.isAir()) continue;
+                int level = cached.placementY(x,z);
+                var fluid = cached.state(new BlockPos(x,level-1,z)).getFluidState();
+                if (fluid.isOf(net.minecraft.fluid.Fluids.LAVA) || fluid.isOf(net.minecraft.fluid.Fluids.FLOWING_LAVA))
+                    return failure(input,"基础下方存在熔岩，请调整建筑位置。");
+                profile.add(level-b.minY(),!fluid.isEmpty() && level>cached.surfaceY(x,z));
+            }
         }
-        if (offsets.isEmpty()) return failure(input,"无法识别建筑底面，请检查主体与地基位置。");
-        Collections.sort(offsets);
-        int dy = stilt ? 0 : chooseElevation(offsets, sites, cached);
+        if (profile.empty()) return failure(input,"无法识别基础面，请检查建筑与地基位置。");
+        int dy = stilt ? 0 : profile.elevation(MAX_CUT);
         List<PlannedBlock> moved = LlmPlanTerrainBounds.translateBlocks(input, dy);
         Map<BlockPos, BlockState> finalBlocks = new HashMap<>();
         Map<Long, Integer> bottoms = new HashMap<>(), tops = new HashMap<>();
@@ -470,16 +475,17 @@ public final class BuildingLandingPlanner {
                 int surface = cached.surfaceY(x,z);
                 if (surface-b.minY() > MAX_CUT)
                     return failure(input, "此处没有可连接的地基或填挖量超出范围，请调整建筑占地或选址。");
-                boolean pier = Math.floorMod(x-b.minX()-2,6)==0 && Math.floorMod(z-b.minZ()-2,6)==0
-                        || (x==pad.maxX() && Math.floorMod(z-b.minZ()-2,6)==0)
-                        || (z==pad.maxZ() && Math.floorMod(x-b.minX()-2,6)==0)
-                        || x==pad.maxX() && z==pad.maxZ();
-                // Fill small differences; leave open space between deep load-bearing piers.
-                if (bottom <= b.minY() && ((policy.mode()==TerrainSupportPolicy.Mode.AUTO && bottom-surface <= 2) || pier
+                boolean pier = FoundationProfile.supportAxis(x-b.minX(),b.width())
+                        && FoundationProfile.supportAxis(z-b.minZ(),b.depth());
+                boolean wet = cached.placementY(x,z)>surface
+                        && !cached.state(new BlockPos(x,cached.placementY(x,z)-1,z)).getFluidState().isEmpty();
+                boolean continuous = FoundationProfile.continuous(bottom-surface,wet,
+                        strategy==GlobalConstraints.TerrainStrategy.TERRACE,stilt);
+                if (bottom <= b.minY() && ((policy.mode()==TerrainSupportPolicy.Mode.AUTO && continuous) || pier
                         || policy.mode()==TerrainSupportPolicy.Mode.SOLID
                         || policy.mode()==TerrainSupportPolicy.Mode.AUTO && strategy == GlobalConstraints.TerrainStrategy.FLATTEN)) {
                     boolean requestedBrace=policy.mode()==TerrainSupportPolicy.Mode.DIAGONAL;
-                    boolean braced = (requestedBrace || policy.mode()==TerrainSupportPolicy.Mode.AUTO && bottom-surface > 10)
+                    boolean braced = (requestedBrace || policy.mode()==TerrainSupportPolicy.Mode.AUTO && !wet && bottom-surface > 10)
                             && policy.mode()!=TerrainSupportPolicy.Mode.SOLID
                             && !(policy.mode()==TerrainSupportPolicy.Mode.AUTO && strategy == GlobalConstraints.TerrainStrategy.FLATTEN)
                             && diagonalBrace(prep, x, bottom-1, z, cached, fill);
@@ -570,30 +576,6 @@ public final class BuildingLandingPlanner {
         List<PlannedBlock> result = new ArrayList<>(prep.values());
         result.addAll(moved); // Building solids and air always win over terrain preparation.
         return new Result(result, dy, null, supports, steps,Map.of(),deferred);
-    }
-
-    private static int chooseElevation(List<Integer> offsets, List<Site> sites, Ground ground) {
-        int low=offsets.getFirst(), high=offsets.getLast();
-        int waterMinimum=Integer.MIN_VALUE;
-        for (Site site:sites) {
-            var b=site.body();
-            for(int x=b.minX();x<=b.maxX();x++) for(int z=b.minZ();z<=b.maxZ();z++)
-                if(ground.placementY(x,z)>ground.surfaceY(x,z))
-                    waterMinimum=Math.max(waterMinimum,ground.placementY(x,z)-b.minY());
-        }
-        low=Math.max(low,waterMinimum);
-        int best=Math.max(low,offsets.get(offsets.size()/2)); double bestCost=Double.POSITIVE_INFINITY;
-        for(int candidate=low;candidate<=high;candidate++) {
-            double cost=0;
-            for(int offset:offsets) {
-                int gap=candidate-offset;
-                cost+=gap<0?(-gap)*(-gap)*1.2:gap<=3?gap*.6:2+gap*.25;
-            }
-            // Prefer the supplied elevation only when earthwork costs are comparable.
-            cost+=Math.abs(candidate)*.01;
-            if(cost<bestCost) {bestCost=cost;best=candidate;}
-        }
-        return best;
     }
 
     private static boolean diagonalBrace(Map<BlockPos,PlannedBlock> prep,int x,int y,int z,Ground ground,BlockState fill) {
