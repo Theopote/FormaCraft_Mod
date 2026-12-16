@@ -180,6 +180,12 @@ public final class SiteSurveyService {
         char kind;
         var highest=w.getBlockState(new BlockPos(x,top-1,z));
         if (TerrainFit.isProtectedFromTerrainOverwrite(highest) || block.isOf(Blocks.BEDROCK) || block.hasBlockEntity() || block.getHardness(w,pos)<0) kind='!';
+        else if (highest.isOf(Blocks.DIRT_PATH) || highest.isOf(Blocks.GRAY_CONCRETE)
+                || highest.isOf(Blocks.BLACK_CONCRETE) || highest.isOf(Blocks.SMOOTH_STONE)
+                || highest.isOf(Blocks.POLISHED_ANDESITE)) {
+            kind='R'; // Candidate paving only. Dirt paths are shorter than a full block.
+            y=top;
+        }
         else if (block.getFluidState().isIn(FluidTags.LAVA)) kind='L';
         else if (block.getFluidState().isIn(FluidTags.WATER)) {
             kind='~';

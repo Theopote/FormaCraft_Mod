@@ -8,8 +8,15 @@ import java.util.*;
 /** Opt-in horizontal search on server samples only. Coordinates in the result are world coordinates. */
 public final class SitePlacement {
     private SitePlacement() {}
-    public record Choice(int dx, int dz, int y, int cut, int fill, String access, int count) {}
+    public record Choice(int dx, int dz, int y, int cut, int fill, String access, int count,
+                         int roadDistance, String waterSide, int clearance) {}
     private record Candidate(int x, int z, int distance, long variance) {}
+
+    public static boolean rotationRequested(FormaRequest req) {
+        String text=req.getUserMessage();
+        if(text==null || text.isBlank()) text=req.getRequestText();
+        return requested(req) && text.stripLeading().startsWith("【自动选址】【临街朝向】");
+    }
 
     public static boolean requested(FormaRequest req) {
         String text=req.getUserMessage();
@@ -33,6 +40,7 @@ public final class SitePlacement {
         int w=box.width(), h=box.depth(), rows=g.surfaceClass().length, cols=g.surfaceClass()[0].length();
         if (w>cols || h>rows) return null;
         int ox=site.origin()[0]+g.minX(), oz=site.origin()[2]+g.minZ(), oy=site.origin()[1];
+        var excluded=new boolean[rows][cols];
         var blocked=new long[rows+1][cols+1];
         var sum=new long[rows+1][cols+1];
         var square=new long[rows+1][cols+1];
@@ -41,7 +49,7 @@ public final class SitePlacement {
         var max=limits.selectionMax!=null ? limits.selectionMax : limits.brushMax;
         for (int z=0;z<rows;z++) for(int x=0;x<cols;x++) {
             int wx=ox+x,wz=oz+z;
-            boolean valid=g.surfaceClass()[z].charAt(x)=='.'
+            boolean valid=".R~".indexOf(g.surfaceClass()[z].charAt(x))>=0
                     && (min==null || wx>=min.getX() && wz>=min.getZ() && wx<=max.getX() && wz<=max.getZ());
             if (valid) for (var b:site.structures()) {
                 int rx=x+g.minX(),rz=z+g.minZ();
@@ -53,6 +61,8 @@ public final class SitePlacement {
                 if (wx>=Math.min(a.getX(),b.getX()) && wx<=Math.max(a.getX(),b.getX())
                         && wz>=Math.min(a.getZ(),b.getZ()) && wz<=Math.max(a.getZ(),b.getZ())) { valid=false; break; }
             }
+            excluded[z][x]=!valid;
+            valid=valid && g.surfaceClass()[z].charAt(x)=='.';
             long y=valid ? g.groundRelY()[z][x] : 0;
             blocked[z+1][x+1]=blocked[z+1][x]+blocked[z][x+1]-blocked[z][x]+(valid?0:1);
             sum[z+1][x+1]=sum[z+1][x]+sum[z][x+1]-sum[z][x]+y;
@@ -98,27 +108,63 @@ public final class SitePlacement {
             score=cost;
             int cx=c.x+w/2,cz=c.z+h/2,bestAccess=Integer.MAX_VALUE;
             String access="未确定";
-            // Evaluate a short dry approach, not just one point directly outside the wall.
+            int road=0, water=13, clearance=Integer.MAX_VALUE;
+            String shore="未见";
+            for(var b:site.structures()) {
+                int left=g.minX()+c.x, north=g.minZ()+c.z;
+                int gapX=Math.max(0,Math.max(b[0]-left-w,left-b[3]-1));
+                int gapZ=Math.max(0,Math.max(b[2]-north-h,north-b[5]-1));
+                clearance=Math.min(clearance,Math.max(gapX,gapZ));
+            }
             for(int[] edge:new int[][]{{cx,c.z-1,0,-1},{c.x+w,cz,1,0},{cx,c.z+h,0,1},{c.x-1,cz,-1,0}}) {
-                int previous=y,steps=0,effort=0;
-                for(int i=0;i<3;i++) {
+                int previous=y,steps=0,effort=0,street=0;
+                String side=edge[2]==1 ? "东" : edge[2]==-1 ? "西" : edge[3]==1 ? "南" : "北";
+                for(int i=0;i<12;i++) {
                     int x=edge[0]+i*edge[2],z=edge[1]+i*edge[3];
-                    if(x<0||z<0||x>=cols||z>=rows||rect(blocked,x,z,1,1)!=0) break;
+                    if(x<0||z<0||x>=cols||z>=rows||excluded[z][x]) break;
+                    char kind=g.surfaceClass()[z].charAt(x);
+                    if(kind=='~') {
+                        if(i+1<water) {water=i+1;shore=side+" "+water+" 格";}
+                        break;
+                    }
                     int level=oy+g.groundRelY()[z][x];
                     int rise=Math.abs(level-previous);
                     if(rise>1) break;
-                    steps++;
-                    effort+=rise;
+                    if(kind=='R') {
+                        if(streetStrip(g,excluded,x,z,edge[3],edge[2])) street=i+1;
+                        break;
+                    }
+                    if(i<3) { steps++; effort+=rise; }
                     previous=level;
                 }
-                int rank=4*(3-steps)+effort;
-                if(steps>0 && rank<bestAccess) {
+                int rank=street>0 ? street-20 : 4*(3-steps)+effort;
+                if((steps>0 || street>0) && rank<bestAccess) {
                     bestAccess=rank;
-                    access=edge[2]==1 ? "东" : edge[2]==-1 ? "西" : edge[3]==1 ? "南" : "北";
+                    access=side;
+                    road=street;
                 }
             }
-            best=new Choice(ox+c.x-box.minX(),oz+c.z-box.minZ(),y,cut,fill,access,count);
+            best=new Choice(ox+c.x-box.minX(),oz+c.z-box.minZ(),y,cut,fill,access,count,road,shore,
+                    clearance==Integer.MAX_VALUE ? -1 : clearance);
         }
         return best;
+    }
+
+    private static boolean streetStrip(com.formacraft.common.model.request.SiteContext.Grid g,
+                                       boolean[][] excluded,int x,int z,int dx,int dz) {
+        for(int k=-2;k<=2;k++) {
+            int i=z+k*dz,j=x+k*dx;
+            if(i<0 || j<0 || i>=excluded.length || j>=excluded[i].length || excluded[i][j]
+                    || g.surfaceClass()[i].charAt(j)!='R'
+                    || Math.abs(g.groundRelY()[i][j]-g.groundRelY()[z][x])>1) return false;
+        }
+        // Demand an observed far edge. A broad paved plaza is not a street.
+        for(int k=1;k<=7;k++) {
+            int i=z+k*dx,j=x+k*dz;
+            if(i<0 || j<0 || i>=excluded.length || j>=excluded[i].length) return false;
+            char code=g.surfaceClass()[i].charAt(j);
+            if(code!='R') return code!='?' && code!='-';
+        }
+        return false;
     }
 }

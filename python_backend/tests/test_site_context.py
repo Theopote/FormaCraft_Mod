@@ -60,3 +60,14 @@ class SiteTest(unittest.TestCase):
         text = format_site_context(req)
         self.assertIn("downhill=W",text)
         self.assertLessEqual(len((text+RULES).encode()),3000)
+
+    def test_street_and_shore_are_distinct(self):
+        req = request(["......."]+["~....R."]*7)
+        data = analyze_site(req.site_context)
+        self.assertEqual({"E":"paving@1","W":"water@1"},data["frontage"])
+        self.assertEqual("E",data["approach"])
+        self.assertIn("paving@1",format_site_context(req))
+
+    def test_plaza_and_partial_paving_are_not_streets(self):
+        for rows in ([".....RRRRRRRR."]*7, ["......."]*2+[".....R."]*3+["......."]*2):
+            self.assertNotIn("E",analyze_site(request(rows).site_context)["frontage"])

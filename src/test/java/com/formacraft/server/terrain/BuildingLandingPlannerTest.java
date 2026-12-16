@@ -610,4 +610,19 @@ class BuildingLandingPlannerTest {
             }
         }
     }
+
+    @Test void streetTurnKeepsStairStateLandingAndClearanceAligned() {
+        var pivot=new BlockPos(-20,64,11);
+        var rotation=StreetRotation.toward(pivot,GlobalConstraints.Facing.NORTH,"东");
+        var stairs=Blocks.OAK_STAIRS.getDefaultState().with(net.minecraft.state.property.Properties.HORIZONTAL_FACING,
+                net.minecraft.util.math.Direction.NORTH);
+        var cell=rotation.cell(new PlannedBlock(pivot.north(2),stairs));
+        assertEquals(pivot.east(2),cell.getPos());
+        assertEquals(net.minecraft.util.math.Direction.EAST,
+                cell.getTargetState().get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+        var flight=new com.formacraft.server.assembly.AssemblyCirculationConstraints.Flight(
+                Set.of(BlockPos.ORIGIN.north(2)),Set.of(BlockPos.ORIGIN.north(2).up()));
+        assertTrue(rotation.flight(flight).clearance().contains(BlockPos.ORIGIN.east(2).up()));
+        assertEquals(new Bounds(-20,64,11,-18,68,15),rotation.bounds(new Bounds(-20,64,9,-16,68,11)));
+    }
 }

@@ -70,6 +70,45 @@ def _clusters(g):
     return sorted(groups, reverse=True)
 
 
+def _frontages(g, pad, blocked):
+    """Trace outward from the four edge midpoints of the provisional level pad."""
+    if not pad or g.step != 1:
+        return {}
+    x0,z0,x1,z1,y = pad
+    cx,cz = (x0+x1)//2,(z0+z1)//2
+    result = {}
+    for side,x,z,dx,dz in (("N",cx,z0,0,-1),("E",x1,cz,1,0),
+                            ("S",cx,z1,0,1),("W",x0,cz,-1,0)):
+        previous = y
+        for distance in range(1,13):
+            i,j = z+dz*distance-g.minZ,x+dx*distance-g.minX
+            if not (0 <= i < len(g.surfaceClass) and 0 <= j < len(g.surfaceClass[i])) or (i,j) in blocked:
+                break
+            code = g.surfaceClass[i][j]
+            if code == "~":
+                result[side] = f"water@{distance}"
+                break
+            if code not in ".R" or abs(g.groundRelY[i][j]-previous)>1:
+                break
+            previous = g.groundRelY[i][j]
+            if code == "R":
+                if all(0<=r<len(g.surfaceClass) and 0<=c<len(g.surfaceClass[r]) and
+                       (r,c) not in blocked and g.surfaceClass[r][c]=="R" and
+                       abs(g.groundRelY[r][c]-previous)<=1
+                       for r,c in ((i+dx*k,j+dz*k) for k in range(-2,3))):
+                    for k in range(1,8):
+                        r,c = i+dz*k,j+dx*k
+                        if not (0<=r<len(g.surfaceClass) and 0<=c<len(g.surfaceClass[r])):
+                            break
+                        far = g.surfaceClass[r][c]
+                        if far != "R":
+                            if far not in "?-":
+                                result[side] = f"paving@{distance}"
+                            break
+                break
+    return result
+
+
 def analyze_site(site: SiteContext):
     g = site.inner
     if g.coverage < 0.8:
@@ -106,6 +145,10 @@ def analyze_site(site: SiteContext):
     usable = {k: round(len(v)/(nc if k in "NS" else nr), 2) for k,v in sides.items()}
     approach = min((k for k in edges if edges[k] is not None),
                    key=lambda k: (abs(edges[k]), -usable[k]), default=None) if pad else None
+    frontage = _frontages(g,pad,blocked)
+    roads = {k:int(v.split("@")[1]) for k,v in frontage.items() if v.startswith("paving")}
+    if roads:
+        approach = min(roads,key=roads.get)
     axis = "unknown"
     if len(water)>1:
         xs,zs,_ = zip(*water)
@@ -113,7 +156,7 @@ def analyze_site(site: SiteContext):
         axis = "X" if w>1.5*d else "Z" if d>1.5*w else "mixed"
     counts = Counter("".join(g.surfaceClass))
     return dict(terrain=terrain, bounds=bounds, downhill=aspect, grade=round(slope,3), pad=pad,
-                edges=edges, approach=approach, usable=usable, water_axis=axis, water_ratio=len(water)/(nr*nc-counts["?"]),
+                edges=edges, frontage=frontage, approach=approach, usable=usable, water_axis=axis, water_ratio=len(water)/(nr*nc-counts["?"]),
                 water_y=median(v[2] for v in water) if water else None,
                 clusters=_clusters(g), counts=counts)
 
@@ -149,13 +192,13 @@ def format_site_context(req):
              f"Inner XZ={g.minX},{g.minZ}..{g.maxX},{g.maxZ} step={g.step} coverage={g.coverage:.1%} flags={','.join(s.warnings)}",
              f"Land={a['terrain']} Y(min,max)={a['bounds']} downhill={a['downhill']} mean grade={a['grade']}",
              f"Level sample rectangle (x0,z0,x1,z1,Y)={a['pad']}; side median Y minus pad Y={a['edges']}",
-             f"Accessible edge candidate={a['approach']} (height only); natural edge shares={a['usable']}",
+             f"Entry hint={a['approach']}; pad sides@distance={a['frontage']}; use water for views, check dry access",
              f"Sample counts={dict(a['counts'])}",
              f"Water={a['water_ratio']:.1%} Y={a['water_y']} long axis={a['water_axis']} bed Y range={(min(beds),max(beds)) if beds else None}",
              "Biome samples (top 3): "+", ".join(f"{k}={s.biomes[k]/total:.0%}" for k in names[:3]),
              f"Registered AABBs XYZXYZ (first 4/{len(s.structures)})={s.structures[:4]}",
              f"Possible structures (n,x0,z0,x1,z1,Y) first 3/{len(a['clusters'])}={a['clusters'][:3]}",
-             "Legend . ground ~ water L lava T canopy # unclassified/possible structure ! protected ? unknown - inner omitted"]
+             "Legend R possible paving . ground ~ water L lava T canopy # unclassified/possible structure ! protected ? unknown - inner omitted"]
     if g.obstacleTopRelY:
         lines.append(f"Highest obstacle top Y={max(g.obstacleTopRelY.values())}")
     if s.outer:

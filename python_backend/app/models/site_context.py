@@ -31,7 +31,7 @@ class SiteGrid(BaseModel):
             if len(row) != w or len(codes) != w:
                 raise ValueError("ragged site grid")
             for y, code in zip(row, codes):
-                if code not in ".~LT#!?-" or (y is None) != (code in "?-"):
+                if code not in ".~LT#!?R-" or (y is None) != (code in "?-"):
                     raise ValueError("inconsistent site sample")
                 total += code != "-"
                 known += y is not None

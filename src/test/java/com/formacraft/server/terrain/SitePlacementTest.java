@@ -97,4 +97,25 @@ class SitePlacementTest {
         assertEquals(0,best.dz());
         assertEquals("东",best.access());
     }
+
+    @Test void roadWinsOverShoreAndReportsRegisteredGap() {
+        var req=request((x,z)->x==-14 ? new SiteSurvey.Column(64,'R',null,null,null) :
+                x==-25 ? new SiteSurvey.Column(64,'~',61,null,null) : FLAT,List.of(new int[]{-2,0,7,2,8,9}));
+        var best=SitePlacement.choose(req,BOX,64);
+        assertEquals("东",best.access());
+        assertEquals(4,best.roadDistance());
+        assertEquals("西 3 格",best.waterSide());
+        assertEquals(4,best.clearance());
+        assertFalse(SitePlacement.rotationRequested(req));
+        req.setUserMessage("【自动选址】【临街朝向】小屋");
+        assertTrue(SitePlacement.rotationRequested(req));
+    }
+
+    @Test void ignoresWidePlazaAndRoadBehindObstacle() {
+        var plaza=request((x,z)->x>=-14 ? new SiteSurvey.Column(64,'R',null,null,null) : FLAT,List.of());
+        assertEquals(0,SitePlacement.choose(plaza,BOX,64).roadDistance());
+        var blocked=request((x,z)->x==-14 ? new SiteSurvey.Column(64,'R',null,null,null) :
+                x==-15 ? new SiteSurvey.Column(64,'#',null,null,null) : FLAT,List.of());
+        assertEquals(0,SitePlacement.choose(blocked,BOX,64).roadDistance());
+    }
 }

@@ -24,6 +24,8 @@ import com.formacraft.server.preview.PreviewStorage;
 import com.formacraft.server.terrain.TerrainAdaptationEngine;
 import com.formacraft.server.terrain.TerrainFit;
 import com.formacraft.server.terrain.SitePlacement;
+import com.formacraft.server.terrain.StreetRotation;
+import com.formacraft.server.terrain.BuildingLandingPlanner;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -982,6 +984,8 @@ public final class LlmPlanPreviewBuilder {
                     patches.size(), plannedBlocks.size(), planOrigin);
 
             SitePlacement.Choice placement = null;
+            BuildingLandingPlanner.Site rotatedSite = null;
+            String orientation = "保留原朝向";
             if (SitePlacement.requested(req)) {
                 var initial = com.formacraft.server.terrain.BuildingLandingPlanner.sites(llmPlan,planOrigin);
                 var strategy = llmPlan.globalConstraints()==null ? null : llmPlan.globalConstraints().terrainStrategy();
@@ -998,12 +1002,36 @@ public final class LlmPlanPreviewBuilder {
                             "自动选址未找到适用方案。请使用逐格采样的单栋陆地建筑，检查选区、固定标高和地形策略，或移除【自动选址】。"));
                     return true;
                 }
+                if (SitePlacement.rotationRequested(req)) {
+                    var source=initial.getFirst();
+                    var rotation=StreetRotation.toward(planOrigin,source.facing(),placement.access());
+                    if (placement.roadDistance()==0 || rotation==null) {
+                        orientation="未识别可达临街面，保留原朝向";
+                    } else if (rotation.turn()==net.minecraft.util.BlockRotation.NONE) {
+                        orientation="原朝向已临街";
+                    } else if (com.formacraft.server.dsl.FbdRepairLoop.hasProgram(llmPlan)) {
+                        orientation="保留源程序朝向";
+                    } else {
+                        var rotated=SitePlacement.choose(req,rotation.bounds(
+                                LlmPlanTerrainBounds.computePlannedBlockBounds(plannedBlocks)),source.body().minY());
+                        if (rotated!=null && rotated.roadDistance()>0 && rotated.access().equals(placement.access())) {
+                            placement=rotated;
+                            plannedBlocks=plannedBlocks.stream().map(rotation::cell).toList();
+                            circulation.replaceAll(rotation::flight);
+                            var box=rotation.bounds(source.body());
+                            int x=rotated.dx(),z=rotated.dz();
+                            rotatedSite=new BuildingLandingPlanner.Site(new Bounds(box.minX()+x,box.minY(),box.minZ()+z,
+                                    box.maxX()+x,box.maxY(),box.maxZ()+z),rotation.target());
+                            orientation="已转向"+rotated.access();
+                        } else orientation="旋转后未通过选址复核，保留原朝向";
+                    }
+                }
                 int dx=placement.dx(), dz=placement.dz();
                 planOrigin=planOrigin.add(dx,0,dz);
                 plannedBlocks=plannedBlocks.stream().map(cell -> new PlannedBlock(
                         cell.getPos().add(dx,0,dz),cell.getTargetState(),cell.getSource())).toList();
             }
-            var landingSites = com.formacraft.server.terrain.BuildingLandingPlanner.sites(llmPlan, planOrigin);
+            var landingSites = rotatedSite==null ? BuildingLandingPlanner.sites(llmPlan, planOrigin) : List.of(rotatedSite);
             if (!fixedBase) {
             boolean authoredSupports = LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan);
             if (authoredSupports) {
@@ -1439,7 +1467,10 @@ public final class LlmPlanPreviewBuilder {
                 player.sendMessage(net.minecraft.text.Text.literal("自动选址：初筛通过 "+placement.count()
                         +" 处，水平偏移 X "+placement.dx()+"、Z "+placement.dz()+"，预览原点 "+planOrigin.toShortString()
                         +"。外包范围估算挖 "+placement.cut()+" 格、填 "+placement.fill()+" 格，入口参考方向："
-                        +placement.access()+"（未旋转）。"),false);
+                        +placement.access()+"，"+orientation+"。"
+                        +(placement.roadDistance()>0 ? "疑似道路距外包边 "+placement.roadDistance()+" 格。" : "")
+                        +"水岸："+placement.waterSide()+"。"
+                        +(placement.clearance()>=0 ? "最近登记建筑水平净距（方格） "+placement.clearance()+" 格。" : "")),false);
             }
             // storeStructure clears prior FBD/quality; restore only what belongs to this preview.
             if (com.formacraft.server.dsl.FbdRepairLoop.hasProgram(llmPlan)) {
