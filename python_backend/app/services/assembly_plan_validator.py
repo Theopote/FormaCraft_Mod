@@ -5,7 +5,6 @@ Used by generate_llm_plan() repair loop and golden_eval.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -57,20 +56,11 @@ def resolve_preset_for_intent(text: Optional[str]) -> Optional[str]:
     executor. Incomplete ASSEMBLY plans go through LLM repair or capability_gap.
     Negations such as "不要使用 preset:…" never authorize injection.
     """
-    if not isinstance(text, str):
+    from .preset_authorization import requested_preset_id
+
+    preset_id = requested_preset_id(text)
+    if not preset_id:
         return None
-    lowered = text.strip().lower()
-    if not lowered:
-        return None
-    if re.search(
-        r"(?:不要(?:使用|用)?|不使用|不用|禁用|关闭)\s*preset\s*:|do\s+not\s+use\s+preset\s*:",
-        lowered,
-    ):
-        return None
-    explicit = re.search(r"(?:^|\s)preset:([a-z0-9_]+)(?=$|\s|[,.，。])", lowered)
-    if not explicit:
-        return None
-    preset_id = explicit.group(1)
     if preset_id in KNOWN_PRESETS:
         return preset_id
     return None
@@ -119,16 +109,24 @@ def auto_apply_assembly_presets(plan: Dict[str, Any], user_text: Optional[str]) 
         if str(comp.get("component_type") or "").upper() != "ASSEMBLY":
             continue
         params = comp.get("params")
-        if not isinstance(params, dict):
+        if "params" in comp and not isinstance(params, dict):
+            continue
+        if params is None:
             params = {}
             comp["params"] = params
         if 'fbd_program' in params:
             continue  # Procedural authority must never acquire a guessed preset.
+        if "assembly" in params and not isinstance(params["assembly"], dict):
+            continue
         payload = _assembly_payload(params)
         if payload is None:
             payload = {}
             params["assembly"] = payload
-        if _has_geometry(payload):
+        # A partial or malformed graph must reach validation. A preset
+        # would short-circuit those checks and mask authored connections.
+        if _has_geometry(payload) or any(
+            key in payload for key in ("graph", "connections", "components", "ops", "macro")
+        ):
             continue
         payload["preset"] = preset_id
         payload.setdefault("presetParams", {})

@@ -1142,3 +1142,9 @@ No prior entry is deleted. Live online LLM API execution (requires configured AP
 | Limited geometry & runtime capability closure (Task 8) | Wide courtyards (>10 blocks) failed fixed-distance `INNER` probe, mid-clipped eaves bridged gaps, strict continuous sweeps could silently accept partial segment rollback, and `architectural_capabilities` was unused by Python prompt assembly | GEOMETRY / NONBINDING_HINT: replaced fixed-distance probe with topological exterior BFS flood-fill (`computeExteriorAirXz`), split mid-clipped eaves into independent segments, enforced `strict_partial_sweep_failure` + real block-model contact (`RoofComponentSupportUtil.faceContactArea`, preserving horizontal auto-connecting fences/walls/panes), verified full BlockState + mirror fidelity (`EF14`, `EF15`), and wired `architectural_capabilities()` into `generation_capability.py` + `llm_plan_system_prompt.py`. |
 
 No prior entry is deleted. Live online LLM API execution (no live API key in this offline workspace) and Phase E.2 (live Minecraft visual verification) remain explicitly unexecuted; legacy `double_eave` remains frozen (`UNSUPPORTED_DOUBLE_EAVE`). See [E.1.1 delivery report](PHASE_02_4_3_E_1_1_DELIVERY_REPORT.md).
+
+## 2026-12-16 — Explicit preset authorization and incomplete ASSEMBLY payloads
+
+- EXPLICIT_TEMPLATE (user only). preset_authorization.requested_preset_id shares literal extraction across ASSEMBLY and landmark MODULE. Multiple directives or a detected denial in the same clause withhold authorization. Registry checks remain separate. No style or building inference.
+- HARD_CONSTRAINT. auto_apply_assembly_presets preserves malformed envelopes and partial graph/ops input for validation. Empty assembly objects still accept an authorized preset. Existing repair and capability_gap rules apply.
+- Coverage in test_preset_authorization.py. No new preset, design default, schema enum or Java executor.

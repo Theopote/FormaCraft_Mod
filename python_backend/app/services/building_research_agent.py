@@ -401,22 +401,13 @@ def resolve_landmark_module_for_intent(user_text: str) -> Optional[str]:
     Landmark names alone are research evidence, not executor selection.
     Negations such as "不要使用 preset:…" never authorize MODULE routing.
     """
-    if not isinstance(user_text, str):
-        return None
-    text = user_text.strip()
-    if not text:
-        return None
-    lowered = text.lower()
-    if re.search(
-        r"(?:不要(?:使用|用)?|不使用|不用|禁用|关闭)\s*preset\s*:|do\s+not\s+use\s+preset\s*:",
-        lowered,
-    ):
-        return None
-    explicit = re.search(r"(?:^|\s)preset:([a-z0-9_]+)(?=$|\s|[,.，。])", lowered)
-    if not explicit:
+    from .preset_authorization import requested_preset_id
+
+    preset_id = requested_preset_id(user_text)
+    if not preset_id:
         return None
     from .archetype_registry import get_archetype_def
-    definition = get_archetype_def(explicit.group(1))
+    definition = get_archetype_def(preset_id)
     if definition and not definition.research_only and definition.generator_id:
         return definition.id
     return None
