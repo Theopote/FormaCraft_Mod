@@ -23,6 +23,7 @@ import com.formacraft.server.foundation.FoundationType;
 import com.formacraft.server.preview.PreviewStorage;
 import com.formacraft.server.terrain.TerrainAdaptationEngine;
 import com.formacraft.server.terrain.TerrainFit;
+import com.formacraft.server.terrain.SitePlacement;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -980,6 +981,28 @@ public final class LlmPlanPreviewBuilder {
             FormacraftMod.LOGGER.info("LlmPlan: converted {} patches to {} planned blocks (origin: {})",
                     patches.size(), plannedBlocks.size(), planOrigin);
 
+            SitePlacement.Choice placement = null;
+            if (SitePlacement.requested(req)) {
+                var initial = com.formacraft.server.terrain.BuildingLandingPlanner.sites(llmPlan,planOrigin);
+                var strategy = llmPlan.globalConstraints()==null ? null : llmPlan.globalConstraints().terrainStrategy();
+                if (!fixedBase && initial.size()==1 && !LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan)
+                        && !LlmPlanTerrainBounds.wantsStiltFoundation(req)
+                        && (strategy==null || strategy==GlobalConstraints.TerrainStrategy.ADAPTIVE
+                            || strategy==GlobalConstraints.TerrainStrategy.TERRACE)) {
+                    placement = SitePlacement.choose(req,LlmPlanTerrainBounds.computePlannedBlockBounds(plannedBlocks),
+                            initial.getFirst().body().minY());
+                }
+                if (placement==null) {
+                    hbAlive.set(false);
+                    ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildErrorPayload(
+                            "自动选址未找到适用方案。请使用逐格采样的单栋陆地建筑，检查选区、固定标高和地形策略，或移除【自动选址】。"));
+                    return true;
+                }
+                int dx=placement.dx(), dz=placement.dz();
+                planOrigin=planOrigin.add(dx,0,dz);
+                plannedBlocks=plannedBlocks.stream().map(cell -> new PlannedBlock(
+                        cell.getPos().add(dx,0,dz),cell.getTargetState(),cell.getSource())).toList();
+            }
             var landingSites = com.formacraft.server.terrain.BuildingLandingPlanner.sites(llmPlan, planOrigin);
             if (!fixedBase) {
             boolean authoredSupports = LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan);
@@ -1009,6 +1032,15 @@ public final class LlmPlanPreviewBuilder {
                     return true;
                 }
                 plannedBlocks = landing.blocks();
+                if (placement!=null) {
+                    var constraints=BuildConstraintContext.withRequest(req,BuildConstraintContext::current);
+                    if (plannedBlocks.stream().anyMatch(cell -> !constraints.allow(cell.getPos()))) {
+                        hbAlive.set(false);
+                        ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildErrorPayload(
+                                "自动选址后的实际基础或建筑超出可建范围，请调整选区后再试。"));
+                        return true;
+                    }
+                }
                 if(landing.deferredAccess()>0) {
                     ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildStatusPayload(
                             "建筑可以生成；有"+landing.deferredAccess()+"处入口尚未连接自然地面，可在之后补建栈道、楼梯或连廊。"));
@@ -1403,6 +1435,12 @@ public final class LlmPlanPreviewBuilder {
             var surveyed = com.formacraft.server.terrain.SiteSurveyService.bindSurface(
                     serverWorld, structure.withAssetLock(assetLockId), req.getSiteContext());
             PreviewStorage.storeStructure(player, surveyed, activeSnapFp, true);
+            if (placement!=null) {
+                player.sendMessage(net.minecraft.text.Text.literal("自动选址：初筛通过 "+placement.count()
+                        +" 处，水平偏移 X "+placement.dx()+"、Z "+placement.dz()+"，预览原点 "+planOrigin.toShortString()
+                        +"。外包范围估算挖 "+placement.cut()+" 格、填 "+placement.fill()+" 格，入口参考方向："
+                        +placement.access()+"（未旋转）。"),false);
+            }
             // storeStructure clears prior FBD/quality; restore only what belongs to this preview.
             if (com.formacraft.server.dsl.FbdRepairLoop.hasProgram(llmPlan)) {
                 PreviewStorage.storeSourcePlan(player, llmPlan);

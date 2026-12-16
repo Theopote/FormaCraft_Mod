@@ -1,0 +1,100 @@
+package com.formacraft.server.terrain;
+
+import com.formacraft.common.model.constraint.ProtectedZone;
+import com.formacraft.common.model.request.FormaRequest;
+import com.formacraft.common.network.LlmPlanTerrainBounds.Bounds;
+import net.minecraft.util.math.BlockPos;
+import org.junit.jupiter.api.Test;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
+
+class SitePlacementTest {
+    private static final Bounds BOX=new Bounds(-22,64,-22,-18,68,-18);
+    private static final SiteSurvey.Column FLAT=new SiteSurvey.Column(64,'.',null,null,null);
+
+    private static FormaRequest request(SiteSurvey.Reader reader,List<int[]> buildings) {
+        var req=new FormaRequest();
+        req.setPlayerPos(new BlockPos(-20,64,-20));
+        req.setDimension("minecraft:overworld");
+        req.setUserMessage("【自动选址】小屋");
+        var survey=new SiteSurvey(-20,64,-20,req.getDimension(),null);
+        while(!survey.done()) survey.advance(reader);
+        req.setSiteContext(survey.finish(buildings));
+        return req;
+    }
+
+    @Test void flatRetainsOriginalAndRequiresOptIn() {
+        var req=request((x,z)->FLAT,List.of());
+        assertTrue(SitePlacement.requested(req));
+        var best=SitePlacement.choose(req,BOX,64);
+        assertEquals(0,best.dx());
+        assertEquals(0,best.dz());
+        assertEquals(625,best.count());
+        req.setUserMessage("不要自动选址");
+        assertFalse(SitePlacement.requested(req));
+        req.setUserMessage("【自动选址】小屋");
+        req.setPromptMode("PATCH");
+        assertFalse(SitePlacement.requested(req));
+    }
+
+    @Test void avoidsSteepCutAndSuggestsKnownEdge() {
+        var req=request((x,z)->x < -20 ? new SiteSurvey.Column(71,'.',null,null,null) : FLAT,List.of());
+        var best=SitePlacement.choose(req,BOX,64);
+        assertEquals(2,best.dx());
+        assertEquals(0,best.dz());
+        assertEquals(0,best.cut()+best.fill());
+        assertEquals("北",best.access());
+    }
+
+    @Test void excludesRegisteredAndProtectedColumns() {
+        var req=request((x,z)->FLAT,List.of(new int[]{-2,0,-2,2,6,2}));
+        req.setProtectedZones(List.of(new ProtectedZone(new BlockPos(-23,90,-4),new BlockPos(-36,80,-36))));
+        var best=SitePlacement.choose(req,BOX,64);
+        assertTrue(best.dx()>=0);
+        assertEquals(5,Math.abs(best.dx())+Math.abs(best.dz()));
+        req.setSelectionMin(new BlockPos(-18,70,-18));
+        req.setSelectionMax(new BlockPos(-22,60,-22));
+        assertNull(SitePlacement.choose(req,BOX,64));
+    }
+
+    @Test void rejectsMissingWetOrBlockedAndHonorsVerticalLimits() {
+        for(char kind:new char[]{'?','~','L','#','!','T'}) {
+            var req=request((x,z)->x!=-20 || z!=-20 ? FLAT :
+                    kind=='?' ? null : new SiteSurvey.Column(64,kind,null,null,null),List.of());
+            var best=SitePlacement.choose(req,BOX,64);
+            assertEquals(3,Math.abs(best.dx())+Math.abs(best.dz()));
+        }
+        var req=request((x,z)->FLAT,List.of());
+        req.setSelectionMin(new BlockPos(-30,60,-30));
+        req.setSelectionMax(new BlockPos(-10,67,-10));
+        assertNull(SitePlacement.choose(req,BOX,64));
+    }
+
+    @Test void noGuessesOnSparseDataOrLockedPlanes() {
+        var req=request((x,z)->null,List.of());
+        assertNull(SitePlacement.choose(req,BOX,64));
+        req=request((x,z)->FLAT,List.of());
+        req.setFixedBaseY(0);
+        assertNull(SitePlacement.choose(req,BOX,64));
+        req.setFixedBaseY(null);
+        req.setPathNodes(List.of(BlockPos.ORIGIN,new BlockPos(1,0,0)));
+        assertNull(SitePlacement.choose(req,BOX,64));
+    }
+
+    @Test void highPlateauCannotCrowdOutLowerBuildableGround() {
+        var req=request((x,z)->x<-16 ? new SiteSurvey.Column(76,'.',null,null,null) : FLAT,List.of());
+        req.setSelectionMin(new BlockPos(-36,60,-36));
+        req.setSelectionMax(new BlockPos(-5,70,-5));
+        var best=SitePlacement.choose(req,BOX,64);
+        assertEquals(6,best.dx());
+        assertEquals(64,best.y());
+    }
+
+    @Test void shortDryApproachIsPreferredOverBankEndingInWater() {
+        var req=request((x,z)->z<=-24 ? new SiteSurvey.Column(64,'~',60,null,null) : FLAT,List.of());
+        var best=SitePlacement.choose(req,BOX,64);
+        assertEquals(0,best.dx());
+        assertEquals(0,best.dz());
+        assertEquals("东",best.access());
+    }
+}
