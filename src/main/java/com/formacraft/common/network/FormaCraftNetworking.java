@@ -604,6 +604,7 @@ public class FormaCraftNetworking {
         PayloadTypeRegistry.playS2C().register(ResponseBuildErrorPayload.ID, ResponseBuildErrorPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(ResponseBuildStatusPayload.ID, ResponseBuildStatusPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(ResponseClarificationPayload.ID, ResponseClarificationPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(SiteMapPayload.ID, SiteMapPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(PreviewOutlinePayload.ID, PreviewOutlinePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(PreviewSkeletonPayload.ID, PreviewSkeletonPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(PreviewOriginPayload.ID, PreviewOriginPayload.CODEC);

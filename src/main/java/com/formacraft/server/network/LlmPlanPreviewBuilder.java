@@ -1446,9 +1446,14 @@ public final class LlmPlanPreviewBuilder {
             }
 
             com.formacraft.common.build.GeneratedStructure structure = pipeline.structure();
+            com.formacraft.server.terrain.SiteMapBuilder siteMap=null;
             if (pipeline.report() != null && (req.getPromptMode() == null || req.getPromptMode().isBlank()
                     || "BUILD".equalsIgnoreCase(req.getPromptMode()))) {
-                var impact = com.formacraft.server.terrain.SiteImpact.inspect(serverWorld,structure,req.getSiteContext());
+                if(req.getSiteContext()!=null && req.getSiteContext().inner().coverage()>=0.8
+                        && ServerPlayNetworking.canSend(player,com.formacraft.common.network.SiteMapPayload.ID))
+                    siteMap=new com.formacraft.server.terrain.SiteMapBuilder(req.getSiteContext(),
+                            BuildConstraintContext.withRequest(req,BuildConstraintContext::current));
+                var impact = com.formacraft.server.terrain.SiteImpact.inspect(serverWorld,structure,req.getSiteContext(),siteMap);
                 impact.report(pipeline.report());
                 player.sendMessage(net.minecraft.text.Text.literal(
                         impact.summary(pipeline.report().stats().clippedByConstraint)),false);
@@ -1483,6 +1488,8 @@ public final class LlmPlanPreviewBuilder {
             List<OutlineBlock> outline =
                     com.formacraft.server.preview.OutlineGenerator.fromPlannedBlocks(structure.getBlocks());
             FormaCraftServerNetworking.sendPreviewOutline(player, outline);
+            if(siteMap!=null && !outline.isEmpty())
+                ServerPlayNetworking.send(player,siteMap.finish(placement==null ? "未推荐" : placement.access()));
 
             PreviewStorage.setPreview(player, true);
             if (assetLockId != null) ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildStatusPayload(

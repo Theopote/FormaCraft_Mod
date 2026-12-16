@@ -27,6 +27,9 @@ public final class FormaCraftClientNetworking {
         // 否则发送自定义 payload 时编码会走 UnknownCustomPayload 并 ClassCastException 断连。
         FormaCraftNetworking.registerPayloadTypesC2S();
         FormaCraftNetworking.registerPayloadTypesS2C();
+        com.formacraft.client.preview.SiteMapHud.register();
+        ClientPlayNetworking.registerGlobalReceiver(com.formacraft.common.network.SiteMapPayload.ID,
+                (payload,context)->context.client().execute(()->com.formacraft.client.preview.SiteMapHud.show(payload)));
         com.formacraft.client.component.ClientComponentImport.register();
         com.formacraft.client.component.ClientComponentLibraryOperations.register();
         com.formacraft.client.component.ClientCommunityTasks.register();

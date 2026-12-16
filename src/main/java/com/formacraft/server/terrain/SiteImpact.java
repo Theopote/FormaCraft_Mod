@@ -10,6 +10,7 @@ import net.minecraft.world.chunk.WorldChunk;
 
 /** Count final, distinct preview cells only. Never scan an entire building bounding box. */
 public final class SiteImpact {
+    private SiteMapBuilder map;
     private long fingerprint=0xcbf29ce484222325L;
 
     void observe(int stateId) {
@@ -47,6 +48,9 @@ public final class SiteImpact {
             }
         }
         if ("terrain".equals(producer) || "terrain_clearance".equals(producer) || "landing".equals(producer)) {
+            if (map!=null) map.cell(p,liquid ? com.formacraft.common.network.SiteMapPayload.WET :
+                    clearing ? com.formacraft.common.network.SiteMapPayload.CUT :
+                    empty ? com.formacraft.common.network.SiteMapPayload.FILL : com.formacraft.common.network.SiteMapPayload.REPLACE);
             if (liquid) wet++;
             else if (clearing) cut++;
             else if (empty) fill++;
@@ -55,11 +59,18 @@ public final class SiteImpact {
     }
 
     public static SiteImpact inspect(ServerWorld world, GeneratedStructure plan, SiteContext site) {
+        return inspect(world,plan,site,null);
+    }
+
+    public static SiteImpact inspect(ServerWorld world, GeneratedStructure plan, SiteContext site, SiteMapBuilder map) {
         var result=new SiteImpact();
+        result.map=map;
         WorldChunk chunk=null;
         int lastX=Integer.MIN_VALUE, lastZ=Integer.MIN_VALUE;
         for (var cell:plan.getBlocks()) {
             var p=cell.getPos();
+            if(map!=null && !cell.getTargetState().isAir())
+                map.cell(p,com.formacraft.common.network.SiteMapPayload.BODY);
             int x=p.getX()>>4, z=p.getZ()>>4;
             if (x!=lastX || z!=lastZ) {
                 chunk=world.getChunkManager().getWorldChunk(x,z,false);
