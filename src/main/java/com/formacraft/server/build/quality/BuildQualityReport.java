@@ -18,6 +18,11 @@ public final class BuildQualityReport {
     private static final int FLOATING_FATAL_COLUMNS = 48;
 
     private final List<BuildQualityIssue> issues = new ArrayList<>();
+    // In-memory only. Tied to this preview's final cell order.
+    private transient Long siteFingerprint;
+    public void setSiteFingerprint(long value) { siteFingerprint=value; }
+    public Long siteFingerprint() { return siteFingerprint; }
+
     private String phase = "unspecified";
     private final BuildQualityStats stats = new BuildQualityStats();
 

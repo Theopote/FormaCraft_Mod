@@ -5,6 +5,9 @@ import com.formacraft.common.model.request.FormaRequest;
 import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 import java.util.List;
+import com.formacraft.server.build.quality.BuildQualityGate;
+import com.formacraft.server.build.quality.BuildQualityReport;
+import com.formacraft.common.model.request.SiteContext;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SiteSurveyTest {
@@ -52,5 +55,43 @@ class SiteSurveyTest {
         var copy = com.formacraft.server.preview.PreviewStorage.copyStructure(preview);
         assertEquals(List.of(check),copy.getSurfaceChecks());
         assertTrue(java.lang.reflect.Modifier.isTransient(copy.getClass().getDeclaredField("surfaceChecks").getModifiers()));
+    }
+
+    @Test void impactUsesWorldYAndRelativeBounds() {
+        var site=new SiteContext(1,new int[]{-20,64,10},"test",null,null,java.util.Map.of(),
+                List.of(new int[]{-2,-1,-2,2,1,2}),"1",List.of());
+        var impact=new SiteImpact();
+        var edge=new BlockPos(-22,63,12);
+        impact.record(site,edge,"terrain",true,false,false,false);
+        impact.record(site,edge.down(),"terrain",false,false,false,false);
+        impact.record(site,edge.down(2),"terrain_clearance",false,false,true,false);
+        impact.record(site,edge.down(3),"terrain",false,true,false,false);
+        var empty=new BuildQualityReport();
+        impact.report(empty);
+        assertEquals(BuildQualityGate.Decision.ALLOW,BuildQualityGate.decide(empty,false));
+        assertEquals("SITE_OVERLAP",empty.issues().getFirst().code());
+        assertTrue(impact.summary(4).contains("清除 1，填筑 1，换铺 1，涉液 1，约束裁剪 4"));
+        impact.record(site,edge.up(),null,false,false,false,false);
+        var occupied=new BuildQualityReport();
+        impact.report(occupied);
+        assertEquals(BuildQualityGate.Decision.REQUIRE_FORCE,BuildQualityGate.decide(occupied,false));
+        assertEquals(BuildQualityGate.Decision.ALLOW,BuildQualityGate.decide(occupied,true));
+    }
+
+    @Test void protectedAndChangedCellsCannotPass() {
+        var impact=new SiteImpact();
+        impact.observe(2);
+        impact.observe(3);
+        var report=new BuildQualityReport();
+        impact.report(report);
+        assertTrue(impact.unchanged(report.siteFingerprint()));
+        var changed=new SiteImpact();
+        changed.observe(3);
+        changed.observe(2);
+        assertFalse(changed.unchanged(report.siteFingerprint()));
+        impact.record(null,BlockPos.ORIGIN,null,false,false,true,true);
+        assertFalse(impact.unchanged(report.siteFingerprint()));
+        impact.report(report);
+        assertEquals(BuildQualityGate.Decision.DENY_FATAL,BuildQualityGate.decide(report,true));
     }
 }

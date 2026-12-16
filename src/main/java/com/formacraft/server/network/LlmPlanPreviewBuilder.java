@@ -1386,6 +1386,19 @@ public final class LlmPlanPreviewBuilder {
             }
 
             com.formacraft.common.build.GeneratedStructure structure = pipeline.structure();
+            if (pipeline.report() != null && (req.getPromptMode() == null || req.getPromptMode().isBlank()
+                    || "BUILD".equalsIgnoreCase(req.getPromptMode()))) {
+                var impact = com.formacraft.server.terrain.SiteImpact.inspect(serverWorld,structure,req.getSiteContext());
+                impact.report(pipeline.report());
+                player.sendMessage(net.minecraft.text.Text.literal(
+                        impact.summary(pipeline.report().stats().clippedByConstraint)),false);
+                if (pipeline.report().hasFatal()) {
+                    hbAlive.set(false);
+                    ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildErrorPayload(
+                            pipeline.report().summaryZh()));
+                    return true;
+                }
+            }
             String assetLockId = BuildingAssetArchiveSupport.save(player,serverWorld,llmPlan,structure,buildingAssets);
             var surveyed = com.formacraft.server.terrain.SiteSurveyService.bindSurface(
                     serverWorld, structure.withAssetLock(assetLockId), req.getSiteContext());

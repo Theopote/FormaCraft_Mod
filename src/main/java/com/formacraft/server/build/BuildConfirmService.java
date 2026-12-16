@@ -218,6 +218,13 @@ public final class BuildConfirmService {
             player.sendMessage(net.minecraft.text.Text.literal("预览占地的地表已变化或区块未加载，请重新生成预览。"), false);
             return Result.of(Status.STALE_PREVIEW);
         }
+        if (quality != null && quality.siteFingerprint() != null
+                && !com.formacraft.server.terrain.SiteImpact.inspect(world,snapshot.structure(),null)
+                    .unchanged(quality.siteFingerprint())) {
+            player.sendMessage(net.minecraft.text.Text.literal("施工位置的方块已变化、受保护或未加载，请重新预览。"), false);
+            return Result.of(Status.STALE_PREVIEW);
+        }
+
         BuildExecutionService.EnqueueResult enqueued = enqueuer == null
                 ? BuildExecutionService.EnqueueResult.rejected("null_enqueuer")
                 : enqueuer.enqueue(world, snapshot.structure(), snapshot.fbdSourcePlanJson());
