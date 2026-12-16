@@ -625,4 +625,62 @@ class BuildingLandingPlannerTest {
         assertTrue(rotation.flight(flight).clearance().contains(BlockPos.ORIGIN.east(2).up()));
         assertEquals(new Bounds(-20,64,11,-18,68,15),rotation.bounds(new Bounds(-20,64,9,-16,68,11)));
     }
+
+    private static com.formacraft.common.model.request.FormaRequest compoundRequest(SiteSurvey.Reader reader) {
+        var req=new com.formacraft.common.model.request.FormaRequest();
+        var survey=new SiteSurvey(0,64,0,"test",null);
+        while(!survey.done()) survey.advance(reader);
+        req.setSiteContext(survey.finish(List.of()));
+        return req;
+    }
+
+    @Test void compoundPreservesOpenWaterAndIndependentTerraces() {
+        var a=site(-13,64); var b=site(4,64);
+        var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));
+        var req=compoundRequest((x,z)->x==0 ? new SiteSurvey.Column(63,'~',60,null,null)
+                :new SiteSurvey.Column(x<0?64:72,'.',null,null,null));
+        var result=ClusterPlacement.choose(req,List.of(a,b),blocks);
+        assertNotNull(result);
+        assertEquals(2,result.groups());
+        assertEquals(8,result.gap());
+        assertEquals(0,result.choice().dx());
+        assertEquals(0,result.choice().dz());
+        assertEquals(0,result.choice().cut()+result.choice().fill());
+        assertEquals(2,result.approaches());
+        var landing=prepare(blocks,List.of(a,b),ground((x,z)->x<0?64:72));
+        assertFalse(ClusterPlacement.splitsLink(blocks,List.of(a,b),landing));
+        for(int x=-4;x<4;x++) blocks.add(new PlannedBlock(new BlockPos(x,66,3),Blocks.STONE.getDefaultState()));
+        assertTrue(ClusterPlacement.splitsLink(blocks,List.of(a,b),landing));
+        assertNull(ClusterPlacement.choose(req,List.of(a,b),blocks));
+    }
+
+    @Test void compoundProtectsGapsIncludingExplicitAirEdits() {
+        var a=site(-13,64); var b=site(4,64);
+        var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null));
+        req.setProtectedZones(List.of(new com.formacraft.common.model.constraint.ProtectedZone(
+                new BlockPos(0,63,-16),new BlockPos(0,77,15))));
+        assertNotNull(ClusterPlacement.choose(req,List.of(a,b),blocks));
+        for(int x=-4;x<4;x++) blocks.add(new PlannedBlock(new BlockPos(x,66,3),Blocks.AIR.getDefaultState()));
+        assertNull(ClusterPlacement.choose(req,List.of(a,b),blocks));
+    }
+
+    @Test void compoundMovesTogetherAndHonorsSelectionHeight() {
+        var a=site(-13,64); var b=site(4,64);
+        var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(64,x==-13?'#':'.',null,null,null));
+        var result=ClusterPlacement.choose(req,List.of(a,b),blocks);
+        assertEquals(1,result.choice().dx());
+        assertEquals(0,result.choice().dz());
+        req.setSelectionMin(new BlockPos(-16,60,-16));
+        req.setSelectionMax(new BlockPos(15,68,15));
+        assertNull(ClusterPlacement.choose(req,List.of(a,b),blocks));
+    }
+
+    @Test void attachedShellsAreOneRigidGroupRegardlessOfOrder() {
+        var a=site(-13,64); var b=site(-4,64); var c=site(5,64);
+        var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false)); blocks.addAll(house(c,false));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null));
+        assertEquals(1,ClusterPlacement.choose(req,List.of(a,c,b),blocks).groups());
+    }
 }

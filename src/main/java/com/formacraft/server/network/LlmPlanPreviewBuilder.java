@@ -24,6 +24,7 @@ import com.formacraft.server.preview.PreviewStorage;
 import com.formacraft.server.terrain.TerrainAdaptationEngine;
 import com.formacraft.server.terrain.TerrainFit;
 import com.formacraft.server.terrain.SitePlacement;
+import com.formacraft.server.terrain.ClusterPlacement;
 import com.formacraft.server.terrain.StreetRotation;
 import com.formacraft.server.terrain.BuildingLandingPlanner;
 
@@ -984,25 +985,32 @@ public final class LlmPlanPreviewBuilder {
                     patches.size(), plannedBlocks.size(), planOrigin);
 
             SitePlacement.Choice placement = null;
+            ClusterPlacement.Result compound = null;
+            String landingSummary = "";
             BuildingLandingPlanner.Site rotatedSite = null;
             String orientation = "保留原朝向";
             if (SitePlacement.requested(req)) {
                 var initial = com.formacraft.server.terrain.BuildingLandingPlanner.sites(llmPlan,planOrigin);
                 var strategy = llmPlan.globalConstraints()==null ? null : llmPlan.globalConstraints().terrainStrategy();
-                if (!fixedBase && initial.size()==1 && !LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan)
+                if (!fixedBase && !initial.isEmpty() && !LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan)
                         && !LlmPlanTerrainBounds.wantsStiltFoundation(req)
                         && (strategy==null || strategy==GlobalConstraints.TerrainStrategy.ADAPTIVE
                             || strategy==GlobalConstraints.TerrainStrategy.TERRACE)) {
-                    placement = SitePlacement.choose(req,LlmPlanTerrainBounds.computePlannedBlockBounds(plannedBlocks),
-                            initial.getFirst().body().minY());
+                    if (initial.size()==1) {
+                        placement = SitePlacement.choose(req,LlmPlanTerrainBounds.computePlannedBlockBounds(plannedBlocks),
+                                initial.getFirst().body().minY());
+                    } else {
+                        compound = ClusterPlacement.choose(req,initial,plannedBlocks);
+                        if (compound!=null) placement=compound.choice();
+                    }
                 }
                 if (placement==null) {
                     hbAlive.set(false);
                     ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildErrorPayload(
-                            "自动选址未找到适用方案。请使用逐格采样的单栋陆地建筑，检查选区、固定标高和地形策略，或移除【自动选址】。"));
+                            "自动选址未找到适用方案。请使用逐格采样的陆地建筑或建筑群，检查选区、固定标高和地形策略，或移除【自动选址】。"));
                     return true;
                 }
-                if (SitePlacement.rotationRequested(req)) {
+                if (compound==null && SitePlacement.rotationRequested(req)) {
                     var source=initial.getFirst();
                     var rotation=StreetRotation.toward(planOrigin,source.facing(),placement.access());
                     if (placement.roadDistance()==0 || rotation==null) {
@@ -1059,7 +1067,21 @@ public final class LlmPlanPreviewBuilder {
                     LlmPlanRoutingMetrics.recordError((player == null ? null : player.getName().getString()), req, "terrain:" + landing.problem());
                     return true;
                 }
+                if (compound!=null && ClusterPlacement.splitsLink(landingInput,landingSites,landing)) {
+                    hbAlive.set(false);
+                    ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildErrorPayload(
+                            "分栋落地会断开跨栋连接，请改用统一基底，或先建各栋再连接。"));
+                    return true;
+                }
                 plannedBlocks = landing.blocks();
+                if (compound!=null) {
+                    var levels=new java.util.IntSummaryStatistics();
+                    for(var unit:landingSites) {
+                        levels.accept(unit.body().minY()+landing.siteShifts().getOrDefault(unit,landing.dy()));
+                    }
+                    landingSummary="实际基底 Y "+levels.getMin()+" 至 "+levels.getMax()
+                            +(landing.siteShifts().isEmpty() ? "，整体落地。" : "，分组落地。");
+                }
                 if (placement!=null) {
                     var constraints=BuildConstraintContext.withRequest(req,BuildConstraintContext::current);
                     if (plannedBlocks.stream().anyMatch(cell -> !constraints.allow(cell.getPos()))) {
@@ -1468,7 +1490,13 @@ public final class LlmPlanPreviewBuilder {
             var surveyed = com.formacraft.server.terrain.SiteSurveyService.bindSurface(
                     serverWorld, structure.withAssetLock(assetLockId), req.getSiteContext());
             PreviewStorage.storeStructure(player, surveyed, activeSnapFp, true);
-            if (placement!=null) {
+            if (compound!=null) {
+                player.sendMessage(net.minecraft.text.Text.literal("建筑群选址："+compound.shells()+" 个单元，初筛通过 "
+                        +placement.count()+" 处，整体偏移 X "+placement.dx()+"、Z "+placement.dz()+"，保留各栋朝向。"
+                        +(compound.gap()>=0 ? "组间最小水平净距 "+compound.gap()+" 格。" : "相连单元保持整体。")
+                        +"正面短距通行初筛 "+compound.approaches()+"/"+compound.shells()
+                        +"，基础估算挖 "+placement.cut()+" 格、填 "+placement.fill()+" 格。"+landingSummary),false);
+            } else if (placement!=null) {
                 player.sendMessage(net.minecraft.text.Text.literal("自动选址：初筛通过 "+placement.count()
                         +" 处，水平偏移 X "+placement.dx()+"、Z "+placement.dz()+"，预览原点 "+planOrigin.toShortString()
                         +"。外包范围估算挖 "+placement.cut()+" 格、填 "+placement.fill()+" 格，入口参考方向："

@@ -25,11 +25,14 @@ public final class SitePlacement {
                 && (req.getPromptMode()==null || req.getPromptMode().isBlank() || "BUILD".equalsIgnoreCase(req.getPromptMode()));
     }
 
-    private static long rect(long[][] a,int x,int z,int w,int h) {
+    static long rect(long[][] a,int x,int z,int w,int h) {
         return a[z+h][x+w]-a[z][x+w]-a[z+h][x]+a[z][x];
     }
 
-    public static Choice choose(FormaRequest req, Bounds box, int floor) {
+    record Grid(int ox,int oy,int oz,int rows,int cols,boolean[][] excluded,
+                long[][] blocked,long[][] sum,long[][] square,com.formacraft.server.build.BuildConstraints limits) {}
+
+    static Grid grid(FormaRequest req, Bounds box) {
         var site=req.getSiteContext();
         if (site==null || box==null || site.inner().step()!=1 || site.inner().coverage()<.8
                 || req.getFixedBaseY()!=null || req.getOutline()!=null
@@ -68,6 +71,22 @@ public final class SitePlacement {
             sum[z+1][x+1]=sum[z+1][x]+sum[z][x+1]-sum[z][x]+y;
             square[z+1][x+1]=square[z+1][x]+square[z][x+1]-square[z][x]+y*y;
         }
+        return new Grid(ox,oy,oz,rows,cols,excluded,blocked,sum,square,limits);
+    }
+
+    public static Choice choose(FormaRequest req, Bounds box, int floor) {
+        var grid=grid(req,box);
+        if(grid==null) return null;
+        var site=req.getSiteContext();
+        var g=site.inner();
+        int w=box.width(),h=box.depth(),rows=grid.rows,cols=grid.cols,ox=grid.ox,oy=grid.oy,oz=grid.oz;
+        var blocked=grid.blocked;
+        var excluded=grid.excluded;
+        var limits=grid.limits;
+        var min=limits.selectionMin!=null ? limits.selectionMin : limits.brushMin;
+        var max=limits.selectionMax!=null ? limits.selectionMax : limits.brushMax;
+        var sum=grid.sum;
+        var square=grid.square;
         var order=Comparator.comparingLong(Candidate::variance).thenComparingInt(Candidate::distance)
                 .thenComparingInt(Candidate::x).thenComparingInt(Candidate::z);
         var shortlist=new TreeSet<>(order);
