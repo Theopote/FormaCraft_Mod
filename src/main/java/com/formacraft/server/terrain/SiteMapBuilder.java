@@ -62,7 +62,7 @@ public final class SiteMapBuilder {
         if(u<x || v<z || a>maxX || b>maxZ) return;
         for(int r=(Math.max(z,b)-z)/scale;r<=(Math.min(v,maxZ)-z)/scale;r++)
             for(int c=(Math.max(x,a)-x)/scale;c<=(Math.min(u,maxX)-x)/scale;c++)
-                data[3*(r*width+c)+2]|=flag;
+                data[3 * (r * width + c) + 2] = (byte) (data[3 * (r * width + c) + 2] | flag);
     }
 
     void walkway(BlockPos p) {
@@ -73,7 +73,7 @@ public final class SiteMapBuilder {
 
     void cell(BlockPos p,int flags) {
         if(p.getX()<x || p.getX()>maxX || p.getZ()<z || p.getZ()>maxZ) { clipped=true; return; }
-        data[index(p.getX(),p.getZ())+2]|=flags;
+        data[index(p.getX(), p.getZ()) + 2] = (byte) (data[index(p.getX(), p.getZ()) + 2] | flags);
     }
 
     public SiteMapPayload finish(String access) {

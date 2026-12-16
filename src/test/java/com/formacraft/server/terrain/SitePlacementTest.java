@@ -118,4 +118,16 @@ class SitePlacementTest {
                 x==-15 ? new SiteSurvey.Column(64,'#',null,null,null) : FLAT,List.of());
         assertEquals(0,SitePlacement.choose(blocked,BOX,64).roadDistance());
     }
+
+    @Test void toolbarModesRoundTripAndDoNotOverrideManualRequests() {
+        var req=new FormaRequest();
+        for(var mode:com.formacraft.common.model.request.SiteMode.values()) {
+            String text=mode.apply("住宅",true,false);
+            req.setUserMessage(text);
+            assertEquals(mode,com.formacraft.common.model.request.SiteMode.of(req));
+            assertEquals("住宅",mode.apply("住宅",false,false));
+            assertEquals("住宅",mode.apply("住宅",true,true));
+            assertEquals("【自动选址】【临街朝向】住宅",mode.apply("【自动选址】【临街朝向】住宅",true,false));
+        }
+    }
 }

@@ -25,6 +25,7 @@ public final class ChatInteraction {
         host.initWidgets();
 
         ChatPanel.ChatLayout layout = host.computeChatLayout();
+        if(SiteModeBar.click(host,layout,mouseX,mouseY)) return true;
         ChatPanel.InputBounds bounds = host.computeInputBounds(layout);
         int chatAreaBottom = layout.chatBottom();
 

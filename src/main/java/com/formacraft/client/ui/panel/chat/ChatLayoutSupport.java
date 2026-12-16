@@ -18,6 +18,7 @@ public final class ChatLayoutSupport {
         int inputAreaHeight = host.getInputHeight(selectionHintHeight);
         int chatBottom = innerY + innerH - inputAreaHeight - ChatPanel.CHAT_DIVIDER_HEIGHT;
         int inputY = chatBottom + ChatPanel.CHAT_DIVIDER_HEIGHT;
+        chatBottom -= SiteModeBar.height(innerW,chatBottom-innerY);
 
         return new ChatPanel.ChatLayout(
                 innerX,

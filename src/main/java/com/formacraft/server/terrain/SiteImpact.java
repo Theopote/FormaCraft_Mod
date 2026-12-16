@@ -69,7 +69,8 @@ public final class SiteImpact {
         int lastX=Integer.MIN_VALUE, lastZ=Integer.MIN_VALUE;
         for (var cell:plan.getBlocks()) {
             var p=cell.getPos();
-            if(map!=null && cell.getSource()!=null && "cluster_walkway".equals(cell.getSource().producer()))
+            boolean walkway=cell.getSource()!=null && "cluster_walkway".equals(cell.getSource().producer());
+            if(map!=null && walkway)
                 map.walkway(p);
             if(map!=null && !cell.getTargetState().isAir())
                 map.cell(p,com.formacraft.common.network.SiteMapPayload.BODY);
@@ -85,6 +86,11 @@ public final class SiteImpact {
             }
             var before=chunk.getBlockState(p);
             result.observe(net.minecraft.block.Block.getRawIdFromState(before));
+            if(walkway) {
+                // Non-heightmap obstacles can appear in headroom after preview.
+                for(int dy=1;dy<=2;dy++)
+                    result.observe(net.minecraft.block.Block.getRawIdFromState(chunk.getBlockState(p.up(dy))));
+            }
             if (before==cell.getTargetState()) continue;
             var source=cell.getSource();
             result.record(site,p,source==null ? null : source.producer(),before.isAir(),

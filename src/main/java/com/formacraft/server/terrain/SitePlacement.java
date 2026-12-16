@@ -1,6 +1,7 @@
 package com.formacraft.server.terrain;
 
 import com.formacraft.common.model.request.FormaRequest;
+import com.formacraft.common.model.request.SiteMode;
 import com.formacraft.common.network.LlmPlanTerrainBounds.Bounds;
 import com.formacraft.server.build.BuildConstraintContext;
 import java.util.*;
@@ -12,18 +13,8 @@ public final class SitePlacement {
                          int roadDistance, String waterSide, int clearance) {}
     private record Candidate(int x, int z, int distance, long variance) {}
 
-    public static boolean rotationRequested(FormaRequest req) {
-        String text=req.getUserMessage();
-        if(text==null || text.isBlank()) text=req.getRequestText();
-        return requested(req) && text.stripLeading().startsWith("【自动选址】【临街朝向】");
-    }
-
-    public static boolean requested(FormaRequest req) {
-        String text=req.getUserMessage();
-        if (text==null || text.isBlank()) text=req.getRequestText();
-        return text!=null && text.stripLeading().startsWith("【自动选址】")
-                && (req.getPromptMode()==null || req.getPromptMode().isBlank() || "BUILD".equalsIgnoreCase(req.getPromptMode()));
-    }
+    public static boolean rotationRequested(FormaRequest req) { return SiteMode.of(req)==SiteMode.STREET; }
+    public static boolean requested(FormaRequest req) { return SiteMode.of(req)!=SiteMode.NORMAL; }
 
     static long rect(long[][] a,int x,int z,int w,int h) {
         return a[z+h][x+w]-a[z][x+w]-a[z+h][x]+a[z][x];

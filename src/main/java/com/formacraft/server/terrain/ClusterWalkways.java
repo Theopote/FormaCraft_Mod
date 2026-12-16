@@ -3,6 +3,7 @@ package com.formacraft.server.terrain;
 import com.formacraft.common.build.GeometrySource;
 import com.formacraft.common.build.PlannedBlock;
 import com.formacraft.common.model.request.FormaRequest;
+import com.formacraft.common.model.request.SiteMode;
 import com.formacraft.server.build.BuildConstraintContext;
 import com.formacraft.server.terrain.BuildingLandingPlanner.*;
 import net.minecraft.block.BlockState;
@@ -21,14 +22,9 @@ public final class ClusterWalkways {
     private record Node(int id,int cost) {}
     private static Plan skip(String why) {return new Plan(List.of(),"内部步道未生成："+why+"。");}
 
-    private static String message(FormaRequest req) {
-        String text=req.getUserMessage();
-        if(text==null || text.isBlank()) text=req.getRequestText();
-        return text==null ? "" : text.stripLeading();
-    }
-
     public static boolean requested(FormaRequest req) {
-        return SitePlacement.requested(req) && message(req).startsWith("【自动选址】【内部步道】");
+        var mode=SiteMode.of(req);
+        return mode==SiteMode.WALK || mode==SiteMode.PLAZA;
     }
 
     private final int w,h,ox,oz;
@@ -117,13 +113,17 @@ public final class ClusterWalkways {
         }
     }
 
-    private void search(int start) {
+    private void search(LinkedHashSet<Integer> doors) {
+        int start=doors.getFirst();
+        var remaining=new HashSet<>(doors);
         cost[start]=0;
         queue.add(new Node(start,0));
         while(!queue.isEmpty()) {
             var node=queue.remove();
             int a=node.id;
             if(node.cost!=cost[a]) continue;
+            // A settled door has its final least-cost predecessor chain.
+            if(remaining.remove(a) && remaining.isEmpty()) break;
             for(var d:DIRS) {
                 int b=next(a,d);
                 if(b<0) continue;
@@ -158,8 +158,8 @@ public final class ClusterWalkways {
             if(id<0) return skip("部分建筑未找到与地面齐平的可用入口");
             doors.add(id);
         }
-        graph.search(doors.getFirst());
-        return graph.materialize(doors,ground,message(req).startsWith("【自动选址】【内部步道】【庭院广场】"));
+        graph.search(doors);
+        return graph.materialize(doors,ground,SiteMode.of(req)==SiteMode.PLAZA);
     }
 
     private boolean clear(int i,boolean stair,Ground ground) {

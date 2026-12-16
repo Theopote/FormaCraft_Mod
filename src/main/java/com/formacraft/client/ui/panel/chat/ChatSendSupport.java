@@ -58,6 +58,11 @@ public final class ChatSendSupport {
 
         FormaRequest req = com.formacraft.client.ui.panel.chat.ChatBuildRequestFactory.fromChat(
                 text, effectiveMode, host.sessionId, history);
+        String siteText=host.siteMode.apply(text,effectiveMode==PromptMode.BUILD,req.getFixedBaseY()!=null);
+        if(!text.equals(siteText)) {
+            req.setRequestText(siteText);
+            req.setUserMessage(siteText);
+        }
         java.util.UUID imageToken = host.referenceImageFile == null ? null : java.util.UUID.randomUUID();
         if (host.hasReferenceImage()) {
             var references = new ArrayList<com.formacraft.common.model.request.ReferenceInput>();
@@ -76,7 +81,8 @@ public final class ChatSendSupport {
         host.referenceImageFile = null;
 
         // 追加玩家消息（显示原始输入，避免聊天内容被“系统拼接”污染）
-        host.messages.add(new ChatMessage(text, true));
+        host.messages.add(new ChatMessage(siteText, true));
+        host.siteMode=com.formacraft.common.model.request.SiteMode.NORMAL;
         host.scrollOffset = 0; // 回到底部，显示最新消息
 
         // 记录输入历史（去重：与上一条完全相同则不重复入栈）

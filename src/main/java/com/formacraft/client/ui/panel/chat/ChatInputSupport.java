@@ -56,6 +56,7 @@ public final class ChatInputSupport {
 
         double mouseX = host.getScaledMouseX();
         double mouseY = host.getScaledMouseY();
+        SiteModeBar.draw(host,ctx,layout,mouseX,mouseY);
 
         host.sendButton.setPosition(bounds.btnX(), bounds.btnY());
         host.sendButton.visible = true;
