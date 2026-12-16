@@ -268,12 +268,18 @@ public final class AssemblyFacadeOps {
         int frameT = adapter.clamp(adapter.i(op.get("frameThickness"), 1), 0, 4);
         int mullionStep = adapter.clamp(adapter.i(op.get("mullionStep"), 0), 0, 16);
 
+        OpeningPlane plane = OpeningPlane.of(face, ax0, ax1, az0, az1);
         if (kind.contains("DOOR")) {
-            int doorW = adapter.clamp(adapter.i(op.get("doorW"), adapter.i(op.get("winW"), 2)), 1, 7);
-            int doorH = adapter.clamp(adapter.i(op.get("doorH"), adapter.i(op.get("winH"), 3)), 2, 10);
-            int sx = (ax0 + ax1) / 2;
-            int sz = (az0 + az1) / 2;
-            carveRectOnFace(out, ctx, origin, face, sx, sz, ay0, doorW, doorH, air, frame, frameT, mullionStep, adapter);
+            int doorW = adapter.i(op.get("doorW"), adapter.i(op.get("winW"), 2));
+            int doorH = adapter.i(op.get("doorH"), adapter.i(op.get("winH"), 3));
+            int bottom = adapter.i(op.get("sillY"), ay0);
+            plane.requireFit(true, doorW, doorH, bottom, ay0, ay1);
+            if (mullionStep > 0) {
+                throw new InvalidOpening("DOOR requires a clear passage; mullionStep=" + mullionStep
+                        + " would place bars inside it");
+            }
+            plane.door(bottom, doorW, doorH, frameT, ay1,
+                    (x,y,z,trim) -> adapter.put(out, ctx, origin, x,y,z, trim ? frame : air));
             return;
         }
 
@@ -286,8 +292,8 @@ public final class AssemblyFacadeOps {
             double spokeThreshold = adapter.d(op.get("spokeThreshold"), adapter.d(op.get("spokeThresh"), 0.06));
             int cy = adapter.i(op.get("centerY"), -999999);
             if (cy <= -999000) cy = ay0 + (ay1 - ay0) * 2 / 3;
-            int cx = (ax0 + ax1) / 2;
-            int cz = (az0 + az1) / 2;
+            int cx = plane.x(plane.center());
+            int cz = plane.z(plane.center());
             if (phase >= 0.0 && phase <= 1.0) phase = phase * (Math.PI * 2.0);
             if (spokeThreshold < 0.0) spokeThreshold = 0.0;
             if (spokeThreshold > 0.25) spokeThreshold = 0.25;
@@ -299,18 +305,17 @@ public final class AssemblyFacadeOps {
 
         int rows = adapter.clamp(adapter.i(op.get("rows"), 2), 1, 12);
         int cols = adapter.clamp(adapter.i(op.get("cols"), 3), 1, 24);
-        int winW = adapter.clamp(adapter.i(op.get("winW"), 2), 1, 9);
-        int winH = adapter.clamp(adapter.i(op.get("winH"), 3), 1, 12);
+        int winW = adapter.i(op.get("winW"), 2);
+        int winH = adapter.i(op.get("winH"), 3);
         int sillY = adapter.clamp(adapter.i(op.get("sillY"), 2), ay0, ay1);
         int marginX = adapter.clamp(adapter.i(op.get("marginX"), 2), 0, 64);
         int marginY = adapter.clamp(adapter.i(op.get("marginY"), 2), 0, 64);
         int gapX = adapter.clamp(adapter.i(op.get("gapX"), 2), 0, 32);
         int gapY = adapter.clamp(adapter.i(op.get("gapY"), 2), 0, 32);
 
-        boolean spanAlongX = "NORTH".equals(face) || "SOUTH".equals(face);
-        int spanMin = spanAlongX ? ax0 : az0;
-        int spanMax = spanAlongX ? ax1 : az1;
-        int span = spanMax - spanMin + 1;
+        int spanMin = plane.min();
+        int span = plane.span();
+        plane.requireFit(false, winW, winH, ay0, ay0, ay1);
         int usable = Math.max(0, span - marginX * 2);
         int totalW = cols * winW + Math.max(0, cols - 1) * gapX;
         if (totalW <= 0) return;
@@ -318,7 +323,7 @@ public final class AssemblyFacadeOps {
             cols = Math.max(1, (usable + gapX) / (winW + gapX));
             totalW = cols * winW + Math.max(0, cols - 1) * gapX;
         }
-        int start = spanMin + marginX + Math.max(0, (usable - totalW) / 2);
+        int start = spanMin + (span - totalW) / 2;
 
         int usableY = Math.max(0, (ay1 - ay0 + 1) - marginY * 2);
         int totalH = rows * winH + Math.max(0, rows - 1) * gapY;
@@ -326,14 +331,14 @@ public final class AssemblyFacadeOps {
             rows = Math.max(1, (usableY + gapY) / (winH + gapY));
             totalH = rows * winH + Math.max(0, rows - 1) * gapY;
         }
-        int startY = Math.min(ay1 - totalH, Math.max(ay0 + marginY, sillY));
+        int startY = Math.min(ay1 - totalH + 1, Math.max(ay0 + marginY, sillY));
 
         for (int ry = 0; ry < rows; ry++) {
             int yBase = startY + ry * (winH + gapY);
             for (int cx = 0; cx < cols; cx++) {
                 int off = start + cx * (winW + gapX);
-                int centerX = spanAlongX ? (off + winW / 2) : ((ax0 + ax1) / 2);
-                int centerZ = spanAlongX ? ((az0 + az1) / 2) : (off + winW / 2);
+                int centerX = plane.x(off + winW / 2);
+                int centerZ = plane.z(off + winW / 2);
                 if (kind.contains("ARCH")) {
                     String archType = adapter.str(op.get("archType"), adapter.str(op.get("arch"), "ROUND")).trim().toUpperCase(Locale.ROOT);
                     int archThickness = adapter.clamp(adapter.i(op.get("archThickness"), adapter.i(op.get("archT"), frameT)), 0, 6);
@@ -355,7 +360,8 @@ public final class AssemblyFacadeOps {
                             archThickness, keystoneOn ? keystone : null, tracery, traceryMat, traceryThickness, traceryY, traceryInset,
                             foilRadius, foilCenterY, foilCount, foilStepY, foilStepAuto, adapter);
                 } else {
-                    carveRectOnFace(out, ctx, origin, face, centerX, centerZ, yBase, winW, winH, fill, frame, frameT, mullionStep, adapter);
+                    plane.window(off, yBase, winW, winH, frameT, mullionStep, gapX, gapY, ay0, ay1,
+                            (x,y,z,trim) -> adapter.put(out, ctx, origin, x,y,z, trim ? frame : fill));
                 }
             }
         }
@@ -579,25 +585,80 @@ public final class AssemblyFacadeOps {
         return List.of();
     }
 
-    private static void carveRectOnFace(List<PlannedBlock> out, MetaAssemblyEngine.Context ctx, BlockPos origin,
-                                        String face, int centerX, int centerZ, int yBase, int rectW, int rectH,
-                                        BlockState fill, BlockState frame, int frameT, int mullionStep, Adapter adapter) {
-        int hw = Math.max(0, rectW / 2);
-        int y1 = yBase + rectH - 1;
+    public static final class InvalidOpening extends IllegalArgumentException {
+        private InvalidOpening(String message) { super(message); }
+    }
 
-        boolean alongX = "NORTH".equals(face) || "SOUTH".equals(face);
-        for (int y = yBase; y <= y1; y++) {
-            for (int du = -hw; du <= hw; du++) {
-                int x = alongX ? (centerX + du) : centerX;
-                int z = alongX ? centerZ : (centerZ + du);
-                boolean isFrame = false;
-                if (frameT > 0) {
-                    if (y - yBase < frameT || y1 - y < frameT) isFrame = true;
-                    if (du + hw < frameT || hw - du < frameT) isFrame = true;
+    @FunctionalInterface
+    interface OpeningCell {
+        void put(int x, int y, int z, boolean trim);
+    }
+
+    /** GEOMETRY: u runs along the wall, fixed is its actual outward face. */
+    record OpeningPlane(boolean alongX, int min, int max, int fixed) {
+        static OpeningPlane of(String face, int x0, int x1, int z0, int z1) {
+            return switch (face) {
+                case "NORTH" -> new OpeningPlane(true, x0, x1, z0);
+                case "SOUTH" -> new OpeningPlane(true, x0, x1, z1);
+                case "WEST" -> new OpeningPlane(false, z0, z1, x0);
+                case "EAST" -> new OpeningPlane(false, z0, z1, x1);
+                default -> throw new IllegalArgumentException("Invalid opening face " + face);
+            };
+        }
+
+        int span() { return max - min + 1; }
+        int center() { return min + (span() - 1) / 2; }
+        int x(int u) { return alongX ? u : fixed; }
+        int z(int u) { return alongX ? fixed : u; }
+
+        void requireFit(boolean door, int width, int height, int bottom, int yMin, int yMax) {
+            // HARD_CONSTRAINT: preserve authored dimensions or report the conflict.
+            if (width < 1 || width > (door ? 7 : 9) || height < (door ? 2 : 1)
+                    || height > (door ? 10 : 12) || width > span() || bottom < yMin
+                    || (long) bottom + height - 1 > yMax) {
+                throw new InvalidOpening((door ? "DOOR" : "WINDOW") + " " + width + "x" + height
+                        + " at y=" + bottom + " exceeds supported dimensions or facade bounds"
+                        + " (span=" + span() + ", y=" + yMin + ".." + yMax + ")");
+            }
+        }
+
+        void door(int bottom, int width, int height, int frame, int top, OpeningCell out) {
+            int start = min + (span() - width) / 2;
+            // The authored opening is clear air. Jambs and lintel never form a threshold.
+            for (int dy = 0; dy < height + frame && bottom + dy <= top; dy++) {
+                for (int du = -frame; du < width + frame; du++) {
+                    int u = start + du;
+                    if (u < min || u > max) continue;
+                    out.put(x(u), bottom + dy, z(u), du < 0 || du >= width || dy >= height);
                 }
-                boolean isMullion = (mullionStep > 0) && (Math.floorMod(du + hw, mullionStep) == 0);
-                BlockState s = (isFrame || isMullion) ? frame : fill;
-                adapter.put(out, ctx, origin, x, y, z, s);
+            }
+        }
+
+        void window(int start, int bottom, int width, int height, int frame, int step,
+                    int gapX, int gapY, int yMin, int yMax, OpeningCell out) {
+            // Keep the inset frame where it leaves glass. On narrow axes use
+            // only the adjacent gap, never the neighboring pane or another face.
+            int insetX = Math.min(frame, (width - 1) / 2);
+            int insetY = Math.min(frame, (height - 1) / 2);
+            // A periodic bar starts at column zero. A step of one covers every
+            // column; with one clear column only its own divisibility matters.
+            if (step == 1 || (step > 1 && width - 2 * insetX == 1 && insetX % step == 0)) {
+                throw new InvalidOpening("WINDOW_GRID width=" + width + ", frameThickness=" + frame
+                        + ", mullionStep=" + step + " leaves no glass column");
+            }
+            int outerX = Math.min(frame - insetX, gapX);
+            int outerY = Math.min(frame - insetY, gapY);
+            for (int dy = -outerY; dy < height + outerY; dy++) {
+                int y = bottom + dy;
+                if (y < yMin || y > yMax) continue;
+                for (int du = -outerX; du < width + outerX; du++) {
+                    int u = start + du;
+                    if (u < min || u > max) continue;
+                    boolean trim = du < insetX || du >= width - insetX
+                            || dy < insetY || dy >= height - insetY
+                            || (step > 0 && du % step == 0);
+                    out.put(x(u), y, z(u), trim);
+                }
             }
         }
     }

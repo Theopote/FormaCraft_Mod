@@ -10,6 +10,7 @@ import com.formacraft.common.build.PlannedBlock;
 import com.formacraft.common.model.build.BuildingSpec;
 import com.formacraft.common.model.build.Footprint;
 import com.formacraft.common.patch.BlockPatch;
+import com.formacraft.server.assembly.AssemblyFacadeOps;
 import com.formacraft.server.assembly.AssemblyShellOps;
 import com.formacraft.server.assembly.AssemblyCompileDiagnostics;
 import com.formacraft.server.assembly.AssemblySpec;
@@ -184,6 +185,12 @@ public final class AssemblyPatchGenerator {
         } catch (com.formacraft.common.dsl.FbdException failure) {
             com.formacraft.server.dsl.FbdPlanLowering.report(failure, "components[].params.fbd_program");
             return GenerateResult.failed(AssemblyCompileDiagnostics.get());
+        } catch (AssemblyFacadeOps.InvalidOpening failure) {
+            String path = fbd instanceof com.formacraft.common.dsl.FbdCompiler.Compilation
+                    ? "components[].params.fbd_program" : "components[].params.assembly";
+            return fail("E_ASSEMBLY_OPENING_CONFLICT", failure.getMessage(), path,
+                    List.of("Check OPENINGS bounds, sillY, dimensions, frameThickness and mullionStep.",
+                            "Preserve explicit dimensions when replanning the host wall."));
         } catch (AssemblyShellOps.InvalidTopScale failure) {
             String path = fbd instanceof com.formacraft.common.dsl.FbdCompiler.Compilation
                     ? "components[].params.fbd_program" : "components[].params.assembly";

@@ -1159,3 +1159,9 @@ No prior entry is deleted. Live online LLM API execution (no live API key in thi
 - GEOMETRY. MassJunctionGeometry.throughThicknessOpening centers the requested width by splitting spare cells, with the extra cell on the higher coordinate side. The widest fully supported centered aperture wins among disconnected regions. Equal spans retain input order.
 - HARD_CONSTRAINT. Enforce full height, real contact, packed coordinates on both wall ends and the floor. No synthetic contact, lateral search within a damaged region or silent shrinking. Existing insufficient-contact reporting stays in MassJunctionRepair.
 - JunctionApertureGeometryTest covers translations, even widths, floor order, disconnected contacts, missing cells and overflow. No new style rules, plan fields, presets or defaults.
+
+## 2026-12-16 — ASSEMBLY facade apertures
+
+- GEOMETRY. AssemblyComponentEmitter preserves doorW/doorH and uses inclusive closed-box bounds. AssemblyFacadeOps selects the requested wall plane. Door sizes describe air. Jambs and lintel surround it. Rectangular windows use exactly winW columns before any trim extending into the gap. Inset trim reserves glass, with excess thickness limited to adjacent spacing.
+- TECHNICAL_DEFAULT. Missing box DOOR sillY starts at local y=1 above the slab. An explicit zero survives. Direct OPENINGS keeps its y0 fallback. No change to user-selected materials, architectural routing, presets or style keywords.
+- HARD_CONSTRAINT. InvalidOpening reaches AssemblyPatchGenerator as E_ASSEMBLY_OPENING_CONFLICT when individual door/window dimensions cannot fit, or bars obstruct the door or cover all glass in a rectangular grid. FacadeOpeningGeometryTest covers opt-out, omission, extent, transparency, direction and conflicting inputs.

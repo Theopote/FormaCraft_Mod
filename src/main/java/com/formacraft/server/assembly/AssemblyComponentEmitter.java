@@ -563,9 +563,9 @@ final class AssemblyComponentEmitter {
                     o.put("thickness", thickness);
                 }
                 // bounds
-                o.put("x0", -hx); o.put("x1", hx);
+                o.put("x0", -hx); o.put("x1", w - hx - 1);
                 o.put("y0", y0);  o.put("y1", y1);
-                o.put("z0", -hz); o.put("z1", hz);
+                o.put("z0", -hz); o.put("z1", d - hz - 1);
                 // material overrides: material/frame/accent accepted by engine pick()
                 AssemblyCompilerUtils.copy(spx, o, "material");
                 AssemblyCompilerUtils.copy(spx, o, "accent");
@@ -601,15 +601,19 @@ final class AssemblyComponentEmitter {
                     o.put("face", face);
                     o.put("kind", kind);
                     // bounds
-                    o.put("x0", -hx); o.put("x1", hx);
+                    o.put("x0", -hx); o.put("x1", w - hx - 1);
                     o.put("y0", 0);   o.put("y1", h);
-                    o.put("z0", -hz); o.put("z1", hz);
+                    o.put("z0", -hz); o.put("z1", d - hz - 1);
+                    // Preserve door-specific dimensions before falling back to generic opening sizes.
+                    AssemblyCompilerUtils.copy(oo, o, "doorW");
+                    AssemblyCompilerUtils.copy(oo, o, "doorH");
                     // sizing knobs
                     AssemblyCompilerUtils.copyInt(oo, o, "rows", AssemblyCompilerUtils.i(oo.get("rows"), 2));
                     AssemblyCompilerUtils.copyInt(oo, o, "cols", AssemblyCompilerUtils.i(oo.get("cols"), 3));
                     AssemblyCompilerUtils.copyInt(oo, o, "winW", AssemblyCompilerUtils.i(oo.get("winW"), AssemblyCompilerUtils.i(oo.get("w"), 2)));
                     AssemblyCompilerUtils.copyInt(oo, o, "winH", AssemblyCompilerUtils.i(oo.get("winH"), AssemblyCompilerUtils.i(oo.get("h"), 3)));
-                    AssemblyCompilerUtils.copyInt(oo, o, "sillY", AssemblyCompilerUtils.i(oo.get("sillY"), 2));
+                    // TECHNICAL_DEFAULT: box floors occupy local y=0. Explicit zero is valid.
+                    AssemblyCompilerUtils.copyInt(oo, o, "sillY", kind.equals("DOOR") ? y0 : 2);
                     AssemblyCompilerUtils.copyInt(oo, o, "marginX", AssemblyCompilerUtils.i(oo.get("marginX"), 2));
                     AssemblyCompilerUtils.copyInt(oo, o, "marginY", AssemblyCompilerUtils.i(oo.get("marginY"), 2));
                     AssemblyCompilerUtils.copyInt(oo, o, "gapX", AssemblyCompilerUtils.i(oo.get("gapX"), 2));

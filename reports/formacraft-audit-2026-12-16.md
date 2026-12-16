@@ -74,3 +74,22 @@
 - 旧实现运行第一批 97 项，新增测试中 3 项失败。修改后 JDK 25 本地 javac 和 JUnit Platform 共 118 项通过，0 跳过。包含四向、三种平移、1–9 格跨度及全部可用宽度共 540 组，另含破洞、净高不足、越界及两侧厚墙。上轮地标正反例、陌生组合与显式预设同时通过。本轮不改规划语言。
 - 复验可运行 gradlew.bat test --tests "*JunctionApertureGeometryTest" --tests "*MisrouteRepairTest" --tests "*Landmark*" --tests "*RoofPitchGeometryTest" --tests "*ResolvedFloorLayoutTest" --tests "*FacadeDesignValidatorTest" --tests "*FloorLayoutOverflowRepairTest"。实际通过本地缓存和 build/audit-geometry.ps1 临时脚本执行，使用 src/test/resources，非全量干净构建。设计权限检查通过。未验证游戏内最终放置、预览或撤销。
 - 独立待办：AssemblyFacadeOps.java:274–276、585–599 的矩形开口循环使用含两端的半宽，偶数宽可能多写一列。默认内框还可能占用净开口。需要核对 doorW、winW 与边框的尺寸契约，补充实际方块写入测试。该路径和本轮体量之间的连接门洞不同。屋顶坡度、楼层布局及立面校验仅做专项回归，不能据此判断完整建筑的视觉质量。
+
+## 第四轮验收 · 2026-12-16 · 立面与开口
+
+**专项通过，整体 WARN。** 验收时 HEAD 为 4bfce2c8。审查链路为 LlmPlan 的 ASSEMBLY 构件 → AssemblyComponentEmitter → MetaAssemblyEngine 的 OPENINGS → AssemblyFacadeOps → AssemblyPatchGenerator。未修改兼容入口、预设选择或模型提示词。
+
+| Finding | File:line | Rule/branch | Owner | Classification | User impact | Remedy | Test |
+|---|---|---|---|---|---|---|---|
+| P1 门宽高丢失 | AssemblyComponentEmitter.java:608 | 原先只传通用窗宽高 | 玩家和模型 | GEOMETRY | 指定 4×5 可能执行为 2×3 | 保留 doorW、doorH 和显式零值 | authoredDoorSurvivesCompilation |
+| P1 开口位于中心面 | AssemblyFacadeOps.java:598 | 以前法向取中点，偶数盒体上界也多一格 | Java | GEOMETRY | 外墙未打通或室内出现窗户 | 对齐固定截面封闭盒体的四个边界 | evenShellHasExactlyItsAuthoredBounds、四向坐标测试 |
+| P1 门框占净空 | AssemblyFacadeOps.java:625 | 边框占用最下排和侧边 | 玩家定净尺寸，Java 执行 | GEOMETRY | 无法通行 | 侧框和过梁置于净空外，限于墙面 | 252 组门洞 |
+| P1 偶数矩形窗多一列 | AssemblyFacadeOps.java:637 | 正负半宽两端均包含 | Java | GEOMETRY | 多写一列或窄窗全被框遮住 | 按起点与精确列数写入，保留玻璃 | 负坐标、相邻窗、零框测试 |
+| P1 无法执行时丢失开口 | AssemblyPatchGenerator.java:188 | 尺寸超限或窗棂完全遮挡 | Java | HARD_CONSTRAINT | 建筑仍可能被当作成功 | E_ASSEMBLY_OPENING_CONFLICT，终止该构件生成 | requireFit 与窗棂冲突单测，捕获链路经编译和静态检查 |
+
+### 前后差异与取舍
+
+- 16×12 外墙平面从 X=[-8,8]、Z=[-6,6] 改为 X=[-8,7]、Z=[-6,5]。南面门原可能写入 Z=0，现写入 Z=5。模型输入不变，保留显式高度、门宽、框材和禁用边框指令。
+- 本轮采用门宽高表示净空的约定。箱体门缺少 sillY 时采用 TECHNICAL_DEFAULT 1，位于底板上方。显式 0 仍执行。矩形窗保留内框，若内框会完全遮挡玻璃，多余框厚仅占可用窗间距，空间不足时外框可能不完整。无新增建筑类别、风格规则、预设或路由启发式。设计清单追加 ASSEMBLY facade apertures，无删除。
+- 旧代码上新增两个编译测试均失败。修改后通过本地 JDK 25、缓存依赖和 JUnit Platform 运行 126 项，零跳过。测试覆盖 4 个朝向 × 7 种宽度 × 9 种高度的门洞，36 组无框矩形窗，显式零值、空开口列表、窗棂冲突及既有否定、陌生组合与预设用例。常规复验入口为 gradlew.bat test --tests "*FacadeOpeningGeometryTest"。本次实际使用 build/audit-facade.ps1 临时脚本编译三个改动类和专项测试。
+- 验证到编译参数及方块坐标、材质角色回调，未启动 Fabric、真实模型或进行存档内放置及撤销。扭转、变截面墙体仍需按楼层截面单独处理。拱窗与玫瑰窗仅调整所在墙面，未验证曲线离散宽度。原有窗阵列自动缩减行列规则尚未改造，不能将单窗尺寸校验视为完整立面保真验收。
