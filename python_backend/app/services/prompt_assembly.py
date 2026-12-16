@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Tuple
 
 from ..models.request import BuildRequest
+from .site_context import HEADER, RULES, format_site_context
 
 
 def format_spatial_constraints(req: BuildRequest | None) -> str:
@@ -37,6 +38,10 @@ def format_spatial_constraints(req: BuildRequest | None) -> str:
             parts.append(f"Dimension: {dim}")
         if biome:
             parts.append(f"Biome: {biome}")
+
+    fixed = getattr(req, "fixedBaseY", None)
+    if fixed is not None:
+        parts.append(f"Fixed base Y (HARD, absolute world Y) = {fixed}. Do not follow terrain elevation.")
 
     selection = getattr(req, "selection", None)
     if selection is not None and getattr(selection, "min", None) and getattr(selection, "max", None):
@@ -241,6 +246,10 @@ def resolve_llm_plan_prompts(
     chunks: list[str] = []
     if user_message:
         chunks.append(user_message)
+    site = format_site_context(req)
+    if site:
+        chunks.append(site)
+        default_system += "\n\n" + RULES
     context = format_spatial_constraints(req)
     if context:
         chunks.append(context)
@@ -256,6 +265,8 @@ def research_user_text(req: BuildRequest, user_prompt: str) -> str:
     text = (req.userMessage or "").strip()
     if text:
         return text
+    if user_prompt and HEADER in user_prompt:
+        return user_prompt.split(HEADER, 1)[0].strip()
     # Strip appended context block if present so research uses the raw intent.
     if user_prompt and "REQUEST CONTEXT (HARD" in user_prompt:
         return user_prompt.split("REQUEST CONTEXT (HARD", 1)[0].strip()

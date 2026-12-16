@@ -15,12 +15,24 @@ public class GeneratedStructure {
     private final String description;      // 用于日志/调试
     private final List<PlannedBlock> blocks;
     private final String assetLockId;
+    // Server-only. Never part of the blueprint, archive or client payload.
+    public record SurfaceCheck(int x, int z, int firstAir, int stateId) {}
+    private final transient List<SurfaceCheck> surfaceChecks;
 
-    public GeneratedStructure(UUID owner, BlockPos origin, String description, List<PlannedBlock> blocks) {
-        this(owner, origin, description, blocks, null);
+    public List<SurfaceCheck> getSurfaceChecks() {
+        return surfaceChecks == null ? List.of() : surfaceChecks;
     }
 
-    private GeneratedStructure(UUID owner, BlockPos origin, String description, List<PlannedBlock> blocks, String assetLockId) {
+    public GeneratedStructure withSurfaceChecks(List<SurfaceCheck> checks) {
+        return new GeneratedStructure(owner, origin, description, blocks, assetLockId, checks);
+    }
+
+    public GeneratedStructure(UUID owner, BlockPos origin, String description, List<PlannedBlock> blocks) {
+        this(owner, origin, description, blocks, null, List.of());
+    }
+
+    private GeneratedStructure(UUID owner, BlockPos origin, String description, List<PlannedBlock> blocks, String assetLockId, List<SurfaceCheck> checks) {
+        this.surfaceChecks = List.copyOf(checks);
         this.owner = owner;
         this.origin = origin;
         this.description = description;
@@ -31,7 +43,7 @@ public class GeneratedStructure {
     public String getAssetLockId() { return assetLockId; }
 
     public GeneratedStructure withAssetLock(String id) {
-        return new GeneratedStructure(owner, origin, description, blocks, id);
+        return new GeneratedStructure(owner, origin, description, blocks, id, getSurfaceChecks());
     }
 
     public UUID getOwner() {

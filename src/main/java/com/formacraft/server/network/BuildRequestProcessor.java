@@ -40,6 +40,7 @@ public final class BuildRequestProcessor {
     }
 
     public static void register() {
+        com.formacraft.server.terrain.SiteSurveyService.register();
         ServerPlayNetworking.registerGlobalReceiver(ReferenceImageChunk.ID, (payload, context) ->
                 context.server().execute(() -> {
                     ServerPlayerEntity player = context.player();
@@ -73,6 +74,7 @@ public final class BuildRequestProcessor {
                     com.formacraft.common.component.query.ComponentRetriever.setViewerPlayer(player.getUuid());
                     try {
                     FormaRequest req = payload.request();
+                    req.setSiteContext(null); // never forward a client-supplied survey
                     if (!REFERENCE_IMAGES.resolve(player.getUuid(), req)) {
                         ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildErrorPayload(
                                 net.minecraft.text.Text.translatable("formacraft.chat.reference.upload_failed").getString()));
@@ -155,7 +157,8 @@ public final class BuildRequestProcessor {
 
                         // Obtain the future before marking async so a sync throw cannot leak the gate.
                         gateTicket.advance(BuildRequestGate.RequestState.PLANNING);
-                        var aiPlanFuture = orchestrator.requestAiPlan(req, hbPhase::set)
+                        var aiPlanFuture = com.formacraft.server.terrain.SiteSurveyService.prepare(context.server(), player, req)
+                                .thenCompose(ignored -> orchestrator.requestAiPlan(req, hbPhase::set))
                                 .orTimeout(605, TimeUnit.SECONDS);
                         asyncStarted[0] = true;
                         aiPlanFuture
@@ -181,6 +184,11 @@ public final class BuildRequestProcessor {
                                             BlockPos origin = req.getPlayerPos();
                                             if (origin == null || !(player.getEntityWorld() instanceof net.minecraft.server.world.ServerWorld serverWorld)) {
                                                 hbAlive.set(false);
+                                                return;
+                                            }
+                                            if (!serverWorld.getRegistryKey().getValue().toString().equals(req.getDimension())) {
+                                                hbAlive.set(false);
+                                                player.sendMessage(net.minecraft.text.Text.literal("维度已变化，请在目标场地重新规划。"), false);
                                                 return;
                                             }
 
@@ -263,9 +271,12 @@ public final class BuildRequestProcessor {
         }
 
         // biome（服务端权威，避免客户端与服务端不同步）
-        if ((req.getBiome() == null || req.getBiome().isBlank())
-                && req.getPlayerPos() != null
-                && player.getEntityWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
+        req.setDimension(player.getEntityWorld().getRegistryKey().getValue().toString());
+        req.setBiome(null);
+        if (req.getPlayerPos() != null
+                && player.getEntityWorld() instanceof net.minecraft.server.world.ServerWorld sw
+                && com.formacraft.server.terrain.SiteSurveyService.nearby(player, req.getPlayerPos())
+                && com.formacraft.server.terrain.TerrainSampling.isColumnReady(sw,req.getPlayerPos().getX(),req.getPlayerPos().getZ())) {
             java.util.Optional<net.minecraft.registry.RegistryKey<net.minecraft.world.biome.Biome>> key =
                     sw.getBiome(req.getPlayerPos()).getKey();
             if (key != null && key.isPresent()) {

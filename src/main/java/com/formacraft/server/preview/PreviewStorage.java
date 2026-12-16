@@ -351,7 +351,7 @@ public class PreviewStorage {
                 : List.copyOf(source.getBlocks());
         BlockPos origin = source.getOrigin() == null ? null : source.getOrigin().toImmutable();
         return new GeneratedStructure(source.getOwner(), origin, source.getDescription(), blocks)
-                .withAssetLock(source.getAssetLockId());
+                .withAssetLock(source.getAssetLockId()).withSurfaceChecks(source.getSurfaceChecks());
     }
 
     private static long nextGeneration(UUID uuid) {

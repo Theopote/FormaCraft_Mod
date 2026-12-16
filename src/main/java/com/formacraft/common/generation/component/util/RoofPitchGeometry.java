@@ -50,7 +50,11 @@ public final class RoofPitchGeometry {
     }
     public static int resolveRise(int width,int depth,int dimensionHeight,Map<String,Object> raw) {
         var p=RoofGeometryContract.parameters(raw);
-        var type=RoofTypeCatalog.parseExplicit(ComponentParamParsers.stringOrNull(p,"roof_type","roofType")).orElse(RoofTypeKind.GABLE);
+        var parsed=RoofTypeCatalog.parseExplicit(ComponentParamParsers.stringOrNull(p,"roof_type","roofType"));
+        if (p.containsKey("roof_pitch_degrees") && p.containsKey("roof_type") && parsed.isEmpty()) {
+            throw RoofGeometryContract.invalid("roof_type","cannot apply pitch to an omitted or unknown roof: "+p.get("roof_type"));
+        }
+        var type=parsed.orElse(RoofTypeKind.GABLE);
         return resolveRise(type,width,depth,dimensionHeight,p);
     }
     public static int resolveRise(RoofTypeKind type,int width,int depth,int dimensionHeight,Map<String,Object> raw) {
@@ -71,7 +75,10 @@ public final class RoofPitchGeometry {
             int expected=(int)Math.round(delta)+1;
             if(height!=null&&Math.abs((long)height-expected)>1)
                 throw RoofGeometryContract.conflict("roof_height","roof_height="+height+" conflicts with roof_pitch_degrees; expected occupied height="+expected+", run="+runs.primaryRun());
-            return height==null?expected:height;
+            int resolved=height==null?expected:height;
+            // A numerical pitch is not executable if there are no interior samples.
+            RoofGeometryContract.validateDimensions(type,p,width,depth,resolved);
+            return resolved;
         }
         if(height!=null)return height;
         if(dimensionHeight>0)return dimensionHeight;

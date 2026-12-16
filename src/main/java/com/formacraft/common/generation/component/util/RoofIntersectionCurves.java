@@ -82,22 +82,21 @@ public final class RoofIntersectionCurves {
             comps = List.of(Set.copyOf(seed));
         }
         RoofSurfaceIntersection.JoinClass aggregate = evidence.joinClass();
+        // Each crossing has two adjacent seed cells in the same component.
+        // Index once instead of scanning every crossing for every roof island.
+        Map<Long, List<RoofSurfaceIntersection.Crossing>> byStart = new HashMap<>();
+        for (var edge : evidence.crossingEdges()) {
+            byStart.computeIfAbsent(edge.cellA(), ignored -> new ArrayList<>()).add(edge);
+        }
         for (Set<Long> cells : comps) {
-            // Ordered polyline: sort crossings by (x,z) then chain adjacent endpoints.
             List<Point> points = new ArrayList<>();
             List<RoofSurfaceIntersection.Crossing> localCross = new ArrayList<>();
-            for (var cross : evidence.crossingEdges()) {
-                if (!cells.contains(cross.cellA()) && !cells.contains(cross.cellB())) continue;
-                localCross.add(cross);
+            for (long cell : cells) {
+                var edges = byStart.get(cell);
+                if (edges != null) localCross.addAll(edges);
             }
-            localCross.sort((c1, c2) -> {
-                int x1 = MassBooleanComposition.unpackX(c1.cellA());
-                int z1 = MassBooleanComposition.unpackZ(c1.cellA());
-                int x2 = MassBooleanComposition.unpackX(c2.cellA());
-                int z2 = MassBooleanComposition.unpackZ(c2.cellA());
-                if (x1 != x2) return Integer.compare(x1, x2);
-                return Integer.compare(z1, z2);
-            });
+            localCross.sort(java.util.Comparator.comparingLong(RoofSurfaceIntersection.Crossing::cellA)
+                    .thenComparingLong(RoofSurfaceIntersection.Crossing::cellB));
             for (var cross : localCross) {
                 Integer ha = a.heightAt(cross.cellA());
                 Integer hb = b.heightAt(cross.cellA());
@@ -115,7 +114,8 @@ public final class RoofIntersectionCurves {
                     double yb = hb + t * ((hb2 == null ? hb : hb2) - hb);
                     y = 0.5 * (ya + yb);
                 }
-                points.add(new Point(x0 + t * (x1 - x0), y, z0 + t * (z1 - z0),
+                // Both samples are at column centers. Voxelization floors world coordinates.
+                points.add(new Point(x0 + 0.5 + t * (x1 - x0), y, z0 + 0.5 + t * (z1 - z0),
                         cross.cellA(), cross.cellB()));
             }
             if (points.isEmpty()) {
@@ -129,7 +129,7 @@ public final class RoofIntersectionCurves {
                     points.add(new Point(x + 0.5, 0.5 * (ha + hb), z + 0.5, k, k));
                 }
             }
-            long probe = cells.isEmpty() ? 0L : cells.iterator().next();
+            long probe = points.isEmpty() ? 0L : points.getFirst().cellA();
             long probeB = -1;
             if (!localCross.isEmpty()) {
                 probe = localCross.getFirst().cellA();
@@ -207,25 +207,18 @@ public final class RoofIntersectionCurves {
         for (long k : cells) {
             int x = MassBooleanComposition.unpackX(k);
             int z = MassBooleanComposition.unpackZ(k);
-            long[] nbs = {
-                    MassBooleanComposition.pack2(x + 1, z),
-                    MassBooleanComposition.pack2(x - 1, z),
-                    MassBooleanComposition.pack2(x, z + 1),
-                    MassBooleanComposition.pack2(x, z - 1)
-            };
-            List<Long> list = new ArrayList<>();
-            for (long n : nbs) {
-                if (cells.contains(n)) list.add(n);
-            }
+            List<Long> list = new ArrayList<>(4);
+            addNeighbor(cells, list, x + 1, z);
+            addNeighbor(cells, list, x - 1, z);
+            addNeighbor(cells, list, x, z + 1);
+            addNeighbor(cells, list, x, z - 1);
             adj.put(k, list);
         }
-        long start = cells.iterator().next();
-        for (var e : adj.entrySet()) {
-            if (e.getValue().size() <= 1) {
-                start = e.getKey();
-                break;
-            }
-        }
+        // Packed keys sort by x, then z. Do not let hash iteration choose a
+        // different midpoint for the post-retention classification probe.
+        long start = adj.entrySet().stream().filter(e -> e.getValue().size() <= 1)
+                .mapToLong(Map.Entry::getKey).min().orElseGet(() -> cells.stream()
+                        .mapToLong(Long::longValue).min().orElseThrow());
         List<Long> ordered = new ArrayList<>();
         HashSet<Long> seen = new HashSet<>();
         ArrayDeque<Long> q = new ArrayDeque<>();
@@ -242,6 +235,12 @@ public final class RoofIntersectionCurves {
             if (seen.add(k)) ordered.add(k);
         }
         return ordered;
+    }
+
+    private static void addNeighbor(Set<Long> cells, List<Long> neighbors, int x, int z) {
+        if (!MassBooleanComposition.inPackRange2(x, z)) return;
+        long key = MassBooleanComposition.pack2(x, z);
+        if (cells.contains(key)) neighbors.add(key);
     }
 
     private static Label toLabel(RoofSurfaceIntersection.JoinClass jc) {

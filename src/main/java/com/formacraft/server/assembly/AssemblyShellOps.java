@@ -47,11 +47,8 @@ public final class AssemblyShellOps {
         int halfD = d / 2;
         Slice[] slices = new Slice[h + 1];
         for (int y = 0; y <= h; y++) {
-            double scale = 1.0 + (topScale - 1.0) * y / h;
-            int width = (int) Math.round(w * scale);
-            int depth = (int) Math.round(d * scale);
             slices[y] = colonnade ? new Slice(-halfW, halfW, -halfD, halfD)
-                    : new Slice(-width / 2, width - width / 2 - 1, -depth / 2, depth - depth / 2 - 1);
+                    : sliceAt(w, d, h, topScale, y);
         }
         boolean hasTwist = hasTwist(twistTurns, twistPhase);
 
@@ -146,7 +143,15 @@ public final class AssemblyShellOps {
         }
     }
 
-    private record Slice(int minX, int maxX, int minZ, int maxZ) {}
+    record Slice(int minX, int maxX, int minZ, int maxZ) {}
+
+    static Slice sliceAt(int w, int d, int h, double topScale, int y) {
+        double scale = 1.0 + (topScale - 1.0) * y / h;
+        int width = (int) Math.round(w * scale);
+        int depth = (int) Math.round(d * scale);
+        return new Slice(-width / 2, width - width / 2 - 1, -depth / 2, depth - depth / 2 - 1);
+    }
+
 
     /** Sample target cells back into a local rectangle so rounding cannot leave holes. */
     private static void sampleTwistedRectangle(List<PlannedBlock> out, MetaAssemblyEngine.Context ctx,
@@ -181,13 +186,18 @@ public final class AssemblyShellOps {
     private static void bridgeTwistedEdge(List<PlannedBlock> out, MetaAssemblyEngine.Context ctx,
                                           BlockPos origin, AssemblySolidOps.Adapter adapter, int y,
                                           int[] from, int[] to, BlockState state) {
-        if (Math.abs(from[0] - to[0]) != 1 || Math.abs(from[1] - to[1]) != 1) return;
-        // Choose the inside of the two possible steps to avoid expanding the shell outward.
+        int[] step = bridgeCell(from, to);
+        if (step == null) return;
+        MetaAssemblyEngine.meterSample(ctx);
+        adapter.put(out, ctx, origin, step[0], y, step[1], state);
+    }
+
+    static int[] bridgeCell(int[] from, int[] to) {
+        if (Math.abs(from[0] - to[0]) != 1 || Math.abs(from[1] - to[1]) != 1) return null;
+        // The wall and any opening must use the same inward raster step.
         int a = from[0] * from[0] + to[1] * to[1];
         int b = to[0] * to[0] + from[1] * from[1];
-        boolean useFromX = a <= b;
-        MetaAssemblyEngine.meterSample(ctx);
-        adapter.put(out, ctx, origin, useFromX ? from[0] : to[0], y, useFromX ? to[1] : from[1], state);
+        return a <= b ? new int[]{from[0], to[1]} : new int[]{to[0], from[1]};
     }
 
     private static boolean isColonnade(Map<String, Object> op, AssemblySolidOps.Adapter adapter) {

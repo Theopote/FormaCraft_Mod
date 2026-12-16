@@ -1,3 +1,5 @@
+from .site_context import SiteContext
+from pydantic import Field, AliasChoices
 from typing import Literal, Optional
 from pydantic import BaseModel
 
@@ -174,4 +176,7 @@ class BuildRequest(BaseModel):
     componentCatalogSummary: Optional[str] = None
     componentGroupSummary: Optional[str] = None
     nearbyMemorySummary: Optional[str] = None
+    fixedBaseY: Optional[int] = None
+    site_context: Optional[SiteContext] = Field(
+        default=None, validation_alias=AliasChoices("siteContext", "site_context"))
 

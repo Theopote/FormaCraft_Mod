@@ -2,6 +2,8 @@
 请求适配器：将 Java 端的 FormaRequest JSON 转换为 Python 的 BuildRequest
 因为 Java 端可能使用不同的字段名（如 requestText vs request）
 """
+from .site_context import SiteContext
+from pydantic import Field, AliasChoices
 from typing import Any, Optional
 from pydantic import BaseModel, PrivateAttr, model_validator
 
@@ -54,6 +56,9 @@ class FormaRequestAdapter(BaseModel):
     componentCatalogSummary: Optional[str] = None
     componentGroupSummary: Optional[str] = None
     nearbyMemorySummary: Optional[str] = None
+    fixedBaseY: Optional[int] = None
+    site_context: Optional[SiteContext] = Field(
+        default=None, validation_alias=AliasChoices("siteContext", "site_context"))
     
     # Python 端格式（嵌套结构，向后兼容）
     player: Optional[dict] = None
@@ -219,6 +224,8 @@ class FormaRequestAdapter(BaseModel):
             componentCatalogSummary=self.componentCatalogSummary,
             componentGroupSummary=self.componentGroupSummary,
             nearbyMemorySummary=self.nearbyMemorySummary,
+            fixedBaseY=self.fixedBaseY,
+            site_context=self.site_context,
         )
 
     def _nested_build_request(self) -> BuildRequest:

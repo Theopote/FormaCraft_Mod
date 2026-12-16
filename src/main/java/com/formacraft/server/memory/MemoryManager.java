@@ -462,5 +462,8 @@ public class MemoryManager {
         public int getSpatialCount() { return spatialCount; }
         public int getSemanticCount() { return semanticCount; }
     }
-}
 
+    public List<ProjectMemory> nearbyStructures(Identifier dimension, BlockPos origin, int radius) {
+        return spatialIndex.nearbyStructures(dimension, origin, radius);
+    }
+}

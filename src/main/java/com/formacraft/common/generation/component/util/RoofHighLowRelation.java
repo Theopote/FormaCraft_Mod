@@ -307,7 +307,8 @@ public final class RoofHighLowRelation {
             int z = MassBooleanComposition.unpackZ(k);
             boolean edge = false;
             for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                if (!cells.contains(MassBooleanComposition.pack2(x + d[0], z + d[1]))) {
+                if (!MassBooleanComposition.inPackRange2(x + d[0], z + d[1])
+                        || !cells.contains(MassBooleanComposition.pack2(x + d[0], z + d[1]))) {
                     edge = true;
                     break;
                 }

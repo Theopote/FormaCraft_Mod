@@ -197,5 +197,21 @@ public class SpatialIndex {
     public int size() {
         return memoryCache.size();
     }
-}
 
+    public List<ProjectMemory> nearbyStructures(Identifier dimension, BlockPos origin, int radius) {
+        int r = Math.clamp(radius, 0, 176);
+        Set<String> ids = new TreeSet<>();
+        for (int x=(origin.getX()-r)>>4; x<=((origin.getX()+r)>>4); x++) {
+            for (int z=(origin.getZ()-r)>>4; z<=((origin.getZ()+r)>>4); z++) {
+                Set<String> chunk = chunkIndex.get(chunkKey(x,z));
+                if (chunk != null) ids.addAll(chunk);
+            }
+        }
+        return ids.stream().map(memoryCache::get).filter(m -> inDimension(m, dimension))
+                .filter(m -> m.getBounds().getMinPos()!=null && m.getBounds().getMaxPos()!=null)
+                .filter(m -> distanceToBounds(origin,m.getBounds().getMinPos(),m.getBounds().getMaxPos()) <= r)
+                .sorted(Comparator.comparingDouble(m -> distanceToBounds(origin,
+                        m.getBounds().getMinPos(),m.getBounds().getMaxPos())))
+                .limit(13).toList();
+    }
+}

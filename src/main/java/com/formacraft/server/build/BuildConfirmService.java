@@ -214,6 +214,10 @@ public final class BuildConfirmService {
             return new Result(Status.PREVIEW_IDENTITY_MISMATCH, quality, snapshot.structure(), false);
         }
 
+        if (!com.formacraft.server.terrain.SiteSurveyService.surfaceMatches(world, snapshot.structure())) {
+            player.sendMessage(net.minecraft.text.Text.literal("预览占地的地表已变化或区块未加载，请重新生成预览。"), false);
+            return Result.of(Status.STALE_PREVIEW);
+        }
         BuildExecutionService.EnqueueResult enqueued = enqueuer == null
                 ? BuildExecutionService.EnqueueResult.rejected("null_enqueuer")
                 : enqueuer.enqueue(world, snapshot.structure(), snapshot.fbdSourcePlanJson());

@@ -165,25 +165,23 @@ public final class RoofSurfaceIntersection {
             Set<Integer> ya = a.occupiedYsAt(xz);
             Set<Integer> yb = b.occupiedYsAt(xz);
             if (!ya.isEmpty() && !yb.isEmpty()) {
-                boolean shared = false;
-                for (int y : ya) {
-                    if (yb.contains(y)) {
+                // A column may contain several separated layers. A touch can
+                // occur inside the envelope; a shared block always takes priority.
+                Set<Integer> smaller = ya.size() <= yb.size() ? ya : yb;
+                Set<Integer> other = smaller == ya ? yb : ya;
+                boolean shared = false, adjacent = false;
+                for (int y : smaller) {
+                    if (other.contains(y)) {
                         shared = true;
                         break;
                     }
+                    if (!adjacent) {
+                        adjacent = (y > Integer.MIN_VALUE && other.contains(y - 1))
+                                || (y < Integer.MAX_VALUE && other.contains(y + 1));
+                    }
                 }
-                if (shared) {
-                    intersect.add(xz);
-                    continue;
-                }
-                // Face-adjacent thickness without shared Y → touch
-                int aMin = ya.stream().mapToInt(Integer::intValue).min().orElse(ha);
-                int aMax = ya.stream().mapToInt(Integer::intValue).max().orElse(ha);
-                int bMin = yb.stream().mapToInt(Integer::intValue).min().orElse(hb);
-                int bMax = yb.stream().mapToInt(Integer::intValue).max().orElse(hb);
-                if (aMax == bMin - 1 || bMax == aMin - 1) {
-                    touch.add(xz);
-                }
+                if (shared) intersect.add(xz);
+                else if (adjacent) touch.add(xz);
                 continue;
             }
 
@@ -253,10 +251,9 @@ public final class RoofSurfaceIntersection {
             kind = Kind.COINCIDENT_SURFACE;
         } else if (!touch.isEmpty() || !coplanar.isEmpty()) {
             kind = Kind.SURFACE_TOUCH;
-        } else if (hMin > 1 || hMax < -1) {
-            kind = Kind.VERTICAL_SEPARATION;
         } else {
-            kind = Kind.SURFACE_TOUCH;
+            // Opposite signs on disconnected islands do not establish contact.
+            kind = Kind.VERTICAL_SEPARATION;
         }
 
         JoinClass join = classifyJoin(a, b, valid, intersect, coplanar, crossings, kind);
@@ -368,14 +365,14 @@ public final class RoofSurfaceIntersection {
         // Sample neighbor heights on both sides of the tangent to see if height increases away.
         int px = MassBooleanComposition.unpackX(probe);
         int pz = MassBooleanComposition.unpackZ(probe);
-        long plus = MassBooleanComposition.pack2(px + (int) Math.round(nx), pz + (int) Math.round(nz));
-        long minus = MassBooleanComposition.pack2(px - (int) Math.round(nx), pz - (int) Math.round(nz));
+        int dx = (int) Math.round(nx);
+        int dz = (int) Math.round(nz);
         Integer ha = a.heightAt(probe);
         Integer hb = b.heightAt(probe);
-        Integer aPlus = a.heightAt(plus);
-        Integer aMinus = a.heightAt(minus);
-        Integer bPlus = b.heightAt(plus);
-        Integer bMinus = b.heightAt(minus);
+        Integer aPlus = heightAt(a, px + dx, pz + dz);
+        Integer aMinus = heightAt(a, px - dx, pz - dz);
+        Integer bPlus = heightAt(b, px + dx, pz + dz);
+        Integer bMinus = heightAt(b, px - dx, pz - dz);
         boolean aRisesAway = risesAway(ha, aPlus, aMinus);
         boolean bRisesAway = risesAway(hb, bPlus, bMinus);
         boolean aFallsAway = fallsAway(ha, aPlus, aMinus);

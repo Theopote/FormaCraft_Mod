@@ -1146,7 +1146,9 @@ public final class LlmPlanPreviewBuilder {
                                         BlockPos clearPos = new BlockPos(x, y, z);
                                         if (!cleared.add(clearPos.toImmutable())) continue;
                                         if (!com.formacraft.server.build.BuildConstraintContext.allow(clearPos)) continue;
+                                        if (!com.formacraft.server.world.WorldBuildBounds.isChunkReady(serverWorld, clearPos)) continue;
                                         net.minecraft.block.BlockState current = serverWorld.getBlockState(clearPos);
+                                        if (com.formacraft.server.terrain.TerrainFit.isProtectedFromTerrainOverwrite(current)) continue;
                                         if (!current.isAir()) {
                                             out.add(new PlannedBlock(clearPos, Blocks.AIR.getDefaultState(), com.formacraft.common.build.GeometrySource.generated("terrain_clearance")));
                                         }
@@ -1385,7 +1387,9 @@ public final class LlmPlanPreviewBuilder {
 
             com.formacraft.common.build.GeneratedStructure structure = pipeline.structure();
             String assetLockId = BuildingAssetArchiveSupport.save(player,serverWorld,llmPlan,structure,buildingAssets);
-            PreviewStorage.storeStructure(player, structure.withAssetLock(assetLockId), activeSnapFp, true);
+            var surveyed = com.formacraft.server.terrain.SiteSurveyService.bindSurface(
+                    serverWorld, structure.withAssetLock(assetLockId), req.getSiteContext());
+            PreviewStorage.storeStructure(player, surveyed, activeSnapFp, true);
             // storeStructure clears prior FBD/quality; restore only what belongs to this preview.
             if (com.formacraft.server.dsl.FbdRepairLoop.hasProgram(llmPlan)) {
                 PreviewStorage.storeSourcePlan(player, llmPlan);

@@ -1,0 +1,56 @@
+package com.formacraft.server.terrain;
+
+import com.formacraft.common.json.JsonUtil;
+import com.formacraft.common.model.request.FormaRequest;
+import net.minecraft.util.math.BlockPos;
+import org.junit.jupiter.api.Test;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
+
+class SiteSurveyTest {
+    static FormaRequest fixture() {
+        var req = new FormaRequest();
+        req.setPlayerPos(new BlockPos(-21,64,7));
+        req.setRequestText("house");
+        req.setDimension("minecraft:overworld");
+        req.setFixedBaseY(0);
+        var survey = new SiteSurvey(-21,64,7,req.getDimension(),null);
+        while (!survey.done()) survey.advance((x,z) -> x == -37 ? null :
+                new SiteSurvey.Column(63, x == -21 ? '~' : '.', x == -21 ? 60 : null,null,"minecraft:plains"));
+        req.setSiteContext(survey.finish(List.of()));
+        return req;
+    }
+
+    @Test void relativeSamplesAndMissingColumns() {
+        var req = fixture();
+        var site = req.getSiteContext();
+        assertEquals(-16,site.inner().minX());
+        assertEquals(31/32.0,site.inner().coverage());
+        assertNull(site.inner().groundRelY()[0][0]);
+        assertEquals(-1,site.inner().groundRelY()[0][16]);
+        assertEquals(-4,site.inner().waterBedRelY().get(16));
+        assertEquals('-',site.outer().surfaceClass()[8].charAt(8));
+        assertTrue(JsonUtil.toJson(req).contains("\"siteContext\""));
+        assertEquals(site.snapshotHash(),fixture().getSiteContext().snapshotHash());
+    }
+
+    @Test void largeAndUnloaded() {
+        var survey = new SiteSurvey(0,0,0,"test",new SiteSurvey.Bounds(-160,-160,160,160));
+        assertThrows(IllegalStateException.class,()->survey.finish(List.of()));
+        while (!survey.innerDone()) survey.advance((x,z)->null);
+        var site = survey.finish(List.of());
+        assertNull(site.outer());
+        assertTrue(site.warnings().containsAll(List.of("INNER_DOWNSAMPLED","LOW_COVERAGE","OUTER_TIMEOUT")));
+        assertTrue(site.inner().groundRelY().length*site.inner().surfaceClass()[0].length()<=16384);
+        assertThrows(IllegalArgumentException.class,()->new SiteSurvey(0,0,0,"test",new SiteSurvey.Bounds(0,0,161,0)));
+    }
+
+    @Test void previewCopyPreservesServerOnlyChecks() throws NoSuchFieldException {
+        var check = new com.formacraft.common.build.GeneratedStructure.SurfaceCheck(-1,2,64,3);
+        var preview = new com.formacraft.common.build.GeneratedStructure(null,BlockPos.ORIGIN,"demo",List.of())
+                .withSurfaceChecks(List.of(check)).withAssetLock("asset");
+        var copy = com.formacraft.server.preview.PreviewStorage.copyStructure(preview);
+        assertEquals(List.of(check),copy.getSurfaceChecks());
+        assertTrue(java.lang.reflect.Modifier.isTransient(copy.getClass().getDeclaredField("surfaceChecks").getModifiers()));
+    }
+}

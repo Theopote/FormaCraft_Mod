@@ -6,6 +6,8 @@ import com.formacraft.common.llm.dto.Dimensions;
 import com.formacraft.common.llm.dto.LlmPlan;
 import com.formacraft.common.llm.dto.LlmPlanTestFixtures;
 import com.formacraft.common.llm.dto.Vec3i;
+import com.formacraft.server.assembly.AssemblyCompileDiagnostics;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -15,6 +17,12 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LandmarkMisrouteRepairTest {
+
+    @AfterEach
+    void releaseDiagnostics() {
+        // withCapabilityGap publishes to the compiler thread as well as the returned plan.
+        AssemblyCompileDiagnostics.clear();
+    }
 
     @Test
     void assemblyEiffelWithAuthoredHeightEmitsGapAndKeepsDimensions() {

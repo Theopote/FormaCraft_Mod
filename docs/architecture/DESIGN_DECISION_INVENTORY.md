@@ -1165,3 +1165,22 @@ No prior entry is deleted. Live online LLM API execution (no live API key in thi
 - GEOMETRY. AssemblyComponentEmitter preserves doorW/doorH and uses inclusive closed-box bounds. AssemblyFacadeOps selects the requested wall plane. Door sizes describe air. Jambs and lintel surround it. Rectangular windows use exactly winW columns before any trim extending into the gap. Inset trim reserves glass, with excess thickness limited to adjacent spacing.
 - TECHNICAL_DEFAULT. Missing box DOOR sillY starts at local y=1 above the slab. An explicit zero survives. Direct OPENINGS keeps its y0 fallback. No change to user-selected materials, architectural routing, presets or style keywords.
 - HARD_CONSTRAINT. InvalidOpening reaches AssemblyPatchGenerator as E_ASSEMBLY_OPENING_CONFLICT when individual door/window dimensions cannot fit, or bars obstruct the door or cover all glass in a rectangular grid. FacadeOpeningGeometryTest covers opt-out, omission, extent, transparency, direction and conflicting inputs.
+
+## 2026-12-16 — Authored facade grids and pitch feasibility
+
+- AssemblyComponentEmitter keeps omitted grid fields absent. AssemblyFacadeOps.GridAxis preserves explicit counts, gaps, margins and sill elevations. Only omitted values may fit the wall. Existing preferred defaults are two rows, three columns and two-cell spacing. Explicit zero spacing remains valid. An impossible grid returns E_ASSEMBLY_OPENING_CONFLICT.
+- RoofPitchGeometry rejects pitch calculations for explicit unknown or omitted roof types in the parameter-based entry point. Pitch-derived heights pass the shared dimensions and budget checks. The missing-type calculation retains the previous convention. No new design presets or style routing.
+- Geometry tests cover exact fit, one-cell deficits, translated coordinates, rotated Xieshan roofs and overhang. Misroute fixtures clear thread-local diagnostics after each test.
+
+## 2026-12-16 — Closed box facade projection and arch sampling
+
+- GEOMETRY. ShellOpeningFrame carries the owning box dimensions, taper and twist only inside compiled facade operations. AssemblyShellOps supplies shared slices, rotation and diagonal raster steps. Preserve local opening columns and inset. Pattern rows follow the wall span.
+- HARD_CONSTRAINT. An opening exceeding its host slice uses the existing InvalidOpening diagnostic. Do not shrink or relocate it. No public schema fields, architectural defaults, styles or presets added.
+- GEOMETRY. ArchProfile samples exactly the declared number of columns about a half-cell axis. The crown uses the central pair for even widths. Border tests inspect axial neighbors. ShellOpeningFrameTest covers isolation, coordinate alignment, fitted rows, reversed twist, missing space and odd/even arches.
+
+## 2026-12-16 — Roof junction sample coordinates and contact
+
+- GEOMETRY. RoofIntersectionCurves interpolates between column centers in XZ, consistent with discrete points and floor-based voxelization. It indexes crossings by their start cell and chooses a stable endpoint for discrete traversal.
+- GEOMETRY. RoofSurfaceIntersection checks actual adjacent occupied elevations on sparse columns. A shared voxel takes priority. Opposite deltas on disconnected islands alone do not indicate contact.
+- HARD_CONSTRAINT. RoofHighLowRelation, RoofIntersectionCurves and RoofSurfaceIntersection avoid packing invalid neighbors at the edge of the supported coordinate domain. No changes to architectural intent, roof types, materials, presets or generation defaults.
+- RoofJoinSamplingTest covers mirrored seams, block output, branch ordering, isolated crossings, sparse layers and extreme coordinates.

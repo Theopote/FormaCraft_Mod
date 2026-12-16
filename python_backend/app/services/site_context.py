@@ -1,0 +1,180 @@
+"""Site evidence for the canonical planner. Measurements are not design instructions."""
+from collections import Counter
+from itertools import groupby
+import logging
+from math import atan2, ceil, degrees, hypot
+from statistics import median
+
+from ..models.site_context import SiteContext, SiteGrid
+
+LOG = logging.getLogger(__name__)
+HEADER = "SITE SURVEY (observations)"
+RULES = (
+    "Use server site evidence for placement, elevation, entrance access and terrain_strategy. "
+    "Respect player constraints first. Avoid structures and lava. Unknown cells are not clear land. "
+    "Prefer following contours over cutting steep slopes. Check water bed levels for supports. "
+    "A fixed base overrides terrain elevation. Never infer permission to demolish."
+)
+# UTF-8 byte ceiling also bounds token count for byte-level BPE tokenizers.
+LIMIT = 3000 - len(RULES.encode()) - 16
+
+
+def _pad(g: SiteGrid, blocked):
+    """Largest axis-aligned rectangle of equal-height natural samples, O(rows*cols)."""
+    heights = [0] * len(g.surfaceClass[0])
+    best = None
+    area = 0
+    for r, row in enumerate(g.groundRelY):
+        stack = []
+        for c in range(len(row)+1):
+            y = row[c] if c < len(row) else None
+            if c < len(row):
+                ok = g.surfaceClass[r][c] == "." and (r,c) not in blocked
+                heights[c] = (heights[c]+1 if r and g.groundRelY[r-1][c] == y else 1) if ok else 0
+            h = heights[c] if c < len(row) else 0
+            left = c
+            same = c > 0 and row[c-1] == y
+            while stack and (not same or stack[-1][1] > h):
+                start, high = stack.pop()
+                if high*(c-start) > area:
+                    area = high*(c-start)
+                    best = (g.minX+start*g.step, g.minZ+(r-high+1)*g.step,
+                            g.minX+(c-1)*g.step, g.minZ+r*g.step, row[c-1])
+                if same:
+                    left = start
+            if h and (not stack or stack[-1][1] < h):
+                stack.append((left,h))
+    return best
+
+
+def _clusters(g):
+    seen = set()
+    groups = []
+    for r, line in enumerate(g.surfaceClass):
+        for c, code in enumerate(line):
+            if code != "#" or (r,c) in seen:
+                continue
+            todo = [(r,c)]
+            seen.add((r,c))
+            points = []
+            while todo:
+                i,j = todo.pop()
+                points.append((g.minX+j*g.step,g.minZ+i*g.step,g.groundRelY[i][j]))
+                for a,b in ((i-1,j),(i+1,j),(i,j-1),(i,j+1)):
+                    if (0 <= a < len(g.surfaceClass) and 0 <= b < len(line)
+                            and g.surfaceClass[a][b] == "#" and (a,b) not in seen):
+                        seen.add((a,b))
+                        todo.append((a,b))
+            xs,zs,ys = zip(*points)
+            groups.append((len(points),min(xs),min(zs),max(xs),max(zs),max(ys)))
+    return sorted(groups, reverse=True)
+
+
+def analyze_site(site: SiteContext):
+    g = site.inner
+    if g.coverage < 0.8:
+        return None
+    land, water, blocked, sides = {}, [], set(), {k: [] for k in "NESW"}
+    nr, nc = len(g.surfaceClass), len(g.surfaceClass[0])
+    for r,line in enumerate(g.surfaceClass):
+        for c,code in enumerate(line):
+            x,z = g.minX+c*g.step, g.minZ+r*g.step
+            if any(a <= x <= d and b <= z <= e for a,_,b,d,_,e in site.structures):
+                blocked.add((r,c))
+            y = g.groundRelY[r][c]
+            if code == "~":
+                water.append((x,z,y))
+            if code != "." or (r,c) in blocked:
+                continue
+            land[r,c] = y
+            for edge, matches in zip("NESW", (r==0,c==nc-1,r==nr-1,c==0)):
+                if matches:
+                    sides[edge].append(y)
+    def grade(dr,dc):
+        deltas = [land[r+dr,c+dc]-v for (r,c),v in land.items() if (r+dr,c+dc) in land]
+        return sum(deltas)/len(deltas)/g.step if deltas else 0
+    dx,dz = grade(0,1),grade(1,0)
+    slope = hypot(dx,dz)
+    aspect = ("N","NE","E","SE","S","SW","W","NW")[round(degrees(atan2(-dx,dz))/45)%8] if slope else "none"
+    bounds = (min(land.values()),max(land.values())) if land else None
+    terrain = "unknown" if not land else ("flat" if bounds[0]==bounds[1] else
+              "steep" if slope>=0.5 else "gentle" if slope>=0.05 else "uneven")
+    pad = _pad(g,blocked)
+    base = pad[-1] if pad else None
+    edges = {k: median(v)-base if v and pad else None for k,v in sides.items()}
+    # Prefer a small approach step, breaking ties by the usable fraction of that edge.
+    usable = {k: round(len(v)/(nc if k in "NS" else nr), 2) for k,v in sides.items()}
+    approach = min((k for k in edges if edges[k] is not None),
+                   key=lambda k: (abs(edges[k]), -usable[k]), default=None) if pad else None
+    axis = "unknown"
+    if len(water)>1:
+        xs,zs,_ = zip(*water)
+        w,d = max(xs)-min(xs),max(zs)-min(zs)
+        axis = "X" if w>1.5*d else "Z" if d>1.5*w else "mixed"
+    counts = Counter("".join(g.surfaceClass))
+    return dict(terrain=terrain, bounds=bounds, downhill=aspect, grade=round(slope,3), pad=pad,
+                edges=edges, approach=approach, usable=usable, water_axis=axis, water_ratio=len(water)/(nr*nc-counts["?"]),
+                water_y=median(v[2] for v in water) if water else None,
+                clusters=_clusters(g), counts=counts)
+
+
+def _map(g, stride, numbers=False):
+    lines = []
+    for i in range(0,len(g.surfaceClass),stride):
+        if numbers:
+            vals = g.groundRelY[i][::stride]
+            line = " ".join(str(v if v is not None else "?") + (f"*{n}" if n>1 else "")
+                            for v,group in groupby(vals) for n in [len(list(group))])
+        else:
+            line = g.surfaceClass[i][::stride]
+        lines.append(line)
+    return f"x0={g.minX} z0={g.minZ} step={g.step*stride}\n" + "\n".join(lines)
+
+
+def format_site_context(req):
+    s = getattr(req,"site_context",None)
+    if s is None:
+        return ""
+    pos = req.player.pos
+    if s.origin != (pos.x,pos.y,pos.z) or s.dimension != req.world.dimension:
+        return HEADER + " unavailable: origin/dimension mismatch."
+    g = s.inner
+    a = analyze_site(s)
+    if a is None:
+        return f"{HEADER} unavailable: coverage={g.coverage:.1%} below 80%. No terrain inference."
+    beds = list(g.waterBedRelY.values())
+    names = sorted(s.biomes,key=s.biomes.get,reverse=True)
+    total = sum(s.biomes.values()) or 1
+    lines = [HEADER, "Offsets from request origin XYZ, first-air Y. East +X, south +Z, north up.",
+             f"Inner XZ={g.minX},{g.minZ}..{g.maxX},{g.maxZ} step={g.step} coverage={g.coverage:.1%} flags={','.join(s.warnings)}",
+             f"Land={a['terrain']} Y(min,max)={a['bounds']} downhill={a['downhill']} mean grade={a['grade']}",
+             f"Level sample rectangle (x0,z0,x1,z1,Y)={a['pad']}; side median Y minus pad Y={a['edges']}",
+             f"Accessible edge candidate={a['approach']} (height only); natural edge shares={a['usable']}",
+             f"Sample counts={dict(a['counts'])}",
+             f"Water={a['water_ratio']:.1%} Y={a['water_y']} long axis={a['water_axis']} bed Y range={(min(beds),max(beds)) if beds else None}",
+             "Biome samples (top 3): "+", ".join(f"{k}={s.biomes[k]/total:.0%}" for k in names[:3]),
+             f"Registered AABBs XYZXYZ (first 4/{len(s.structures)})={s.structures[:4]}",
+             f"Possible structures (n,x0,z0,x1,z1,Y) first 3/{len(a['clusters'])}={a['clusters'][:3]}",
+             "Legend . ground ~ water L lava T canopy # unclassified/possible structure ! protected ? unknown - inner omitted"]
+    if g.obstacleTopRelY:
+        lines.append(f"Highest obstacle top Y={max(g.obstacleTopRelY.values())}")
+    if s.outer:
+        lines.append(f"Outer point samples step={s.outer.step} coverage={s.outer.coverage:.1%}")
+    text = "\n".join(lines)
+    for name,grid,size,budget,numbers in (("Inner",g,32,1200,False),("Outer",s.outer,16,360,False),
+                                          ("Y (*n repeats)",g,48,LIMIT,True)):
+        if grid is None:
+            continue
+        stride = max(1,ceil(max(len(grid.surfaceClass),len(grid.surfaceClass[0]))/size))
+        while stride <= max(len(grid.surfaceClass),len(grid.surfaceClass[0])):
+            layer = "\n"+name+" "+_map(grid,stride,numbers)
+            if len(layer.encode()) <= min(budget,LIMIT-60-len(text.encode())):
+                text += layer
+                break
+            stride *= 2
+        else:
+            text += "\n"+name+" omitted"
+    if len(text.encode()) > LIMIT:
+        return HEADER + " unavailable: summary exceeds budget."
+    LOG.info("Site survey prompt bytes=%d coverage=%.3f",len(text.encode()),g.coverage)
+    return text

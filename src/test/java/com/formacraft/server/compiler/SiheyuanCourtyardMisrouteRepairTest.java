@@ -5,6 +5,8 @@ import com.formacraft.common.llm.dto.Dimensions;
 import com.formacraft.common.llm.dto.LlmPlan;
 import com.formacraft.common.llm.dto.LlmPlanTestFixtures;
 import com.formacraft.common.llm.dto.Vec3i;
+import com.formacraft.server.assembly.AssemblyCompileDiagnostics;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -13,6 +15,11 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SiheyuanCourtyardMisrouteRepairTest {
+
+    @AfterEach
+    void releaseDiagnostics() {
+        AssemblyCompileDiagnostics.clear();
+    }
 
     @Test
     void threeJinSiheyuanKeepsCompositionalPlan() {

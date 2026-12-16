@@ -126,4 +126,54 @@ class FacadeOpeningGeometryTest {
         assertThrows(AssemblyFacadeOps.InvalidOpening.class, () -> plane.requireFit(true,4,3,1,0,2));
         assertThrows(AssemblyFacadeOps.InvalidOpening.class, () -> plane.requireFit(false,2,4,0,0,2));
     }
+
+    @Test void compilerPreservesOmissionAndExplicitGridParameters() {
+        var defaults = emit(Map.of("face", "WEST", "kind", "WINDOW_GRID"));
+        for (String key : List.of("rows","cols","gapX","gapY","marginX","marginY","sillY")) {
+            assertFalse(defaults.containsKey(key), key);
+        }
+        var explicit = emit(Map.of("face", "WEST", "kind", "WINDOW_GRID", "rows", 3,
+                "cols", 4, "marginX", 0, "gapX", 0, "sillY", 0));
+        assertEquals(3, explicit.get("rows"));
+        assertEquals(4, explicit.get("cols"));
+        assertEquals(0, explicit.get("marginX"));
+        assertEquals(0, explicit.get("gapX"));
+        assertEquals(0, explicit.get("sillY"));
+    }
+
+    @Test void explicitCountsFitByChangingOnlyMissingSpacing() {
+        var grid = AssemblyFacadeOps.GridAxis.fit(Map.of("cols",4,"marginX",1), false,-8,7,3);
+        assertEquals(new AssemblyFacadeOps.GridAxis(-6,4,0), grid);
+        var rows = AssemblyFacadeOps.GridAxis.fit(Map.of("rows",3,"sillY",0,"gapY",0),true,0,8,3);
+        assertEquals(new AssemblyFacadeOps.GridAxis(0,3,0), rows);
+        var auto = AssemblyFacadeOps.GridAxis.fit(Map.of(),false,-2,2,3);
+        assertEquals(1, auto.count());
+        assertEquals(-1, auto.start());
+    }
+
+    @Test void impossibleGridIsReportedInsteadOfDroppingRowsOrMovingSill() {
+        for (Map<String,Object> fields : List.<Map<String,Object>>of(
+                Map.of("rows",3,"marginY",1,"gapY",1),
+                Map.of("rows",2,"sillY",5),
+                Map.of("sillY",0,"marginY",1),
+                Map.of("rows",13), Map.of("gapY",-1), Map.of("rows",1.5))) {
+            assertThrows(AssemblyFacadeOps.InvalidOpening.class,
+                    () -> AssemblyFacadeOps.GridAxis.fit(fields,true,0,9,3), fields.toString());
+        }
+    }
+
+    @Test void exactWidthGridSurvivesTranslationAndOneLessCellIsRejected() {
+        for (int n = 1; n <= 24; n++) {
+            for (int gap = 0; gap <= 3; gap++) {
+                var fields = Map.<String,Object>of("cols",n,"gapX",gap,"marginX",1);
+                int span = 2 + n * 3 + (n - 1) * gap;
+                for (int min : List.of(-101, -1, 23)) {
+                    var grid = AssemblyFacadeOps.GridAxis.fit(fields,false,min,min + span - 1,3);
+                    assertEquals(new AssemblyFacadeOps.GridAxis(min + 1,n,gap), grid);
+                    assertThrows(AssemblyFacadeOps.InvalidOpening.class, () ->
+                            AssemblyFacadeOps.GridAxis.fit(fields,false,min,min + span - 2,3));
+                }
+            }
+        }
+    }
 }

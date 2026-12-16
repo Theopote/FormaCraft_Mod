@@ -66,6 +66,9 @@ public class FormaRequest {
     private String componentGroupSummary;
     /** Nearest remembered building summary near the player (server-filled). */
     private String nearbyMemorySummary;
+    private SiteContext siteContext;
+    public SiteContext getSiteContext() { return siteContext; }
+    public void setSiteContext(SiteContext value) { siteContext = value; }
 
     public Integer getFixedBaseY() { return fixedBaseY; }
     public void setFixedBaseY(Integer fixedBaseY) { this.fixedBaseY = fixedBaseY; }

@@ -88,16 +88,13 @@ public final class AssemblyFacadeOps {
             }
         }
 
-        switch (face) {
-            case "NORTH" ->
-                    applyPatternPlane(out, ctx, origin, pattern, step, thick, accent, noiseMat, noiseProb, noiseMethod, ax0, ax1, ay0, ay1, az0, true, adapter);
-            case "SOUTH" ->
-                    applyPatternPlane(out, ctx, origin, pattern, step, thick, accent, noiseMat, noiseProb, noiseMethod, ax0, ax1, ay0, ay1, az1, true, adapter);
-            case "WEST" ->
-                    applyPatternPlane(out, ctx, origin, pattern, step, thick, accent, noiseMat, noiseProb, noiseMethod, az0, az1, ay0, ay1, ax0, false, adapter);
-            case "EAST" ->
-                    applyPatternPlane(out, ctx, origin, pattern, step, thick, accent, noiseMat, noiseProb, noiseMethod, az0, az1, ay0, ay1, ax1, false, adapter);
-        }
+        if (!isCardinalFace(face)) return;
+        OpeningPlane base = OpeningPlane.of(face, ax0, ax1, az0, az1);
+        ShellOpeningFrame host = op.get(ShellOpeningFrame.KEY) instanceof ShellOpeningFrame f ? f : null;
+        ShellOpeningFrame.Writer<BlockState> direct =
+                (x, y, z, state) -> adapter.put(out, ctx, origin, x, y, z, state);
+        applyPatternPlane(ctx, pattern, step, thick, accent, noiseMat, noiseProb, noiseMethod,
+                ay0, ay1, face, base, host, host == null ? direct : host.project(face, base, direct));
     }
 
     public static void applyFacadeGrid(List<PlannedBlock> out,
@@ -269,6 +266,10 @@ public final class AssemblyFacadeOps {
         int mullionStep = adapter.clamp(adapter.i(op.get("mullionStep"), 0), 0, 16);
 
         OpeningPlane plane = OpeningPlane.of(face, ax0, ax1, az0, az1);
+        ShellOpeningFrame.Writer<BlockState> direct =
+                (x, y, z, state) -> adapter.put(out, ctx, origin, x, y, z, state);
+        var writer = op.get(ShellOpeningFrame.KEY) instanceof ShellOpeningFrame host
+                ? host.project(face, plane, direct) : direct;
         if (kind.contains("DOOR")) {
             int doorW = adapter.i(op.get("doorW"), adapter.i(op.get("winW"), 2));
             int doorH = adapter.i(op.get("doorH"), adapter.i(op.get("winH"), 3));
@@ -279,7 +280,7 @@ public final class AssemblyFacadeOps {
                         + " would place bars inside it");
             }
             plane.door(bottom, doorW, doorH, frameT, ay1,
-                    (x,y,z,trim) -> adapter.put(out, ctx, origin, x,y,z, trim ? frame : air));
+                    (x,y,z,trim) -> writer.put(x,y,z, trim ? frame : air));
             return;
         }
 
@@ -299,39 +300,18 @@ public final class AssemblyFacadeOps {
             if (spokeThreshold > 0.25) spokeThreshold = 0.25;
             BlockState innerFill = adapter.pick(ctx, op, "innerFill", "WINDOW", 0xA57111L, fill);
             BlockState spokeMat = adapter.pick(ctx, op, "spokeMaterial", "FACADE_TRIM", 0xA57112L, frame);
-            carveRoseOnFace(out, ctx, origin, face, cx, cz, cy, r, ring, petals, phase, spokeWidth, spokeThreshold, fill, innerFill, frame, spokeMat, adapter);
+            carveRoseOnFace(writer, face, cx, cz, cy, r, ring, petals, phase, spokeWidth, spokeThreshold, fill, innerFill, frame, spokeMat);
             return;
         }
 
-        int rows = adapter.clamp(adapter.i(op.get("rows"), 2), 1, 12);
-        int cols = adapter.clamp(adapter.i(op.get("cols"), 3), 1, 24);
         int winW = adapter.i(op.get("winW"), 2);
         int winH = adapter.i(op.get("winH"), 3);
-        int sillY = adapter.clamp(adapter.i(op.get("sillY"), 2), ay0, ay1);
-        int marginX = adapter.clamp(adapter.i(op.get("marginX"), 2), 0, 64);
-        int marginY = adapter.clamp(adapter.i(op.get("marginY"), 2), 0, 64);
-        int gapX = adapter.clamp(adapter.i(op.get("gapX"), 2), 0, 32);
-        int gapY = adapter.clamp(adapter.i(op.get("gapY"), 2), 0, 32);
-
-        int spanMin = plane.min();
-        int span = plane.span();
         plane.requireFit(false, winW, winH, ay0, ay0, ay1);
-        int usable = Math.max(0, span - marginX * 2);
-        int totalW = cols * winW + Math.max(0, cols - 1) * gapX;
-        if (totalW <= 0) return;
-        if (totalW > usable) {
-            cols = Math.max(1, (usable + gapX) / (winW + gapX));
-            totalW = cols * winW + Math.max(0, cols - 1) * gapX;
-        }
-        int start = spanMin + (span - totalW) / 2;
-
-        int usableY = Math.max(0, (ay1 - ay0 + 1) - marginY * 2);
-        int totalH = rows * winH + Math.max(0, rows - 1) * gapY;
-        if (totalH > usableY) {
-            rows = Math.max(1, (usableY + gapY) / (winH + gapY));
-            totalH = rows * winH + Math.max(0, rows - 1) * gapY;
-        }
-        int startY = Math.min(ay1 - totalH + 1, Math.max(ay0 + marginY, sillY));
+        GridAxis horizontal = GridAxis.fit(op, false, plane.min(), plane.max(), winW);
+        GridAxis vertical = GridAxis.fit(op, true, ay0, ay1, winH);
+        int rows = vertical.count(), cols = horizontal.count();
+        int gapX = horizontal.gap(), gapY = vertical.gap();
+        int start = horizontal.start(), startY = vertical.start();
 
         for (int ry = 0; ry < rows; ry++) {
             int yBase = startY + ry * (winH + gapY);
@@ -356,38 +336,25 @@ public final class AssemblyFacadeOps {
                             || AssemblyValueParser.isAuto(op.get("traceryFoilStepY"));
                     BlockState traceryMat = adapter.pick(ctx, op, "traceryMaterial", "FACADE_TRIM", 0xA57122L, frame);
                     int foilCenterY = resolveFoilCenterY(op, yBase, winH, adapter);
-                    carveArchOnFace(out, ctx, origin, face, centerX, centerZ, yBase, winW, winH, archType, fill, frame, frameT, mullionStep,
+                    carveArchOnFace(writer, face, centerX, centerZ, yBase, winW, winH, archType, fill, frame, frameT, mullionStep,
                             archThickness, keystoneOn ? keystone : null, tracery, traceryMat, traceryThickness, traceryY, traceryInset,
-                            foilRadius, foilCenterY, foilCount, foilStepY, foilStepAuto, adapter);
+                            foilRadius, foilCenterY, foilCount, foilStepY, foilStepAuto);
                 } else {
                     plane.window(off, yBase, winW, winH, frameT, mullionStep, gapX, gapY, ay0, ay1,
-                            (x,y,z,trim) -> adapter.put(out, ctx, origin, x,y,z, trim ? frame : fill));
+                            (x,y,z,trim) -> writer.put(x,y,z, trim ? frame : fill));
                 }
             }
         }
     }
 
-    private static void applyPatternPlane(List<PlannedBlock> out,
-                                          MetaAssemblyEngine.Context ctx,
-                                          BlockPos origin,
-                                          String pattern,
-                                          int step,
-                                          int thick,
-                                          BlockState accent,
-                                          BlockState noiseMat,
-                                          double noiseProb,
-                                          String noiseMethod,
-                                          int u0,
-                                          int u1,
-                                          int y0,
-                                          int y1,
-                                          int fixed,
-                                          boolean uIsX,
-                                          Adapter adapter) {
-        int au0 = Math.min(u0, u1), au1 = Math.max(u0, u1);
-        int ay0 = Math.min(y0, y1), ay1 = Math.max(y0, y1);
+    private static void applyPatternPlane(MetaAssemblyEngine.Context ctx,
+                                          String pattern, int step, int thick, BlockState accent,
+                                          BlockState noiseMat, double noiseProb, String noiseMethod,
+                                          int ay0, int ay1, String face, OpeningPlane base, ShellOpeningFrame host,
+                                          ShellOpeningFrame.Writer<BlockState> writer) {
         for (int y = ay0; y <= ay1; y++) {
-            for (int u = au0; u <= au1; u++) {
+            OpeningPlane row = host == null ? base : host.planeAt(face, y);
+            for (int u = row.min(); u <= row.max(); u++) {
                 MetaAssemblyEngine.meterSample(ctx);
                 boolean place;
                 BlockState mat = accent;
@@ -399,8 +366,8 @@ public final class AssemblyFacadeOps {
                     case "RIBS_H", "RIBS_HORIZONTAL" -> place = (Math.floorMod(y, step) < thick);
                     case "NOISE" -> {
                         double noiseValue;
-                        int x = uIsX ? u : fixed;
-                        int z = uIsX ? fixed : u;
+                        int x = base.x(u);
+                        int z = base.z(u);
                         long seed = (long) x * 73856093L ^ (long) y * 19349663L ^ (long) z * 83492791L;
 
                         if ("PERLIN".equals(noiseMethod)) {
@@ -419,9 +386,9 @@ public final class AssemblyFacadeOps {
                 }
 
                 if (!place) continue;
-                int x = uIsX ? u : fixed;
-                int z = uIsX ? fixed : u;
-                adapter.put(out, ctx, origin, x, y, z, mat);
+                int x = base.x(u);
+                int z = base.z(u);
+                writer.put(x, y, z, mat);
             }
         }
     }
@@ -586,7 +553,59 @@ public final class AssemblyFacadeOps {
     }
 
     public static final class InvalidOpening extends IllegalArgumentException {
-        private InvalidOpening(String message) { super(message); }
+        InvalidOpening(String message) { super(message); }
+    }
+
+    /** Inclusive wall coordinates. Only missing fields may be fitted to the host. */
+    record GridAxis(int start, int count, int gap) {
+        static GridAxis fit(Map<String, Object> op, boolean vertical, int min, int max, int size) {
+            String countKey = vertical ? "rows" : "cols";
+            String gapKey = vertical ? "gapY" : "gapX";
+            String marginKey = vertical ? "marginY" : "marginX";
+            int limit = vertical ? 12 : 24;
+            // TECHNICAL_DEFAULT: prefer the existing 2x3 grid and two-cell spacing.
+            int count = value(op, countKey, vertical ? 2 : 3, 1, limit);
+            int gap = value(op, gapKey, 2, 0, 32);
+            int margin = value(op, marginKey, 2, 0, 64);
+            boolean pinned = vertical && op.containsKey("sillY");
+            int first = pinned ? value(op, "sillY", min, min, max) : min;
+            long span = (long) max - first + 1;
+            int sides = pinned ? 1 : 2;
+            if (pinned && (long) first - min < margin) {
+                if (op.containsKey(marginKey)) throw new InvalidOpening("sillY conflicts with marginY");
+                margin = first - min;
+            }
+            int required = op.containsKey(countKey) ? count : 1;
+            int minimumGap = op.containsKey(gapKey) ? gap : 0;
+            int minimum = required * size + (required - 1) * minimumGap;
+            if (!op.containsKey(marginKey)) {
+                margin = (int) Math.min(margin, Math.max(0L, (span - minimum) / sides));
+            }
+            long usable = span - sides * margin;
+            if (usable < minimum) {
+                throw new InvalidOpening(countKey + "=" + required + " requires at least " + minimum
+                        + " cells, available=" + usable + " after " + marginKey + " and sill constraints");
+            }
+            if (!op.containsKey(countKey)) {
+                count = (int) Math.min(count, (usable + gap) / (size + gap));
+            } else if (count > 1 && !op.containsKey(gapKey)) {
+                gap = (int) Math.min(gap, (usable - count * size) / (count - 1));
+            }
+            int used = count * size + (count - 1) * gap;
+            int start = vertical ? (pinned ? first : min + margin) : (int) (min + (span - used) / 2);
+            return new GridAxis(start, count, gap);
+        }
+
+        private static int value(Map<String, Object> op, String key, int fallback, int min, int max) {
+            if (!op.containsKey(key)) return fallback;
+            try {
+                int n = new java.math.BigDecimal(String.valueOf(op.get(key)).trim()).intValueExact();
+                if (n >= min && n <= max) return n;
+            } catch (NumberFormatException | ArithmeticException ignored) {
+                // Report the offending field rather than replacing it with a default.
+            }
+            throw new InvalidOpening(key + " must be an integer in " + min + ".." + max);
+        }
     }
 
     @FunctionalInterface
@@ -663,85 +682,67 @@ public final class AssemblyFacadeOps {
         }
     }
 
-    private static void carveArchOnFace(List<PlannedBlock> out, MetaAssemblyEngine.Context ctx, BlockPos origin,
-                                        String face, int centerX, int centerZ, int yBase, int rectW, int rectH,
+    /** Half-cell coordinates keep paired columns equidistant from an even arch axis. */
+    record ArchProfile(int width, int height, boolean pointed) {
+        int rise() { return Math.min(height - 1, Math.max(2, width / 2)); }
+        int base() { return height - rise(); }
+        double offset(int column) { return column - (width - 1) * 0.5; }
+        boolean central(int column) { return Math.abs(offset(column)) <= 0.5; }
+
+        boolean contains(int column, int row) {
+            if (column < 0 || column >= width || row < 0 || row >= height) return false;
+            if (row < base() || central(column)) return true;
+            double dx = Math.abs(offset(column));
+            double dy = row - base();
+            int radius = Math.max(1, width / 2);
+            if (pointed) {
+                double r = Math.max(radius + 1, Math.round(radius * 1.6));
+                return (dx + radius) * (dx + radius) + dy * dy <= r * r;
+            }
+            return dx * dx + dy * dy <= radius * radius;
+        }
+
+        boolean border(int column, int row, int thickness) {
+            int tx = Math.min(thickness, (width - 1) / 2);
+            int ty = Math.min(thickness, (height - 1) / 2);
+            for (int k = 1; k <= tx; k++) {
+                if (!contains(column - k, row) || !contains(column + k, row)) return true;
+            }
+            for (int k = 1; k <= ty; k++) {
+                if (!contains(column, row - k) || !contains(column, row + k)) return true;
+            }
+            return false;
+        }
+    }
+
+    private static void carveArchOnFace(ShellOpeningFrame.Writer<BlockState> writer, String face, int centerX, int centerZ, int yBase, int rectW, int rectH,
                                         String archType, BlockState fill, BlockState frame, int frameT, int mullionStep,
                                         int archThickness, BlockState keystone, String tracery, BlockState traceryMat,
                                         int traceryThickness, int traceryYAbs, int traceryInset, int foilRadius,
-                                        int foilCenterYAbs, int foilCount, int foilStepY, boolean foilStepAuto,
-                                        Adapter adapter) {
-        int hw = Math.max(1, rectW / 2);
-        int archRise = Math.max(2, Math.min(rectH - 1, hw));
-        int baseH = Math.max(1, rectH - archRise);
+                                        int foilCenterYAbs, int foilCount, int foilStepY, boolean foilStepAuto) {
+        ArchProfile arch = new ArchProfile(rectW, rectH, archType != null && archType.contains("POINT"));
+        int hw = rectW / 2;
+        int archRise = arch.rise();
+        int baseH = arch.base();
         int y1 = yBase + rectH - 1;
-
         boolean alongX = "NORTH".equals(face) || "SOUTH".equals(face);
-        double pr = Math.max(hw + 1, Math.round(hw * 1.6));
-        double pr2 = pr * pr;
-
-        for (int y = yBase; y <= y1; y++) {
-            int localY = y - yBase;
-            for (int du = -hw; du <= hw; du++) {
-                boolean inside;
-                if (localY < baseH) {
-                    inside = true;
-                } else {
-                    int ay = localY - baseH;
-                    if (archType != null && archType.contains("POINT")) {
-                        double d1 = (du + hw) * (du + hw) + (double) ay * ay;
-                        double d2 = (du - hw) * (du - hw) + (double) ay * ay;
-                        inside = (d1 <= pr2) && (d2 <= pr2);
-                    } else {
-                        inside = (du * du + ay * ay) <= (hw * hw);
-                    }
-                }
-                if (!inside) continue;
-
-                boolean isFrame = false;
-                if (frameT > 0) {
-                    for (int k = 0; k < frameT && !isFrame; k++) {
-                        int[] nu = new int[]{du + k, du - k, du, du};
-                        int[] ny = new int[]{y + k, y - k, y, y};
-                        for (int j = 0; j < 4; j++) {
-                            int ndu = nu[j];
-                            int nyy = ny[j];
-                            int lyy = nyy - yBase;
-                            boolean nInside;
-                            if (lyy < 0 || lyy >= rectH) nInside = false;
-                            else if (lyy < baseH) nInside = true;
-                            else {
-                                int nay = lyy - baseH;
-                                if (archType != null && archType.contains("POINT")) {
-                                    double d1 = (ndu + hw) * (ndu + hw) + (double) nay * nay;
-                                    double d2 = (ndu - hw) * (ndu - hw) + (double) nay * nay;
-                                    nInside = (d1 <= pr2) && (d2 <= pr2);
-                                } else {
-                                    nInside = (ndu * ndu + nay * nay) <= (hw * hw);
-                                }
-                            }
-                            if (!nInside) {
-                                isFrame = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                boolean isMullion = (mullionStep > 0) && (Math.floorMod(du + hw, mullionStep) == 0);
-                if (!isFrame && archThickness > 0) {
-                    int duAbs = Math.abs(du);
-                    if (duAbs >= hw - (archThickness - 1)) isFrame = true;
-                    if ((y - yBase) < archThickness || (y1 - y) < archThickness) isFrame = true;
-                }
-
+        List<String> parts = splitTracery(tracery);
+        for (int row = 0; row < rectH; row++) {
+            int y = yBase + row;
+            for (int column = 0; column < rectW; column++) {
+                if (!arch.contains(column, row)) continue;
+                int du = column - hw;
+                double lateral = arch.offset(column);
+                boolean isFrame = arch.border(column, row, Math.max(frameT, archThickness));
+                boolean isMullion = mullionStep > 0 && column % mullionStep == 0;
                 BlockState s = (isFrame || isMullion) ? frame : fill;
                 if (!isFrame && traceryMat != null && traceryThickness > 0 && tracery != null && !tracery.isBlank()) {
                     int ty = (traceryYAbs != Integer.MIN_VALUE) ? traceryYAbs : (yBase + baseH + (rectH - baseH) / 2);
                     boolean on = false;
-                    List<String> parts = splitTracery(tracery);
                     for (String part : parts) {
                         if (part.isBlank()) continue;
                         if (part.contains("CROSS")) {
-                            if (Math.abs(du) < traceryThickness) on = true;
+                            if (Math.abs(lateral) < traceryThickness) on = true;
                             if (Math.abs(y - ty) < traceryThickness) on = true;
                         } else if (part.contains("QUATRE")) {
                             int baseCy = (foilCenterYAbs != Integer.MIN_VALUE) ? foilCenterYAbs
@@ -757,7 +758,7 @@ public final class AssemblyFacadeOps {
                                 int cy = cy0 + ii * stepY;
                                 int[][] centers = new int[][]{{cx0 - rr, cy}, {cx0 + rr, cy}, {cx0, cy - rr}, {cx0, cy + rr}};
                                 for (int[] c : centers) {
-                                    int dx = du - c[0];
+                                    double dx = lateral - c[0];
                                     int dy = y - c[1];
                                     if (dx * dx + dy * dy <= rr2) {
                                         on = true;
@@ -779,7 +780,7 @@ public final class AssemblyFacadeOps {
                                 int cy = cy0 + ii * stepY;
                                 int[][] centers = new int[][]{{cx0 - rr, cy}, {cx0 + rr, cy}, {cx0, cy + rr}};
                                 for (int[] c : centers) {
-                                    int dx = du - c[0];
+                                    double dx = lateral - c[0];
                                     int dy = y - c[1];
                                     if (dx * dx + dy * dy <= rr2) {
                                         on = true;
@@ -792,7 +793,7 @@ public final class AssemblyFacadeOps {
                     }
                     if (on) s = traceryMat;
                 }
-                if (keystone != null && du == 0 && y == y1) s = keystone;
+                if (keystone != null && arch.central(column) && y == y1) s = keystone;
 
                 int x = alongX ? (centerX + du) : centerX;
                 int z = alongX ? centerZ : (centerZ + du);
@@ -801,7 +802,7 @@ public final class AssemblyFacadeOps {
                     x = p[0];
                     z = p[1];
                 }
-                adapter.put(out, ctx, origin, x, y, z, s);
+                writer.put(x, y, z, s);
             }
         }
     }
@@ -865,11 +866,9 @@ public final class AssemblyFacadeOps {
         return adapter.i(op == null ? null : op.get("traceryFoilCenterY"), adapter.i(op == null ? null : op.get("foilCenterY"), Integer.MIN_VALUE));
     }
 
-    private static void carveRoseOnFace(List<PlannedBlock> out, MetaAssemblyEngine.Context ctx, BlockPos origin,
-                                        String face, int centerX, int centerZ, int centerY,
+    private static void carveRoseOnFace(ShellOpeningFrame.Writer<BlockState> writer, String face, int centerX, int centerZ, int centerY,
                                         int r, int ring, int petals, double phase, int spokeWidth, double spokeThreshold,
-                                        BlockState fill, BlockState innerFill, BlockState frame, BlockState spokeMat,
-                                        Adapter adapter) {
+                                        BlockState fill, BlockState innerFill, BlockState frame, BlockState spokeMat) {
         boolean alongX = "NORTH".equals(face) || "SOUTH".equals(face);
         int r2 = r * r;
         int inner = Math.max(0, r - ring);
@@ -901,7 +900,7 @@ public final class AssemblyFacadeOps {
                 int x = alongX ? (centerX + du) : centerX;
                 int z = alongX ? centerZ : (centerZ + du);
                 int y = centerY + dy;
-                adapter.put(out, ctx, origin, x, y, z, s);
+                writer.put(x, y, z, s);
             }
         }
     }

@@ -422,7 +422,7 @@ public final class TerrainFit {
      * or indestructible/technical blocks (bedrock, barriers, portals, command blocks, spawners)
      * during automatic terrain pad earthwork.
      */
-    static boolean isProtectedFromTerrainOverwrite(BlockState state) {
+    public static boolean isProtectedFromTerrainOverwrite(BlockState state) {
         if (state == null || state.isAir()) return false;
         if (state.hasBlockEntity()) return true;
         return state.isOf(Blocks.BEDROCK)

@@ -542,6 +542,8 @@ final class AssemblyComponentEmitter {
         int y0 = 1;
         int y1 = Math.max(1, h - 1);
 
+        // Keep the compiled host frame scoped to this box, even in a multi-box graph.
+        var shellFrame = ShellOpeningFrame.from(comp, w, d, h);
         // -------- surface pattern --------
         Object sp = facade.get("surfacePattern");
         if (sp == null) sp = facade.get("pattern");
@@ -556,6 +558,7 @@ final class AssemblyComponentEmitter {
             for (String face : expandFaces(faces)) {
                 Map<String, Object> o = new HashMap<>();
                 o.put("op", "SURFACE_PATTERN");
+                if (shellFrame != null) o.put(ShellOpeningFrame.KEY, shellFrame);
                 o.put("face", face);
                 o.put("pattern", pattern);
                 if (!pattern.equals("NOISE")) {
@@ -598,6 +601,7 @@ final class AssemblyComponentEmitter {
                 for (String face : expandFaces(faces)) {
                     Map<String, Object> o = new HashMap<>();
                     o.put("op", "OPENINGS");
+                    if (shellFrame != null) o.put(ShellOpeningFrame.KEY, shellFrame);
                     o.put("face", face);
                     o.put("kind", kind);
                     // bounds
@@ -608,16 +612,15 @@ final class AssemblyComponentEmitter {
                     AssemblyCompilerUtils.copy(oo, o, "doorW");
                     AssemblyCompilerUtils.copy(oo, o, "doorH");
                     // sizing knobs
-                    AssemblyCompilerUtils.copyInt(oo, o, "rows", AssemblyCompilerUtils.i(oo.get("rows"), 2));
-                    AssemblyCompilerUtils.copyInt(oo, o, "cols", AssemblyCompilerUtils.i(oo.get("cols"), 3));
+                    // Only the executor knows the usable span. Preserve absent grid
+                    // fields so automatic fitting cannot change an authored value.
+                    for (String key : List.of("rows", "cols", "marginX", "marginY", "gapX", "gapY", "sillY")) {
+                        AssemblyCompilerUtils.copy(oo, o, key);
+                    }
                     AssemblyCompilerUtils.copyInt(oo, o, "winW", AssemblyCompilerUtils.i(oo.get("winW"), AssemblyCompilerUtils.i(oo.get("w"), 2)));
                     AssemblyCompilerUtils.copyInt(oo, o, "winH", AssemblyCompilerUtils.i(oo.get("winH"), AssemblyCompilerUtils.i(oo.get("h"), 3)));
                     // TECHNICAL_DEFAULT: box floors occupy local y=0. Explicit zero is valid.
-                    AssemblyCompilerUtils.copyInt(oo, o, "sillY", kind.equals("DOOR") ? y0 : 2);
-                    AssemblyCompilerUtils.copyInt(oo, o, "marginX", AssemblyCompilerUtils.i(oo.get("marginX"), 2));
-                    AssemblyCompilerUtils.copyInt(oo, o, "marginY", AssemblyCompilerUtils.i(oo.get("marginY"), 2));
-                    AssemblyCompilerUtils.copyInt(oo, o, "gapX", AssemblyCompilerUtils.i(oo.get("gapX"), 2));
-                    AssemblyCompilerUtils.copyInt(oo, o, "gapY", AssemblyCompilerUtils.i(oo.get("gapY"), 2));
+                    if (kind.equals("DOOR")) o.putIfAbsent("sillY", y0);
                     AssemblyCompilerUtils.copyInt(oo, o, "frameThickness", AssemblyCompilerUtils.i(oo.get("frameThickness"), 1));
                     AssemblyCompilerUtils.copyInt(oo, o, "mullionStep", AssemblyCompilerUtils.i(oo.get("mullionStep"), 0));
                     // arch/rose parameters (optional)
