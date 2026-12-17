@@ -377,9 +377,14 @@ public final class TailiangTimberHallBuilder {
 
         // Frames stay below the roof plane; no roof blocks are carved or replaced here.
         if (interiorColumns) {
-            for (int xi=1;xi<xAxis.length-1;xi++) for (int zi=1;zi<zAxis.length-1;zi++)
-                placeColumn(blocks, origin, entrance, ox+xAxis[xi], yCol0, oz+zAxis[zi],
-                        frameBase-1, pillar, trim);
+            for (int xi=1;xi<xAxis.length-1;xi++) for (int zi=1;zi<zAxis.length-1;zi++) {
+                int x=ox+xAxis[xi], z=oz+zAxis[zi];
+                // Without beams the capital bears directly below the first roof or ring cell.
+                // A roofless hall retains its original free-standing column height.
+                int capitalY = timberFrame ? frameBase
+                        : roofBottom.getOrDefault(new BlockPos(x,0,z),bodyTop)-1;
+                placeColumn(blocks,origin,entrance,x,yCol0,z,capitalY-1,pillar,trim);
+            }
         }
         if (timberFrame) addInteriorFrame(blocks, origin, entrance, ox, oz, w, d, xAxis, zAxis,
                 frameBase, frameLevels, pillar, trim, upperInset, roofBottom);
