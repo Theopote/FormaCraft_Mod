@@ -1072,7 +1072,7 @@ public final class LlmPlanPreviewBuilder {
                 planOrigin=planOrigin.add(splitChoice.dx(),0,splitChoice.dz());
                 splitPlan=splitChoice.plan();
             }
-            var landingSites=autoSplit ? BuildingLandingPlanner.sites(llmPlan,planOrigin) : initialSites;
+            var landingSites=autoSplit ? splitChoice.sites() : initialSites;
             if (!fixedBase) {
             boolean authoredSupports = LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan);
             if (authoredSupports) {
@@ -1547,7 +1547,8 @@ public final class LlmPlanPreviewBuilder {
             if(splitPlan!=null) {
                 if(splitChoice!=null) player.sendMessage(net.minecraft.text.Text.literal(
                         "错层选址：偏移 X "+splitChoice.dx()+"、Z "+splitChoice.dz()+"，估算挖 "+splitChoice.cut()
-                        +" 格、填 "+splitChoice.fill()+" 格，复核 "+splitChoice.attempts()+" 处。"),false);
+                        +" 格、填 "+splitChoice.fill()+" 格，复核 "+splitChoice.attempts()+" 处。"
+                        +(splitChoice.rotated()?"顺时针转 90°，":"保留原朝向，")+splitChoice.slope()+"。"),false);
                 var shifts=splitPlan.landing().siteShifts();
                 var levels=landingSites.stream().map(unit->String.valueOf(unit.body().minY()+shifts.get(unit)))
                         .collect(java.util.stream.Collectors.joining(" / "));

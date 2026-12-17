@@ -905,6 +905,34 @@ class BuildingLandingPlannerTest {
         assertTrue(SplitLevelPlanner.surveyed(compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null)),units));
     }
 
+    @Test void slopeRotationIsExplicitAndUsesRotatedWallsAndFloorKeys() {
+        var units=List.of(site(-9,64),site(0,64));
+        var cells=new ArrayList<>(house(units.getFirst(),false));
+        cells.addAll(house(units.getLast(),false));
+        var policy=TerrainSupportPolicy.automatic();
+        var terrain=ground((x,z)->z<3?64:66);
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(z<3?64:66,'.',null,null,null));
+        req.setUserMessage("【山地错层】【自动选址】住宅");
+        assertNull(SplitLevelPlanner.choose(req,cells,units,terrain,policy));
+        req.setUserMessage("【山地错层】【自动选址】【顺坡转向】住宅");
+        var result=SplitLevelPlanner.choose(req,cells,units,terrain,policy);
+        assertNotNull(result);
+        assertTrue(result.rotated());
+        assertEquals(0,result.cut()+result.fill());
+        assertTrue(result.slope().contains("向南升高"));
+        assertTrue(result.slope().contains("东西向"));
+        assertTrue(result.slope().contains("64→64→64 / 66→66→66"));
+        var landing=result.plan().landing();
+        assertEquals(2,landing.steps());
+        assertTrue(result.plan().intact(landing.blocks()));
+        assertEquals(GlobalConstraints.Facing.EAST,result.sites().getFirst().facing());
+        assertEquals(0,landing.siteShifts().get(result.sites().getFirst()));
+        assertEquals(2,landing.siteShifts().get(result.sites().getLast()));
+        for(var cell:landing.blocks()) if(cell.getTargetState().isOf(Blocks.STONE_BRICK_STAIRS))
+            assertEquals(net.minecraft.util.math.Direction.SOUTH,
+                    cell.getTargetState().get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+    }
+
     @Test void splitSearchMovesWholeChainOnlyOnExplicitRequest() {
         var a=site(-9,64); var b=site(0,64);
         var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));
@@ -919,12 +947,18 @@ class BuildingLandingPlannerTest {
             req.setUserMessage(prefix+"两翼住宅");
             var choice=SplitLevelPlanner.choose(req,blocks,units,terrain,policy);
             assertNotNull(choice);
+            assertFalse(choice.rotated());
+            assertTrue(choice.slope().contains("向东升高"));
             assertEquals(2,choice.dx());
             assertEquals(0,choice.dz());
             assertEquals(0,choice.cut()+choice.fill());
             assertEquals(2,choice.plan().landing().steps());
             assertTrue(choice.plan().intact(choice.plan().landing().blocks()));
         }
+        req.setUserMessage("【自动选址】【山地错层】【顺坡转向】住宅");
+        var original=SplitLevelPlanner.choose(req,blocks,units,terrain,policy);
+        assertFalse(original.rotated());
+        assertTrue(original.slope().contains("南北向"));
         // The south edge has risen since survey. The cheapest offset now
         // lacks stair headroom, but its northern neighbour still works.
         var retry=SplitLevelPlanner.choose(req,blocks,units,

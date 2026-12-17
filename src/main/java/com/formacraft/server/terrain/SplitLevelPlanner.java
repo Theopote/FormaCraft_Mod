@@ -2,6 +2,7 @@ package com.formacraft.server.terrain;
 
 import com.formacraft.common.build.GeometrySource;
 import com.formacraft.common.build.PlannedBlock;
+import com.formacraft.common.llm.dto.GlobalConstraints.Facing;
 import com.formacraft.common.llm.dto.GlobalConstraints.TerrainStrategy;
 import com.formacraft.common.model.request.FormaRequest;
 import com.formacraft.common.network.LlmPlanTerrainBounds.Bounds;
@@ -34,8 +35,61 @@ public final class SplitLevelPlanner {
                 || text.startsWith("【自动选址】【山地错层】"));
     }
 
-    public record Placement(int dx,int dz,int cut,int fill,int attempts,Plan plan) {}
-    private record Offset(int dx,int dz,int cut,int fill,long cost) {}
+    public record Placement(int dx,int dz,int cut,int fill,int attempts,Plan plan,
+                            List<Site> sites,boolean rotated,String slope) {}
+    private record Layout(List<Site> sites,StreetRotation rotation,SitePlacement.Grid grid) {}
+    private record Offset(int dx,int dz,int cut,int fill,long cost,Layout layout) {}
+
+    private static Site clockwise(Site site,StreetRotation rotation) {
+        var facing=site.facing();
+        return new Site(rotation.bounds(site.body()),facing==null ? null : switch(facing) {
+            case NORTH -> Facing.EAST;
+            case EAST -> Facing.SOUTH;
+            case SOUTH -> Facing.WEST;
+            case WEST -> Facing.NORTH;
+        });
+    }
+
+    // Fit y = ax + bz + c to surveyed cells under the actual wings, excluding
+    // courtyards and gaps. The gradient points uphill, perpendicular to contours.
+    private static String slope(FormaRequest req,SitePlacement.Grid grid,List<Site> sites) {
+        var heights=req.getSiteContext().inner().groundRelY();
+        double n=0,x=0,z=0,y=0,xx=0,zz=0,xz=0,xy=0,zy=0;
+        for(var site:sites) {
+            var b=site.body();
+            for(int r=b.minZ()-grid.oz();r<=b.maxZ()-grid.oz();r++)
+                for(int c=b.minX()-grid.ox();c<=b.maxX()-grid.ox();c++) {
+                    int h=heights[r][c];
+                    n++; x+=c; z+=r; y+=h;
+                    xx+=c*c; zz+=r*r; xz+=c*r; xy+=c*h; zy+=r*h;
+                }
+        }
+        xx-=x*x/n; zz-=z*z/n; xz-=x*z/n; xy-=x*y/n; zy-=z*y/n;
+        double det=xx*zz-xz*xz;
+        if(det<=0) return "坡向不明";
+        double a=(xy*zz-zy*xz)/det,b=(zy*xx-xy*xz)/det;
+        double grade=Math.hypot(a,b);
+        if(grade<0.005) return "整体坡向不明显";
+        int dir=Math.floorMod((int)Math.round(Math.atan2(b,a)*4/Math.PI),8);
+        String uphill=List.of("东","东南","南","西南","西","西北","北","东北").get(dir);
+        String contour=List.of("南北","东北—西南","东西","西北—东南").get(dir%4);
+        // Three samples per wing, ordered along the dominant uphill axis.
+        boolean eastWest=Math.abs(a)>=Math.abs(b);
+        int sign=(eastWest?a:b)>0?1:-1;
+        var profiles=new StringJoiner(" / ");
+        for(var unit:sites) {
+            var box=unit.body();
+            int left=box.minX()-grid.ox(),right=box.maxX()-grid.ox();
+            int top=box.minZ()-grid.oz(),bottom=box.maxZ()-grid.oz();
+            int cx=(left+right)/2,cz=(top+bottom)/2;
+            int first=grid.oy()+(eastWest?heights[cz][left]:heights[top][cx]);
+            int last=grid.oy()+(eastWest?heights[cz][right]:heights[bottom][cx]);
+            profiles.add((sign>0?first:last)+"→"+(grid.oy()+heights[cz][cx])+"→"+(sign>0?last:first));
+        }
+        String axis=eastWest?(sign>0?"西→东":"东→西"):(sign>0?"北→南":"南→北");
+        return "向"+uphill+"升高，拟合坡度 "+Math.round(grade*100)+"%，等高线约"+contour
+                +"向。各体量地面 Y（"+axis+"，两端及中点）"+profiles;
+    }
 
     // Rank full rectangular floors from the survey. Only live landing can validate
     // the actual floor mask, shared walls, stair flights and indoor routes.
@@ -43,11 +97,43 @@ public final class SplitLevelPlanner {
                                    Ground ground,TerrainSupportPolicy policy) {
         if(!auto(req) || sites.size()<2 || sites.size()>4 || cells.isEmpty()) return null;
         var box=com.formacraft.common.network.LlmPlanTerrainBounds.computePlannedBlockBounds(cells);
+        var options=new ArrayList<Offset>();
+        collect(req,box,sites,null,options);
+        var text=message(req);
+        if(text.startsWith("【山地错层】【自动选址】【顺坡转向】")
+                || text.startsWith("【自动选址】【山地错层】【顺坡转向】")) {
+            var rotation=new StreetRotation(box.centerAtY(box.minY()),net.minecraft.util.BlockRotation.CLOCKWISE_90,
+                    Facing.EAST);
+            collect(req,rotation.bounds(box),sites.stream().map(u->clockwise(u,rotation)).toList(),rotation,options);
+        }
+        options.sort(Comparator.comparingLong(Offset::cost).thenComparingInt(o->Math.abs(o.dx)+Math.abs(o.dz)));
+        int attempts=0;
+        for(var o:options) {
+            if(attempts>=12 || (long)attempts*cells.size()>=200000) break;
+            attempts++;
+            var grid=o.layout.grid;
+            var rotation=o.layout.rotation;
+            var moved=o.layout.sites.stream().map(unit->{
+                var b=unit.body();
+                return new Site(new Bounds(b.minX()+o.dx,b.minY(),b.minZ()+o.dz,
+                        b.maxX()+o.dx,b.maxY(),b.maxZ()+o.dz),unit.facing());
+            }).toList();
+            var blocks=cells.stream().map(cell->rotation==null ? cell : rotation.cell(cell))
+                    .map(cell->new PlannedBlock(cell.getPos().add(o.dx,0,o.dz),
+                    cell.getTargetState(),cell.getSource())).toList();
+            var plan=prepare(blocks,moved,ground,policy);
+            if(plan.landing.problem()==null && plan.landing.blocks().stream().allMatch(c->grid.limits().allow(c.getPos())))
+                return new Placement(o.dx,o.dz,o.cut,o.fill,attempts,plan,moved,rotation!=null,slope(req,grid,moved));
+        }
+        return null;
+    }
+
+    private static void collect(FormaRequest req,Bounds box,List<Site> sites,StreetRotation rotation,List<Offset> options) {
         var grid=SitePlacement.grid(req,box);
-        if(grid==null) return null;
+        if(grid==null) return;
+        var layout=new Layout(sites,rotation,grid);
         var g=req.getSiteContext().inner();
         var intent=com.formacraft.common.model.request.SiteIntent.from(req);
-        var options=new ArrayList<Offset>();
         for(int dz=-12;dz<=12;dz++) {
             candidate: for(int dx=-12;dx<=12;dx++) {
                 int cut=0,fill=0,lo=Integer.MAX_VALUE,hi=Integer.MIN_VALUE;
@@ -74,26 +160,9 @@ public final class SplitLevelPlanner {
                 if(hi==lo || hi-lo>4*(sites.size()-1)) continue;
                 int distance=intent.locationCost(g,box.minX()+dx-grid.ox(),box.minZ()+dz-grid.oz(),
                         box.width(),box.depth(),Math.abs(dx)+Math.abs(dz));
-                options.add(new Offset(dx,dz,cut,fill,(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*distance));
+                options.add(new Offset(dx,dz,cut,fill,(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*distance,layout));
             }
         }
-        options.sort(Comparator.comparingLong(Offset::cost).thenComparingInt(o->Math.abs(o.dx)+Math.abs(o.dz)));
-        int attempts=0;
-        for(var o:options) {
-            if(attempts>=12 || (long)attempts*cells.size()>=200000) break;
-            attempts++;
-            var moved=sites.stream().map(unit->{
-                var b=unit.body();
-                return new Site(new Bounds(b.minX()+o.dx,b.minY(),b.minZ()+o.dz,
-                        b.maxX()+o.dx,b.maxY(),b.maxZ()+o.dz),unit.facing());
-            }).toList();
-            var blocks=cells.stream().map(cell->new PlannedBlock(cell.getPos().add(o.dx,0,o.dz),
-                    cell.getTargetState(),cell.getSource())).toList();
-            var plan=prepare(blocks,moved,ground,policy);
-            if(plan.landing.problem()==null && plan.landing.blocks().stream().allMatch(c->grid.limits().allow(c.getPos())))
-                return new Placement(o.dx,o.dz,o.cut,o.fill,attempts,plan);
-        }
-        return null;
     }
 
     public static boolean surveyed(FormaRequest req,List<Site> sites) {
