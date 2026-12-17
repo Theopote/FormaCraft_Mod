@@ -1093,7 +1093,7 @@ public final class LlmPlanPreviewBuilder {
                 var requestedPolicy=com.formacraft.server.terrain.TerrainSupportPolicy.fromRequest(req);
                 var landingPolicy=linkDoors ? new com.formacraft.server.terrain.TerrainSupportPolicy(
                         requestedPolicy.mode(),false,requestedPolicy.material(),requestedPolicy.cutMode(),
-                        requestedPolicy.clearAboveFoundation()) : requestedPolicy;
+                        requestedPolicy.clearAboveFoundation(),requestedPolicy.rim()) : requestedPolicy;
                 if(split && !autoSplit) splitPlan=BuildConstraintContext.withRequest(req, () ->
                         SplitLevelPlanner.prepare(landingInput,landingSites,BuildingLandingPlanner.ground(serverWorld),landingPolicy));
                 var landing = split ? splitPlan.landing() : BuildConstraintContext.withRequest(req, () ->

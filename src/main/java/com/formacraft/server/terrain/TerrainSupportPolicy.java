@@ -9,7 +9,11 @@ import java.util.regex.Pattern;
 
 /** User choices apply to automatic terrain work, not authored building components. */
 public record TerrainSupportPolicy(Mode mode, boolean access, BlockState material, CutMode cutMode,
-                                   boolean clearAboveFoundation) {
+                                   boolean clearAboveFoundation, boolean rim) {
+    public TerrainSupportPolicy(Mode mode,boolean access,BlockState material,CutMode cutMode,
+                                boolean clearAboveFoundation) {
+        this(mode,access,material,cutMode,clearAboveFoundation,false);
+    }
     public enum CutMode { SLOPE, VERTICAL, RETAINING, CONTOUR }
     public TerrainSupportPolicy(Mode mode, boolean access, BlockState material) {
         this(mode,access,material,CutMode.SLOPE,true);
@@ -57,6 +61,8 @@ public record TerrainSupportPolicy(Mode mode, boolean access, BlockState materia
                 +"|(建筑)?(地基|基础)以上.{0,8}(不要|不用|不)(清理|清空|清除|挖)"
                 +"|don'?tclearabove(the)?foundation|preserve(terrain)?above(the)?foundation").matcher(text).find())
             clearAbove=false;
-        return new TerrainSupportPolicy(mode,access,material,cut,clearAbove);
+        boolean rim=mode==Mode.AUTO && text.contains("台地收边")
+                && !Pattern.compile("(不要|不用|无需|不需要|不做|禁止|取消|关闭|不设|不加|避免).{0,6}台地收边").matcher(text).find();
+        return new TerrainSupportPolicy(mode,access,material,cut,clearAbove,rim);
     }
 }

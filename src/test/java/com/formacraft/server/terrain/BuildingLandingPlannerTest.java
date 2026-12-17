@@ -83,6 +83,74 @@ class BuildingLandingPlannerTest {
         assertTrue(blocks.get(new BlockPos(7,65+result.dy(),3)).isAir());
         for(int x=0;x<=8;x++) assertTrue(blocks.get(new BlockPos(x,69+result.dy(),3)).isOf(Blocks.OAK_PLANKS));
     }
+    private static TerrainSupportPolicy rimPolicy(String message) {
+        var req=new com.formacraft.common.model.request.FormaRequest();
+        req.setUserMessage(message);
+        return TerrainSupportPolicy.fromRequest(req);
+    }
+
+    @Test void terraceRimIsOptInAndHonorsExplicitSupports() {
+        assertTrue(rimPolicy("住宅，台地收边").rim());
+        assertFalse(rimPolicy("住宅，不需要台地收边").rim());
+        assertFalse(rimPolicy("采用垂直支撑柱，台地收边").rim());
+        assertFalse(TerrainSupportPolicy.automatic().rim());
+    }
+
+    @Test void terraceRimClosesDryEdgesWithoutFillingInteriorOrCliffs() {
+        var a=site(0,64);
+        var terrain=ground((x,z)->x==0 && z==4?57:x<=1?58:64);
+        var cells=house(a,false);
+        var policy=rimPolicy("台地收边，支撑材料采用石砖");
+        var result=BuildingLandingPlanner.prepare(cells,List.of(a),terrain,
+                GlobalConstraints.TerrainStrategy.ADAPTIVE,false,Blocks.COBBLESTONE.getDefaultState(),policy);
+        assertNull(result.problem());
+        assertEquals(0,result.dy());
+        var map=finalMap(result.blocks());
+        for(int y=58;y<64;y++) assertTrue(map.get(new BlockPos(0,y,3)).isOf(Blocks.STONE_BRICKS));
+        assertNull(map.get(new BlockPos(1,59,3)));
+        assertNull(map.get(new BlockPos(0,59,4)));
+        assertNull(finalMap(prepare(cells,List.of(a),terrain).blocks()).get(new BlockPos(0,59,3)));
+    }
+
+    @Test void terraceRimSkipsWaterAndAuthoredAirColumns() {
+        var a=site(0,64);
+        var cells=house(a,false);
+        cells.add(new PlannedBlock(new BlockPos(0,61,4),Blocks.AIR.getDefaultState()));
+        var terrain=new BuildingLandingPlanner.Ground() {
+            public int surfaceY(int x,int z) { return x==0 ? 60 : 64; }
+            public int placementY(int x,int z) { return x==0 && z==2 ? 64 : surfaceY(x,z); }
+            public BlockState state(BlockPos p) {
+                if(p.getY()<surfaceY(p.getX(),p.getZ())) return Blocks.STONE.getDefaultState();
+                return p.getY()<placementY(p.getX(),p.getZ())
+                        ? Blocks.WATER.getDefaultState() : Blocks.AIR.getDefaultState();
+            }
+            public int bottomY() { return -64; }
+        };
+        var result=BuildingLandingPlanner.prepare(cells,List.of(a),terrain,
+                GlobalConstraints.TerrainStrategy.ADAPTIVE,false,Blocks.COBBLESTONE.getDefaultState(),
+                rimPolicy("台地收边"));
+        assertNull(result.problem());
+        var map=finalMap(result.blocks());
+        for(int y=60;y<64;y++) {
+            assertNull(map.get(new BlockPos(0,y,2)));
+            assertTrue(map.get(new BlockPos(0,y,3)).isOf(Blocks.COBBLESTONE));
+            var reserved=map.get(new BlockPos(0,y,4));
+            assertTrue(reserved==null || reserved.isAir());
+        }
+    }
+
+    @Test void splitTerraceDoesNotSealTheSharedWallBelowTheStairs() {
+        var a=site(-9,64); var b=site(0,64);
+        var cells=house(a,false); cells.addAll(house(b,false));
+        var terrain=ground((x,z)->x==-9 || x==-1 ? 60 : x<0?64:66);
+        var result=SplitLevelPlanner.prepare(cells,List.of(a,b),terrain,rimPolicy("台地收边"));
+        assertNull(result.landing().problem());
+        var map=finalMap(result.landing().blocks());
+        assertTrue(map.get(new BlockPos(-9,60,3)).isOf(Blocks.COBBLESTONE));
+        assertNull(map.get(new BlockPos(-1,60,3)));
+        assertTrue(result.intact(result.landing().blocks()));
+    }
+
     @Test void cliffUsesSparsePiersInsteadOfSolidRetainingWall() {
         var s=site(0,64); var result=prepare(house(s,false),List.of(s),ground((x,z)->x<4?54:64));
         assertNull(result.problem());

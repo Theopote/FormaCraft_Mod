@@ -235,7 +235,7 @@ public final class SplitLevelPlanner {
         int supports=0,steps=0;
         for(var unit:ordered) {
             var landed=BuildingLandingPlanner.prepareRigid(parts.get(unit),List.of(unit),ground,
-                    TerrainStrategy.ADAPTIVE,false,fill,false,policy);
+                    TerrainStrategy.ADAPTIVE,false,fill,false,policy,ordered);
             if(landed.problem()!=null) return fail(landed.problem());
             shifts.put(unit,landed.dy());
             supports+=landed.supports();

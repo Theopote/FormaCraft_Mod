@@ -382,6 +382,27 @@ public final class BuildingLandingPlanner {
 
     static Result prepareRigid(List<PlannedBlock> input, List<Site> sites, Ground ground,
                                  GlobalConstraints.TerrainStrategy strategy, boolean stilt, BlockState fill, boolean transition, TerrainSupportPolicy policy) {
+        return prepareRigid(input,sites,ground,strategy,stilt,fill,transition,policy,sites);
+    }
+
+    // Use the whole compound footprint even when split-level wings land separately.
+    // Never treat a shared seam or an interior floor opening as a terrace edge.
+    private static boolean outside(List<Site> footprint,int x,int z) {
+        for(var unit:footprint) {
+            var b=unit.body();
+            if(x>=b.minX() && x<=b.maxX() && z>=b.minZ() && z<=b.maxZ()) return false;
+        }
+        return true;
+    }
+
+    private static boolean exterior(LlmPlanTerrainBounds.Bounds b,List<Site> footprint,int x,int z) {
+        return x==b.minX() && outside(footprint,x-1,z) || x==b.maxX() && outside(footprint,x+1,z)
+                || z==b.minZ() && outside(footprint,x,z-1) || z==b.maxZ() && outside(footprint,x,z+1);
+    }
+
+    static Result prepareRigid(List<PlannedBlock> input,List<Site> sites,Ground ground,
+                               GlobalConstraints.TerrainStrategy strategy,boolean stilt,BlockState fill,
+                               boolean transition,TerrainSupportPolicy policy,List<Site> footprint) {
         if (sites.isEmpty() || strategy == GlobalConstraints.TerrainStrategy.PRESERVE)
             return new Result(input, 0, null, 0, 0);
         long area = sites.stream().mapToLong(s -> (long) s.body().expand(4).width() * s.body().expand(4).depth()).sum();
@@ -442,6 +463,23 @@ public final class BuildingLandingPlanner {
                         && !cached.state(new BlockPos(x,cached.placementY(x,z)-1,z)).getFluidState().isEmpty();
                 boolean continuous = FoundationProfile.continuous(bottom-surface,wet,
                         strategy==GlobalConstraints.TerrainStrategy.TERRACE,stilt);
+                // Extend the shallow pad at dry edges only. Higher drops retain sparse piers.
+                if(policy.rim() && policy.mode()==TerrainSupportPolicy.Mode.AUTO && !stilt && !wet
+                        && !continuous && bottom==b.minY() && bottom-surface<=6
+                        && x>=b.minX() && x<=b.maxX() && z>=b.minZ() && z<=b.maxZ()
+                        && exterior(b,footprint,x,z) && surface>cached.bottomY()
+                        && cached.bearing(new BlockPos(x,surface-1,z))) {
+                    continuous=true;
+                    for(int y=surface;y<bottom;y++) {
+                        var p=new BlockPos(x,y,z);
+                        var state=cached.state(p);
+                        if(finalBlocks.containsKey(p) || !state.getFluidState().isEmpty()
+                                || !state.isAir() && !state.isReplaceable()) {
+                            continuous=false;
+                            break;
+                        }
+                    }
+                }
                 if (bottom <= b.minY() && ((policy.mode()==TerrainSupportPolicy.Mode.AUTO && continuous) || pier
                         || policy.mode()==TerrainSupportPolicy.Mode.SOLID
                         || policy.mode()==TerrainSupportPolicy.Mode.AUTO && strategy == GlobalConstraints.TerrainStrategy.FLATTEN)) {
