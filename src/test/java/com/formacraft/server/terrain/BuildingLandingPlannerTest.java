@@ -634,6 +634,32 @@ class BuildingLandingPlannerTest {
         return req;
     }
 
+    @Test void oneBlockOfFillBeatsMoreThanTwelveDistantFlatWindows() {
+        var a=site(-13,64); var b=site(4,64);
+        var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));
+        // Moving north one block avoids the ridge. Two blocks avoids the pit too,
+        // but costs more than filling it. Both entrances have flat approaches.
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(
+                z==6 ? 68 : z==5 && x==-9 ? 63 : 64,'.',null,null,null));
+        var single=SitePlacement.choose(req,a.body(),64);
+        var cluster=ClusterPlacement.choose(req,List.of(a,b),blocks);
+        assertNotNull(cluster);
+        for(var choice:List.of(single,cluster.choice())) {
+            assertTrue(choice.count()>12);
+            assertEquals(0,choice.dx());
+            assertEquals(-1,choice.dz());
+            assertEquals(0,choice.cut());
+            assertEquals(1,choice.fill());
+        }
+        req.setRequestText("自动选址，尽量减少填挖");
+        for(var choice:List.of(SitePlacement.choose(req,a.body(),64),
+                ClusterPlacement.choose(req,List.of(a,b),blocks).choice())) {
+            assertEquals(0,choice.dx());
+            assertEquals(-2,choice.dz());
+            assertEquals(0,choice.cut()+choice.fill());
+        }
+    }
+
     @Test void compoundPreservesOpenWaterAndIndependentTerraces() {
         var a=site(-13,64); var b=site(4,64);
         var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));

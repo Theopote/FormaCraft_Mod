@@ -111,7 +111,6 @@ public final class ClusterPlacement {
         }
         var intent=com.formacraft.common.model.request.SiteIntent.from(req);
         var options=new ArrayList<Option>();
-        Option original=null;
         int x0=box.minX()-grid.ox(),z0=box.minZ()-grid.oz();
         for(int dz=-12;dz<=12;dz++) {
             next: for(int dx=-12;dx<=12;dx++) {
@@ -144,15 +143,13 @@ public final class ClusterPlacement {
                 }
                 var option=new Option(dx,dz,roughness,intent.locationCost(g,x0+dx,z0+dz,width,box.depth(),Math.abs(dx)+Math.abs(dz)));
                 options.add(option);
-                if(dx==0 && dz==0) original=option;
             }
         }
         options.sort(Comparator.comparingLong(Option::roughness).thenComparingInt(Option::distance));
-        var finalists=new ArrayList<>(options.subList(0,Math.min(12,options.size())));
-        if(original!=null && !finalists.contains(original)) finalists.add(original);
         Result best=null;
         long score=Long.MAX_VALUE;
-        candidates: for(var option:finalists) {
+        candidates: for(var option:options) {
+            if(SitePlacement.lowerBound(option.roughness,option.distance,intent.lightTouch())>=score) continue candidates;
             int[] shifts=new int[sites.size()];
             int cut=0,fill=0,approaches=0;
             for(var base:groups.values()) {

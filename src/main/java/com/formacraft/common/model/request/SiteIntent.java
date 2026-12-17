@@ -10,7 +10,7 @@ public record SiteIntent(SiteMode mode,boolean waterfront,boolean lightTouch) {
     private static final Pattern PATH=Pattern.compile("内部步道|人行步道|用.{0,4}(小路|步道|道路).{0,4}(连接|连通|串联)|(?:生成|铺设|修建|增加|设置).{0,6}(步道|人行道)");
     private static final Pattern SQUARE=Pattern.compile("(庭院|院内|中心|公共|小)广场");
     private static final Pattern SHORE=Pattern.compile("河岸|河边|湖畔|湖边|水边|临水|滨水|靠水|沿河|沿湖");
-    private static final Pattern GENTLE=Pattern.compile("少挖|少填|减少挖填|少削坡|保护地形|保留.{0,5}地形|不.{0,5}破坏.{0,5}地形|顺应地形");
+    private static final Pattern GENTLE=Pattern.compile("少挖|少填|减少挖填|减少填挖|少削坡|保护地形|保留.{0,5}地形|不.{0,5}破坏.{0,5}地形|顺应地形");
     private static final Pattern NEG=Pattern.compile("不要|别|禁止|无需|取消|避免|远离|不用|不想|不需要|不建|不修|不靠|不朝|不临|不设|不转|不铺|不做|不加|不生成|不面向|关闭|禁用");
     private static final Pattern NO_WALK=Pattern.compile("(不要|不用|无需|禁止|不修|不铺|不建|取消|不需要).{0,6}(步道|人行道|小路)");
     private static final Pattern NO_ROTATE=Pattern.compile("(不要|不用|禁止|无需|不允许).{0,5}(旋转|转向|改变朝向)|朝向不变|保持朝向");

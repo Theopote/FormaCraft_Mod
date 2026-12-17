@@ -65,6 +65,13 @@ public final class SitePlacement {
         return new Grid(ox,oy,oz,rows,cols,excluded,blocked,sum,square,limits);
     }
 
+    // For any integer landing height, squared L1 earthwork dominates the sum
+    // of squared deviations from the mean (also when each group rounds up).
+    // Cut weighting and approach penalties can only increase the final cost.
+    static long lowerBound(long squaredDeviation,int distance,boolean lightTouch) {
+        return (lightTouch?3L:1L)*(long)Math.sqrt(squaredDeviation)+2L*distance;
+    }
+
     public static Choice choose(FormaRequest req, Bounds box, int floor) {
         var grid=grid(req,box);
         if(grid==null) return null;
@@ -81,9 +88,8 @@ public final class SitePlacement {
         var intent=com.formacraft.common.model.request.SiteIntent.from(req);
         var order=Comparator.comparingLong(Candidate::variance).thenComparingInt(Candidate::distance)
                 .thenComparingInt(Candidate::x).thenComparingInt(Candidate::z);
-        var shortlist=new TreeSet<>(order);
+        var candidates=new ArrayList<Candidate>();
         int count=0;
-        Candidate original=null;
         for(int z=0;z<=rows-h;z++) for(int x=0;x<=cols-w;x++) {
             int dx=ox+x-box.minX(),dz=oz+z-box.minZ();
             if (Math.abs(dx)>12 || Math.abs(dz)>12 || rect(blocked,x,z,w,h)!=0) continue;
@@ -95,15 +101,14 @@ public final class SitePlacement {
                 if(box.minY()+dy<min.getY() || box.maxY()+dy>max.getY()) continue;
             }
             var c=new Candidate(x,z,intent.locationCost(g,x,z,w,h,Math.abs(dx)+Math.abs(dz)),variance);
-            if(dx==0 && dz==0) original=c;
             count++;
-            shortlist.add(c);
-            if(shortlist.size()>12) shortlist.pollLast();
+            candidates.add(c);
         }
-        if(original!=null) shortlist.add(original);
+        candidates.sort(order);
         Choice best=null;
         long score=Long.MAX_VALUE;
-        for(var c:shortlist) {
+        for(var c:candidates) {
+            if(lowerBound(c.variance/(w*h),c.distance,intent.lightTouch())>=score) continue;
             var profile=new FoundationProfile();
             for(int z=c.z;z<c.z+h;z++) for(int x=c.x;x<c.x+w;x++)
                 profile.add(oy+g.groundRelY()[z][x]-floor,false);
