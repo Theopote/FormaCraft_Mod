@@ -155,4 +155,14 @@ class SitePlacementTest {
         req.setUserMessage("【自动选址】远离河岸");
         assertEquals(0,SitePlacement.choose(req,BOX,64).dx());
     }
+
+    @Test void negativeClausesDoNotEnableMovementOrCancelOtherPreferences() {
+        for(String text:List.of("关闭自动选址","禁用自动选址","自动选址但不要改变位置","帮我选址，不要挪动"))
+            assertEquals(SiteMode.NORMAL,SiteIntent.read(text).mode(),text);
+        var result=SiteIntent.read("自动选址靠近河岸但不要破坏地形");
+        assertTrue(result.waterfront());
+        assertTrue(result.lightTouch());
+        assertEquals(SiteMode.AUTO,SiteIntent.read("自动选址，入口朝向道路，但不要旋转").mode());
+        assertFalse(SiteIntent.read("自动选址，远离河岸，不要破坏地形").waterfront());
+    }
 }

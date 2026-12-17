@@ -753,4 +753,75 @@ class BuildingLandingPlannerTest {
                 new BuildingLandingPlanner.Result(blocks,0,null,0,0),ground((x,z)->65));
         assertEquals(21,plan.edits().size(),plan.status());
     }
+
+    @Test void completeFloorStatisticsMatchPerCellRanking() {
+        var a=site(-13,61); var b=site(4,69);
+        var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));
+        for(int seed=0;seed<6;seed++) {
+            int phase=seed;
+            var req=compoundRequest((x,z)->new SiteSurvey.Column(64+Math.floorDiv(x+z+phase,5),'.',null,null,null));
+            var optimized=ClusterPlacement.choose(req,List.of(a,b),blocks);
+            assertNotNull(optimized);
+            // A nonbinding vertical selection deliberately exercises the exact per-cell fallback.
+            req.setSelectionMin(new BlockPos(-16,-64,-16));
+            req.setSelectionMax(new BlockPos(15,319,15));
+            assertEquals(optimized,ClusterPlacement.choose(req,List.of(a,b),blocks));
+        }
+    }
+
+    private static BuildingLandingPlanner.Result hillside(BuildingLandingPlanner.Ground terrain,
+                                                           TerrainSupportPolicy.CutMode mode,boolean door) {
+        var unit=site(0,64);
+        return BuildingLandingPlanner.prepare(house(unit,door),List.of(unit),terrain,
+                GlobalConstraints.TerrainStrategy.ADAPTIVE,false,Blocks.COBBLESTONE.getDefaultState(),
+                new TerrainSupportPolicy(TerrainSupportPolicy.Mode.AUTO,false,null,mode));
+    }
+
+    @Test void steepSlopeUsesSetbackWallAndKeepsMountainBehind() {
+        var hill=ground((x,z)->x<0?70:64);
+        var contour=hillside(hill,TerrainSupportPolicy.CutMode.CONTOUR,false);
+        var normal=hillside(hill,TerrainSupportPolicy.CutMode.SLOPE,false);
+        assertNull(contour.problem());
+        var map=finalMap(contour.blocks());
+        assertTrue(map.get(new BlockPos(-1,64,3)).isAir());
+        assertTrue(map.get(new BlockPos(-2,64,3)).isOf(Blocks.COBBLESTONE));
+        assertFalse(map.containsKey(new BlockPos(-3,67,3)));
+        assertEquals(6,map.entrySet().stream().filter(e->e.getKey().getX()<0 && e.getKey().getZ()==3
+                && e.getValue().isAir()).count());
+        assertEquals(20,finalMap(normal.blocks()).entrySet().stream().filter(e->e.getKey().getX()<0
+                && e.getKey().getZ()==3 && e.getValue().isAir()).count());
+    }
+
+    @Test void retainingNeverClosesTheDoorAndLeavesThreshold() {
+        var berm=ground((x,z)->z<0 && z>=-2?68:64);
+        for(var mode:List.of(TerrainSupportPolicy.CutMode.RETAINING,TerrainSupportPolicy.CutMode.CONTOUR)) {
+            var result=hillside(berm,mode,true);
+            assertNull(result.problem());
+            var map=finalMap(result.blocks());
+            for(int z=-2;z<=-1;z++) {
+                assertFalse(map.containsKey(new BlockPos(4,64,z)));
+                for(int y=65;y<=67;y++) assertTrue(map.get(new BlockPos(4,y,z)).isAir());
+            }
+            int offset=mode==TerrainSupportPolicy.CutMode.RETAINING?-1:-2;
+            assertTrue(map.get(new BlockPos(3,65,offset)).isOf(Blocks.COBBLESTONE));
+        }
+    }
+
+    @Test void contourPreservesGentleSlopesAndAvoidsSubmergedBanks() {
+        var low=ground((x,z)->x<0?66:64);
+        assertEquals(finalMap(hillside(low,TerrainSupportPolicy.CutMode.SLOPE,false).blocks()),
+                finalMap(hillside(low,TerrainSupportPolicy.CutMode.CONTOUR,false).blocks()));
+        var wet=new BuildingLandingPlanner.Ground() {
+            public int surfaceY(int x,int z) {return x<0?68:64;}
+            public int placementY(int x,int z) {return x<0?70:64;}
+            public int bottomY(){return -64;}
+            public BlockState state(BlockPos p) {
+                if(p.getY()<surfaceY(p.getX(),p.getZ())) return Blocks.STONE.getDefaultState();
+                return p.getY()<placementY(p.getX(),p.getZ()) ? Blocks.WATER.getDefaultState() : Blocks.AIR.getDefaultState();
+            }
+        };
+        var result=hillside(wet,TerrainSupportPolicy.CutMode.CONTOUR,false);
+        assertNull(result.problem());
+        assertFalse(result.blocks().stream().anyMatch(cell->cell.getPos().getX()<0));
+    }
 }

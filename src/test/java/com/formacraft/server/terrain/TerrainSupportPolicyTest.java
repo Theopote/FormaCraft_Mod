@@ -32,4 +32,10 @@ class TerrainSupportPolicyTest {
         assertFalse(policy("don't clear above the foundation").clearAboveFoundation());
     }
     @Test void unknownExplicitSupportMaterialIsNotReplaced(){assertThrows(IllegalArgumentException.class,()->policy("支柱使用minecraft:missing_support"));}
+
+    @Test void contourRespectsExplicitWallOptOut() {
+        assertEquals(TerrainSupportPolicy.CutMode.CONTOUR,policy("山地住宅，顺应地形，减少挖填").cutMode());
+        assertEquals(TerrainSupportPolicy.CutMode.SLOPE,policy("顺应地形，但不要设置挡土墙").cutMode());
+        assertEquals(TerrainSupportPolicy.CutMode.VERTICAL,policy("顺应地形，垂直切坡").cutMode());
+    }
 }

@@ -485,23 +485,43 @@ public final class BuildingLandingPlanner {
                 for(int x=slope.minX();x<=slope.maxX();x++) for(int z=slope.minZ();z<=slope.maxZ();z++) {
                     int distance=Math.max(Math.max(b.minX()-x,x-b.maxX()),Math.max(b.minZ()-z,z-b.maxZ()));
                     if(distance<1 || distance>MAX_SLOPE_DISTANCE) continue;
-                    int allowed=policy.cutMode()==TerrainSupportPolicy.CutMode.RETAINING?b.minY():b.minY()+distance-1;
+                    boolean retaining=policy.cutMode()==TerrainSupportPolicy.CutMode.RETAINING;
+                    boolean contour=policy.cutMode()==TerrainSupportPolicy.CutMode.CONTOUR;
+                    int edgeX=Math.clamp(x,b.minX(),b.maxX()),edgeZ=Math.clamp(z,b.minZ(),b.maxZ());
+                    var feet=new BlockPos(edgeX,b.minY()+1,edgeZ);
+                    boolean entrance=(retaining || contour) && isEntranceOpening(finalBlocks.get(feet),finalBlocks.get(feet.up()));
+                    if(retaining && !entrance && distance!=1) continue;
+                    // Evaluate each uphill transect at a two-block setback; leave the hillside behind it intact.
+                    if(contour && distance>=2 && !entrance) {
+                        int wx=edgeX+2*Integer.signum(x-edgeX),wz=edgeZ+2*Integer.signum(z-edgeZ);
+                        int wallTop=cached.surfaceY(wx,wz);
+                        if(wallTop>=b.minY()+4) {
+                            if(distance>2) continue;
+                            retaining=true;
+                        }
+                    }
                     int surface=cached.surfaceY(x,z);
+                    if(cached.placementY(x,z)>surface) continue; // Never drain water to make a slope.
                     int top=Math.min(surface,clearCeiling);
-                    if(policy.cutMode()==TerrainSupportPolicy.CutMode.RETAINING && distance!=1) continue;
-                    if(surface-allowed>MAX_CUT) continue;
-                    if(top<=allowed) continue;
-                    if(policy.cutMode()==TerrainSupportPolicy.CutMode.RETAINING) {
+                    int allowed=entrance ? b.minY()+1 : retaining ? b.minY() : b.minY()+distance-1;
+                    if(surface-allowed>MAX_CUT || top<=allowed) continue;
+                    if(entrance) {
+                        // Keep a walkable threshold at floor height. Only open the headroom, not a full-height trench.
+                        top=Math.min(top,allowed+3);
+                    } else if(retaining) {
+                        if(!cached.bearing(new BlockPos(x,allowed-1,z))) continue;
                         for(int y=allowed;y<top;y++) {
                             BlockPos p=new BlockPos(x,y,z);
-                            if(!finalBlocks.containsKey(p) && !add(prep,p,fill))
-                                return failure(input,"挡土墙范围与保护区域冲突，请调整建筑位置。");
+                            if(finalBlocks.containsKey(p) || prep.containsKey(p)) continue;
+                            if(!cached.state(p).getFluidState().isEmpty() || !add(prep,p,fill))
+                                return failure(input,"挡土墙与水体或保护范围冲突，请调整建筑位置。");
                         }
                         continue;
                     }
                     for(int y=allowed;y<top;y++) {
                         BlockPos p=new BlockPos(x,y,z);
-                        if(!finalBlocks.containsKey(p) && !cached.state(p).isAir()) {
+                        if(!finalBlocks.containsKey(p) && !prep.containsKey(p) && !cached.state(p).isAir()
+                                && cached.state(p).getFluidState().isEmpty()) {
                             if(!add(prep,p,Blocks.AIR.getDefaultState()))
                                 return failure(input,"削坡范围与保护区域冲突，请调整建筑位置。");
                         }
@@ -545,11 +565,14 @@ public final class BuildingLandingPlanner {
             List<BlockPos> path=new ArrayList<>();
             for(int step=0;step<48;step++) {
                 BlockPos p=new BlockPos(x+direction[0]*step,y-step,z+direction[1]*step);
+                if(p.getY()<=ground.bottomY()) break;
                 if(ground.bearing(p)) {
                     if(!path.isEmpty() && (best==null || path.size()<best.size())) best=path;
                     break;
                 }
                 if(!BuildConstraintContext.allow(p) || !BuildConstraintContext.allow(p.up())) break;
+                if(!ground.state(p).getFluidState().isEmpty()
+                        || step>0 && !ground.state(p.up()).getFluidState().isEmpty()) break;
                 path.add(p);
                 if(step>0) path.add(p.up()); // Face-connected diagonal, not isolated corner-touching cubes.
             }

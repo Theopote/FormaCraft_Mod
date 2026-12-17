@@ -98,6 +98,17 @@ public final class ClusterPlacement {
             lower[ids[i]]=Math.max(lower[ids[i]],min.getY()-b.minY());
             upper[ids[i]]=Math.min(upper[ids[i]],max.getY()-b.maxY());
         }
+        // Complete, single-level rectangles admit exact constant-time variance queries.
+        // Keep per-cell extrema for height-constrained sites and irregular floors.
+        Bounds[] rectangles=new Bounds[sites.size()];
+        if(min==null) for(var base:groups.values()) {
+            var first=base.getFirst();
+            var b=sites.get(first.group).body();
+            if(base.size()==(long)b.width()*b.depth() && base.stream().allMatch(f ->
+                    f.y==b.minY() && f.x+grid.ox()>=b.minX() && f.x+grid.ox()<=b.maxX()
+                    && f.z+grid.oz()>=b.minZ() && f.z+grid.oz()<=b.maxZ()))
+                rectangles[first.group]=b;
+        }
         var intent=com.formacraft.common.model.request.SiteIntent.from(req);
         var options=new ArrayList<Option>();
         Option original=null;
@@ -109,6 +120,15 @@ public final class ClusterPlacement {
                     if(rect(grid.blocked(),run.x+dx,run.z+dz,run.length,1)!=0) continue next;
                 long roughness=0;
                 for(var base:groups.values()) {
+                    var boxFloor=rectangles[base.getFirst().group];
+                    if(boxFloor!=null) {
+                        int x=boxFloor.minX()-grid.ox()+dx,z=boxFloor.minZ()-grid.oz()+dz;
+                        int w=boxFloor.width(),h=boxFloor.depth();
+                        long total=rect(grid.sum(),x,z,w,h);
+                        // Adding a constant elevation offset cancels from the variance.
+                        roughness+=rect(grid.square(),x,z,w,h)-total*total/base.size();
+                        continue;
+                    }
                     long sum=0,square=0;
                     int lo=Integer.MAX_VALUE,hi=Integer.MIN_VALUE;
                     for(var f:base) {
