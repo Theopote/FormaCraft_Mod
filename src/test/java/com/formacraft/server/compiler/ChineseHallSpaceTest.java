@@ -27,19 +27,324 @@ class ChineseHallSpaceTest {
                 .forEach(b->states.put(b.getPos(),b.getTargetState()));
         return states;
     }
+    @Test void compactHallEnvelopeAccountsForMinimumSpanBeforeGeneration() {
+        var env=TailiangTimberHallBuilder.envelope(Map.of("width",15,"depth",11,"baysX",9,"baysZ",5));
+        assertEquals(29,env.width());
+        assertEquals(17,env.depth());
+    }
+
+    @Test void doubleEaveEnvelopeNeverAddsAPorch() {
+        for(var p:List.of(Map.<String,Object>of("doubleEaves",true),Map.<String,Object>of("eave_tiers",2),
+                Map.<String,Object>of("roof_type","double_eave_xie_shan")))
+            assertEquals(0,TailiangTimberHallBuilder.envelope(p).subDepth());
+    }
+
+    @Test void finishedPlatformsAndEntrancesMatchEnvelopeAtMultipleScales() {
+        for(int[] dims:List.of(new int[]{15,11,7,4},new int[]{25,15,5,3},new int[]{35,25,9,5}))
+            for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.WEST,Direction.EAST))
+                for(boolean two:List.of(false,true)) {
+                    var p=new HashMap<String,Object>(Map.of("width",dims[0],"depth",dims[1],"baysX",dims[2],
+                            "baysZ",dims[3],"facing",facing.name(),"doubleEaves",two,"hallHeight",5,
+                            "platformHeight",4,"roofOverhang",3,"includePorchRailings",true));
+                    p.put("includeRafters",true);
+                    p.put("includeFlyingRafters",true);
+                    p.put("includeRidgeCaps",true);
+                    p.put("includeBargeboards",true);
+                    var env=TailiangTimberHallBuilder.envelope(p);
+                    var states=generate(p);
+                    int halfW=env.outerWidth()/2,halfD=env.outerDepth()/2;
+                    for(int x=-halfW-1;x<=halfW+1;x++) for(int z=-halfD-1;z<=halfD;z++) {
+                        var base=states.get(at(facing,x,0,z));
+                        assertEquals(Math.abs(x)<=halfW && Math.abs(z)<=halfD,base!=null&&!base.isAir());
+                    }
+                    int[] axis=TailiangTimberHallBuilder.bayAxis(env.width(),dims[2]);
+                    for(int x=axis[dims[2]/2]+1;x<axis[dims[2]/2+1];x++)
+                        for(int z=env.depth()/2;z<=halfD;z++) for(int y=5;y<=7;y++)
+                            assertTrue(states.get(at(facing,x-env.width()/2,y,z)).isAir(),"clear gate and porch");
+                }
+    }
+
+    @Test void squareHipHasNoPairedCapsAndZeroOverhangAddsNoRafters() {
+        var p=new HashMap<String,Object>(Map.of("width",25,"depth",25,"roofType","wu_dian",
+                "includeSubEaves",false,"roofOverhang",0));
+        var off=generate(p);
+        p.put("includeFlyingRafters",true);
+        p.put("includeRafters",true);
+        p.put("includeRidgeCaps",true);
+        assertTrue(off.equals(generate(p)));
+    }
+
+    @Test void upperAndLowerTipsUseSeparateUndersidesAndRespectRoofOmission() {
+        var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType","wu_dian","doubleEaves",true,
+                "roofRise",14,"roofOverhang",3,"anchorMode","corner","includeBrackets",false));
+        var off=generate(p);
+        p.put("includeFlyingRafters",true);
+        var on=generate(p);
+        for(var e:off.entrySet()) if(!e.getValue().isAir()) assertEquals(e.getValue(),on.get(e.getKey()));
+        for(int z:new int[]{-3,0}) {
+            int count=0;
+            for(int y=8;y<23;y++) {
+                var pos=ORIGIN.add(12,y,z);
+                if(on.get(pos).isOf(Blocks.DARK_OAK_SLAB) && off.get(pos).isAir()) {
+                    assertFalse(off.get(pos.up()).isAir());
+                    count++;
+                }
+            }
+            assertEquals(1,count,"tier at "+z);
+        }
+        p.put("roofType","none");
+        p.put("includeFlyingRafters",false);
+        var plain=generate(p);
+        p.put("includeFlyingRafters",true);
+        p.put("includeRafters",true);
+        p.put("includeRidgeCaps",true);
+        assertTrue(plain.equals(generate(p)));
+    }
+
+    @Test void rafterRunsFollowRoofAndRotateWithoutOverwritingStructure() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.WEST,Direction.EAST)) {
+            var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType","xie_shan",
+                    "anchorMode","corner","facing",facing.name(),"includeSubEaves",false,"roofOverhang",3,
+                    "includeBrackets",false,"includeBargeboards",true,"roofCornerLift",2));
+            var off=generate(p);
+            p.put("includeRafters",true);
+            p.put("includeFlyingRafters",true);
+            var on=generate(p);
+            for(var e:off.entrySet()) if(!e.getValue().isAir()) assertEquals(e.getValue(),on.get(e.getKey()));
+            for(int x:new int[]{10,12,14}) {
+                var beam=on.get(at(facing,x,8,16));
+                assertTrue(beam.isOf(Blocks.DARK_OAK_LOG));
+                assertEquals(facing.getAxis(),beam.get(Properties.AXIS));
+                var tip=on.get(at(facing,x,8,17));
+                assertTrue(tip.isOf(Blocks.DARK_OAK_SLAB));
+                assertEquals(net.minecraft.block.enums.SlabType.TOP,tip.get(Properties.SLAB_TYPE));
+            }
+            assertTrue(on.get(at(facing,11,8,17)).isAir());
+        }
+    }
+
+    @Test void ridgeCapsRespectActualVergeAndUpperTierInset() {
+        for(boolean two:List.of(false,true)) for(String form:List.of("wu_dian","xie_shan","xuan_shan","ying_shan")) {
+            var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType",form,"includeSubEaves",false,
+                    "anchorMode","corner","roofOverhang",2,"roofRise",10,"doubleEaves",two));
+            var off=generate(p);
+            p.put("includeRidgeCaps",true);
+            var on=generate(p);
+            int inset=two?3:0;
+            int end=switch(form) {
+                case "wu_dian" -> 7;
+                case "xie_shan" -> inset+2;
+                case "xuan_shan" -> inset-2;
+                default -> inset;
+            };
+            var expected=Set.of(ORIGIN.add(end,20,7),ORIGIN.add(24-end,20,7));
+            var changed=new HashSet<BlockPos>();
+            for(var e:on.entrySet()) if(!e.getValue().equals(off.get(e.getKey()))) {
+                changed.add(e.getKey());
+                assertTrue(e.getValue().isOf(Blocks.DEEPSLATE_TILE_SLAB));
+                assertTrue(off.get(e.getKey().down()).isOf(Blocks.DEEPSLATE_TILES));
+            }
+            assertEquals(expected,changed,form+" double="+two);
+        }
+    }
+
+    @Test void prefixedDoubleEavesMatchExplicitTierGeometry() {
+        var expected=generate(Map.of("roofType","xie_shan","doubleEaves",true));
+        for(String key:List.of("roofType","roof_type")) for(String value:List.of("重檐歇山","double_eave_xie_shan"))
+            assertTrue(expected.equals(generate(Map.of(key,value))),key+" "+value);
+    }
+
+    @Test void bargeboardsOccupyFreeSpaceOutsideGablesWithoutReplacingTiles() {
+        for(String form:List.of("xuan_shan","xie_shan")) for(boolean two:List.of(false,true)) {
+            var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType",form,"includeSubEaves",false,
+                    "anchorMode","corner","roofOverhang",2,"roofRise",12,"doubleEaves",two));
+            var off=generate(p);
+            p.put("includeBargeboards",true);
+            var on=generate(p);
+            int left=0,right=0;
+            int edge=(two?3:0)+(form.equals("xuan_shan")?-2:1);
+            for(var e:on.entrySet()) if(!e.getValue().equals(off.get(e.getKey()))) {
+                assertTrue(off.get(e.getKey()).isAir());
+                assertTrue(e.getValue().isOf(Blocks.DARK_OAK_PLANKS));
+                int x=e.getKey().getX()-ORIGIN.getX();
+                if(x==edge) left++;
+                else if(x==24-edge) right++;
+                else fail("outside verge");
+            }
+            assertTrue(left>0,form+" double="+two);
+            assertEquals(left,right);
+        }
+    }
+
+    @Test void authoredSpansDriveColumnsOpeningAndPorchRailsAcrossRotations() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.WEST,Direction.EAST)) {
+            var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"baysX",5,"baySpansX","3,5,8,5,3",
+                    "anchorMode","corner","facing",facing.name(),"includeSubEaves",true,"includePorchRailings",true));
+            var states=generate(p);
+            for(int x:new int[]{3,6,11,19,24,27})
+                assertTrue(states.get(at(facing,x,5,17)).isOf(Blocks.DARK_OAK_LOG));
+            for(int x=12;x<=18;x++) {
+                for(int z=17;z<=20;z++) assertTrue(states.get(at(facing,x,3,z)).isAir());
+                assertTrue(states.get(at(facing,x,2,21)).isOf(Blocks.STONE_BRICK_STAIRS));
+            }
+            assertTrue(states.get(at(facing,1,3,20)).isOf(Blocks.DARK_OAK_FENCE));
+            assertTrue(states.get(at(facing,0,3,20)).isOf(Blocks.DARK_OAK_LOG));
+            p.put("includeEntrance",false);
+            assertTrue(generate(p).get(at(facing,14,3,20)).isOf(Blocks.DARK_OAK_FENCE));
+        }
+    }
+
+    @Test void invalidSpansNeverSilentlyMoveOuterColumns() {
+        for(String spans:List.of("3,5,8,5","3,5,9,5,3","2,6,8,5,3","3,a,8,5,3"))
+            assertThrows(IllegalArgumentException.class,()->generate(Map.of("width",25,"baysX",5,"baySpansX",spans)));
+    }
+
+    @Test void gableTrimOnlyReplacesWallImmediatelyBelowRoof() {
+        for(String form:List.of("xuan_shan","xie_shan","wu_dian")) {
+            var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType",form,"includeSubEaves",false));
+            var off=generate(p);
+            p.put("includeGableTrim",true);
+            var on=generate(p);
+            int changes=0;
+            for(var e:on.entrySet()) if(!e.getValue().equals(off.get(e.getKey()))) {
+                assertTrue(off.get(e.getKey()).isOf(Blocks.RED_TERRACOTTA));
+                assertTrue(e.getValue().isOf(Blocks.DARK_OAK_PLANKS));
+                var above=on.get(e.getKey().up());
+                assertTrue(above.isOf(Blocks.DEEPSLATE_TILES)||above.isOf(Blocks.DEEPSLATE_BRICK_STAIRS));
+                changes++;
+            }
+            assertEquals(!form.equals("wu_dian"),changes>0);
+        }
+    }
+
+    @Test void evenWidthEntranceKeepsBothEdgesThroughPorchAndStepsCanBeDisabled() {
+        var p=new HashMap<String,Object>(Map.of("width",21,"depth",15,"baysX",4,"anchorMode","corner",
+                "includeSubEaves",true,"subEavesDepth",3,"foundation_block","minecraft:quartz_block"));
+        var states=generate(p);
+        // Axes 10 and 15, plus three cells of porch on each side.
+        for(int x=13;x<=18;x++) {
+            boolean inside=x>13 && x<18;
+            for(int z=21;z<=23;z++) {
+                var tread=states.get(at(Direction.SOUTH,x,23-z,z));
+                assertEquals(inside,tread!=null && tread.isOf(Blocks.QUARTZ_STAIRS));
+            }
+            if(inside) for(int z=17;z<=20;z++)
+                assertTrue(states.get(at(Direction.SOUTH,x,3,z)).isAir());
+        }
+        p.put("includeEntranceSteps",false);
+        var off=generate(p);
+        for(int y=0;y<=2;y++) assertTrue(off.get(at(Direction.SOUTH,14,y,21)).isAir());
+    }
+
+    @Test void stepsFollowDoorAndRestOnFoundationAtEveryPlatformHeight() {
+        for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.WEST,Direction.EAST))
+            for(int h=1;h<=4;h++) {
+                var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","facing",facing.name(),
+                        "includeSubEaves",false,"platformHeight",h,"foundation_block","minecraft:andesite"));
+                for(int tier=0;tier<=h;tier++) for(int x=11;x<=13;x++) {
+                    var stair=states.get(at(facing,x,h-tier,15+tier));
+                    assertNotNull(stair);
+                    assertTrue(stair.isOf(Blocks.ANDESITE_STAIRS));
+                    assertEquals(facing.getOpposite(),stair.get(Properties.HORIZONTAL_FACING));
+                    for(int y=0;y<h-tier;y++)
+                        assertTrue(states.get(at(facing,x,y,15+tier)).isOf(Blocks.ANDESITE));
+                }
+            }
+    }
+
+    @Test void projectedLintelSurvivesWindowOptOutAndLowHallKeepsBeam() {
+        var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"anchorMode","corner",
+                "includeSubEaves",false,"includeWindows",false,"includeBrackets",false));
+        assertTrue(generate(p).get(at(Direction.SOUTH,12,6,15)).isOf(Blocks.DARK_OAK_SLAB));
+        p.put("includeWindows",true);
+        p.put("hallHeight",5);
+        assertTrue(generate(p).get(at(Direction.SOUTH,1,6,-1)).isOf(Blocks.DARK_OAK_PLANKS));
+    }
+
+    @Test void wideBaysCarryCentredInfillWithoutDroppingIntoTheEntrance() {
+        for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
+            var params=new HashMap<String,Object>(Map.of("width",25,"depth",15,"baysX",3,"hallHeight",5,
+                    "anchorMode","corner","facing",facing.name(),"includeSubEaves",false,
+                    "includeFacadeDetails",false,"includePainting",false,"roofOverhang",2));
+            var on=generate(params);
+            for(int x:new int[]{4,12,20}) {
+                var arm=on.get(at(facing,x,6,15));
+                assertTrue(arm.isOf(Blocks.SPRUCE_STAIRS));
+                assertEquals(facing,arm.get(Properties.HORIZONTAL_FACING));
+                assertFalse(on.get(at(facing,x,6,16)).isAir());
+            }
+            for(int y=3;y<=5;y++) assertTrue(on.get(at(facing,12,y,15)).isAir());
+            params.put("includeBrackets",false);
+            assertTrue(generate(params).get(at(facing,12,6,15)).isAir());
+        }
+    }
+
+    @Test void cornerArmsReachLiftedTipsWithoutChangingRoofTiles() {
+        var params=new HashMap<String,Object>(Map.of("width",25,"depth",15,"anchorMode","corner",
+                "includeSubEaves",false,"roofOverhang",3,"roofCornerLift",3,"roofType","wu_dian"));
+        var on=generate(params);
+        params.put("includeBrackets",false);
+        var off=generate(params);
+        for(int x:new int[]{-3,27}) for(int z:new int[]{-3,17}) {
+            int bottom=9;
+            while(off.get(ORIGIN.add(x,bottom,z)).isAir()) bottom++;
+            assertTrue(on.get(ORIGIN.add(x,bottom-1,z)).isOf(Blocks.GREEN_TERRACOTTA));
+            assertEquals(off.get(ORIGIN.add(x,bottom,z)),on.get(ORIGIN.add(x,bottom,z)));
+        }
+    }
+
+    @Test void roofOmissionDoesNotCreatePhantomPorchBearingSurfaces() {
+        var params=new HashMap<String,Object>(Map.of("roof_type","none","includeSubEaves",true,
+                "includeEntranceSteps",false,"includeFacadeDetails",false));
+        var on=generate(params);
+        params.put("includeBrackets",false);
+        assertTrue(on.equals(generate(params)),"without eaves there are no supported arms");
+    }
+
+    @Test void sideGablesFollowBayAxisAcrossEntranceRotations() {
+        for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST))
+            for(String form:List.of("xuan_shan","xie_shan","wu_dian")) {
+                var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","facing",facing.name(),
+                        "includeSubEaves",false,"roofType",form,"roofRise",8));
+                for(int x=7;x<=17;x++)
+                    assertTrue(states.get(at(facing,x,17,7)).isOf(Blocks.DEEPSLATE_TILES), form+" ridge along facade");
+                assertTrue(states.get(at(facing,12,14,14)).isAir(), "front entrance stays below eave");
+                if(!form.equals("wu_dian")) {
+                    int end=form.equals("xuan_shan")?0:2;
+                    assertTrue(states.get(at(facing,end,13,7)).isOf(Blocks.RED_TERRACOTTA));
+                }
+            }
+    }
+
+    @Test void doubleEavesHaveOnePeakAndAnOpenCentre() {
+        for(String form:List.of("wu_dian","xie_shan","xuan_shan")) for(int rise:new int[]{3,6,11}) {
+            var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","roofType",form,
+                    "doubleEave",true,"roofRise",rise,"roofOverhang",1));
+            assertTrue(states.get(ORIGIN.add(12,9+rise,7)).isOf(Blocks.DEEPSLATE_TILES),form+" peak");
+            assertTrue(states.get(ORIGIN.add(12,10+rise,7)).isAir(),form+" total rise");
+            assertTrue(states.get(ORIGIN.add(12,9+Math.max(1,rise/2),7)).isAir(),form+" no buried lower ridge");
+        }
+    }
+
+    @Test void softDefaultsDoNotRequestUnsupportedLift() {
+        for(String form:List.of("xuan_shan","xie_shan","wu_dian"))
+            assertDoesNotThrow(()->generate(Map.of("roofType",form,"doubleEave",true,"roofOverhang",0)));
+        assertThrows(IllegalArgumentException.class,()->generate(Map.of("roofType","xuan_shan","roofCornerLift",1)));
+    }
+
     @Test void thinRoofCoversEveryColumnAndKeepsInteriorEmptyWithClosedGables() {
         for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
             var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","facing",facing.name(),
                     "includeSubEaves",false));
             for(int x=-1;x<=25;x++) for(int z=-1;z<=15;z++) {
                 int dx=Math.min(x+1,25-x),dz=Math.min(z+1,15-z);
-                int top=9+(dz<3?Math.min(dx,dz):dx);
+                int top=9+(dx<3?Math.min(dx,dz):dz);
                 assertFalse(states.get(at(facing,x,top,z)).isAir(),"roof covers full footprint");
             }
-            for(int y=10;y<17;y++)
+            for(int y=10;y<16;y++)
                 assertTrue(states.get(at(facing,12,y,7)).isAir(),"roof volume remains empty");
-            for(int z:new int[]{2,12}) for(int y=12;y<17;y++)
-                assertTrue(states.get(at(facing,12,y,z)).isOf(Blocks.RED_TERRACOTTA),"upper gables closed with wall material");
+            for(int x:new int[]{2,22}) for(int y=12;y<16;y++)
+                assertTrue(states.get(at(facing,x,y,7)).isOf(Blocks.RED_TERRACOTTA),"upper gables closed with wall material");
         }
     }
     @Test void expandedCurvedRoofRotatesAroundUnchangedAnchor() {
@@ -282,17 +587,50 @@ class ChineseHallSpaceTest {
         for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
             var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","facing",facing.name(),
                     "includeSubEaves",false,"frameLevels",3));
-            var horizontal=facing.getAxis()==Direction.Axis.Z?Direction.Axis.X:Direction.Axis.Z;
+            var horizontal=facing.getAxis();
+            int x=TailiangTimberHallBuilder.bayAxis(25,7)[2];
             for(int level=0;level<3;level++) {
-                int start=level*2,end=24-level*2,y=6+level;
-                for(int x=start+1;x<end;x++) {
-                    var beam=states.get(at(facing,x,y,4));
+                int start=level*2,end=14-level*2,y=6+level;
+                for(int z=start+1;z<end;z++) {
+                    var beam=states.get(at(facing,x,y,z));
                     assertTrue(beam.isOf(Blocks.DARK_OAK_LOG));
-                    boolean supportsNextTier=level<2&&(x==(level+1)*2||x==24-(level+1)*2);
+                    boolean supportsNextTier=level<2&&(z==(level+1)*2||z==14-(level+1)*2);
                     assertEquals(supportsNextTier?Direction.Axis.Y:horizontal,beam.get(Properties.AXIS));
                 }
-                if(level>0) for(int x:new int[]{start,end})
-                    assertFalse(states.get(at(facing,x,y-1,4)).isAir(),"upper beam ends contact lower beam");
+                if(level>0) for(int z:new int[]{start,end})
+                    assertFalse(states.get(at(facing,x,y-1,z)).isAir(),"upper beam ends contact lower beam");
+            }
+        }
+    }
+
+    @Test void fourFrameLevelsStayInsideCompactDoubleEaveWalls() {
+        var options=new HashMap<String,Object>(Map.of("width",15,"depth",11,"baysX",3,"baysZ",2,
+                "anchorMode","corner","doubleEave",true,"frameLevels",4,"includeFacadeDetails",false));
+        var framed=generate(options);
+        options.put("includeTimberFrame",false);
+        var bare=generate(options);
+        for(int x=0;x<15;x++) for(int z:new int[]{0,10}) for(int y=5;y<=8;y++) {
+            var p=ORIGIN.add(x,y,z);
+            assertEquals(bare.get(p),framed.get(p),"frame must leave facade intact at "+p);
+        }
+    }
+
+    @Test void singleBayKeepsEndFramesWithoutInventingInteriorColumns() {
+        var states=generate(Map.of("width",15,"depth",11,"baysX",1,"baysZ",1,"anchorMode","corner",
+                "includeSubEaves",false,"frameLevels",3,"includeInteriorColumns",false));
+        for(int x:new int[]{1,13}) {
+            assertTrue(states.get(ORIGIN.add(x,3,5)).isAir());
+            for(int y=6;y<=8;y++) assertTrue(states.get(ORIGIN.add(x,y,5)).isOf(Blocks.DARK_OAK_LOG));
+        }
+    }
+
+    @Test void upperRingConnectsFrameToRoofAcrossRotations() {
+        for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
+            var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","facing",facing.name(),
+                    "doubleEave",true,"roofType","xie_shan","roofRise",12,"roofOverhang",2,"frameLevels",3));
+            for(int x:new int[]{7,17}) for(int z:new int[]{3,11}) {
+                for(int y=8;y<=14;y++) assertFalse(states.get(at(facing,x,y,z)).isAir(),"beam to upper ring");
+                assertEquals(Direction.Axis.Y,states.get(at(facing,x,9,z)).get(Properties.AXIS));
             }
         }
     }

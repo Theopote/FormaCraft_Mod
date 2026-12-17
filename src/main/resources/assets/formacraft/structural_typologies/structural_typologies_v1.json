@@ -363,6 +363,41 @@
           "default": true,
           "desc": "独立彩画端帽开关，不移除柱梁和斗拱；仅斗拱启用时出现"
         },
+        "baySpansX": {
+          "type": "string",
+          "default": "",
+          "desc": "从局部 X 轴起点依次填写各间柱轴距，逗号分隔。数量为 baysX，每间至少 3 格，总和为实际宽度减一。宽 25 格五间可用 3,5,8,5,3。留空等分"
+        },
+        "includePorchRailings": {
+          "type": "boolean",
+          "default": false,
+          "desc": "在副阶外柱间设置木栏，入口按门洞全宽留空。无副阶时不生成"
+        },
+        "includeRafters": {
+          "type": "boolean",
+          "default": false,
+          "desc": "在檐下空位按两格间距放置顺坡向椽木，随柱材取轴向。建议出檐两至三格"
+        },
+        "includeFlyingRafters": {
+          "type": "boolean",
+          "default": false,
+          "desc": "最外一排椽头采用檐枋同材质上半砖，缺少半砖时使用原檐枋材质。仅在檐下空位生成"
+        },
+        "includeRidgeCaps": {
+          "type": "boolean",
+          "default": false,
+          "desc": "在正脊两端各增一块屋面半砖，使用 roof_slab_block。无独立正脊时省略，最高占用增加一格"
+        },
+        "includeBargeboards": {
+          "type": "boolean",
+          "default": false,
+          "desc": "博风板沿悬山挑出端瓦底或歇山山墙外一格生成，材质跟随 trim_block，悬山需至少一格出檐"
+        },
+        "includeGableTrim": {
+          "type": "boolean",
+          "default": false,
+          "desc": "悬山和歇山的山墙顶部沿瓦底使用 trim_block 收边，不改变屋面"
+        },
         "includeFacadeDetails": {
           "type": "boolean",
           "default": true,

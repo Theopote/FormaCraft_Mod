@@ -63,3 +63,39 @@ def test_correction_clears_only_own_gap_and_negated_values_are_ignored():
     plan['capability_gap'] = {'code': 'OTHER_ERROR'}
     apply_chinese_roof_contract(plan, '出檐2格')
     assert plan['capability_gap']['code'] == 'OTHER_ERROR'
+
+def test_hall_details_through_building_contract():
+    out = apply_building_contract(hall(), '悬山顶，面阔柱距3、5、8、5、3格，设置副阶栏杆，增加博风板，不要山面收边。', finalize=True)
+    p = out['components'][0]['params']
+    assert (p['baySpansX'], p['width'], p['baysX']) == ('3,5,8,5,3', 25, 5)
+    assert p['includePorchRailings'] and p['includeBargeboards'] and not p['includeGableTrim']
+
+
+def test_hall_detail_conflicts_do_not_partially_apply():
+    for text in ('面阔27格，面阔柱距3、5、8、5、3格', '重檐歇山顶，设置副阶栏杆', '悬山顶，设置博风板，取消博风板', '庑殿顶，设置博风板', '悬山顶，不设出檐，设置博风板',
+                 '面阔柱距3、2、8、5、3格', '面阔柱距3、5、7、5、3格', '两栋大殿，设置副阶栏杆'):
+        plan = hall()
+        before = deepcopy(plan['components'])
+        apply_chinese_roof_contract(plan, text)
+        assert plan['components'] == before and 'capability_gap' in plan, text
+
+
+def test_explicit_double_eave_and_bargeboard_survive_finalization():
+    out = apply_building_contract(hall(), '重檐歇山顶，设置博风板', finalize=True)
+    p = out['components'][0]['params']
+    assert p['double_eave'] and p['includeBargeboards'] and p['roofType'] == 'xie_shan'
+
+
+def test_eave_details_and_ridge_caps_are_independent():
+    out = apply_building_contract(hall(), '重檐庑殿顶，出檐3格，设置椽子、飞椽和正脊端饰', finalize=True)
+    params = out['components'][0]['params']
+    assert params['includeRafters'] and params['includeFlyingRafters'] and params['includeRidgeCaps']
+    apply_chinese_roof_contract(out, '不要设置飞椽，不采用正脊端饰')
+    assert params['includeRafters'] and not params['includeFlyingRafters'] and not params['includeRidgeCaps']
+
+
+def test_no_overhang_rejects_flying_rafters_without_changing_plan():
+    plan = hall()
+    original = deepcopy(plan['components'])
+    apply_chinese_roof_contract(plan, '取消出檐，设置飞椽和正脊端饰')
+    assert plan['components'] == original and 'capability_gap' in plan

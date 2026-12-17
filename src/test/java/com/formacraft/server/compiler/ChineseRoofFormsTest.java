@@ -23,6 +23,62 @@ class ChineseRoofFormsTest {
         blocks.forEach(b->states.put(b.getPos(),b.getTargetState()));
         return states;
     }
+    @Test void deepEaveLiftTapersBeyondThreeCellsButKeepsTheRidge() {
+        for(String form:List.of("wu_dian","xie_shan")) {
+            var states=roof(form,25,15,8,new ChineseHallRoofGenerator.Shape(3,55,3));
+            for(int x:new int[]{-3,27}) for(int sign:new int[]{1,-1}) {
+                int end=sign==1?-3:17;
+                int previous=3;
+                for(int offset=0;offset<=5;offset++) {
+                    int y=8;
+                    while(y>0 && !states.containsKey(new BlockPos(x,y,end+sign*offset))) y--;
+                    assertTrue(y<=previous && previous-y<=1);
+                    if(offset==3) assertTrue(y>0,"deep eave needs a longer transition");
+                    if(offset==5) assertEquals(0,y);
+                    previous=y;
+                }
+            }
+            assertTrue(states.get(new BlockPos(12,8,7)).isOf(Blocks.DEEPSLATE_TILES));
+        }
+    }
+
+    @Test void hipAndVergeTilesMeetTheRidgeByFacesAcrossOverhangs() {
+        for(int e=0;e<=3;e++) for(String form:List.of("xie_shan","wu_dian","xuan_shan")) {
+            int run=7+e;
+            var map=roof(form,15,25,run,new ChineseHallRoofGenerator.Shape(e,0,0));
+            int hip=form.equals("wu_dian")?run:form.equals("xie_shan")?2+e:0;
+            for(int z=hip-e;z<=24+e-hip;z++)
+                assertTrue(map.get(new BlockPos(7,run,z)).isOf(Blocks.DEEPSLATE_TILES));
+            for(int sx:new int[]{-1,1}) for(int sz:new int[]{-1,1}) {
+                int x0=sx>0?-e:14+e, z0=sz>0?-e:24+e;
+                for(int n=0;n<hip;n++) {
+                    // The intermediate cell connects the diagonal step without
+                    // relying on a stair's half-height collision or corner contact.
+                    assertTrue(map.get(new BlockPos(x0+sx*n,n,z0+sz*n)).isOf(Blocks.DEEPSLATE_TILES));
+                    assertTrue(map.get(new BlockPos(x0+sx*(n+1),n,z0+sz*n)).isOf(Blocks.DEEPSLATE_TILES));
+                }
+                for(int n=hip;n<=run;n++)
+                    assertTrue(map.get(new BlockPos(x0+sx*n,n,z0+sz*hip)).isOf(Blocks.DEEPSLATE_TILES));
+            }
+        }
+    }
+
+    @Test void hallStairsFaceTheRidgeAndHangingEndsProjectBeyondSideWalls() {
+        var cells=new ArrayList<PlannedBlock>();
+        ChineseHallRoofGenerator.hall(cells,25,15,0,"xuan_shan",9,
+                new ChineseHallRoofGenerator.Shape(2,0,0),Blocks.DEEPSLATE_TILES.getDefaultState(),
+                Blocks.DEEPSLATE_BRICK_STAIRS.getDefaultState(),Blocks.RED_TERRACOTTA.getDefaultState());
+        var map=new HashMap<BlockPos,BlockState>();
+        cells.forEach(c->map.put(c.getPos(),c.getTargetState()));
+        var facing=net.minecraft.state.property.Properties.HORIZONTAL_FACING;
+        assertEquals(net.minecraft.util.math.Direction.SOUTH,map.get(new BlockPos(12,2,0)).get(facing));
+        assertEquals(net.minecraft.util.math.Direction.NORTH,map.get(new BlockPos(12,2,14)).get(facing));
+        for(int x:new int[]{-2,26}) {
+            assertTrue(map.get(new BlockPos(x,9,7)).isOf(Blocks.DEEPSLATE_TILES));
+            assertFalse(map.containsKey(new BlockPos(x,4,7)));
+        }
+    }
+
     @Test void formsHaveDifferentEndsAndWallClosures() {
         var hard=roof("ying_shan",25,15,13);
         var hanging=roof("xuan_shan",25,15,13);
