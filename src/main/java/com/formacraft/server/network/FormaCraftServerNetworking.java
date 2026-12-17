@@ -396,7 +396,7 @@ public final class FormaCraftServerNetworking {
                 List<OutlineBlock> outline =
                         com.formacraft.server.preview.OutlineGenerator.fromPlannedBlocks(
                                 outcome.structure().getBlocks());
-                sendPreviewOutline(player, outline);
+                sendPreviewOutline(player, outline, outcome.structure());
                 sendPreviewOrigin(player, outcome.structure().getOrigin());
 
                 Object layout = PreviewStorage.getSkeletonLayout(player);
@@ -536,7 +536,14 @@ public final class FormaCraftServerNetworking {
      * @param blocks 预览线框方块列表
      */
     public static void sendPreviewOutline(ServerPlayerEntity player, List<OutlineBlock> blocks) {
-        ServerPlayNetworking.send(player, new FormaCraftNetworking.PreviewOutlinePayload(blocks));
+        sendPreviewOutline(player,blocks,null);
+    }
+
+    public static void sendPreviewOutline(ServerPlayerEntity player,List<OutlineBlock> blocks,
+                                          com.formacraft.common.build.GeneratedStructure structure) {
+        var feedback=structure==null || blocks.isEmpty() ? com.formacraft.common.preview.HallFeedback.EMPTY
+                : com.formacraft.server.generation.typology.builder.HallGeometryAudit.preview(structure.getBlocks());
+        ServerPlayNetworking.send(player,new FormaCraftNetworking.PreviewOutlinePayload(blocks,feedback));
     }
 
     /**

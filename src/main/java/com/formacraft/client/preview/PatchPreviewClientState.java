@@ -23,6 +23,7 @@ public final class PatchPreviewClientState {
             return;
         }
 
+        OutlinePreviewState.clear();
         BuildConfirmPanel.INSTANCE.showPatchPreviewFromServer(ticketId, origin, accepted, rejected);
     }
 }

@@ -1582,7 +1582,7 @@ public final class LlmPlanPreviewBuilder {
 
             List<OutlineBlock> outline =
                     com.formacraft.server.preview.OutlineGenerator.fromPlannedBlocks(structure.getBlocks());
-            FormaCraftServerNetworking.sendPreviewOutline(player, outline);
+            FormaCraftServerNetworking.sendPreviewOutline(player, outline, structure);
             if(siteMap!=null && !outline.isEmpty())
                 ServerPlayNetworking.send(player,siteMap.finish(placement==null ? "未推荐" : placement.access()));
 

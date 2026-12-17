@@ -37,6 +37,12 @@ public final class BuildingOutlineRenderer {
             VertexRendering.drawBox(ctx.matrices.peek(), ctx.vertexConsumer, box, r, g, b, 0.35f);
         }
 
+        // Diagnostic locations include missing cells. Do not subsample them with the surface.
+        for(var note:snap.feedback().notes()) for(var pos:note.points()) {
+            Box marker=new Box(pos).expand(0.075).offset(-ctx.cameraX,-ctx.cameraY,-ctx.cameraZ);
+            VertexRendering.drawBox(ctx.matrices.peek(),ctx.vertexConsumer,marker,
+                    1.0f,note.priority()?0.22f:0.77f,0.12f,1.0f);
+        }
         List<Box> merged = snap.mergedBoxes();
         if (!merged.isEmpty()) {
             int n = merged.size();

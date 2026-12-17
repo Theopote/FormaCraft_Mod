@@ -162,7 +162,7 @@ public class FormaCraftCommands {
                     List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(structure.getBlocks());
                     
                     // 发送到客户端
-                    FormaCraftServerNetworking.sendPreviewOutline(player, outline);
+                    FormaCraftServerNetworking.sendPreviewOutline(player, outline, structure);
                     PreviewStorage.setPreview(player, true);
 
                     ctx.getSource().sendFeedback(
@@ -301,7 +301,7 @@ public class FormaCraftCommands {
 
                                     // 发送预览
                                     List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(gs.getBlocks());
-                                    FormaCraftServerNetworking.sendPreviewOutline(livePlayer, outline);
+                                    FormaCraftServerNetworking.sendPreviewOutline(livePlayer, outline, gs);
                                     PreviewStorage.setPreview(livePlayer, true);
 
                                     livePlayer.sendMessage(Text.translatable(
@@ -420,7 +420,7 @@ public class FormaCraftCommands {
 
                                     // 发送预览
                                     List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(gs.getBlocks());
-                                    FormaCraftServerNetworking.sendPreviewOutline(livePlayer, outline);
+                                    FormaCraftServerNetworking.sendPreviewOutline(livePlayer, outline, gs);
                                     PreviewStorage.setPreview(livePlayer, true);
 
                                     livePlayer.sendMessage(Text.translatable(
@@ -589,7 +589,7 @@ public class FormaCraftCommands {
 
                         // 发送预览
                         List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(gs.getBlocks());
-                        FormaCraftServerNetworking.sendPreviewOutline(player, outline);
+                        FormaCraftServerNetworking.sendPreviewOutline(player, outline, gs);
                         PreviewStorage.setPreview(player, true);
 
                         ctx.getSource().sendFeedback(

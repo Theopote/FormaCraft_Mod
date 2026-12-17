@@ -72,6 +72,29 @@ final class BuildConfirmUi {
                 .build();
     }
 
+    private static void drawHallFeedback(BuildConfirmPanel p,DrawContext context,int sw,int sh) {
+        var data=com.formacraft.client.preview.OutlinePreviewState.snapshot().feedback();
+        if(data.summary().isEmpty() || sw<80 || sh<75) return;
+        var font=p.client.textRenderer;
+        int bottom=sh-29;
+        int width=Math.min(sw-12,400), left=(sw-width)/2;
+        var notes=data.notes();
+        int y=bottom-(notes.isEmpty()?16:42);
+        context.fill(left,y,left+width,bottom,0xDC142432);
+        context.drawTextWithShadow(font,font.trimToWidth(data.summary(),width-10),left+5,y+4,0xFFE1F7FF);
+        if(notes.isEmpty()) return;
+        int index=Math.floorMod(net.minecraft.util.Util.getMeasuringTimeMs()/5000,notes.size());
+        var note=notes.get(index);
+        int color=note.priority()?0xFFFF7968:0xFFFFCA59;
+        String label=(index+1)+"/"+notes.size()+(note.priority()?" 优先检查  ":" 建议检查  ")+note.text();
+        context.drawTextWithShadow(font,font.trimToWidth(label,width-10),left+5,y+17,color);
+        if(!note.points().isEmpty()) {
+            var pos=note.points().getFirst();
+            String xyz="示例位置  "+pos.getX()+"  "+pos.getY()+"  "+pos.getZ();
+            context.drawTextWithShadow(font,font.trimToWidth(xyz,width-10),left+5,y+29,color);
+        }
+    }
+
     static void render(BuildConfirmPanel p, DrawContext context) {
         if (!p.visible || p.client == null || p.mode == BuildConfirmPanel.Mode.BUILD && p.spec == null) return;
         ensureWidgets(p);
@@ -80,6 +103,7 @@ final class BuildConfirmUi {
         int my = (int) (p.client.mouse.getY() / p.client.getWindow().getScaleFactor());
         if (p.mode != BuildConfirmPanel.Mode.PATCH) {
             layoutBuildButtons(p, sw, sh);
+            drawHallFeedback(p,context,sw,sh);
             p.confirmButton.render(context, mx, my, 0);
             p.cancelButton.render(context, mx, my, 0);
             drawFirstMatchingHudTooltip(p, context, mx, my, new ClickableWidget[]{p.confirmButton, p.cancelButton}, null);

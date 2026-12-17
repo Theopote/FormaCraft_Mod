@@ -447,10 +447,12 @@ public final class TailiangTimberHallBuilder {
         desc += "；面阔柱轴=" + java.util.Arrays.toString(xAxis) + "，副阶栏杆=" + porchRails + "，山面收边=" + (gableTrim!=null);
         if (rafters || flying) desc += "；椽子及飞椽实际新增" + placedRafters + "格（候选" + rafterCandidates + "格）";
         if (caps) desc += "；正脊端饰实际新增" + placedCaps + "格";
-        var audit=HallGeometryAudit.inspect(blocks,new HallGeometryAudit.Layout(origin,entrance,subDepth,
+        var auditLayout=new HallGeometryAudit.Layout(origin,entrance,subDepth,
                 platformH,xAxis,zAxis,p.boolVal("includeEntrance",true),p.boolVal("includeEntranceSteps",true),columnTops,
                 p.boolVal("includeWindows",true)?lattice:null,
-                omitRoof ? -1 : bodyTop+roofRise+(placedCaps>0?1:0)));
+                omitRoof ? -1 : bodyTop+roofRise+(placedCaps>0?1:0));
+        var audit=HallGeometryAudit.inspect(blocks,auditLayout);
+        HallGeometryAudit.attach(blocks,auditLayout,roofOverhang);
         desc+=audit.summary();
         for (var issue:audit.issues())
             com.formacraft.FormacraftMod.LOGGER.warn("[ChineseHall] {} {} count={} positions={}",

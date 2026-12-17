@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.formacraft.common.preview.OutlineBlock;
+import com.formacraft.common.preview.HallFeedback;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 
@@ -23,8 +24,12 @@ public final class OutlinePreviewState {
             List<OutlineBlock> blocks,
             List<Box> mergedBoxes,
             Box overallBounds,
-            boolean active
+            boolean active,
+            HallFeedback feedback
     ) {
+        public Snapshot(List<OutlineBlock> blocks,List<Box> merged,Box overall,boolean active) {
+            this(blocks,merged,overall,active,HallFeedback.EMPTY);
+        }
         public Snapshot {
             blocks = blocks == null ? List.of() : List.copyOf(blocks);
             mergedBoxes = mergedBoxes == null ? List.of() : List.copyOf(mergedBoxes);
@@ -50,6 +55,10 @@ public final class OutlinePreviewState {
     }
 
     public static void setBlocks(List<OutlineBlock> newBlocks) {
+        setBlocks(newBlocks,HallFeedback.EMPTY);
+    }
+
+    public static void setBlocks(List<OutlineBlock> newBlocks,HallFeedback feedback) {
         if (newBlocks == null || newBlocks.isEmpty()) {
             snapshot = Snapshot.EMPTY;
             return;
@@ -57,7 +66,7 @@ public final class OutlinePreviewState {
         List<OutlineBlock> copy = List.copyOf(newBlocks);
         Box overall = computeOverallBounds(copy);
         List<Box> merged = greedyMergeToBoxes(copy, overall, MAX_MERGED_BOXES);
-        snapshot = new Snapshot(copy, merged, overall, true);
+        snapshot = new Snapshot(copy, merged, overall, true,feedback);
     }
 
     static Box computeOverallBounds(List<OutlineBlock> blocks) {

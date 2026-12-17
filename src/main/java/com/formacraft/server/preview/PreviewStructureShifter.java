@@ -58,7 +58,7 @@ public final class PreviewStructureShifter {
         List<PlannedBlock> shifted = new ArrayList<>(source.size());
         for (PlannedBlock block : source) {
             if (block == null || block.getPos() == null) continue;
-            shifted.add(new PlannedBlock(block.getPos().add(dx, dy, dz), block.getTargetState()));
+            shifted.add(new PlannedBlock(block.getPos().add(dx, dy, dz), block.getTargetState(),block.getSource()));
         }
         return new GeneratedStructure(
                 structure.getOwner(),

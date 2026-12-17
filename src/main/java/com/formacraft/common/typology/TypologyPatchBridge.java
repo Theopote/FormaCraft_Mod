@@ -74,7 +74,7 @@ public final class TypologyPatchBridge {
                     relative.getX(),
                     relative.getY(),
                     relative.getZ(),
-                    blockId
+                    blockId, block.getSource()
             ));
         }
         return new ArrayList<>(patches.values());

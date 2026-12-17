@@ -68,7 +68,7 @@ public final class BuildPreviewDelivery {
         PreviewStorage.storeQualityReport(player, report);
 
         List<OutlineBlock> outline = OutlineGenerator.fromPlannedBlocks(structure.getBlocks());
-        FormaCraftServerNetworking.sendPreviewOutline(player, outline);
+        FormaCraftServerNetworking.sendPreviewOutline(player, outline, structure);
 
         if (skeletonSender != null) {
             try {

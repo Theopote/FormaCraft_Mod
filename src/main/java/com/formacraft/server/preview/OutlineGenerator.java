@@ -30,10 +30,10 @@ public class OutlineGenerator {
         Set<Long> solid = new HashSet<>(Math.max(16, blocks.size() * 2));
         for (PlannedBlock pb : blocks) {
             if (pb != null && pb.getPos() != null) {
-                // 只添加非空气方块的位置（避免预览过于密集）
-                if (!pb.getTargetState().isAir()) {
-                    solid.add(pb.getPos().asLong());
-                }
+                // Door carving and later repairs must agree with the delivered final cell.
+                long key=pb.getPos().asLong();
+                if (pb.getTargetState().isAir()) solid.remove(key);
+                else solid.add(key);
             }
         }
 

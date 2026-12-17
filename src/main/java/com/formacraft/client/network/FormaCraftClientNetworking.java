@@ -38,6 +38,7 @@ public final class FormaCraftClientNetworking {
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
                 (handler, client) -> {
                     com.formacraft.client.component.ClientComponentSourceState.INSTANCE.clear();
+                    com.formacraft.client.preview.OutlinePreviewState.clear();
                     com.formacraft.client.tool.ComponentTool.INSTANCE.onCaptureDisconnected();
                     // Spatial tools hold BlockPos from the previous world — clear before the next join.
                     com.formacraft.client.tool.ToolManager.resetWorldState();
@@ -113,7 +114,7 @@ public final class FormaCraftClientNetworking {
         // 预览线框数据包接收器
         ClientPlayNetworking.registerGlobalReceiver(FormaCraftNetworking.PreviewOutlinePayload.ID, (payload, context) -> context.client().execute(() -> {
             List<OutlineBlock> blocks = payload.blocks();
-            com.formacraft.client.preview.OutlinePreviewState.setBlocks(blocks);
+            com.formacraft.client.preview.OutlinePreviewState.setBlocks(blocks,payload.feedback());
             FormacraftMod.LOGGER.info("Received preview outline: {} blocks", blocks != null ? blocks.size() : 0);
 
             // 无 BuildingSpec 的预览链路（LlmPlan / Composite / City）：服务端只下发轮廓 + “preview ready”，

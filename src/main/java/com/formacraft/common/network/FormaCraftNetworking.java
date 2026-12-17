@@ -14,6 +14,7 @@ import com.formacraft.common.network.packet.ResponseBuildSpecPacket;
 import com.formacraft.common.network.packet.ResponseBuildStatusPacket;
 import com.formacraft.common.network.packet.ResponseClarificationPacket;
 import com.formacraft.common.preview.OutlineBlock;
+import com.formacraft.common.preview.HallFeedback;
 import com.formacraft.common.patch.BlockPatch;
 
 import java.util.List;
@@ -137,11 +138,16 @@ public class FormaCraftNetworking {
     }
 
     // 预览线框数据包
-    public record PreviewOutlinePayload(List<OutlineBlock> blocks) implements CustomPayload {
+    public record PreviewOutlinePayload(List<OutlineBlock> blocks,HallFeedback feedback) implements CustomPayload {
+        public PreviewOutlinePayload(List<OutlineBlock> blocks) { this(blocks,HallFeedback.EMPTY); }
         public static final CustomPayload.Id<PreviewOutlinePayload> ID = new CustomPayload.Id<>(PREVIEW_OUTLINE);
         public static final PacketCodec<PacketByteBuf, PreviewOutlinePayload> CODEC = PacketCodec.of(
-                (payload, buf) -> PreviewOutlinePacket.write(buf, payload.blocks),
-                buf -> new PreviewOutlinePayload(PreviewOutlinePacket.read(buf))
+                (payload, buf) -> {
+                    PreviewOutlinePacket.write(buf,payload.blocks);
+                    if(!payload.feedback.equals(HallFeedback.EMPTY)) payload.feedback.write(buf);
+                },
+                buf -> new PreviewOutlinePayload(PreviewOutlinePacket.read(buf),
+                        buf.isReadable()?HallFeedback.read(buf):HallFeedback.EMPTY)
         );
 
         @Override

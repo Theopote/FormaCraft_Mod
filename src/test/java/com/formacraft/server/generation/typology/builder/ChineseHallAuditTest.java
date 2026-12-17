@@ -15,6 +15,39 @@ class ChineseHallAuditTest {
     private static final Map<String,Object> PARAMS=Map.of("anchorMode","corner","width",25,"depth",15,
             "baysX",5,"baySpansX","3,5,8,5,3","includeSubEaves",false,"roofRise",9,"roofType","wu_dian");
 
+    @Test void outlineTracksCarvedAndReclosedDoorway() {
+        var hall=TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null);
+        var cells=new ArrayList<>(hall.getBlocks());
+        var door=ORIGIN.add(12,3,14);
+        var outline=com.formacraft.server.preview.OutlineGenerator.fromPlannedBlocks(cells);
+        assertFalse(outline.stream().anyMatch(b->door.equals(b.pos)));
+        cells.add(new PlannedBlock(door,Blocks.STONE.getDefaultState()));
+        var closed=com.formacraft.server.preview.OutlineGenerator.fromPlannedBlocks(cells);
+        assertTrue(closed.stream().anyMatch(b->door.equals(b.pos)));
+        assertTrue(HallGeometryAudit.preview(cells).notes().getFirst().points().contains(door));
+    }
+
+    @Test void previewRechecksConvertedCellsAndShiftsEvidenceWithTheHall() {
+        var hall=TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null);
+        var patches=com.formacraft.common.typology.TypologyPatchBridge.toBlockPatches(hall,ORIGIN);
+        var target=ORIGIN.add(17,3,-9);
+        var converted=com.formacraft.server.network.PlanPatchConverter.convert(patches,target);
+        var cells=new ArrayList<>(converted.blocks());
+        var healthy=HallGeometryAudit.preview(cells);
+        assertTrue(healthy.summary().contains("287/287"),healthy.summary());
+        assertTrue(healthy.notes().isEmpty(),healthy.toString());
+        var blocked=target.add(12,3,14);
+        cells.add(new PlannedBlock(blocked,Blocks.STONE.getDefaultState()));
+        var bad=HallGeometryAudit.preview(cells);
+        assertTrue(bad.notes().getFirst().priority());
+        assertEquals(List.of(blocked),bad.notes().getFirst().points());
+        var shifted=com.formacraft.server.preview.PreviewStructureShifter.shift(
+                new com.formacraft.common.build.GeneratedStructure(null,target,"",cells),-8,5,12);
+        var moved=HallGeometryAudit.preview(shifted.getBlocks());
+        assertEquals(List.of(blocked.add(-8,5,12)),moved.notes().getFirst().points());
+        assertEquals(com.formacraft.common.preview.HallFeedback.EMPTY,HallGeometryAudit.preview(List.of()));
+    }
+
     @Test void healthyModelsReportPhysicalClearanceInEveryDirection() {
         for(var facing:List.of("NORTH","SOUTH","WEST","EAST")) for(boolean two:List.of(false,true)) {
             var p=new HashMap<>(PARAMS);

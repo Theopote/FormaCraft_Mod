@@ -8,6 +8,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 
 import java.util.*;
+import com.formacraft.common.build.GeometrySource;
+import com.formacraft.common.preview.HallFeedback;
 
 /** Read-only checks on a bounded hall, before conversion to relative patches. */
 public final class HallGeometryAudit {
@@ -30,6 +32,71 @@ public final class HallGeometryAudit {
                     .append(issue.affectedCount()).append(issue.code().equals("HALL_SUPPORT")?"根）":"处）");
             return s.toString();
         }
+    }
+
+    private record Reference(Layout layout,BlockPos anchor,int overhang) implements GeometrySource.PreviewData {}
+
+    static void attach(List<PlannedBlock> blocks,Layout l,int overhang) {
+        // A persistent column foot tracks translation through component and preview pipelines.
+        BlockPos foot=l.at(0,l.floor+1,0);
+        for(int i=blocks.size()-1;i>=0;i--) {
+            var cell=blocks.get(i);
+            if(!foot.equals(cell.getPos())) continue;
+            if(!cell.getTargetState().isAir()) {
+                var source=new GeometrySource(null,null,null,null,null,"HALL_PREVIEW",new Reference(l,foot,overhang));
+                blocks.set(i,new PlannedBlock(foot,cell.getTargetState(),source));
+            }
+            break;
+        }
+    }
+
+    /** Recheck delivered cells, not the earlier generator summary. Limit work on compounds. */
+    public static HallFeedback preview(List<PlannedBlock> blocks) {
+        if(blocks==null || blocks.isEmpty()) return HallFeedback.EMPTY;
+        var notes=new ArrayList<HallFeedback.Note>();
+        int halls=0, clear=0, reachable=0, checked=0;
+        boolean limited=false;
+        for(var cell:blocks) {
+            if(cell==null || cell.getSource()==null || !(cell.getSource().previewData() instanceof Reference ref)) continue;
+            if(halls==8) { limited=true; break; }
+            var l=ref.layout();
+            BlockPos shift=cell.getPos().subtract(ref.anchor());
+            var tops=new HashMap<BlockPos,Integer>();
+            l.columnTops.forEach((p,h)->tops.put(p.add(shift),h));
+            var moved=new Layout(l.origin.add(shift),l.facing,l.porch,l.floor,l.xs,l.zs,l.entrance,l.steps,
+                    tops,l.window,l.peak);
+            int margin=Math.max(l.porch,ref.overhang());
+            var a=moved.at(-margin,0,-margin);
+            var b=moved.at(l.xs[l.xs.length-1]+margin,0,l.zs[l.zs.length-1]+
+                    Math.max(margin,l.porch+(l.steps && l.entrance?l.floor+1:0)));
+            int x0=Math.min(a.getX(),b.getX()), x1=Math.max(a.getX(),b.getX());
+            int z0=Math.min(a.getZ(),b.getZ()), z1=Math.max(a.getZ(),b.getZ());
+            var local=new ArrayList<PlannedBlock>();
+            for(var block:blocks) {
+                if(block==null) continue;
+                BlockPos p=block.getPos();
+                if(p.getX()>=x0 && p.getX()<=x1 && p.getZ()>=z0 && p.getZ()<=z1
+                        && p.getY()>=a.getY() && p.getY()<=a.getY()+36) local.add(block);
+            }
+            var audit=inspect(local,moved);
+            halls++;
+            if(audit.reachable>=0) { checked++; clear+=audit.clear; reachable+=audit.reachable; }
+            for(var issue:audit.issues) {
+                boolean priority=switch(issue.code()) {
+                    case "HALL_SUPPORT","HALL_GATE","HALL_ACCESS","HALL_FLOOR","HALL_DISCONNECTED" -> true;
+                    default -> false;
+                };
+                var points=issue.positions().stream().map(p->new BlockPos(p.x(),p.y(),p.z())).toList();
+                notes.add(new HallFeedback.Note(priority,"厅堂"+halls+" · "+issue.message()+" ×"+issue.affectedCount(),points));
+            }
+        }
+        if(halls==0) return HallFeedback.EMPTY;
+        notes.sort(Comparator.comparing(HallFeedback.Note::priority).reversed());
+        String summary=(limited?"仅前":"已查")+halls+"栋厅堂 · "+
+                (checked==0?"未设入口":"可达 "+reachable+"/"+clear+" 格"+(checked<halls?"（有入口）":""))+
+                (notes.isEmpty()?" · 未发现异常":" · "+notes.size()+"项提示");
+        if(notes.size()>HallFeedback.MAX_NOTES) summary+="（显示前"+HallFeedback.MAX_NOTES+"项）";
+        return new HallFeedback(summary,notes.stream().limit(HallFeedback.MAX_NOTES).toList());
     }
 
     private enum Problem {
