@@ -73,16 +73,19 @@ def _clusters(g):
     return sorted(groups, reverse=True)
 
 
+def _pad_rays(pad):
+    x0,z0,x1,z1,_ = pad
+    cx,cz = (x0+x1)//2,(z0+z1)//2
+    return (("N",cx,z0,0,-1),("E",x1,cz,1,0),("S",cx,z1,0,1),("W",x0,cz,-1,0))
+
+
 def _frontages(g, pad, blocked):
     """Trace outward from the four edge midpoints of the provisional level pad."""
     if not pad or g.step != 1:
         return {}
-    x0,z0,x1,z1,y = pad
-    cx,cz = (x0+x1)//2,(z0+z1)//2
     result = {}
-    for side,x,z,dx,dz in (("N",cx,z0,0,-1),("E",x1,cz,1,0),
-                            ("S",cx,z1,0,1),("W",x0,cz,-1,0)):
-        previous = y
+    for side,x,z,dx,dz in _pad_rays(pad):
+        previous = pad[-1]
         for distance in range(1,13):
             i,j = z+dz*distance-g.minZ,x+dx*distance-g.minX
             if not (0 <= i < len(g.surfaceClass) and 0 <= j < len(g.surfaceClass[i])) or (i,j) in blocked:
@@ -110,6 +113,101 @@ def _frontages(g, pad, blocked):
                             break
                 break
     return result
+
+
+_NEIGHBORS = ((-1,0),(0,-1),(0,1),(1,0))
+
+
+def _zone_summary(g, cells, max_step=None):
+    """Use a real cell of the largest patch, never the centre of an empty bounding box."""
+    remaining = set(cells)
+    largest = []
+    patches = 0
+    for seed in cells:
+        if seed not in remaining:
+            continue
+        patches += 1
+        remaining.remove(seed)
+        patch = [seed]
+        for r, c in patch:
+            for dr, dc in _NEIGHBORS:
+                neighbor = r+dr, c+dc
+                if neighbor not in remaining:
+                    continue
+                if max_step is not None and abs(g.groundRelY[r][c] - g.groundRelY[r+dr][c+dc]) > max_step:
+                    continue
+                remaining.remove(neighbor)
+                patch.append(neighbor)
+        if len(patch)>len(largest) or (len(patch)==len(largest) and min(patch)<min(largest)):
+            largest = patch
+    point = None
+    if largest:
+        n = len(largest)
+        sr = sum(r for r, _ in largest)
+        sc = sum(c for _, c in largest)
+        r, c = min(largest, key=lambda p: ((n*p[0]-sr)**2+(n*p[1]-sc)**2, p))
+        point = (g.minX+c, g.minZ+r)
+    return dict(count=len(cells), patches=patches, largest=len(largest), point=point)
+
+
+def _zones(g, land, blocked, pad, frontage):
+    """Advisory overlays. Never infer continuity between subsampled points."""
+    if g.step != 1:
+        return None
+    nr, nc = len(g.surfaceClass), len(g.surfaceClass[0])
+    level, uneven, shore, trees, access = set(), set(), set(), set(), set()
+    avoid = set(blocked)
+    for r, row in enumerate(g.surfaceClass):
+        for c, code in enumerate(row):
+            if code == "#":
+                avoid.add((r,c))
+            elif code == "T" and (r,c) not in blocked:
+                trees.add((r,c))
+            elif (r,c) in land and any(
+                    0 <= r+dr < nr and 0 <= c+dc < nc and (r+dr,c+dc) not in blocked
+                    and g.surfaceClass[r+dr][c+dc] == "~" for dr,dc in _NEIGHBORS):
+                shore.add((r,c))
+
+    # A qualifying cell must belong to a complete natural 3x3 window.
+    # A two-block range permits terraces, but not a sheer two-block step.
+    for r in range(nr-2):
+        for c in range(nc-2):
+            window = [(r+i,c+j) for i in range(3) for j in range(3)]
+            if not all(p in land for p in window):
+                continue
+            y = [land[p] for p in window]
+            relief = max(y)-min(y)
+            if not relief:
+                level.update(window)
+            elif relief <= 2 and all(abs(y[i]-y[i+d]) <= 1 for d in (1,3)
+                                      for i in range(9-d) if d==3 or i%3!=2):
+                uneven.update(window)
+    uneven.difference_update(level)
+
+    # Reuse verified frontage rays: reserve the dry connector, not the paving.
+    if pad:
+        for side,x,z,dx,dz in _pad_rays(pad):
+            evidence = frontage.get(side,"")
+            if evidence.startswith("paving@"):
+                for k in range(int(evidence.split("@")[1])):
+                    access.add((z+dz*k-g.minZ,x+dx*k-g.minX))
+    limits = {"level": 0, "conditional": 1, "access": 1, "shore": 1}
+    return {name: _zone_summary(g, cells, limits.get(name)) for name,cells in (
+        ("level",level), ("conditional",uneven), ("access",access),
+        ("shore",shore), ("canopy",trees), ("avoid",avoid))}
+
+
+def _zone_text(zones):
+    if zones is None:
+        return "Zones omitted: noncontiguous samples."
+    parts = []
+    for name, zone in zones.items():
+        point = zone["point"]
+        location = f"@{point[0]},{point[1]}" if point else ""
+        parts.append(f"{name}={zone['count']}{location}")
+    return ("Advisory overlays: cells@largest-patch sample X,Z (not bounds). "
+            "Level/conditional: flat/graded 3x3. Access=paving approach; shore=view only. Prefer canopy retention. "
+            + " ".join(parts))
 
 
 def analyze_site(site: SiteContext):
@@ -166,7 +264,8 @@ def analyze_site(site: SiteContext):
                 edges=edges, frontage=frontage, approach=approach, usable=usable, water_axis=axis, water_ratio=len(water)/(nr*nc-counts["?"]),
                 water_y=median(v[2] for v in water) if water else None,
                 water_depth_range=(min(depths), max(depths)) if depths else None,
-                water_beds_known=len(depths), clusters=_clusters(g), counts=counts)
+                water_beds_known=len(depths), zones=_zones(g, land, blocked, pad, frontage),
+                clusters=_clusters(g), counts=counts)
 
 
 def _map(g, stride, numbers=False):
@@ -212,6 +311,9 @@ def format_site_context(req):
         lines.append(f"Highest recorded obstacle top Y={max(g.obstacleTopRelY.values())}")
     if s.outer:
         lines.append(f"Outer point samples step={s.outer.step} coverage={s.outer.coverage:.1%}")
+    zone_line = _zone_text(a["zones"])
+    if len(("\n".join(lines)+"\n"+zone_line).encode()) <= LIMIT-60:
+        lines.append(zone_line)
     text = "\n".join(lines)
     for name,grid,size,budget,numbers in (("Inner",g,32,1200,False),("Outer",s.outer,16,360,False),
                                           ("Y (*n repeats)",g,48,LIMIT,True)):

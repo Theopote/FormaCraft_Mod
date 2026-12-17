@@ -41,8 +41,15 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(128, data["water_beds_known"])
         self.assertAlmostEqual(128/768, data["water_ratio"])
         self.assertEqual(("X",-2,(1,1)), (data["water_axis"],data["water_y"],data["water_depth_range"]))
+        zones = data["zones"]
+        self.assertEqual((96, (0,0)), (zones["level"]["largest"], zones["level"]["point"]))
+        self.assertEqual(32, zones["shore"]["count"])
+        self.assertEqual(0, zones["access"]["count"])  # east entry hint is not a street
+        self.assertEqual(7, zones["canopy"]["count"])
+        self.assertEqual(36, zones["avoid"]["count"])
+        self.assertGreater(zones["conditional"]["count"], 0)
         text = format_site_context(req)
-        for token in ("median surface Y=-2", "bed Y range=(-3, -3)", "measured beds=128/128",
+        for token in ("shore=32@2,8", "access=0", "avoid=36@13,-6", "median surface Y=-2", "bed Y range=(-3, -3)", "measured beds=128/128",
                       "(36, 11, -8, 16, -3, 7)", "Y (*n repeats) x0=-13 z0=-11 step=1"):
             self.assertIn(token, text)
         self.assertLessEqual(len((text+RULES).encode()),3000)
@@ -64,6 +71,47 @@ class SiteTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValidationError):
                 type(grid).model_validate({**grid.model_dump(), **change})
         self.assertIsNone(analyze_site(request(["~"]).site_context)["water_depth_range"])
+
+    def test_terraces_do_not_merge_across_height_breaks(self):
+        zones = analyze_site(request(["......"]*3, [[0,0,0,3,3,3]]*3).site_context)["zones"]
+        self.assertEqual(dict(count=18, patches=2, largest=9, point=(1,1)), zones["level"])
+        self.assertEqual(0, zones["conditional"]["count"])
+        for row, expected in (([0,1,2],9), ([0,0,2],0), ([0,0,0],0)):
+            with self.subTest(row=row):
+                result = analyze_site(request(["..."]*3, [row]*3).site_context)
+                self.assertEqual(expected, result["zones"]["conditional"]["count"])
+
+    def test_zone_windows_exclude_hazards_and_registered_structures(self):
+        for code in "#TL!~?R":
+            with self.subTest(code=code):
+                zones = analyze_site(request(["...", "."+code+".", "..."]).site_context)["zones"]
+                self.assertEqual(0, zones["level"]["count"]+zones["conditional"]["count"])
+        zones = analyze_site(request(["..."]*3, structures=[(1,-1,1,1,8,1)]).site_context)["zones"]
+        self.assertEqual(0, zones["level"]["count"])
+        self.assertEqual((1,1), zones["avoid"]["point"])
+
+    def test_zone_patch_point_is_on_real_ground_not_inside_a_hole(self):
+        zones = analyze_site(request(["TTT","T.T","TTT"]).site_context)["zones"]
+        self.assertEqual(8, zones["canopy"]["largest"])
+        self.assertEqual((1,0), zones["canopy"]["point"])
+
+    def test_shore_and_paved_access_are_separate_overlays(self):
+        req = request(["......."]+["~....R."]*7)
+        zones = analyze_site(req.site_context)["zones"]
+        self.assertEqual(8, zones["shore"]["count"])  # seven east-bank cells and one northern tip
+        self.assertEqual((4,3), zones["access"]["point"])
+        self.assertEqual(1, zones["access"]["count"])
+        self.assertEqual(0, analyze_site(request(["...R."]*4).site_context)["zones"]["access"]["count"])
+        _, prompt = resolve_llm_plan_prompts(req, default_system="test")
+        self.assertIn("Advisory overlays", prompt)
+
+    def test_zones_skip_noncontiguous_samples(self):
+        req = request(["..."]*3)
+        raw = req.site_context.inner.model_dump()
+        raw.update(step=2,maxX=4,maxZ=4)
+        req.site_context.inner = type(req.site_context.inner).model_validate(raw)
+        self.assertIsNone(analyze_site(req.site_context)["zones"])
+        self.assertIn("Zones omitted",format_site_context(req))
 
     def test_slope(self):
         site = request(["...."]*4, [[3,2,1,0]]*4).site_context
