@@ -187,11 +187,18 @@ public final class SplitLevelPlanner {
         return true;
     }
 
-    public record Plan(Result landing,Map<BlockPos,BlockState> required,int outdoorSteps) {
-        Plan(Result landing,Map<BlockPos,BlockState> required) { this(landing,required,-1); }
+    public record Plan(Result landing,Map<BlockPos,BlockState> required,int outdoorSteps,String approachType,Set<BlockPos> clearance) {
+        Plan(Result landing,Map<BlockPos,BlockState> required) { this(landing,required,-1,"",Set.of()); }
         public boolean intact(List<PlannedBlock> blocks) {
             var actual=new HashMap<BlockPos,BlockState>();
-            for(var cell:blocks) if(required.containsKey(cell.getPos())) actual.put(cell.getPos(),cell.getTargetState());
+            for(var cell:blocks) {
+                if(required.containsKey(cell.getPos()) || clearance.contains(cell.getPos()))
+                    actual.put(cell.getPos(),cell.getTargetState());
+            }
+            for(var p:clearance) {
+                var state=actual.remove(p);
+                if(state!=null && !state.isAir()) return false;
+            }
             return !required.isEmpty() && actual.equals(required);
         }
     }
@@ -218,7 +225,7 @@ public final class SplitLevelPlanner {
 
     public static Plan prepare(List<PlannedBlock> cells,List<Site> sites,Ground ground,TerrainSupportPolicy policy,
                                FormaRequest req) {
-        boolean porch=req!=null && requested(req) && message(req).contains("【入口平台】");
+        boolean porch=req!=null && requested(req) && (message(req).contains("【入口平台】") || message(req).contains("【转折台阶】"));
         if(porch && policy.access()) policy=new TerrainSupportPolicy(policy.mode(),false,policy.material(),
                 policy.cutMode(),policy.clearAboveFoundation(),policy.rim());
         if(sites.size()<2 || sites.size()>4 || policy.access() || !policy.clearAboveFoundation())
@@ -280,22 +287,26 @@ public final class SplitLevelPlanner {
             connected.add(added);
         }
         if(steps==0) return fail("地形没有形成高差，请使用普通建造。");
-        int outdoorSteps=porch ? porch(req,ordered,platforms,blocks,required,ground,fill) : -1;
+        Approach route=porch ? porch(req,ordered,platforms,blocks,required,ground,fill) : null;
+        int outdoorSteps=route==null?-1:route.steps;
         required.forEach((p,state)->{
             if(blocks.get(p).getTargetState()!=state)
                 blocks.put(p,new PlannedBlock(p,state,GeometrySource.generated("split_level")));
         });
         return new Plan(new Result(List.copyOf(blocks.values()),0,null,supports,steps,Map.copyOf(shifts),porch && outdoorSteps<0?1:0),
-                Map.copyOf(required),outdoorSteps);
+                Map.copyOf(required),outdoorSteps,route==null?"":route.type,
+                route==null?Set.of():Set.copyOf(route.clearance));
     }
 
     // One shared entrance for the connected wings. Stage each attempt locally:
     // an obstructed or unsurveyed run must never leave a partial platform.
-    private static int porch(FormaRequest req,List<Site> sites,Map<Site,BlockPos> platforms,
+    private record Approach(int steps,String type,Map<BlockPos,BlockState> edits,Set<BlockPos> clearance) {}
+
+    private static Approach porch(FormaRequest req,List<Site> sites,Map<Site,BlockPos> platforms,
                              Map<BlockPos,PlannedBlock> blocks,Map<BlockPos,BlockState> required,
                              Ground ground,BlockState fill) {
         var grid=SitePlacement.grid(req,sites.getFirst().body());
-        if(grid==null) return -1;
+        if(grid==null) return null;
         var sorted=new ArrayList<>(sites);
         sorted.sort(Comparator.comparingInt(u->platforms.get(u).getY()));
         int openings=0;
@@ -320,49 +331,92 @@ public final class SplitLevelPlanner {
                         link.put(p,state);
                     }
                     if(link.size()!=3) continue;
-                    if(++openings>32) return -1;
-                    var edits=new LinkedHashMap<BlockPos,BlockState>();
-                    int steps=approach(door,out,sites,grid,ground,edits,fill);
-                    if(steps<0 || !corridor(b,platforms.get(site),door.offset(out,-1),blocks,required,link)) continue;
-                    edits.forEach((p,state)->blocks.put(p,new PlannedBlock(p,state,GeometrySource.generated("split_porch"))));
+                    if(++openings>32) return null;
+                    var route=approach(door,out,sites,grid,ground,fill,message(req).contains("【转折台阶】"));
+                    if(route==null || !corridor(b,platforms.get(site),door.offset(out,-1),blocks,required,link)) continue;
+                    route.edits.forEach((p,state)->blocks.put(p,new PlannedBlock(p,state,GeometrySource.generated("split_porch"))));
                     required.putAll(link);
-                    required.putAll(edits);
-                    return steps;
+                    required.putAll(route.edits);
+                    return route;
                 }
             }
         }
-        return -1;
+        return null;
     }
 
-    private static int approach(BlockPos door,Direction out,List<Site> sites,SitePlacement.Grid grid,Ground ground,
-                                Map<BlockPos,BlockState> edits,BlockState fill) {
-        var side=out.rotateYClockwise();
-        for(int depth=1;depth<=9;depth++) {
-            int width=depth<=2?1:0;
-            for(int lateral=-width;lateral<=width;lateral++) {
-                var p=door.offset(out,depth).offset(side,lateral).down(Math.max(0,depth-3));
-                int x=p.getX(),z=p.getZ(),c=x-grid.ox(),r=z-grid.oz();
-                if(c<0 || r<0 || c>=grid.cols() || r>=grid.rows()
-                        || SitePlacement.rect(grid.blocked(),c,r,1,1)!=0) return -1;
-                for(var unit:sites) if(inside(unit.body(),p)) return -1;
-                int base=ground.surfaceY(x,z);
-                if(base<=ground.bottomY() || ground.placementY(x,z)!=base
-                        || !ground.bearing(new BlockPos(x,base-1,z)) || base>p.getY()+1 || p.getY()-base>6) return -1;
-                for(int y=base;y<=p.getY()+2;y++) {
-                    var cell=new BlockPos(x,y,z);
-                    if(!grid.limits().allow(cell) || !ground.state(cell).isAir()) return -1;
-                }
-                if(base==p.getY()+1) {
-                    if(depth>2) return depth-3;
-                    return -1;
-                }
-                if(depth==9) return -1;
-                for(int y=base;y<p.getY();y++) edits.put(new BlockPos(x,y,z),fill);
-                edits.put(p,depth<=2?Blocks.STONE_BRICKS.getDefaultState():
-                        Blocks.STONE_BRICK_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING,out.getOpposite()));
+    private static Approach approach(BlockPos door,Direction out,List<Site> sites,SitePlacement.Grid grid,
+                                     Ground ground,BlockState fill,boolean turns) {
+        var platform=new LinkedHashMap<BlockPos,BlockState>();
+        var clear=new HashSet<BlockPos>();
+        for(int depth=1;depth<=2;depth++) for(int lateral=-1;lateral<=1;lateral++) {
+            var p=door.offset(out,depth).offset(out.rotateYClockwise(),lateral);
+            if(column(p,null,sites,grid,ground,platform,clear,fill)!=Column.BUILT) return null;
+        }
+        var edge=door.offset(out,2);
+        var straight=flight(edge,out,0,"直跑",sites,grid,ground,platform,clear,fill);
+        if(straight!=null || !turns) return straight;
+
+        // Keep the first flight straight. Each lateral trial gets a private
+        // copy of the prefix, so rejected turns cannot leak into the preview.
+        Approach best=null;
+        for(int n=1;n<6;n++) {
+            var tread=edge.offset(out,n).down(n-1);
+            if(column(tread,out,sites,grid,ground,platform,clear,fill)!=Column.BUILT) break;
+            var corner=tread.offset(out).down();
+            var prefix=new LinkedHashMap<>(platform);
+            var space=new HashSet<>(clear);
+            if(column(corner,null,sites,grid,ground,prefix,space,fill)!=Column.BUILT) break;
+            for(var side:List.of(out.rotateYCounterclockwise(),out.rotateYClockwise())) {
+                var route=flight(corner,side,n,side==out.rotateYClockwise()?"右转":"左转",
+                        sites,grid,ground,prefix,space,fill);
+                if(route!=null && route.steps>n && (best==null || route.edits.size()<best.edits.size())) best=route;
             }
         }
-        return -1;
+        if(best!=null) return best;
+        // A blocked first tread can still be bypassed directly from the porch.
+        for(var side:List.of(out.rotateYCounterclockwise(),out.rotateYClockwise())) {
+            var route=flight(edge.offset(side),side,0,side==out.rotateYClockwise()?"平台右侧":"平台左侧",
+                    sites,grid,ground,platform,clear,fill);
+            if(route!=null && (best==null || route.edits.size()<best.edits.size())) best=route;
+        }
+        return best;
+    }
+
+    private static Approach flight(BlockPos start,Direction down,int previous,String type,List<Site> sites,
+                                   SitePlacement.Grid grid,Ground ground,Map<BlockPos,BlockState> prefix,
+                                   Set<BlockPos> space,BlockState fill) {
+        var edits=new LinkedHashMap<>(prefix);
+        var clear=new HashSet<>(space);
+        for(int i=0;i<=6-previous;i++) {
+            var p=start.offset(down,i+1).down(i);
+            var result=column(p,down,sites,grid,ground,edits,clear,fill);
+            if(result==Column.BLOCKED) return null;
+            if(result==Column.GROUND) return new Approach(previous+i,type,edits,clear);
+        }
+        return null;
+    }
+
+    private enum Column { BLOCKED, GROUND, BUILT }
+
+    private static Column column(BlockPos p,Direction down,List<Site> sites,SitePlacement.Grid grid,
+                                 Ground ground,Map<BlockPos,BlockState> edits,Set<BlockPos> clear,BlockState fill) {
+        int x=p.getX(),z=p.getZ(),c=x-grid.ox(),r=z-grid.oz();
+        if(c<0 || r<0 || c>=grid.cols() || r>=grid.rows()
+                || SitePlacement.rect(grid.blocked(),c,r,1,1)!=0) return Column.BLOCKED;
+        for(var unit:sites) if(inside(unit.body(),p)) return Column.BLOCKED;
+        int base=ground.surfaceY(x,z);
+        if(base<=ground.bottomY() || ground.placementY(x,z)!=base
+                || !ground.bearing(new BlockPos(x,base-1,z)) || base>p.getY()+1 || p.getY()-base>6) return Column.BLOCKED;
+        for(int y=base;y<=p.getY()+2;y++) {
+            var cell=new BlockPos(x,y,z);
+            if(!grid.limits().allow(cell) || !ground.state(cell).isAir()) return Column.BLOCKED;
+        }
+        clear.add(p.up()); clear.add(p.up(2));
+        if(base==p.getY()+1) return Column.GROUND;
+        for(int y=base;y<p.getY();y++) edits.put(new BlockPos(x,y,z),fill);
+        edits.put(p,down==null?Blocks.STONE_BRICKS.getDefaultState():
+                Blocks.STONE_BRICK_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING,down.getOpposite()));
+        return Column.BUILT;
     }
 
     private static boolean join(Site lower,Site upper,int rise,int floor,Map<BlockPos,PlannedBlock> blocks,

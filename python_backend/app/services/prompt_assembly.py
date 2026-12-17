@@ -256,7 +256,7 @@ def resolve_llm_plan_prompts(
             "Do not author stairs, stilts, bridges, attached hosts or FBD. The server lands each wing "
             "and cuts the connecting opening and stairs."
         )
-        if "【入口平台】" in user_message:
+        if "【入口平台】" in user_message or "【转折台阶】" in user_message:
             default_system += (
                 " Include a ground-floor exterior doorway on the lowest wing with a solid threshold, "
                 "two blocks of clear headroom and a clear indoor route to the shared wall. "

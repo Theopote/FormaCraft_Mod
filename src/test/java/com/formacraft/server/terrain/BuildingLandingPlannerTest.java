@@ -973,6 +973,45 @@ class BuildingLandingPlannerTest {
         assertTrue(SplitLevelPlanner.surveyed(compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null)),units));
     }
 
+    @Test void bentApproachUsesAFlatCornerAndProtectsHeadroom() {
+        var a=site(-9,64); var b=site(0,64);
+        var cells=house(a,true); cells.addAll(house(b,false));
+        var terrain=ground((x,z)->z<0?61:x<0?64:66);
+        for(int sign:List.of(-1,1)) {
+            var req=compoundRequest((x,z)->new SiteSurvey.Column(z<0?61:x<0?64:66,
+                    z==-5 || z==-4 && x==-5-sign ? '~':'.',null,null,null));
+            req.setUserMessage("【山地错层】【转折台阶】住宅");
+            var plan=SplitLevelPlanner.prepare(cells,List.of(a,b),terrain,TerrainSupportPolicy.automatic(),req);
+            assertNull(plan.landing().problem());
+            assertEquals(sign<0?"左转":"右转",plan.approachType());
+            assertEquals(4,plan.outdoorSteps());
+            var map=finalMap(plan.landing().blocks());
+            assertTrue(map.get(new BlockPos(-5,63,-4)).isOf(Blocks.STONE_BRICKS));
+            var turn=map.get(new BlockPos(-5+sign,63,-4));
+            assertTrue(turn.isOf(Blocks.STONE_BRICK_STAIRS));
+            assertEquals(-sign,turn.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING).getOffsetX());
+            assertNull(map.get(new BlockPos(-5-sign,63,-4)));
+            assertTrue(plan.intact(plan.landing().blocks()));
+            var changed=new ArrayList<>(plan.landing().blocks());
+            changed.add(new PlannedBlock(new BlockPos(-5,65,-4),Blocks.STONE.getDefaultState()));
+            assertFalse(plan.intact(changed));
+        }
+    }
+
+    @Test void porchCanExitSidewaysButNeverOverSixSteps() {
+        var a=site(-9,64); var b=site(0,64);
+        var cells=house(a,true); cells.addAll(house(b,false));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(x<0?64:66,z==-3?'~':'.',null,null,null));
+        req.setUserMessage("【山地错层】【转折台阶】住宅");
+        for(int drop:List.of(1,6,7)) {
+            var terrain=ground((x,z)->z<0?65-drop:x<0?64:66);
+            var plan=SplitLevelPlanner.prepare(cells,List.of(a,b),terrain,TerrainSupportPolicy.automatic(),req);
+            assertEquals(drop>6?-1:drop,plan.outdoorSteps());
+            if(drop>6) assertTrue(plan.landing().blocks().stream().noneMatch(c->c.getPos().getZ()<0));
+            else assertTrue(plan.approachType().startsWith("平台"));
+        }
+    }
+
     @Test void splitPorchConnectsIndoorLandingToDryTerrain() {
         var a=site(-9,64); var b=site(0,64);
         var cells=house(a,true); cells.addAll(house(b,false));

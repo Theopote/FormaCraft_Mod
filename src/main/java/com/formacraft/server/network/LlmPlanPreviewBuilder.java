@@ -1554,7 +1554,7 @@ public final class LlmPlanPreviewBuilder {
                         .collect(java.util.stream.Collectors.joining(" / "));
                 player.sendMessage(net.minecraft.text.Text.literal("山地错层：各体量楼板 Y "+levels
                         +"，室内石砖楼梯共 "+splitPlan.landing().steps()+" 级。"
-                        +(splitPlan.outdoorSteps()>=0?"入口平台 3×2，室外台阶 "+splitPlan.outdoorSteps()+" 级。":"")),false);
+                        +(splitPlan.outdoorSteps()>=0?"入口平台 3×2，"+splitPlan.approachType()+"台阶 "+splitPlan.outdoorSteps()+" 级。":"")),false);
             }
             if(!walkwaySummary.isEmpty()) player.sendMessage(net.minecraft.text.Text.literal(walkwaySummary),false);
             if (compound!=null) {
