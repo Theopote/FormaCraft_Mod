@@ -77,6 +77,7 @@ class SiteTest(unittest.TestCase):
         req.userMessage="【山地错层】两翼住宅"
         system,_=resolve_llm_plan_prompts(req,default_system="test")
         self.assertIn("two independent rectangular",system)
+        self.assertIn("three or four if requested",system)
         req.userMessage="普通住宅"
         system,_=resolve_llm_plan_prompts(req,default_system="test")
         self.assertNotIn("Split-level terrain request",system)

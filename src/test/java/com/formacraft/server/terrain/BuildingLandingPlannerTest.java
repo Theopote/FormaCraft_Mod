@@ -878,4 +878,45 @@ class BuildingLandingPlannerTest {
         assertFalse(SplitLevelPlanner.surveyed(req,units));
         assertTrue(SplitLevelPlanner.surveyed(compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null)),units));
     }
+
+    @Test void fourWingChainKeepsEqualLandingAndBothStairs() {
+        var units=List.of(site(9,64),site(-18,64),site(0,64),site(-9,64));
+        var cells=new ArrayList<PlannedBlock>();
+        units.forEach(u->cells.addAll(house(u,false)));
+        var plan=SplitLevelPlanner.prepare(cells,units,ground((x,z)->x< -9?62:x<9?64:65),
+                TerrainSupportPolicy.automatic());
+        assertNull(plan.landing().problem());
+        assertEquals(3,plan.landing().steps());
+        assertEquals(4,plan.landing().siteShifts().size());
+        assertTrue(plan.intact(plan.landing().blocks()));
+        assertTrue(plan.required().get(new BlockPos(-1,65,3)).isAir());
+        var changed=new ArrayList<>(plan.landing().blocks());
+        changed.add(new PlannedBlock(new BlockPos(4,65,3),Blocks.STONE.getDefaultState()));
+        assertFalse(plan.intact(changed));
+    }
+
+    @Test void intermediatePartitionNeedsRealPassage() {
+        var units=List.of(site(-9,64),site(0,64),site(9,64));
+        var cells=new ArrayList<PlannedBlock>();
+        units.forEach(u->cells.addAll(house(u,false)));
+        for(int z=1;z<6;z++) cells.add(new PlannedBlock(new BlockPos(4,65,z),Blocks.STONE.getDefaultState()));
+        var terrain=ground((x,z)->x<0?63:x<9?64:65);
+        var blocked=SplitLevelPlanner.prepare(cells,units,terrain,TerrainSupportPolicy.automatic());
+        assertNotNull(blocked.landing().problem());
+        assertTrue(blocked.landing().blocks().isEmpty());
+        cells.add(new PlannedBlock(new BlockPos(4,65,1),Blocks.AIR.getDefaultState()));
+        var routed=SplitLevelPlanner.prepare(cells,units,terrain,TerrainSupportPolicy.automatic());
+        assertNull(routed.landing().problem());
+        assertTrue(routed.required().get(new BlockPos(4,65,1)).isAir());
+    }
+
+    @Test void splitRejectsSeparatedOrOverlappingWings() {
+        for(int x:new int[]{8,10}) {
+            var units=List.of(site(0,64),site(x,64),site(x+9,64));
+            var cells=new ArrayList<PlannedBlock>();
+            units.forEach(u->cells.addAll(house(u,false)));
+            assertNotNull(SplitLevelPlanner.prepare(cells,units,ground((a,b)->64+a/9),
+                    TerrainSupportPolicy.automatic()).landing().problem());
+        }
+    }
 }

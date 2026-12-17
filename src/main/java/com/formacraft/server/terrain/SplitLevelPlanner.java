@@ -13,7 +13,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import java.util.*;
 
-/** Explicit two-wing split level. All connector edits are made in the proposed plan only. */
+/** Explicit multi-wing split level. All connector edits are made in the proposed plan only. */
 public final class SplitLevelPlanner {
     private SplitLevelPlanner() {}
     public static boolean requested(FormaRequest req) {
@@ -65,63 +65,137 @@ public final class SplitLevelPlanner {
     }
 
     public static Plan prepare(List<PlannedBlock> cells,List<Site> sites,Ground ground,TerrainSupportPolicy policy) {
-        if(sites.size()!=2 || policy.access() || !policy.clearAboveFoundation())
-            return fail("需要两个贴邻体量，且允许清场、不同时生成室外接地路线。");
-        var a=sites.getFirst(); var b=sites.getLast();
-        var direction=contact(a.body(),b.body());
-        if(direction==null || a.body().minY()!=b.body().minY()) return fail("两翼应同基准、共边且不重叠。");
-        boolean eastWest=direction.getOffsetX()!=0;
-        int start=Math.max(eastWest?a.body().minZ():a.body().minX(),eastWest?b.body().minZ():b.body().minX())+1;
-        int end=Math.min(eastWest?a.body().maxZ():a.body().maxX(),eastWest?b.body().maxZ():b.body().maxX())-1;
-        if(end<start) return fail("共边长度至少需要三格。");
-        var left=new ArrayList<PlannedBlock>();
-        var right=new ArrayList<PlannedBlock>();
-        for(var cell:cells) {
-            if(inside(a.body(),cell.getPos())) left.add(cell);
-            else if(inside(b.body(),cell.getPos())) right.add(cell);
-            else return fail("存在跨出体量的构件，请采用无挑檐的独立屋顶。");
+        if(sites.size()<2 || sites.size()>4 || policy.access() || !policy.clearAboveFoundation())
+            return fail("需要 2–4 个贴邻体量，且允许清场、不同时生成室外接地路线。");
+        var ordered=new ArrayList<>(sites);
+        ordered.sort(Comparator.comparingInt((Site u)->u.body().minX()).thenComparingInt(u->u.body().minZ()));
+        var parts=new LinkedHashMap<Site,List<PlannedBlock>>();
+        long area=0;
+        for(var unit:ordered) {
+            var b=unit.body();
+            area+=(long)b.expand(4).width()*b.expand(4).depth();
+            if(area>16384 || b.minY()!=ordered.getFirst().body().minY())
+                return fail("体量需同一初始标高，且总占地不能超过落地预算。");
+            for(var existing:parts.keySet())
+                if(BuildingLandingPlanner.horizontalGap(existing.body(),b)==0) return fail("体量水平范围重叠。");
+            parts.put(unit,new ArrayList<>());
+        }
+        outer: for(var cell:cells) {
+            for(var entry:parts.entrySet()) if(inside(entry.getKey().body(),cell.getPos())) {
+                entry.getValue().add(cell);
+                continue outer;
+            }
+            return fail("存在跨出体量的构件，请采用无挑檐的独立屋顶。");
         }
         var fill=policy.material()==null?Blocks.COBBLESTONE.getDefaultState():policy.material();
-        var first=BuildingLandingPlanner.prepareRigid(left,List.of(a),ground,TerrainStrategy.ADAPTIVE,false,fill,false,policy);
-        if(first.problem()!=null) return fail(first.problem());
-        var second=BuildingLandingPlanner.prepareRigid(right,List.of(b),ground,TerrainStrategy.ADAPTIVE,false,fill,false,policy);
-        if(second.problem()!=null) return fail(second.problem());
-        int rise=Math.abs(first.dy()-second.dy());
-        if(rise<1 || rise>4) return fail("两翼自然落差为 "+rise+" 格，当前支持 1 至 4 格。");
-        var low=first.dy()<second.dy()?a.body():b.body();
-        var high=first.dy()<second.dy()?b.body():a.body();
-        if(first.dy()>second.dy()) direction=direction.getOpposite();
-        int floor=low.minY()+Math.min(first.dy(),second.dy());
-        if(low.maxY()-low.minY()<rise+3 || high.maxY()-high.minY()<3)
-            return fail("楼梯上方净高不足，请提高低侧屋顶。");
         var blocks=new LinkedHashMap<BlockPos,PlannedBlock>();
-        first.blocks().forEach(cell->blocks.put(cell.getPos(),cell));
-        second.blocks().forEach(cell->blocks.put(cell.getPos(),cell));
-        for(int n=0;n<=end-start;n++) {
+        var shifts=new LinkedHashMap<Site,Integer>();
+        int supports=0,steps=0;
+        for(var unit:ordered) {
+            var landed=BuildingLandingPlanner.prepareRigid(parts.get(unit),List.of(unit),ground,
+                    TerrainStrategy.ADAPTIVE,false,fill,false,policy);
+            if(landed.problem()!=null) return fail(landed.problem());
+            shifts.put(unit,landed.dy());
+            supports+=landed.supports();
+            for(var cell:landed.blocks()) {
+                if(!inside(unit.body(),cell.getPos())) return fail("跨界支撑可能与相邻体量冲突。");
+                blocks.put(cell.getPos(),cell);
+            }
+            if(blocks.size()>cells.size()+200000) return fail("基础工程量超出预算。");
+        }
+        var connected=new LinkedHashSet<Site>();
+        connected.add(ordered.getFirst());
+        var required=new HashMap<BlockPos,BlockState>();
+        var platforms=new HashMap<Site,BlockPos>();
+        while(connected.size()<ordered.size()) {
+            Site added=null;
+            search: for(var a:connected) for(var b:ordered) {
+                if(connected.contains(b)) continue;
+                var low=shifts.get(a)<=shifts.get(b)?a:b;
+                var high=low==a?b:a;
+                int rise=shifts.get(high)-shifts.get(low);
+                if(rise>4 || rise==0 && sites.size()==2) continue;
+                if(!join(low,high,rise,low.body().minY()+shifts.get(low),blocks,required,platforms)) continue;
+                steps+=rise;
+                added=b;
+                break search;
+            }
+            if(added==null) return fail("无法连通全部体量。请检查共边、落差（每段最多 4 格）、平台和净空。");
+            connected.add(added);
+        }
+        if(steps==0) return fail("地形没有形成高差，请使用普通建造。");
+        required.forEach((p,state)->{
+            if(blocks.get(p).getTargetState()!=state)
+                blocks.put(p,new PlannedBlock(p,state,GeometrySource.generated("split_level")));
+        });
+        return new Plan(new Result(List.copyOf(blocks.values()),0,null,supports,steps,Map.copyOf(shifts),0),
+                Map.copyOf(required));
+    }
+
+    private static boolean join(Site lower,Site upper,int rise,int floor,Map<BlockPos,PlannedBlock> blocks,
+                                Map<BlockPos,BlockState> required,Map<Site,BlockPos> platforms) {
+        var low=lower.body(); var high=upper.body();
+        var direction=contact(low,high);
+        if(direction==null || low.maxY()-low.minY()<rise+3 || high.maxY()-high.minY()<3) return false;
+        boolean eastWest=direction.getOffsetX()!=0;
+        int start=Math.max(eastWest?low.minZ():low.minX(),eastWest?high.minZ():high.minX())+1;
+        int end=Math.min(eastWest?low.maxZ():low.maxX(),eastWest?high.maxZ():high.maxX())-1;
+        for(int n=0;n<=Math.min(end-start,31);n++) {
             int along=start+(end-start)/2+(n%2==0?-n/2:(n+1)/2);
             var wall=new BlockPos(eastWest?(direction==Direction.EAST?low.maxX():low.minX()):along,
                     floor,eastWest?along:(direction==Direction.SOUTH?low.maxZ():low.minZ()));
-            var required=connector(blocks,wall,direction,rise,low,high);
-            if(required==null) continue;
-            required.forEach((p,state)->{
-                if(blocks.get(p).getTargetState()!=state)
-                    blocks.put(p,new PlannedBlock(p,state,GeometrySource.generated("split_level")));
-            });
-            var result=new Result(List.copyOf(blocks.values()),0,null,first.supports()+second.supports(),rise,
-                    Map.of(a,first.dy(),b,second.dy()),0);
-            return new Plan(result,Map.copyOf(required));
+            var link=connector(blocks,wall,direction,rise,low,high);
+            if(link==null || link.entrySet().stream().anyMatch(e->required.containsKey(e.getKey())
+                    && required.get(e.getKey())!=e.getValue())) continue;
+            var bottom=wall.offset(direction,-Math.max(1,rise));
+            var top=wall.offset(direction,2).up(rise);
+            if(!corridor(low,platforms.get(lower),bottom,blocks,required,link)
+                    || !corridor(high,platforms.get(upper),top,blocks,required,link)) continue;
+            required.putAll(link);
+            platforms.putIfAbsent(lower,bottom);
+            platforms.putIfAbsent(upper,top);
+            return true;
         }
-        return fail("共墙处缺少连续楼板、平台或楼梯净空，未改动原建筑。");
+        return false;
+    }
+
+    /** Reserve a real walkable route, never excavate interior partitions. */
+    private static boolean corridor(Bounds b,BlockPos start,BlockPos goal,Map<BlockPos,PlannedBlock> blocks,
+                                    Map<BlockPos,BlockState> required,Map<BlockPos,BlockState> link) {
+        if(start==null) return true;
+        var queue=new ArrayDeque<BlockPos>();
+        var parent=new HashMap<BlockPos,BlockPos>();
+        queue.add(start); parent.put(start,start);
+        while(!queue.isEmpty() && parent.size()<=4096) {
+            var p=queue.remove();
+            if(p.equals(goal)) {
+                for(var q=p;!q.equals(start);q=parent.get(q))
+                    for(int y=0;y<=2;y++) link.putIfAbsent(q.up(y),required.getOrDefault(q.up(y),blocks.get(q.up(y)).getTargetState()));
+                return true;
+            }
+            neighbor: for(var q:List.of(p.north(),p.south(),p.east(),p.west())) {
+                if(parent.containsKey(q) || !inside(b,q)) continue;
+                for(int y=0;y<=2;y++) {
+                    var at=q.up(y);
+                    if(!blocks.containsKey(at) || !BuildConstraintContext.allow(at)) continue neighbor;
+                    var state=link.getOrDefault(at,required.getOrDefault(at,blocks.get(at).getTargetState()));
+                    if(y==0 ? !state.isOpaqueFullCube() : !state.isAir()) continue neighbor;
+                }
+                parent.put(q,p);
+                queue.add(q);
+            }
+        }
+        return false;
     }
 
     private static Map<BlockPos,BlockState> connector(Map<BlockPos,PlannedBlock> blocks,BlockPos wall,
                                                       Direction up,int rise,Bounds low,Bounds high) {
         var required=new HashMap<BlockPos,BlockState>();
-        for(int k=-rise;k<=2;k++) {
+        for(int k=-Math.max(1,rise);k<=2;k++) {
             var base=wall.offset(up,k).up(k>0?rise:0);
             if(!inside(k>0?high:low,base)) return null;
             boolean seam=k==0 || k==1;
-            int height=k<=0?rise+k:0;
+            int height=k<=0?Math.max(0,rise+k):0;
             for(int y=0;y<=height+2;y++) {
                 var p=base.up(y);
                 var cell=blocks.get(p);

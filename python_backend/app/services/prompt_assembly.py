@@ -248,8 +248,8 @@ def resolve_llm_plan_prompts(
         chunks.append(user_message)
     if user_message and user_message.startswith("【山地错层】"):
         default_system += (
-            "\nSplit-level terrain request: plan exactly two independent rectangular MASS_MAIN hosts "
-            "at the same initial floor Y, side by side across the slope, one uphill and one downhill. "
+            "\nSplit-level terrain request: plan two independent rectangular MASS_MAIN hosts by default, or three or four if requested, "
+            "at the same initial floor Y, side by side in a chain from downhill to uphill. Keep intermediate rooms open between flights. "
             "Use separate slots with flush parallel walls sharing at least five cells, no overlap, no gap. "
             "Use ADAPTIVE terrain. Each wing needs a solid floor, seven blocks of wall height, "
             "explicit air interiors, flat roof without overhang, and a clear central wall bay. "
