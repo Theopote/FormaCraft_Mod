@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 import unittest
 from pydantic import ValidationError
 from app.models.request_adapter import FormaRequestAdapter
@@ -18,6 +20,51 @@ def request(rows, heights=None, structures=()):
 
 
 class SiteTest(unittest.TestCase):
+    def test_hillside_stream_reference_scene(self):
+        # 2026-12-16 synthetic example. @ is column 13, row 11; ^, v and @
+        # are natural ground. The last four Y rows in the source describe
+        # the bed (-3), not the surface (-2). Only a cluster maximum was
+        # specified: index 120 (x=11,z=-8) is a synthetic witness for +7.
+        path = Path(__file__).parent / "fixtures" / "site_hillside_stream_32x24.json"
+        grid = json.loads(path.read_text(encoding="utf-8"))
+        req = FormaRequestAdapter.model_validate(dict(
+            requestText="house", playerPos=dict(x=-10,y=64,z=3),
+            siteContext=dict(schemaVersion=1,origin=[-10,64,3],dimension="minecraft:overworld",
+                             inner=grid,snapshotHash="ab"))).to_build_request()
+        data = analyze_site(req.site_context)
+        self.assertEqual(("gentle","S",0.37), (data["terrain"],data["downhill"],data["grade"]))
+        self.assertEqual((-5,-3,6,4,1), data["pad"])
+        self.assertEqual("E", data["approach"])
+        self.assertEqual((-2,7), data["bounds"])
+        self.assertEqual([(36,11,-8,16,-3,7)], data["clusters"])
+        self.assertEqual(7, data["counts"]["T"])
+        self.assertEqual(128, data["water_beds_known"])
+        self.assertAlmostEqual(128/768, data["water_ratio"])
+        self.assertEqual(("X",-2,(1,1)), (data["water_axis"],data["water_y"],data["water_depth_range"]))
+        text = format_site_context(req)
+        for token in ("median surface Y=-2", "bed Y range=(-3, -3)", "measured beds=128/128",
+                      "(36, 11, -8, 16, -3, 7)", "Y (*n repeats) x0=-13 z0=-11 step=1"):
+            self.assertIn(token, text)
+        self.assertLessEqual(len((text+RULES).encode()),3000)
+
+    def test_sparse_height_indices_are_sampled_not_world_coordinates(self):
+        req = request(["#T#", "~~~"], [[3,1,4], [7,5,3]])
+        raw = req.site_context.inner.model_dump()
+        raw.update(step=2,maxX=4,maxZ=2,obstacleTopRelY={0:8,1:20},waterBedRelY={3:5,4:4})
+        req.site_context.inner = type(req.site_context.inner).model_validate(raw)
+        data = analyze_site(req.site_context)
+        self.assertEqual({(1,0,0,0,0,8),(1,4,0,4,0,4)},set(data["clusters"]))
+        self.assertEqual((1,2),data["water_depth_range"])
+        self.assertIn("measured beds=2/3",format_site_context(req))
+
+    def test_inconsistent_sparse_elevations_are_rejected(self):
+        grid = request([".~?"], [[1,-2,None]]).site_context.inner
+        for change in (dict(waterBedRelY={0:0}), dict(waterBedRelY={1:-2}),
+                       dict(obstacleTopRelY={0:0}), dict(obstacleTopRelY={2:5})):
+            with self.subTest(change=change), self.assertRaises(ValidationError):
+                type(grid).model_validate({**grid.model_dump(), **change})
+        self.assertIsNone(analyze_site(request(["~"]).site_context)["water_depth_range"])
+
     def test_slope(self):
         site = request(["...."]*4, [[3,2,1,0]]*4).site_context
         data = analyze_site(site)

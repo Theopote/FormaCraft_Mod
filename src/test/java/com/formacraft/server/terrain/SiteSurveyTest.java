@@ -11,6 +11,25 @@ import com.formacraft.common.model.request.SiteContext;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SiteSurveyTest {
+    private static SiteContext heightSnapshot(int bed,int top) {
+        var survey=new SiteSurvey(-10,64,3,"minecraft:overworld",new SiteSurvey.Bounds(-11,2,-10,3));
+        while(!survey.done()) survey.advance((x,z)->x==-11
+                ? new SiteSurvey.Column(62,'~',bed,null,null)
+                : new SiteSurvey.Column(69,'#',null,top,null));
+        return survey.finish(List.of());
+    }
+
+    @Test void sparseHeightsUseOriginAndAffectSnapshotIndependently() {
+        var site=heightSnapshot(61,71);
+        var grid=site.inner();
+        assertEquals(-2,grid.groundRelY()[1][0]);
+        assertEquals(-3,grid.waterBedRelY().get(2));
+        assertEquals(5,grid.groundRelY()[1][1]);
+        assertEquals(7,grid.obstacleTopRelY().get(3));
+        assertNotEquals(site.snapshotHash(),heightSnapshot(60,71).snapshotHash());
+        assertNotEquals(site.snapshotHash(),heightSnapshot(61,72).snapshotHash());
+    }
+
     static FormaRequest fixture() {
         var req = new FormaRequest();
         req.setPlayerPos(new BlockPos(-21,64,7));

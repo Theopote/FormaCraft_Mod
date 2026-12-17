@@ -59,7 +59,10 @@ def _clusters(g):
             points = []
             while todo:
                 i,j = todo.pop()
-                points.append((g.minX+j*g.step,g.minZ+i*g.step,g.groundRelY[i][j]))
+                # Match Java surface checks. A canopy elsewhere must not raise this cluster.
+                index = i * len(line) + j
+                top = g.obstacleTopRelY.get(index, g.groundRelY[i][j])
+                points.append((g.minX+j*g.step, g.minZ+i*g.step, top))
                 for a,b in ((i-1,j),(i+1,j),(i,j-1),(i,j+1)):
                     if (0 <= a < len(g.surfaceClass) and 0 <= b < len(line)
                             and g.surfaceClass[a][b] == "#" and (a,b) not in seen):
@@ -155,10 +158,15 @@ def analyze_site(site: SiteContext):
         w,d = max(xs)-min(xs),max(zs)-min(zs)
         axis = "X" if w>1.5*d else "Z" if d>1.5*w else "mixed"
     counts = Counter("".join(g.surfaceClass))
+    depths = []
+    for index, bed in g.waterBedRelY.items():
+        r, c = divmod(index, nc)
+        depths.append(g.groundRelY[r][c] - bed)
     return dict(terrain=terrain, bounds=bounds, downhill=aspect, grade=round(slope,3), pad=pad,
                 edges=edges, frontage=frontage, approach=approach, usable=usable, water_axis=axis, water_ratio=len(water)/(nr*nc-counts["?"]),
                 water_y=median(v[2] for v in water) if water else None,
-                clusters=_clusters(g), counts=counts)
+                water_depth_range=(min(depths), max(depths)) if depths else None,
+                water_beds_known=len(depths), clusters=_clusters(g), counts=counts)
 
 
 def _map(g, stride, numbers=False):
@@ -188,19 +196,20 @@ def format_site_context(req):
     beds = list(g.waterBedRelY.values())
     names = sorted(s.biomes,key=s.biomes.get,reverse=True)
     total = sum(s.biomes.values()) or 1
-    lines = [HEADER, "Offsets from request origin XYZ, first-air Y. East +X, south +Z, north up.",
+    lines = [HEADER, "Offsets from request origin XYZ, Y at surface top (~ water surface, not bed). East +X, south +Z, north up.",
              f"Inner XZ={g.minX},{g.minZ}..{g.maxX},{g.maxZ} step={g.step} coverage={g.coverage:.1%} flags={','.join(s.warnings)}",
-             f"Land={a['terrain']} Y(min,max)={a['bounds']} downhill={a['downhill']} mean grade={a['grade']}",
+             f"Land={a['terrain']} natural Y(min,max)={a['bounds']} downhill={a['downhill']} mean grade={a['grade']}",
              f"Level sample rectangle (x0,z0,x1,z1,Y)={a['pad']}; side median Y minus pad Y={a['edges']}",
              f"Entry hint={a['approach']}; pad sides@distance={a['frontage']}; use water for views, check dry access",
              f"Sample counts={dict(a['counts'])}",
-             f"Water={a['water_ratio']:.1%} Y={a['water_y']} long axis={a['water_axis']} bed Y range={(min(beds),max(beds)) if beds else None}",
+             f"Water={a['water_ratio']:.1%} median surface Y={a['water_y']} long axis={a['water_axis']} bed Y range={(min(beds),max(beds)) if beds else None}",
+             f"Water depth range={a['water_depth_range']} measured beds={a['water_beds_known']}/{a['counts']['~']}",
              "Biome samples (top 3): "+", ".join(f"{k}={s.biomes[k]/total:.0%}" for k in names[:3]),
              f"Registered AABBs XYZXYZ (first 4/{len(s.structures)})={s.structures[:4]}",
-             f"Possible structures (n,x0,z0,x1,z1,Y) first 3/{len(a['clusters'])}={a['clusters'][:3]}",
+             f"Possible structures (n,x0,z0,x1,z1,topY) first 3/{len(a['clusters'])}={a['clusters'][:3]}",
              "Legend R possible paving . ground ~ water L lava T canopy # unclassified/possible structure ! protected ? unknown - inner omitted"]
     if g.obstacleTopRelY:
-        lines.append(f"Highest obstacle top Y={max(g.obstacleTopRelY.values())}")
+        lines.append(f"Highest recorded obstacle top Y={max(g.obstacleTopRelY.values())}")
     if s.outer:
         lines.append(f"Outer point samples step={s.outer.step} coverage={s.outer.coverage:.1%}")
     text = "\n".join(lines)

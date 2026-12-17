@@ -13,6 +13,8 @@ class SiteGrid(BaseModel):
     maxZ: int
     step: int = Field(ge=1, le=16)
     coverage: float = Field(ge=0, le=1)
+    # Offsets from origin Y, measured at the upper boundary of the sampled
+    # block. On water this is the water surface, never the solid bed below.
     groundRelY: list[list[Height | None]] = Field(max_length=353)
     surfaceClass: list[str] = Field(max_length=353)
     waterBedRelY: dict[int, Height] = Field(default_factory=dict)
@@ -40,6 +42,15 @@ class SiteGrid(BaseModel):
         for sparse in (self.waterBedRelY,self.obstacleTopRelY):
             if any(i < 0 or i >= w*h for i in sparse):
                 raise ValueError("invalid site column index")
+        for index, bed in self.waterBedRelY.items():
+            r, c = divmod(index, w)
+            if self.surfaceClass[r][c] != "~" or bed >= self.groundRelY[r][c]:
+                raise ValueError("water bed must be below a water surface")
+        for index, top in self.obstacleTopRelY.items():
+            r, c = divmod(index, w)
+            surface = self.groundRelY[r][c]
+            if surface is None or top <= surface:
+                raise ValueError("obstacle top must be above a known surface")
         return self
 
 

@@ -71,6 +71,9 @@ final class SiteSurvey {
                 hash=(hash ^ index)*1099511628211L;
                 hash=(hash ^ c.y)*1099511628211L;
                 hash=(hash ^ c.kind)*1099511628211L;
+                // A changed riverbed or roof can invalidate a plan without moving the surface.
+                hash=(hash ^ (c.bed==null ? Integer.MIN_VALUE : c.bed))*1099511628211L;
+                hash=(hash ^ (c.top==null ? Integer.MIN_VALUE : c.top))*1099511628211L;
                 if (c.biome!=null) biomes.merge(c.biome,1,Integer::sum);
             }
         }
