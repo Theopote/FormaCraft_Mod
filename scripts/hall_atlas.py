@@ -3,7 +3,7 @@ Run from repository root with Pillow and Microsoft YaHei installed.
 """
 from collections import defaultdict
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageColor
 
 MODELS = defaultdict(list)
 for line in Path("build/hall-voxels.txt").read_text(encoding="utf8").splitlines():
@@ -53,9 +53,15 @@ def panel(cells, view, left, base, width):
         draw.line((left+18*i,base-342,left+18*i,base), fill="#eceae3")
     for j in range(20):
         draw.line((left,base-18*j,left+width*18,base-18*j),fill="#eceae3")
-    for (u,v),(_,block) in pixels(cells,view).items():
+    for (u,v),(depth,block) in pixels(cells,view).items():
         x,y=left+u*9,base-v*9
-        draw.rectangle((x,y-9,x+8,y-1),fill=COLORS[block])
+        color=ImageColor.getrgb(COLORS[block])
+        if view!="cut":
+            # Recessed walls should be distinguishable from the door plane.
+            setback=max(0,(34 if view=="front" else 54)-depth)
+            factor=max(0.34,1-setback*0.021)
+            color=tuple(round(c*factor) for c in color)
+        draw.rectangle((x,y-9,x+8,y-1),fill=color)
     draw.line((left,base,left+width*18,base),fill=INK,width=2)
 
 
@@ -81,5 +87,5 @@ for i,(color,title) in enumerate([("deepslate_tiles","瓦面"),("dark_oak_log","
     x=58+i*245
     draw.rectangle((x,2441,x+25,2466),fill=COLORS[color])
     label(x+40,2435,title,23)
-label(58,2480,"按最终方块状态投影，每网格 1 格。半砖、直梯按半格绘制，栏杆按所在格示意。剖面右侧为后檐。",21,MUTED)
+label(58,2480,"每网格 1 格，立面远处构件压暗。半砖与直梯按半格绘制，窗格按整格示意。剖面左侧为入口，右侧为后檐。",21,MUTED)
 sheet.save("reports/formacraft-hall-atlas-15.png")
