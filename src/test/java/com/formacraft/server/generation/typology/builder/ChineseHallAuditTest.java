@@ -48,6 +48,58 @@ class ChineseHallAuditTest {
         assertEquals(com.formacraft.common.preview.HallFeedback.EMPTY,HallGeometryAudit.preview(List.of()));
     }
 
+    @Test void boundedTrialRestoresWideGateWithoutMutatingThePreview() {
+        var cells=new ArrayList<>(TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null).getBlocks());
+        assertTrue(HallRepairReview.prepare(cells).orElseThrow().trials().isEmpty());
+        for(int x=9;x<=15;x++) for(int y=3;y<=4;y++)
+            cells.add(new PlannedBlock(ORIGIN.add(x,y,14),Blocks.STONE.getDefaultState()));
+        var original=List.copyOf(cells);
+        var review=HallRepairReview.prepare(cells).orElseThrow();
+        assertEquals(0,review.before().reachable());
+        var trial=review.trials().getFirst();
+        assertEquals("HALL_GATE",trial.code());
+        assertEquals(14,trial.changed());
+        assertEquals(0,trial.remaining());
+        assertEquals(287,trial.reachable());
+        assertTrue(review.summary("HALL_GATE").contains("AI 建议"));
+        assertTrue(review.summary("invented").contains("本地试算"));
+        assertFalse(review.summary("NONE").contains("试算后"));
+        assertFalse(review.diagnostic().toString().contains("-33"));
+        assertEquals(original,cells);
+        cells.addAll(original);
+        assertTrue(HallRepairReview.prepare(cells).isEmpty());
+    }
+
+    @Test void shiftedPreviewUsesItsOriginalWindowAndPillarLocations() {
+        var hall=TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null);
+        var moved=com.formacraft.server.preview.PreviewStructureShifter.shift(hall,-7,4,8);
+        var cells=new ArrayList<>(moved.getBlocks());
+        var origin=moved.getOrigin();
+        var window=origin.add(2,5,0);
+        var support=origin.add(8,4,7);
+        cells.add(new PlannedBlock(window,Blocks.STONE.getDefaultState()));
+        cells.add(new PlannedBlock(support,Blocks.AIR.getDefaultState()));
+        var review=HallRepairReview.prepare(cells).orElseThrow();
+        assertEquals(2,review.trials().size());
+        for(var t:review.trials()) {
+            assertEquals(t.code().equals("HALL_WINDOW")?window:support,t.first());
+            assertEquals(1,t.changed());
+            assertEquals(0,t.remaining());
+        }
+    }
+
+    @Test void guardRequiresStrictImprovementWithoutTradeoffs() {
+        var issue=new BuildQualityIssue(com.formacraft.server.build.quality.BuildQualitySeverity.WARNING,
+                "HALL_GATE","gate","hall_final",2,List.of());
+        var other=new BuildQualityIssue(com.formacraft.server.build.quality.BuildQualitySeverity.WARNING,
+                "HALL_WINDOW","window","hall_final",1,List.of());
+        var before=new HallGeometryAudit.Result(300,30,20,List.of(issue));
+        assertFalse(HallRepairReview.improves(before,before,"HALL_GATE"));
+        assertFalse(HallRepairReview.improves(before,new HallGeometryAudit.Result(300,30,21,List.of(other)),"HALL_GATE"));
+        assertFalse(HallRepairReview.improves(before,new HallGeometryAudit.Result(300,30,19,List.of()),"HALL_GATE"));
+        assertTrue(HallRepairReview.improves(before,new HallGeometryAudit.Result(300,30,30,List.of()),"HALL_GATE"));
+    }
+
     @Test void healthyModelsReportPhysicalClearanceInEveryDirection() {
         for(var facing:List.of("NORTH","SOUTH","WEST","EAST")) for(boolean two:List.of(false,true)) {
             var p=new HashMap<>(PARAMS);

@@ -1,0 +1,49 @@
+import json
+import unittest
+from unittest.mock import MagicMock, patch
+from pydantic import ValidationError
+from app.models.request_adapter import FormaRequestAdapter
+from app.services import ai_planner
+from app.services.hall_review import HallDiagnostic, choose_hall_repair
+
+
+class HallReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.req = FormaRequestAdapter(requestText="AI诊断当前厅堂", apiKey="private-key",
+                                       model="test", chatHistory=["private-history"]).to_build_request()
+        self.base = dict(issues=[dict(code="HALL_GATE", count=14, guidance="检查门洞", offsets=[[1, 3, 4]])],
+                         clear=287, reachable=0, choices=[dict(code="HALL_GATE", action="恢复门洞",
+                                                               changed=14, remaining=0, reachable=287)])
+
+    def ask(self, reply):
+        client = MagicMock()
+        call = client.with_options.return_value.chat.completions.create
+        call.return_value.choices = [MagicMock()]
+        call.return_value.choices[0].message.content = json.dumps(reply)
+        with patch.object(ai_planner, "get_client", return_value=client), patch.object(
+                ai_planner, "_call_with_timeout", side_effect=lambda f, t: f()):
+            result = choose_hall_repair(self.req, HallDiagnostic.model_validate(self.base))
+        self.assertNotIn("private-", str(call.call_args.kwargs["messages"]))
+        return result
+
+    def test_choose_or_decline(self):
+        for code in ["HALL_GATE", "NONE"]:
+            self.assertEqual({"code":code}, self.ask({"code":code}))
+
+    def test_bad_model_output(self):
+        for bad in [{"code":"HALL_WINDOW"}, {"code":"HALL_GATE","block":"stone"}, None, [], {"code":123}]:
+            with self.assertRaises(ValueError):
+                self.ask(bad)
+
+    def test_invalid_trial(self):
+        for change in [dict(remaining=14), dict(changed=33), dict(reachable=-1), dict(code="HALL_ACCESS")]:
+            data = dict(self.base, choices=[dict(self.base["choices"][0], **change)])
+            with self.assertRaises(ValidationError):
+                HallDiagnostic.model_validate(data)
+
+    def test_offsets_and_unknown_fields(self):
+        for change in [dict(offsets=[[1, 2]]), dict(offsets=[[1, 2, 3]]*9),
+                       dict(offsets=[[0, 100, 0]]), dict(prompt="do anything")]:
+            data = dict(self.base, issues=[dict(self.base["issues"][0], **change)])
+            with self.assertRaises(ValidationError):
+                HallDiagnostic.model_validate(data)

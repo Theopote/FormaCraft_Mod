@@ -302,6 +302,33 @@ public class OrchestratorClient {
                 com.formacraft.server.dsl.FbdRepairLoop.Patch.class);
     }
 
+    /** The model may select one locally rehearsed option. Do not send the plan or chat history. */
+    public CompletableFuture<String> requestHallReview(FormaRequest req,java.util.Map<String,Object> diagnostic) {
+        try {
+            var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+            var body=mapper.createObjectNode();
+            var config=body.putObject("request");
+            config.put("requestText","AI诊断当前厅堂");
+            config.put("apiKey",req.getApiKey());
+            config.put("model",req.getModel());
+            config.put("llmProvider",req.getLlmProvider());
+            config.put("llmBaseUrl",req.getLlmBaseUrl());
+            body.set("diagnostic",mapper.valueToTree(diagnostic));
+            var builder=HttpRequest.newBuilder().uri(URI.create(endpoint+"/components/hall/review"))
+                    .header("Content-Type","application/json").timeout(Duration.ofSeconds(50))
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
+            applySecret(builder);
+            return httpClient.sendAsync(builder.build(),HttpResponse.BodyHandlers.ofString())
+                    .orTimeout(50,TimeUnit.SECONDS).thenApply(response->{
+                        if(response.statusCode()!=200 || response.body().length()>256) return "";
+                        try {
+                            var result=mapper.readTree(response.body());
+                            return result.size()==1 ? result.path("code").asText("") : "";
+                        } catch(Exception ignored) { return ""; }
+                    });
+        } catch(Exception ex) { return CompletableFuture.failedFuture(ex); }
+    }
+
     public CompletableFuture<com.formacraft.server.compiler.FlatRoofRepairGuard.Proposal> requestFlatRoofRepair(
             FormaRequest req, LlmPlan plan, com.formacraft.common.llm.dto.CapabilityGap diagnostic) {
         return requestRepair(req, plan, diagnostic, 1, "/components/flat-roof/repair",

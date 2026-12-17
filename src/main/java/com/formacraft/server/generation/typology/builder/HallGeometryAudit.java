@@ -34,7 +34,7 @@ public final class HallGeometryAudit {
         }
     }
 
-    private record Reference(Layout layout,BlockPos anchor,int overhang) implements GeometrySource.PreviewData {}
+    record Reference(Layout layout,BlockPos anchor,int overhang,Map<BlockPos,BlockState> expected) implements GeometrySource.PreviewData {}
 
     static void attach(List<PlannedBlock> blocks,Layout l,int overhang) {
         // A persistent column foot tracks translation through component and preview pipelines.
@@ -43,11 +43,50 @@ public final class HallGeometryAudit {
             var cell=blocks.get(i);
             if(!foot.equals(cell.getPos())) continue;
             if(!cell.getTargetState().isAir()) {
-                var source=new GeometrySource(null,null,null,null,null,"HALL_PREVIEW",new Reference(l,foot,overhang));
+                var source=new GeometrySource(null,null,null,null,null,"HALL_PREVIEW",new Reference(l,foot,overhang,expected(blocks,l)));
                 blocks.set(i,new PlannedBlock(foot,cell.getTargetState(),source));
             }
             break;
         }
+    }
+
+    // Keep only generator states that can be restored by the read-only trial.
+    private static Map<BlockPos,BlockState> expected(List<PlannedBlock> blocks,Layout l) {
+        var result=new HashMap<BlockPos,BlockState>();
+        for(var cell:blocks) {
+            var p=cell.getPos();
+            int y=p.getY()-l.origin.getY();
+            if(y<l.floor) continue;
+            if(y>l.floor+3 && !l.columnTops.containsKey(p.down(y-l.floor-1))) continue;
+            if(cell.getTargetState().isAir()) result.remove(p);
+            else result.put(p,cell.getTargetState());
+        }
+        return Map.copyOf(result);
+    }
+
+    record Scene(Layout layout,List<PlannedBlock> cells,Reference ref,BlockPos shift) {}
+
+    static Scene scene(List<PlannedBlock> blocks,PlannedBlock cell,Reference ref) {
+        var l=ref.layout();
+        BlockPos shift=cell.getPos().subtract(ref.anchor());
+        var tops=new HashMap<BlockPos,Integer>();
+        l.columnTops.forEach((p,h)->tops.put(p.add(shift),h));
+        var moved=new Layout(l.origin.add(shift),l.facing,l.porch,l.floor,l.xs,l.zs,l.entrance,l.steps,
+                tops,l.window,l.peak);
+        int margin=Math.max(l.porch,ref.overhang());
+        var a=moved.at(-margin,0,-margin);
+        var b=moved.at(l.xs[l.xs.length-1]+margin,0,l.zs[l.zs.length-1]+
+                Math.max(margin,l.porch+(l.steps && l.entrance?l.floor+1:0)));
+        int x0=Math.min(a.getX(),b.getX()), x1=Math.max(a.getX(),b.getX());
+        int z0=Math.min(a.getZ(),b.getZ()), z1=Math.max(a.getZ(),b.getZ());
+        var local=new ArrayList<PlannedBlock>();
+        for(var block:blocks) {
+            if(block==null) continue;
+            BlockPos p=block.getPos();
+            if(p.getX()>=x0 && p.getX()<=x1 && p.getZ()>=z0 && p.getZ()<=z1
+                    && p.getY()>=a.getY() && p.getY()<=a.getY()+36) local.add(block);
+        }
+        return new Scene(moved,List.copyOf(local),ref,shift);
     }
 
     /** Recheck delivered cells, not the earlier generator summary. Limit work on compounds. */
@@ -59,26 +98,8 @@ public final class HallGeometryAudit {
         for(var cell:blocks) {
             if(cell==null || cell.getSource()==null || !(cell.getSource().previewData() instanceof Reference ref)) continue;
             if(halls==8) { limited=true; break; }
-            var l=ref.layout();
-            BlockPos shift=cell.getPos().subtract(ref.anchor());
-            var tops=new HashMap<BlockPos,Integer>();
-            l.columnTops.forEach((p,h)->tops.put(p.add(shift),h));
-            var moved=new Layout(l.origin.add(shift),l.facing,l.porch,l.floor,l.xs,l.zs,l.entrance,l.steps,
-                    tops,l.window,l.peak);
-            int margin=Math.max(l.porch,ref.overhang());
-            var a=moved.at(-margin,0,-margin);
-            var b=moved.at(l.xs[l.xs.length-1]+margin,0,l.zs[l.zs.length-1]+
-                    Math.max(margin,l.porch+(l.steps && l.entrance?l.floor+1:0)));
-            int x0=Math.min(a.getX(),b.getX()), x1=Math.max(a.getX(),b.getX());
-            int z0=Math.min(a.getZ(),b.getZ()), z1=Math.max(a.getZ(),b.getZ());
-            var local=new ArrayList<PlannedBlock>();
-            for(var block:blocks) {
-                if(block==null) continue;
-                BlockPos p=block.getPos();
-                if(p.getX()>=x0 && p.getX()<=x1 && p.getZ()>=z0 && p.getZ()<=z1
-                        && p.getY()>=a.getY() && p.getY()<=a.getY()+36) local.add(block);
-            }
-            var audit=inspect(local,moved);
+            var scene=scene(blocks,cell,ref);
+            var audit=inspect(scene.cells(),scene.layout());
             halls++;
             if(audit.reachable>=0) { checked++; clear+=audit.clear; reachable+=audit.reachable; }
             for(var issue:audit.issues) {

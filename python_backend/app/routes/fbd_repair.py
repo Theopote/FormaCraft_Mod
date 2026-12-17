@@ -3,6 +3,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..models.request_adapter import FormaRequestAdapter
 from ..services.fbd_repair import propose_fbd_repair
 from ..services.flat_roof_repair import propose_flat_roof_repair
+from ..services.hall_review import HallDiagnostic, choose_hall_repair
 
 router = APIRouter()
 
@@ -37,3 +38,19 @@ def repair_fbd(body: RepairRequest) -> dict:
     except Exception:
         # Provider exceptions can embed URLs or credentials; never echo them to callers.
         raise HTTPException(status_code=502, detail='FBD repair provider unavailable; original program retained')
+
+
+class HallReviewRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    request: FormaRequestAdapter
+    diagnostic: HallDiagnostic
+
+
+@router.post('/components/hall/review')
+def review_hall(body: HallReviewRequest) -> dict:
+    try:
+        return choose_hall_repair(body.request.to_build_request(), body.diagnostic)
+    except ValueError:
+        raise HTTPException(status_code=422, detail='Hall review rejected')
+    except Exception:
+        raise HTTPException(status_code=502, detail='Hall review provider unavailable')
