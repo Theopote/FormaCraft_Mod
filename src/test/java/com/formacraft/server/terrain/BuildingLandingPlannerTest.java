@@ -728,6 +728,27 @@ class BuildingLandingPlannerTest {
         }
     }
 
+    @Test void compoundAndSplitSearchUseOnlyExposedWaterfronts() {
+        for(boolean split:List.of(false,true)) {
+            var a=site(split?-9:-13,64); var b=site(split?0:4,64);
+            var cells=house(a,false); cells.addAll(house(b,false));
+            var req=compoundRequest((x,z)->z==12?new SiteSurvey.Column(63,'~',61,null,null)
+                    :new SiteSurvey.Column(x<0?64:66,'.',null,null,null));
+            req.setUserMessage((split?"【山地错层】":"")+"【自动选址】滨水住宅");
+            if(split) {
+                var choice=SplitLevelPlanner.choose(req,cells,List.of(a,b),
+                        ground((x,z)->x<0?64:66),TerrainSupportPolicy.automatic());
+                assertEquals(3,choice.dz());
+                assertEquals(0,choice.dx());
+                assertTrue(choice.plan().intact(choice.plan().landing().blocks()));
+            } else {
+                var choice=ClusterPlacement.choose(req,List.of(a,b),cells).choice();
+                assertEquals(3,choice.dz());
+                assertEquals(0,choice.dx());
+            }
+        }
+    }
+
     @Test void compoundPreservesOpenWaterAndIndependentTerraces() {
         var a=site(-13,64); var b=site(4,64);
         var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));

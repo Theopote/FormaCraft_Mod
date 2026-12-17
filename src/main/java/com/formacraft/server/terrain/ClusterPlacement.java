@@ -87,6 +87,16 @@ public final class ClusterPlacement {
                     base.add(new Floor(x-grid.ox(),z-grid.oz(),b.minY(),ids[i]));
         }
         if(groups.values().stream().anyMatch(List::isEmpty)) return null;
+        // Precompute actual floor adjacency once, excluding open courtyards.
+        var adjacency=new HashMap<Floor,Integer>();
+        for(var base:groups.values()) {
+            var occupied=new HashSet<>(base);
+            for(var f:base) {
+                int west=occupied.contains(new Floor(f.x-1,f.z,f.y,f.group))?1:0;
+                int north=occupied.contains(new Floor(f.x,f.z-1,f.y,f.group))?2:0;
+                adjacency.put(f,west|north);
+            }
+        }
         var limits=grid.limits();
         var min=limits.selectionMin!=null ? limits.selectionMin : limits.brushMin;
         var max=limits.selectionMax!=null ? limits.selectionMax : limits.brushMax;
@@ -141,7 +151,7 @@ public final class ClusterPlacement {
                     if(hi<lower[id] || lo>upper[id]) continue next;
                     roughness+=square-sum*sum/base.size();
                 }
-                var option=new Option(dx,dz,roughness,intent.locationCost(g,x0+dx,z0+dz,width,box.depth(),Math.abs(dx)+Math.abs(dz)));
+                var option=new Option(dx,dz,roughness,Math.abs(dx)+Math.abs(dz));
                 options.add(option);
             }
         }
@@ -151,13 +161,18 @@ public final class ClusterPlacement {
         candidates: for(var option:options) {
             if(SitePlacement.lowerBound(option.roughness,option.distance,intent.lightTouch())>=score) continue candidates;
             int[] shifts=new int[sites.size()];
-            int cut=0,fill=0,approaches=0;
+            int cut=0,fill=0,approaches=0,breaks=0,viewCost=intent.waterfront()?48:0;
             for(var base:groups.values()) {
                 var profile=new FoundationProfile();
                 for(var f:base) profile.add(grid.oy()+g.groundRelY()[f.z+option.dz][f.x+option.dx]-f.y,false);
                 int dy=profile.elevation(32);
                 shifts[base.getFirst().group]=dy;
                 for(var f:base) {
+                    if(breaks<12) {
+                        int maskBits=adjacency.get(f);
+                        breaks+=SitePlacement.breakCost(g.groundRelY(),f.x+option.dx,f.z+option.dz,
+                                (maskBits&1)!=0,(maskBits&2)!=0);
+                    }
                     int delta=f.y+dy-grid.oy()-g.groundRelY()[f.z+option.dz][f.x+option.dx];
                     if(delta>96 || delta< -32) continue candidates;
                     if(delta>0) fill+=delta; else cut-=delta;
@@ -168,6 +183,8 @@ public final class ClusterPlacement {
                 var b=site.body();
                 int y=b.minY()+shifts[ids[i]];
                 if(min!=null && (y<min.getY() || b.maxY()+shifts[ids[i]]>max.getY())) continue candidates;
+                if(viewCost>0) viewCost=Math.min(viewCost,
+                        SitePlacement.view(g,grid,b,box,option.dx,option.dz,y).penalty());
                 if(site.facing()==null) continue;
                 int vx=switch(site.facing()) {case EAST->1;case WEST->-1;default->0;};
                 int vz=switch(site.facing()) {case SOUTH->1;case NORTH->-1;default->0;};
@@ -186,7 +203,7 @@ public final class ClusterPlacement {
                     y=level;
                 }
             }
-            long cost=(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*option.distance+6L*(sites.size()-approaches);
+            long cost=(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*option.distance+6L*(sites.size()-approaches)+Math.min(12,breaks)+viewCost;
             if(cost>=score) continue;
             score=cost;
             var choice=new SitePlacement.Choice(option.dx,option.dz,sites.getFirst().body().minY()+shifts[ids[0]],

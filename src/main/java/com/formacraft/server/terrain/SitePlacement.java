@@ -72,6 +72,66 @@ public final class SitePlacement {
         return (lightTouch?3L:1L)*(long)Math.sqrt(squaredDeviation)+2L*distance;
     }
 
+    // Nonnegative costs keep the earthwork lower bound valid. Only compare
+    // neighbours that belong to the same rigid floor, never across a split.
+    static int breakCost(Integer[][] heights,int x,int z,boolean left,boolean north) {
+        int y=heights[z][x];
+        return (left && Math.abs(y-heights[z][x-1])>=2 ? 2 : 0)
+                +(north && Math.abs(y-heights[z-1][x])>=2 ? 2 : 0);
+    }
+
+    record View(int penalty,String side,int distance,boolean visible) {}
+
+    // Same visibility test as the planning summary, now at the candidate's
+    // estimated floor. Only outward faces on the compound envelope qualify.
+    static View view(com.formacraft.common.model.request.SiteContext.Grid g, Grid grid,
+                     Bounds b,Bounds envelope,int dx,int dz,int floor) {
+        View best=new View(48,"",0,false);
+        for(int face=0;face<4;face++) {
+            int vx=face==1?1:face==3?-1:0, vz=face==0?-1:face==2?1:0;
+            int x=(vx>0?b.maxX():b.minX()), z=(vz>0?b.maxZ():b.minZ());
+            if(vx!=0 && x!=(vx>0?envelope.maxX():envelope.minX())
+                    || vz!=0 && z!=(vz>0?envelope.maxZ():envelope.minZ())) continue;
+            x+=dx-grid.ox; z+=dz-grid.oz;
+            int span=vx==0?b.width():b.depth();
+            int first=0,second=0,visibleRun=0;
+            for(int k=0;k<span;k++) {
+                int shore=0;
+                boolean visible=false;
+                double horizon=Double.NEGATIVE_INFINITY;
+                for(int n=1;n<=12;n++) {
+                    int c=x+(vx==0?k:n*vx), r=z+(vz==0?k:n*vz);
+                    if(c<0 || r<0 || c>=grid.cols || r>=grid.rows || grid.excluded[r][c]
+                            || g.obstacleTopRelY().containsKey(r*grid.cols+c)) break;
+                    int rise=grid.oy+g.groundRelY()[r][c]-floor-2;
+                    boolean water=g.surfaceClass()[r].charAt(c)=='~';
+                    if(!water && shore>0) break;
+                    if(water) {
+                        if(shore==0) shore=n;
+                        if(rise<=0 && (double)rise/n>horizon) {
+                            visible=true;
+                            break;
+                        }
+                    }
+                    if(rise>=0) break;
+                    horizon=Math.max(horizon,rise/(n+0.5));
+                }
+                visibleRun=visible?visibleRun+1:0;
+                if(first>0 && second>0 && shore>0) {
+                    // Score the nearest bank separately from the line of sight.
+                    // A hidden stream must not pull a building onto the last dry cell.
+                    int distance=Math.min(first,Math.min(second,shore));
+                    int penalty=4*Math.abs(distance-3)+(visibleRun>=3?0:6);
+                    if(penalty<best.penalty)
+                        best=new View(penalty,List.of("北","东","南","西").get(face),distance,visibleRun>=3);
+                }
+                first=second;
+                second=shore;
+            }
+        }
+        return best;
+    }
+
     public static Choice choose(FormaRequest req, Bounds box, int floor) {
         var grid=grid(req,box);
         if(grid==null) return null;
@@ -100,7 +160,7 @@ public final class SitePlacement {
                 int dy=oy+g.groundRelY()[z][x]-floor;
                 if(box.minY()+dy<min.getY() || box.maxY()+dy>max.getY()) continue;
             }
-            var c=new Candidate(x,z,intent.locationCost(g,x,z,w,h,Math.abs(dx)+Math.abs(dz)),variance);
+            var c=new Candidate(x,z,Math.abs(dx)+Math.abs(dz),variance);
             count++;
             candidates.add(c);
         }
@@ -114,14 +174,17 @@ public final class SitePlacement {
                 profile.add(oy+g.groundRelY()[z][x]-floor,false);
             int dy=profile.elevation(32), y=floor+dy;
             if(min!=null && (box.minY()+dy<min.getY() || box.maxY()+dy>max.getY())) continue;
-            int cut=0,fill=0;
+            int cut=0,fill=0,breaks=0;
             for(int z=c.z;z<c.z+h;z++) for(int x=c.x;x<c.x+w;x++) {
+                if(breaks<12) breaks+=breakCost(g.groundRelY(),x,z,x>c.x,z>c.z);
                 int gap=y-oy-g.groundRelY()[z][x];
                 if(gap>0) fill+=gap; else cut-=gap;
             }
-            long cost=(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*c.distance;
+            long cost=(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*c.distance+Math.min(12,breaks);
             if(cost>=score) continue;
-            score=cost;
+            var view=intent.waterfront()?view(g,grid,box,box,ox+c.x-box.minX(),oz+c.z-box.minZ(),y):null;
+            if(view!=null) cost+=view.penalty;
+            if(cost>=score) continue;
             int cx=c.x+w/2,cz=c.z+h/2,bestAccess=Integer.MAX_VALUE;
             String access="未确定";
             int road=0, water=13, clearance=Integer.MAX_VALUE;
@@ -160,6 +223,10 @@ public final class SitePlacement {
                     road=street;
                 }
             }
+            if(rotationRequested(req)) cost+=road==0?24:Math.abs(road-3);
+            if(cost>=score) continue;
+            score=cost;
+            if(view!=null && view.distance>0) shore=view.side+" "+view.distance+" 格"+(view.visible?"（估计可见）":"（视线未确认）");
             best=new Choice(ox+c.x-box.minX(),oz+c.z-box.minZ(),y,cut,fill,access,count,road,shore,
                     clearance==Integer.MAX_VALUE ? -1 : clearance);
         }

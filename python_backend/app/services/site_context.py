@@ -6,6 +6,7 @@ from math import atan2, ceil, degrees, hypot
 from statistics import median
 
 from ..models.site_context import SiteContext, SiteGrid
+from .site_relief import analyze_relief, relief_text
 
 LOG = logging.getLogger(__name__)
 HEADER = "SITE SURVEY (observations)"
@@ -353,7 +354,7 @@ def analyze_site(site: SiteContext):
     for index, bed in g.waterBedRelY.items():
         r, c = divmod(index, nc)
         depths.append(g.groundRelY[r][c] - bed)
-    return dict(terrain=terrain, bounds=bounds, downhill=aspect, grade=round(slope,3), pad=pad,
+    return dict(terrain=terrain, relief=analyze_relief(g, land), bounds=bounds, downhill=aspect, grade=round(slope,3), pad=pad,
                 edges=edges, frontage=frontage, approach=approach, water_view=view, service_side=service,
                 usable=usable, water_axis=axis, water_ratio=len(water)/(nr*nc-counts["?"]),
                 water_y=median(v[2] for v in water) if water else None,
@@ -408,6 +409,9 @@ def format_site_context(req):
     zone_line = _zone_text(a["zones"])
     if len(("\n".join(lines)+"\n"+zone_line).encode()) <= LIMIT-60:
         lines.append(zone_line)
+    local = relief_text(a["relief"])
+    if local and len(("\n".join(lines)+"\n"+local).encode()) <= LIMIT-60:
+        lines.append(local)
     text = "\n".join(lines)
     for name,grid,size,budget,numbers in (("Inner",g,32,1200,False),("Outer",s.outer,16,360,False),
                                           ("Y (*n repeats)",g,48,LIMIT,True)):

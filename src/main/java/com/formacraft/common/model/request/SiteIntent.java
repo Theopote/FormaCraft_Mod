@@ -43,20 +43,4 @@ public record SiteIntent(SiteMode mode,boolean waterfront,boolean lightTouch) {
         String s=req.getUserMessage();
         return read(s==null || s.isBlank()?req.getRequestText():s);
     }
-
-    /** Prefer a two-cell dry setback at mid-facade. Do not claim visibility through obstacles. */
-    public int locationCost(SiteContext.Grid g,int x,int z,int w,int h,int distance) {
-        if(!waterfront) return distance;
-        int penalty=12;
-        for(int[] ray:new int[][]{{x+w/2,z,0,-1},{x+w-1,z+h/2,1,0},{x+w/2,z+h-1,0,1},{x,z+h/2,-1,0}}) {
-            for(int k=1;k<=12;k++) {
-                int i=ray[1]+k*ray[3],j=ray[0]+k*ray[2];
-                if(i<0||j<0||i>=g.surfaceClass().length||j>=g.surfaceClass()[i].length()) break;
-                char c=g.surfaceClass()[i].charAt(j);
-                if(c=='~') penalty=Math.min(penalty,Math.abs(k-3));
-                if(c!='.') break;
-            }
-        }
-        return distance+2*penalty;
-    }
 }

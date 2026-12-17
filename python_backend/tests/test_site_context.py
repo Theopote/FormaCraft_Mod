@@ -44,6 +44,11 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(128, data["water_beds_known"])
         self.assertAlmostEqual(128/768, data["water_ratio"])
         self.assertEqual(("X",-2,(1,1)), (data["water_axis"],data["water_y"],data["water_depth_range"]))
+        relief = data["relief"]
+        self.assertEqual(dict(axis="EW", length=12, point=(0,4)), relief["terrace"])
+        self.assertEqual(27, relief["break_count"])
+        self.assertEqual(2, relief["strongest"]["drop"])
+        self.assertEqual(1.5, relief["peak"]["grade"])
         zones = data["zones"]
         self.assertEqual((96, (0,0)), (zones["level"]["largest"], zones["level"]["point"]))
         self.assertEqual(32, zones["shore"]["count"])
@@ -52,7 +57,7 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(36, zones["avoid"]["count"])
         self.assertGreater(zones["conditional"]["count"], 0)
         text = format_site_context(req)
-        for token in ("Entry hint=E (terrain", "water view candidate=S", "service rooms uphill N",
+        for token in ("terrace=EW:12@0,4", "Entry hint=E (terrain", "water view candidate=S", "service rooms uphill N",
                       "shore=32@2,8", "access=0", "avoid=36@13,-6", "median surface Y=-2", "bed Y range=(-3, -3)", "measured beds=128/128",
                       "(36, 11, -8, 16, -3, 7)", "Y (*n repeats) x0=-13 z0=-11 step=1"):
             self.assertIn(token, text)
@@ -116,6 +121,46 @@ class SiteTest(unittest.TestCase):
         req.site_context.inner = type(req.site_context.inner).model_validate(raw)
         self.assertIsNone(analyze_site(req.site_context)["zones"])
         self.assertIn("Zones omitted",format_site_context(req))
+
+    def test_opposing_slopes_cancel_in_mean_but_not_local_relief(self):
+        ridge = analyze_site(request(["....."]*5, [[0,1,2,1,0]]*5).site_context)
+        self.assertEqual(0, ridge["grade"])
+        self.assertEqual(1, ridge["relief"]["peak"]["grade"])
+        self.assertEqual(dict(axis="NS", length=5, point=(2,2)), ridge["relief"]["ridge"])
+        self.assertIsNone(ridge["relief"]["valley"])
+        valley = request(["....."]*5, [[y]*5 for y in (2,1,0,1,2)])
+        data = analyze_site(valley.site_context)["relief"]
+        self.assertEqual(dict(axis="EW", length=5, point=(2,2)), data["valley"])
+        self.assertIsNone(data["ridge"])
+        _, prompt = resolve_llm_plan_prompts(valley, default_system="test")
+        self.assertIn("valley=EW:5@2,2", prompt)
+
+    def test_drop_direction_and_upper_terrace_are_not_reversed(self):
+        for row, direction in (([1,1,5,5,5],"W"), ([5,5,5,1,1],"E")):
+            data = analyze_site(request(["....."]*4, [row]*4).site_context)["relief"]
+            self.assertEqual(dict(drop=4, downhill=direction, point=(2,0)), data["strongest"])
+            self.assertEqual(dict(axis="NS", length=4, point=(2,1)), data["terrace"])
+            self.assertEqual(4, data["break_count"])
+
+    def test_isolated_spike_is_not_a_ridge_or_a_terrace(self):
+        heights = [[0]*5 for _ in range(5)]
+        heights[2][2] = 5
+        data = analyze_site(request(["....."]*5, heights).site_context)["relief"]
+        self.assertEqual(4, data["break_count"])
+        for name in ("ridge","valley","terrace"):
+            self.assertIsNone(data[name])
+
+    def test_landforms_stop_at_missing_or_excluded_samples(self):
+        for code in "?~#TL!R.":
+            rows = ["....."]*5
+            rows[2] = ".."+code+".."
+            heights = [[0,1,2,1,0] for _ in rows]
+            heights[2][2] = None if code=="?" else 15
+            structures = [(2,0,2,2,20,2)] if code=="." else []
+            data = analyze_site(request(rows, heights, structures).site_context)["relief"]
+            self.assertEqual(0, data["break_count"])
+            self.assertIsNone(data["ridge"])
+        self.assertIsNone(analyze_site(request(["~~~"]).site_context)["relief"])
 
     def test_slope(self):
         site = request(["...."]*4, [[3,2,1,0]]*4).site_context
@@ -214,6 +259,7 @@ class SiteTest(unittest.TestCase):
         req.site_context.inner = type(grid).model_validate(raw)
         data = analyze_site(req.site_context)
         self.assertIsNone(data["water_view"])
+        self.assertIsNone(data["relief"])
         self.assertIsNone(data["approach"])
 
     def test_plaza_and_partial_paving_are_not_streets(self):

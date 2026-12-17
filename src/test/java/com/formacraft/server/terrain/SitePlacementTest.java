@@ -147,6 +147,65 @@ class SitePlacementTest {
         assertEquals(SiteMode.PLAZA,SiteIntent.read("自动选址，铺设人行步道，设置庭院广场").mode());
     }
 
+    @Test void streetModeMovesToAnApproachablePavedStrip() {
+        var req=request((x,z)->x==-14 && z>=-20 && z<=-16
+                ?new SiteSurvey.Column(64,'R',null,null,null):FLAT,List.of());
+        assertEquals(0,SitePlacement.choose(req,BOX,64).dz());
+        req.setUserMessage("【自动选址】【临街朝向】住宅");
+        var choice=SitePlacement.choose(req,BOX,64);
+        assertEquals(2,choice.dz());
+        assertEquals(0,choice.dx());
+        assertEquals("东",choice.access());
+        assertEquals(4,choice.roadDistance());
+    }
+
+    @Test void isolatedWaterCannotPullTheHouseAwayFromItsOrigin() {
+        var req=request((x,z)->x==-12 && z==-20
+                ?new SiteSurvey.Column(64,'~',61,null,null):FLAT,List.of());
+        req.setUserMessage("【自动选址】滨水住宅");
+        var choice=SitePlacement.choose(req,BOX,64);
+        assertEquals(0,choice.dx());
+        assertEquals(0,choice.dz());
+    }
+
+    @Test void viewRequiresThreeClearRaysAndNeverReplacesStreetAccess() {
+        var req=request((x,z)->x==-14?new SiteSurvey.Column(64,'R',null,null,null):
+                x==-25?new SiteSurvey.Column(64,'~',61,null,null):FLAT,List.of());
+        req.setUserMessage("【自动选址】【临街朝向】滨水住宅");
+        var choice=SitePlacement.choose(req,BOX,64);
+        assertEquals("东",choice.access());
+        assertTrue(choice.waterSide().startsWith("西 3 格"));
+        var grid=SitePlacement.grid(req,BOX);
+        assertEquals(0,SitePlacement.view(req.getSiteContext().inner(),grid,BOX,BOX,0,0,64).penalty());
+        var blocked=request((x,z)->x==-25?new SiteSurvey.Column(64,'~',61,null,null):
+                x==-24 && z==-20?new SiteSurvey.Column(66,'.',null,null,null):FLAT,List.of());
+        assertFalse(SitePlacement.view(blocked.getSiteContext().inner(),SitePlacement.grid(blocked,BOX),
+                BOX,BOX,0,0,64).visible());
+    }
+
+    @Test void hiddenShoreKeepsSetbackAndVisibleWaterWinsAtEqualDistance() {
+        var req=request((x,z)->x==-12?new SiteSurvey.Column(63,'~',61,null,null):FLAT,List.of());
+        req.setUserMessage("【自动选址】临水住宅");
+        var choice=SitePlacement.choose(req,BOX,64);
+        assertEquals(3,choice.dx());
+        assertTrue(choice.waterSide().contains("视线未确认"));
+        var both=request((x,z)->x==-12 || x==-28
+                ?new SiteSurvey.Column(x==-12?63:64,'~',61,null,null):FLAT,List.of());
+        both.setUserMessage("【自动选址】临水住宅");
+        var better=SitePlacement.choose(both,BOX,64);
+        assertEquals(-3,better.dx());
+        assertTrue(better.waterSide().contains("估计可见"));
+    }
+
+    @Test void twoBlockPitChangesLocationButOneBlockDepressionDoesNot() {
+        for(int depth:List.of(1,2)) {
+            var req=request((x,z)->x==-20 && z==-20
+                    ?new SiteSurvey.Column(64-depth,'.',null,null,null):FLAT,List.of());
+            var choice=SitePlacement.choose(req,BOX,64);
+            assertEquals(depth==1?0:3,Math.abs(choice.dx())+Math.abs(choice.dz()));
+        }
+    }
+
     @Test void riverPreferenceChangesRankingOnFlatLand() {
         var req=request((x,z)->x==-12 ? new SiteSurvey.Column(64,'~',60,null,null) : FLAT,List.of());
         assertEquals(0,SitePlacement.choose(req,BOX,64).dx());

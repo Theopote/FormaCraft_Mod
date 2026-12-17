@@ -141,7 +141,7 @@ public final class SplitLevelPlanner {
         var intent=com.formacraft.common.model.request.SiteIntent.from(req);
         for(int dz=-12;dz<=12;dz++) {
             candidate: for(int dx=-12;dx<=12;dx++) {
-                int cut=0,fill=0,lo=Integer.MAX_VALUE,hi=Integer.MIN_VALUE;
+                int cut=0,fill=0,breaks=0,viewCost=intent.waterfront()?48:0,lo=Integer.MAX_VALUE,hi=Integer.MIN_VALUE;
                 for(var unit:sites) {
                     var b=unit.body();
                     int x=b.minX()+dx-grid.ox(),z=b.minZ()+dz-grid.oz();
@@ -151,21 +151,22 @@ public final class SplitLevelPlanner {
                     for(int r=z;r<z+b.depth();r++) for(int c=x;c<x+b.width();c++)
                         profile.add(grid.oy()+g.groundRelY()[r][c]-b.minY(),false);
                     int y=b.minY()+profile.elevation(32);
+                    if(viewCost>0) viewCost=Math.min(viewCost,SitePlacement.view(g,grid,b,box,dx,dz,y).penalty());
                     lo=Math.min(lo,y);
                     hi=Math.max(hi,y);
                     if(!grid.limits().allow(new BlockPos(b.minX()+dx,y,b.minZ()+dz))
                             || !grid.limits().allow(new BlockPos(b.maxX()+dx,y+b.maxY()-b.minY(),b.maxZ()+dz)))
                         continue candidate;
                     for(int r=z;r<z+b.depth();r++) for(int c=x;c<x+b.width();c++) {
+                        if(breaks<12) breaks+=SitePlacement.breakCost(g.groundRelY(),c,r,c>x,r>z);
                         int gap=y-grid.oy()-g.groundRelY()[r][c];
                         if(gap>96 || gap< -32) continue candidate;
                         if(gap>0) fill+=gap; else cut-=gap;
                     }
                 }
                 if(hi==lo || hi-lo>4*(sites.size()-1)) continue;
-                int distance=intent.locationCost(g,box.minX()+dx-grid.ox(),box.minZ()+dz-grid.oz(),
-                        box.width(),box.depth(),Math.abs(dx)+Math.abs(dz));
-                options.add(new Offset(dx,dz,cut,fill,(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*distance,layout));
+                int distance=Math.abs(dx)+Math.abs(dz);
+                options.add(new Offset(dx,dz,cut,fill,(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*distance+Math.min(12,breaks)+viewCost,layout));
             }
         }
     }
