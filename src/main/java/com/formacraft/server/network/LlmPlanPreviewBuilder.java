@@ -26,6 +26,7 @@ import com.formacraft.server.terrain.TerrainFit;
 import com.formacraft.server.terrain.SitePlacement;
 import com.formacraft.server.terrain.ClusterPlacement;
 import com.formacraft.server.terrain.ClusterWalkways;
+import com.formacraft.server.terrain.SplitLevelPlanner;
 import com.formacraft.server.terrain.StreetRotation;
 import com.formacraft.server.terrain.BuildingLandingPlanner;
 
@@ -1042,6 +1043,19 @@ public final class LlmPlanPreviewBuilder {
                         cell.getPos().add(dx,0,dz),cell.getTargetState(),cell.getSource())).toList();
             }
             var landingSites = rotatedSite==null ? BuildingLandingPlanner.sites(llmPlan, planOrigin) : List.of(rotatedSite);
+            boolean split=SplitLevelPlanner.requested(req);
+            SplitLevelPlanner.Plan splitPlan=null;
+            if(split && (fixedBase || landingSites.size()!=2 || !circulation.isEmpty()
+                    || com.formacraft.server.dsl.FbdRepairLoop.hasProgram(llmPlan)
+                    || LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan) || LlmPlanTerrainBounds.wantsStiltFoundation(req)
+                    || !SplitLevelPlanner.surveyed(req,landingSites)
+                    || llmPlan.globalConstraints()!=null && llmPlan.globalConstraints().terrainStrategy()!=null
+                        && llmPlan.globalConstraints().terrainStrategy()!=GlobalConstraints.TerrainStrategy.ADAPTIVE)) {
+                hbAlive.set(false);
+                ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildErrorPayload(
+                        "山地错层需要两翼完整位于已采样自然陆地、两个相邻独立体量和自适应地形。请勿锁定标高或预设楼梯、架空支撑及源程序。"));
+                return true;
+            }
             if (!fixedBase) {
             boolean authoredSupports = LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan);
             if (authoredSupports) {
@@ -1063,7 +1077,9 @@ public final class LlmPlanPreviewBuilder {
                 var landingPolicy=linkDoors ? new com.formacraft.server.terrain.TerrainSupportPolicy(
                         requestedPolicy.mode(),false,requestedPolicy.material(),requestedPolicy.cutMode(),
                         requestedPolicy.clearAboveFoundation()) : requestedPolicy;
-                var landing = BuildConstraintContext.withRequest(req, () ->
+                if(split) splitPlan=BuildConstraintContext.withRequest(req, () ->
+                        SplitLevelPlanner.prepare(landingInput,landingSites,BuildingLandingPlanner.ground(serverWorld),landingPolicy));
+                var landing = split ? splitPlan.landing() : BuildConstraintContext.withRequest(req, () ->
                         com.formacraft.server.terrain.BuildingLandingPlanner.prepare(landingInput, landingSites,
                                 com.formacraft.server.terrain.BuildingLandingPlanner.ground(serverWorld), landingStrategy,
                                 LlmPlanTerrainBounds.wantsStiltFoundation(req), Blocks.COBBLESTONE.getDefaultState(),
@@ -1097,7 +1113,7 @@ public final class LlmPlanPreviewBuilder {
                     landingSummary="实际基底 Y "+levels.getMin()+" 至 "+levels.getMax()
                             +(landing.siteShifts().isEmpty() ? "，整体落地。" : "，分组落地。");
                 }
-                if (placement!=null) {
+                if (placement!=null || split) {
                     var constraints=BuildConstraintContext.withRequest(req,BuildConstraintContext::current);
                     if (plannedBlocks.stream().anyMatch(cell -> !constraints.allow(cell.getPos()))) {
                         hbAlive.set(false);
@@ -1483,6 +1499,12 @@ public final class LlmPlanPreviewBuilder {
             }
 
             com.formacraft.common.build.GeneratedStructure structure = pipeline.structure();
+            if(splitPlan!=null && !splitPlan.intact(structure.getBlocks())) {
+                hbAlive.set(false);
+                ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildErrorPayload(
+                        "错层楼梯或净空在预览处理后发生变化，请调整方案。"));
+                return true;
+            }
             com.formacraft.server.terrain.SiteMapBuilder siteMap=null;
             if (pipeline.report() != null && (req.getPromptMode() == null || req.getPromptMode().isBlank()
                     || "BUILD".equalsIgnoreCase(req.getPromptMode()))) {
@@ -1505,6 +1527,14 @@ public final class LlmPlanPreviewBuilder {
             var surveyed = com.formacraft.server.terrain.SiteSurveyService.bindSurface(
                     serverWorld, structure.withAssetLock(assetLockId), req.getSiteContext());
             PreviewStorage.storeStructure(player, surveyed, activeSnapFp, true);
+            if(splitPlan!=null) {
+                var shifts=splitPlan.landing().siteShifts();
+                var first=landingSites.getFirst();
+                var last=landingSites.getLast();
+                player.sendMessage(net.minecraft.text.Text.literal("山地错层：两翼楼板 Y "
+                        +(first.body().minY()+shifts.get(first))+" 和 "+(last.body().minY()+shifts.get(last))
+                        +"，室内石砖楼梯 "+splitPlan.landing().steps()+" 级。"),false);
+            }
             if(!walkwaySummary.isEmpty()) player.sendMessage(net.minecraft.text.Text.literal(walkwaySummary),false);
             if (compound!=null) {
                 player.sendMessage(net.minecraft.text.Text.literal("建筑群选址："+compound.shells()+" 个单元，初筛通过 "

@@ -246,6 +246,16 @@ def resolve_llm_plan_prompts(
     chunks: list[str] = []
     if user_message:
         chunks.append(user_message)
+    if user_message and user_message.startswith("【山地错层】"):
+        default_system += (
+            "\nSplit-level terrain request: plan exactly two independent rectangular MASS_MAIN hosts "
+            "at the same initial floor Y, side by side across the slope, one uphill and one downhill. "
+            "Use separate slots with flush parallel walls sharing at least five cells, no overlap, no gap. "
+            "Use ADAPTIVE terrain. Each wing needs a solid floor, seven blocks of wall height, "
+            "explicit air interiors, flat roof without overhang, and a clear central wall bay. "
+            "Do not author stairs, stilts, bridges, attached hosts or FBD. The server lands each wing "
+            "and cuts the connecting opening and stairs."
+        )
     site = format_site_context(req)
     if site:
         chunks.append(site)

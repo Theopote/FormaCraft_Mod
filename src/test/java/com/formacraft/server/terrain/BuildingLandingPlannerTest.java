@@ -824,4 +824,58 @@ class BuildingLandingPlannerTest {
         assertNull(result.problem());
         assertFalse(result.blocks().stream().anyMatch(cell->cell.getPos().getX()<0));
     }
+
+    private static SplitLevelPlanner.Plan splitHouse(int rise,boolean swapped) {
+        var a=site(-9,64);var b=site(0,64);
+        var cells=house(a,false);cells.addAll(house(b,false));
+        return SplitLevelPlanner.prepare(cells,swapped?List.of(b,a):List.of(a,b),
+                ground((x,z)->x<0?64:64+rise),TerrainSupportPolicy.automatic());
+    }
+
+    @Test void splitLevelsJoinBothDirectionsAndGuardHeadroom() {
+        for(int rise:new int[]{-2,-1,1,2}) for(boolean swapped:new boolean[]{false,true}) {
+            var plan=splitHouse(rise,swapped);
+            var result=plan.landing();
+            assertNull(result.problem());
+            assertTrue(plan.intact(result.blocks()));
+            var map=finalMap(result.blocks());
+            int top=64+Math.max(0,rise);
+            var last=new BlockPos(rise>0?-1:0,top,3);
+            assertTrue(map.get(last).isOf(Blocks.STONE_BRICK_STAIRS));
+            assertEquals(rise>0?net.minecraft.util.math.Direction.EAST:net.minecraft.util.math.Direction.WEST,
+                    map.get(last).get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+            assertTrue(map.get(last.up(2)).isAir());
+            assertEquals(Math.abs(rise),result.steps());
+            var changed=new ArrayList<>(result.blocks());
+            changed.add(new PlannedBlock(last.up(),Blocks.STONE.getDefaultState()));
+            assertFalse(plan.intact(changed));
+        }
+    }
+
+    @Test void splitRejectsFlatExcessiveRiseOrLowRoof() {
+        for(int rise:new int[]{0,3,5}) {
+            var result=splitHouse(rise,false).landing();
+            assertNotNull(result.problem());
+            assertTrue(result.blocks().isEmpty());
+        }
+    }
+
+    @Test void tallerWingsAllowThreeAndFourStepNorthSouthRuns() {
+        var a=new BuildingLandingPlanner.Site(new Bounds(-4,64,-7,4,71,-1),GlobalConstraints.Facing.NORTH);
+        var b=new BuildingLandingPlanner.Site(new Bounds(-4,64,0,4,71,6),GlobalConstraints.Facing.SOUTH);
+        var cells=house(a,false); cells.addAll(house(b,false));
+        for(int rise:new int[]{3,4,-3,-4}) {
+            var plan=SplitLevelPlanner.prepare(cells,List.of(a,b),ground((x,z)->z<0?64:64+rise),TerrainSupportPolicy.automatic());
+            assertNull(plan.landing().problem());
+            assertEquals(Math.abs(rise),plan.required().values().stream().filter(block->block.isOf(Blocks.STONE_BRICK_STAIRS)).count());
+            assertTrue(plan.intact(plan.landing().blocks()));
+        }
+    }
+
+    @Test void splitRequiresEveryFootprintColumnEvenWhenOverallCoverageIsHigh() {
+        var units=List.of(site(-9,64),site(0,64));
+        var req=compoundRequest((x,z)->x==0 && z==1?null:new SiteSurvey.Column(64,'.',null,null,null));
+        assertFalse(SplitLevelPlanner.surveyed(req,units));
+        assertTrue(SplitLevelPlanner.surveyed(compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null)),units));
+    }
 }

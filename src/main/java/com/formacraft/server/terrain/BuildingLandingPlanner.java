@@ -380,7 +380,7 @@ public final class BuildingLandingPlanner {
         return prepareRigid(input,sites,ground,strategy,stilt,fill,true,policy);
     }
 
-    private static Result prepareRigid(List<PlannedBlock> input, List<Site> sites, Ground ground,
+    static Result prepareRigid(List<PlannedBlock> input, List<Site> sites, Ground ground,
                                  GlobalConstraints.TerrainStrategy strategy, boolean stilt, BlockState fill, boolean transition, TerrainSupportPolicy policy) {
         if (sites.isEmpty() || strategy == GlobalConstraints.TerrainStrategy.PRESERVE)
             return new Result(input, 0, null, 0, 0);

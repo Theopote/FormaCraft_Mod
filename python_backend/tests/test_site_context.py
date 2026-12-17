@@ -71,3 +71,12 @@ class SiteTest(unittest.TestCase):
     def test_plaza_and_partial_paving_are_not_streets(self):
         for rows in ([".....RRRRRRRR."]*7, ["......."]*2+[".....R."]*3+["......."]*2):
             self.assertNotIn("E",analyze_site(request(rows).site_context)["frontage"])
+
+    def test_split_level_prompt_is_opt_in(self):
+        req=request(["...."])
+        req.userMessage="【山地错层】两翼住宅"
+        system,_=resolve_llm_plan_prompts(req,default_system="test")
+        self.assertIn("two independent rectangular",system)
+        req.userMessage="普通住宅"
+        system,_=resolve_llm_plan_prompts(req,default_system="test")
+        self.assertNotIn("Split-level terrain request",system)

@@ -29,7 +29,7 @@ public enum SiteMode {
     }
 
     public String apply(String text,boolean build,boolean locked) {
-        if(!build || locked || text==null || text.isBlank() || parse(text)!=NORMAL) return text;
+        if(!build || locked || text==null || text.isBlank() || text.stripLeading().startsWith("【山地错层】") || parse(text)!=NORMAL) return text;
         return prefix+text;
     }
 }

@@ -31,7 +31,7 @@ public record SiteIntent(SiteMode mode,boolean waterfront,boolean lightTouch) {
         String s=raw==null ? "" : raw.strip();
         if(s.length()>2048) return new SiteIntent(SiteMode.NORMAL,false,false);
         SiteMode mode=SiteMode.NORMAL;
-        if(MOVE.matcher(s).find() && !LOCK.matcher(s).find()) {
+        if(!s.startsWith("【山地错层】") && MOVE.matcher(s).find() && !LOCK.matcher(s).find()) {
             boolean walk=positive(s,PATH) && !NO_WALK.matcher(s).find();
             if(walk) mode=positive(s,SQUARE)?SiteMode.PLAZA:SiteMode.WALK;
             else mode=positive(s,ROAD) && !NO_ROTATE.matcher(s).find()?SiteMode.STREET:SiteMode.AUTO;
