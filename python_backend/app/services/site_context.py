@@ -79,6 +79,87 @@ def _pad_rays(pad):
     return (("N",cx,z0,0,-1),("E",x1,cz,1,0),("S",cx,z1,0,1),("W",x0,cz,-1,0))
 
 
+def _dry_sides(g, pad, blocked):
+    """Check the first three cells outside a pad. At the grid boundary stop
+    at the last known dry cell; the hint never certifies an off-site route."""
+    if not pad or g.step != 1:
+        return set()
+    sides = set()
+    for side, x, z, dx, dz in _pad_rays(pad):
+        previous = pad[-1]
+        for k in range(1, 4):
+            r, c = z+dz*k-g.minZ, x+dx*k-g.minX
+            if not (0 <= r < len(g.surfaceClass) and 0 <= c < len(g.surfaceClass[r])):
+                sides.add(side)
+                break
+            if (r,c) in blocked or g.surfaceClass[r][c] not in ".R":
+                break
+            y = g.groundRelY[r][c]
+            if abs(y-previous) > 1:
+                break
+            previous = y
+        else:
+            sides.add(side)
+    return sides
+
+
+def _visible_water(g, blocked, x, z, dx, dz, eye):
+    """First visible water sample within 12 cells, from a hypothetical window.
+    Track the highest intervening slope, including the far edge of a low bank.
+    A farther water sample may clear a bank that hides the near shore.
+    """
+    horizon = float("-inf")
+    width = len(g.surfaceClass[0])
+    for distance in range(1, 13):
+        r, c = z+dz*distance-g.minZ, x+dx*distance-g.minX
+        if not (0 <= r < len(g.surfaceClass) and 0 <= c < width) or (r,c) in blocked:
+            break
+        code = g.surfaceClass[r][c]
+        if code not in ".R~" or r*width+c in g.obstacleTopRelY:
+            break
+        dy = g.groundRelY[r][c] - eye
+        if code == "~" and dy <= 0 and dy/distance > horizon:
+            return distance
+        if dy >= 0:
+            break
+        horizon = max(horizon, dy/(distance+0.5))
+    return None
+
+
+def _water_view(g, pad, blocked):
+    """Require three adjacent sightlines. Prefer wider spans, then nearer water."""
+    if not pad or g.step != 1:
+        return None
+    x0,z0,x1,z1,y = pad
+    best = None
+    for side,x,z,dx,dz in _pad_rays(pad):
+        run = []
+        for v in (range(x0,x1+1) if dz else range(z0,z1+1)):
+            distance = _visible_water(g, blocked, v if dz else x, z if dz else v, dx, dz, y+2)
+            if distance is None:
+                run.clear()
+                continue
+            run.append(distance)
+            if len(run) >= 3:
+                score = (len(run), -max(run))
+                if best is None or score > best[0]:
+                    best = score, dict(side=side, span=len(run), distance=min(run))
+    return best[1] if best else None
+
+
+def _orientation_text(a):
+    entry = a["approach"]
+    kind = "paving" if a["frontage"].get(entry, "").startswith("paving@") else "terrain"
+    text = f"Entry hint={entry}" + (f" ({kind}; verify access)" if entry else "")
+    view = a["water_view"]
+    if view:
+        text += (f"; water view candidate={view['side']} (span {view['span']}, nearest {view['distance']}, pad Y+2). "
+                 "Consider main windows/terrace there, not an access claim.")
+    if a["service_side"]:
+        text += f" Consider service rooms uphill {a['service_side']}."
+    return text
+
+
 def _frontages(g, pad, blocked):
     """Trace outward from the four edge midpoints of the provisional level pad."""
     if not pad or g.step != 1:
@@ -244,12 +325,24 @@ def analyze_site(site: SiteContext):
     edges = {k: median(v)-base if v and pad else None for k,v in sides.items()}
     # Prefer a small approach step, breaking ties by the usable fraction of that edge.
     usable = {k: round(len(v)/(nc if k in "NS" else nr), 2) for k,v in sides.items()}
-    approach = min((k for k in edges if edges[k] is not None),
+    dry = _dry_sides(g, pad, blocked)
+    approach = min((k for k in edges if edges[k] is not None and k in dry),
                    key=lambda k: (abs(edges[k]), -usable[k]), default=None) if pad else None
     frontage = _frontages(g,pad,blocked)
     roads = {k:int(v.split("@")[1]) for k,v in frontage.items() if v.startswith("paving")}
     if roads:
         approach = min(roads,key=roads.get)
+    view = _water_view(g, pad, blocked) if water else None
+    service = None
+    if view:
+        opposite = {"N":"S", "S":"N", "E":"W", "W":"E"}[view["side"]]
+        # A high boundary alone is not evidence of a hillside at the building.
+        for side, x, z, dx, dz in _pad_rays(pad):
+            if side != opposite or side == approach:
+                continue
+            heights = [land.get((z+dz+dx*k-g.minZ, x+dx+dz*k-g.minX)) for k in (-1,0,1)]
+            if all(h is not None and h >= base+2 for h in heights):
+                service = side
     axis = "unknown"
     if len(water)>1:
         xs,zs,_ = zip(*water)
@@ -261,7 +354,8 @@ def analyze_site(site: SiteContext):
         r, c = divmod(index, nc)
         depths.append(g.groundRelY[r][c] - bed)
     return dict(terrain=terrain, bounds=bounds, downhill=aspect, grade=round(slope,3), pad=pad,
-                edges=edges, frontage=frontage, approach=approach, usable=usable, water_axis=axis, water_ratio=len(water)/(nr*nc-counts["?"]),
+                edges=edges, frontage=frontage, approach=approach, water_view=view, service_side=service,
+                usable=usable, water_axis=axis, water_ratio=len(water)/(nr*nc-counts["?"]),
                 water_y=median(v[2] for v in water) if water else None,
                 water_depth_range=(min(depths), max(depths)) if depths else None,
                 water_beds_known=len(depths), zones=_zones(g, land, blocked, pad, frontage),
@@ -299,7 +393,7 @@ def format_site_context(req):
              f"Inner XZ={g.minX},{g.minZ}..{g.maxX},{g.maxZ} step={g.step} coverage={g.coverage:.1%} flags={','.join(s.warnings)}",
              f"Land={a['terrain']} natural Y(min,max)={a['bounds']} downhill={a['downhill']} mean grade={a['grade']}",
              f"Level sample rectangle (x0,z0,x1,z1,Y)={a['pad']}; side median Y minus pad Y={a['edges']}",
-             f"Entry hint={a['approach']}; pad sides@distance={a['frontage']}; use water for views, check dry access",
+             _orientation_text(a), f"Pad sides@distance={a['frontage']}",
              f"Sample counts={dict(a['counts'])}",
              f"Water={a['water_ratio']:.1%} median surface Y={a['water_y']} long axis={a['water_axis']} bed Y range={(min(beds),max(beds)) if beds else None}",
              f"Water depth range={a['water_depth_range']} measured beds={a['water_beds_known']}/{a['counts']['~']}",

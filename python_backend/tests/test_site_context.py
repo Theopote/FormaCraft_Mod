@@ -35,6 +35,9 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(("gentle","S",0.37), (data["terrain"],data["downhill"],data["grade"]))
         self.assertEqual((-5,-3,6,4,1), data["pad"])
         self.assertEqual("E", data["approach"])
+        self.assertEqual(dict(side="S", span=12, distance=6), data["water_view"])
+        self.assertEqual("N", data["service_side"])
+        self.assertNotIn("S", data["frontage"])  # bank drop blocks walking, not the view
         self.assertEqual((-2,7), data["bounds"])
         self.assertEqual([(36,11,-8,16,-3,7)], data["clusters"])
         self.assertEqual(7, data["counts"]["T"])
@@ -49,7 +52,8 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(36, zones["avoid"]["count"])
         self.assertGreater(zones["conditional"]["count"], 0)
         text = format_site_context(req)
-        for token in ("shore=32@2,8", "access=0", "avoid=36@13,-6", "median surface Y=-2", "bed Y range=(-3, -3)", "measured beds=128/128",
+        for token in ("Entry hint=E (terrain", "water view candidate=S", "service rooms uphill N",
+                      "shore=32@2,8", "access=0", "avoid=36@13,-6", "median surface Y=-2", "bed Y range=(-3, -3)", "measured beds=128/128",
                       "(36, 11, -8, 16, -3, 7)", "Y (*n repeats) x0=-13 z0=-11 step=1"):
             self.assertIn(token, text)
         self.assertLessEqual(len((text+RULES).encode()),3000)
@@ -162,6 +166,55 @@ class SiteTest(unittest.TestCase):
         self.assertEqual({"E":"paving@1","W":"water@1"},data["frontage"])
         self.assertEqual("E",data["approach"])
         self.assertIn("paving@1",format_site_context(req))
+
+    def test_paved_entry_and_view_can_face_opposite_sides(self):
+        req = request(["......."]+["~....R."]*7)
+        data = analyze_site(req.site_context)
+        self.assertEqual("E", data["approach"])
+        self.assertEqual("W", data["water_view"]["side"])
+        self.assertIsNone(data["service_side"])
+        _, prompt = resolve_llm_plan_prompts(req, default_system="test")
+        self.assertIn("Entry hint=E (paving", prompt)
+        self.assertIn("water view candidate=W", prompt)
+
+    def test_view_requires_contiguous_unobstructed_samples(self):
+        for row in ("..~..", "~~~~~"):
+            rows = ["....."]*4+[row]
+            structures = [] if row == "..~.." else [(2,0,4,2,8,4)]
+            req = request(rows, structures=structures)
+            self.assertIsNone(analyze_site(req.site_context)["water_view"])
+        for obstacle in ("#", "T", "!", "?", "L"):
+            req = request(["....."]*4+[obstacle*5, "~~~~~"])
+            self.assertIsNone(analyze_site(req.site_context)["water_view"])
+        req = request(["....."]*4+["~~~~~"])
+        req.site_context.inner.obstacleTopRelY = {22:5}
+        self.assertIsNone(analyze_site(req.site_context)["water_view"])
+
+    def test_local_ridge_blocks_water_and_distant_high_edge_is_not_a_service_hint(self):
+        rows = ["....."]*6+["~~~~~"]
+        req = request(rows, [[0]*5]*5+[[3]*5,[0]*5])
+        self.assertIsNone(analyze_site(req.site_context)["water_view"])
+        req = request(rows, [[5]*5,[1]*5]+[[0]*5]*5)
+        data = analyze_site(req.site_context)
+        self.assertEqual("S", data["water_view"]["side"])
+        self.assertIsNone(data["service_side"])
+
+    def test_water_surrounding_a_pad_is_not_an_entrance(self):
+        req = request(["~~~~~"]+["~...~"]*3+["~~~~~"])
+        data = analyze_site(req.site_context)
+        self.assertIsNone(data["approach"])
+        self.assertIsNotNone(data["water_view"])
+        self.assertNotIn("water view candidate",format_site_context(request(["....."]*4)))
+
+    def test_subsampled_grid_never_claims_an_entry_or_a_view(self):
+        req = request(["...."]*3+["~~~~"])
+        grid = req.site_context.inner
+        raw = grid.model_dump()
+        raw.update(step=2,maxX=6,maxZ=6)
+        req.site_context.inner = type(grid).model_validate(raw)
+        data = analyze_site(req.site_context)
+        self.assertIsNone(data["water_view"])
+        self.assertIsNone(data["approach"])
 
     def test_plaza_and_partial_paving_are_not_streets(self):
         for rows in ([".....RRRRRRRR."]*7, ["......."]*2+[".....R."]*3+["......."]*2):
