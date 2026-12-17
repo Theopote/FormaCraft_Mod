@@ -1,0 +1,159 @@
+package com.formacraft.server.generation.typology.builder;
+
+import com.formacraft.common.build.PlannedBlock;
+import com.formacraft.server.build.quality.BuildQualityIssue;
+import com.formacraft.server.build.quality.BuildQualitySeverity;
+import net.minecraft.block.BlockState;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+
+import java.util.*;
+
+/** Read-only checks on a bounded hall, before conversion to relative patches. */
+public final class HallGeometryAudit {
+    private HallGeometryAudit() {}
+
+    record Layout(BlockPos origin, Direction facing, int porch, int floor, int[] xs, int[] zs,
+                  boolean entrance, boolean steps, Map<BlockPos,Integer> columnTops, BlockState window, int peak) {
+        BlockPos at(int x,int y,int z) {
+            return TailiangTimberHallBuilder.rotate(origin.add(x+porch,y,z+porch),origin,facing);
+        }
+    }
+
+    /** Cell counts after the final write. A negative reachable count means no entrance was requested. */
+    public record Result(int solid,int clear,int reachable,List<BuildQualityIssue> issues) {
+        public Result { issues=List.copyOf(issues); }
+        public String summary() {
+            StringBuilder s=new StringBuilder("；成品检查：实体").append(solid).append("格，室内净空")
+                    .append(clear).append("格，入口可达").append(reachable<0?"未检查":reachable+"格");
+            for(var issue:issues) s.append("；").append(issue.message()).append("（")
+                    .append(issue.affectedCount()).append(issue.code().equals("HALL_SUPPORT")?"根）":"处）");
+            return s.toString();
+        }
+    }
+
+    private enum Problem {
+        DISCONNECTED("孤立构件，请检查与台基的连接"),
+        SUPPORT("内柱或柱头断开，请检查梁底与柱顶"),
+        GATE("入口三格净空受阻，请检查门洞和副阶"),
+        WINDOW("窗格缺失或被覆盖，请检查窗材和梁枋"),
+        FLOOR("室内地面缺失，请检查铺地"),
+        OBSTRUCTION("非柱位净高不足两格，请检查低梁和隔挡"),
+        ACCESS("室内净空无法从入口到达，请检查通路"),
+        FOOTPRINT("台基或踏步边界偏差，请核对开间和出入口"),
+        HEIGHT("屋顶最高点与设定不符，请检查升高和脊饰");
+
+        final String guidance;
+        Problem(String guidance) { this.guidance=guidance; }
+    }
+
+    private static final Direction[] DIRECTIONS=Direction.values();
+    private final Map<Problem,List<BlockPos>> findings=new EnumMap<>(Problem.class);
+    private void flag(Problem problem,BlockPos pos) {
+        findings.computeIfAbsent(problem,k->new ArrayList<>()).add(pos);
+    }
+
+    static Result inspect(List<PlannedBlock> blocks,Layout layout) {
+        return new HallGeometryAudit().evaluate(blocks,layout);
+    }
+
+    private Result evaluate(List<PlannedBlock> blocks,Layout l) {
+        // Clearing, opening cuts and finishing passes intentionally overwrite earlier operations.
+        var cells=new LinkedHashMap<BlockPos,BlockState>();
+        for(var block:blocks) {
+            if(block.getTargetState().isAir()) cells.remove(block.getPos());
+            else cells.put(block.getPos(),block.getTargetState());
+        }
+        int w=l.xs[l.xs.length-1], d=l.zs[l.zs.length-1], feet=l.floor+1;
+        int mid=(l.xs.length-1)/2, left=l.xs[mid]+1, right=l.xs[mid+1]-1;
+        // Compare the entire bottom layer, including the authored stair run.
+        var expectedBase=new LinkedHashSet<BlockPos>();
+        for(int x=-l.porch;x<=w+l.porch;x++) for(int z=-l.porch;z<=d+l.porch;z++)
+            expectedBase.add(l.at(x,0,z));
+        if(l.entrance && l.steps) for(int x=left;x<=right;x++) for(int k=1;k<=feet;k++)
+            expectedBase.add(l.at(x,0,d+l.porch+k));
+        var anchors=new ArrayDeque<BlockPos>();
+        BlockPos highest=null;
+        for(var pos:cells.keySet()) {
+            if(pos.getY()==l.origin.getY()) {
+                if(expectedBase.remove(pos)) anchors.add(pos);
+                else flag(Problem.FOOTPRINT,pos);
+            }
+            if(highest==null || pos.getY()>highest.getY()) highest=pos;
+        }
+        for(var missing:expectedBase) flag(Problem.FOOTPRINT,missing);
+        var detached=new LinkedHashSet<>(cells.keySet());
+        flood(detached,anchors,false);
+        for(var pos:detached) flag(Problem.DISCONNECTED,pos);
+        if(l.peak>=0 && (highest==null || highest.getY()!=l.origin.getY()+l.peak))
+            flag(Problem.HEIGHT,highest==null?l.origin:highest);
+
+        boolean[] colX=new boolean[w+1], colZ=new boolean[d+1];
+        for(int x:l.xs) colX[x]=true;
+        for(int z:l.zs) colZ[z]=true;
+        var walk=new LinkedHashSet<BlockPos>();
+        for(int x=1;x<w;x++) for(int z=1;z<d;z++) {
+            var p=l.at(x,feet,z);
+            if(!cells.containsKey(p.down())) flag(Problem.FLOOR,p.down());
+            else if(l.columnTops.containsKey(p)) {
+                for(int y=feet;y<=l.columnTops.get(p);y++) {
+                    var q=l.at(x,y,z);
+                    if(!cells.containsKey(q)) { flag(Problem.SUPPORT,q); break; }
+                }
+            } else if(cells.containsKey(p) || cells.containsKey(p.up()))
+                flag(Problem.OBSTRUCTION,cells.containsKey(p)?p:p.up());
+            else walk.add(p);
+        }
+        if(l.window!=null) {
+            for(int x=1;x<w;x++) if(!colX[x]) {
+                window(cells,l.at(x,feet+2,0),l.window);
+                if(!l.entrance || x<left || x>right) window(cells,l.at(x,feet+2,d),l.window);
+            }
+            for(int z=1;z<d;z++) if(!colZ[z]) {
+                window(cells,l.at(0,feet+2,z),l.window);
+                window(cells,l.at(w,feet+2,z),l.window);
+            }
+        }
+        int clear=walk.size(), reachable=-1;
+        if(l.entrance) {
+            var starts=new ArrayDeque<BlockPos>();
+            var route=new HashSet<>(walk);
+            for(int x=left;x<=right;x++) for(int z=d;z<=d+l.porch;z++) {
+                var p=l.at(x,feet,z);
+                for(int h=0;h<3;h++) if(cells.containsKey(p.up(h))) flag(Problem.GATE,p.up(h));
+                if(!cells.containsKey(p.down())) flag(Problem.FLOOR,p.down());
+                else if(!cells.containsKey(p) && !cells.containsKey(p.up())) {
+                    route.add(p);
+                    if(z==d+l.porch) starts.add(p);
+                }
+            }
+            flood(route,starts,true);
+            walk.retainAll(route);
+            reachable=clear-walk.size();
+            for(var p:walk) flag(Problem.ACCESS,p);
+        }
+        var issues=new ArrayList<BuildQualityIssue>();
+        findings.forEach((problem,positions)->issues.add(new BuildQualityIssue(BuildQualitySeverity.WARNING,
+                "HALL_"+problem.name(),problem.guidance,"hall_final",positions.size(),
+                positions.stream().limit(BuildQualityIssue.MAX_SAMPLES)
+                        .map(p->new BuildQualityIssue.Position(p.getX(),p.getY(),p.getZ())).toList())));
+        return new Result(cells.size(),clear,reachable,issues);
+    }
+
+    private void window(Map<BlockPos,BlockState> cells,BlockPos p,BlockState expected) {
+        var actual=cells.get(p);
+        if(actual==null || !actual.isOf(expected.getBlock())) flag(Problem.WINDOW,p);
+    }
+
+    private static void flood(Set<BlockPos> remaining,ArrayDeque<BlockPos> queue,boolean flat) {
+        for(var start:queue) remaining.remove(start);
+        while(!queue.isEmpty()) {
+            var p=queue.remove();
+            for(var dir:DIRECTIONS) {
+                if(flat && dir.getOffsetY()!=0) continue;
+                var next=p.offset(dir);
+                if(remaining.remove(next)) queue.add(next);
+            }
+        }
+    }
+}

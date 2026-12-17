@@ -94,6 +94,13 @@ public final class TailiangTimberHallBuilder {
             ServerWorld world,
             BuildingSpec specHint
     ) {
+        return generateWithAudit(params,origin,world,specHint).structure();
+    }
+
+    public record AuditedHall(GeneratedStructure structure,HallGeometryAudit.Result audit) {}
+
+    public static AuditedHall generateWithAudit(Map<String,Object> params,BlockPos origin,
+                                                 ServerWorld world,BuildingSpec specHint) {
         TypologyParams p = new TypologyParams(params);
         List<PlannedBlock> blocks = new ArrayList<>(8000);
 
@@ -376,6 +383,7 @@ public final class TailiangTimberHallBuilder {
         }
 
         // Frames stay below the roof plane; no roof blocks are carved or replaced here.
+        var columnTops=new java.util.HashMap<BlockPos,Integer>();
         if (interiorColumns) {
             for (int xi=1;xi<xAxis.length-1;xi++) for (int zi=1;zi<zAxis.length-1;zi++) {
                 int x=ox+xAxis[xi], z=oz+zAxis[zi];
@@ -383,6 +391,8 @@ public final class TailiangTimberHallBuilder {
                 // A roofless hall retains its original free-standing column height.
                 int capitalY = timberFrame ? frameBase
                         : roofBottom.getOrDefault(new BlockPos(x,0,z),bodyTop)-1;
+                BlockPos foot=rotate(origin.add(x,yCol0,z),origin,entrance);
+                columnTops.put(foot,capitalY + (!timberFrame && !omitRoof ? 1 : 0));
                 placeColumn(blocks,origin,entrance,x,yCol0,z,capitalY-1,pillar,trim);
             }
         }
@@ -437,8 +447,16 @@ public final class TailiangTimberHallBuilder {
         desc += "；面阔柱轴=" + java.util.Arrays.toString(xAxis) + "，副阶栏杆=" + porchRails + "，山面收边=" + (gableTrim!=null);
         if (rafters || flying) desc += "；椽子及飞椽实际新增" + placedRafters + "格（候选" + rafterCandidates + "格）";
         if (caps) desc += "；正脊端饰实际新增" + placedCaps + "格";
+        var audit=HallGeometryAudit.inspect(blocks,new HallGeometryAudit.Layout(origin,entrance,subDepth,
+                platformH,xAxis,zAxis,p.boolVal("includeEntrance",true),p.boolVal("includeEntranceSteps",true),columnTops,
+                p.boolVal("includeWindows",true)?lattice:null,
+                omitRoof ? -1 : bodyTop+roofRise+(placedCaps>0?1:0)));
+        desc+=audit.summary();
+        for (var issue:audit.issues())
+            com.formacraft.FormacraftMod.LOGGER.warn("[ChineseHall] {} {} count={} positions={}",
+                    issue.code(),issue.message(),issue.affectedCount(),issue.positions());
         com.formacraft.FormacraftMod.LOGGER.info("[ChineseHall] {}",desc);
-        return new GeneratedStructure(null, anchor, desc, blocks);
+        return new AuditedHall(new GeneratedStructure(null,anchor,desc,blocks),audit);
     }
 
     public static boolean wantsDoubleEave(TypologyParams p) {
@@ -812,7 +830,7 @@ public final class TailiangTimberHallBuilder {
         blocks.add(new PlannedBlock(rotate(origin.add(x, y, z), origin, entrance), state));
     }
 
-    private static BlockPos rotate(BlockPos local, BlockPos origin, Direction entrance) {
+    static BlockPos rotate(BlockPos local, BlockPos origin, Direction entrance) {
         int lx = local.getX() - origin.getX();
         int ly = local.getY() - origin.getY();
         int lz = local.getZ() - origin.getZ();
