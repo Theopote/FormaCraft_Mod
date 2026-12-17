@@ -1095,7 +1095,7 @@ public final class LlmPlanPreviewBuilder {
                         requestedPolicy.mode(),false,requestedPolicy.material(),requestedPolicy.cutMode(),
                         requestedPolicy.clearAboveFoundation(),requestedPolicy.rim()) : requestedPolicy;
                 if(split && !autoSplit) splitPlan=BuildConstraintContext.withRequest(req, () ->
-                        SplitLevelPlanner.prepare(landingInput,landingSites,BuildingLandingPlanner.ground(serverWorld),landingPolicy));
+                        SplitLevelPlanner.prepare(landingInput,landingSites,BuildingLandingPlanner.ground(serverWorld),landingPolicy,req));
                 var landing = split ? splitPlan.landing() : BuildConstraintContext.withRequest(req, () ->
                         com.formacraft.server.terrain.BuildingLandingPlanner.prepare(landingInput, landingSites,
                                 com.formacraft.server.terrain.BuildingLandingPlanner.ground(serverWorld), landingStrategy,
@@ -1519,7 +1519,7 @@ public final class LlmPlanPreviewBuilder {
             if(splitPlan!=null && !splitPlan.intact(structure.getBlocks())) {
                 hbAlive.set(false);
                 ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildErrorPayload(
-                        "错层楼梯或净空在预览处理后发生变化，请调整方案。"));
+                        "错层楼梯、入口平台或通行净空在预览处理后发生变化，请调整方案。"));
                 return true;
             }
             com.formacraft.server.terrain.SiteMapBuilder siteMap=null;
@@ -1553,7 +1553,8 @@ public final class LlmPlanPreviewBuilder {
                 var levels=landingSites.stream().map(unit->String.valueOf(unit.body().minY()+shifts.get(unit)))
                         .collect(java.util.stream.Collectors.joining(" / "));
                 player.sendMessage(net.minecraft.text.Text.literal("山地错层：各体量楼板 Y "+levels
-                        +"，室内石砖楼梯共 "+splitPlan.landing().steps()+" 级。"),false);
+                        +"，室内石砖楼梯共 "+splitPlan.landing().steps()+" 级。"
+                        +(splitPlan.outdoorSteps()>=0?"入口平台 3×2，室外台阶 "+splitPlan.outdoorSteps()+" 级。":"")),false);
             }
             if(!walkwaySummary.isEmpty()) player.sendMessage(net.minecraft.text.Text.literal(walkwaySummary),false);
             if (compound!=null) {

@@ -973,6 +973,56 @@ class BuildingLandingPlannerTest {
         assertTrue(SplitLevelPlanner.surveyed(compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null)),units));
     }
 
+    @Test void splitPorchConnectsIndoorLandingToDryTerrain() {
+        var a=site(-9,64); var b=site(0,64);
+        var cells=house(a,true); cells.addAll(house(b,false));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(x<0?64:66,'.',null,null,null));
+        var terrain=ground((x,z)->x<0?64:66);
+        req.setUserMessage("【山地错层】【入口平台】入口连接地面");
+        var plan=SplitLevelPlanner.prepare(cells,List.of(a,b),terrain,TerrainSupportPolicy.fromRequest(req),req);
+        assertNull(plan.landing().problem());
+        assertEquals(1,plan.outdoorSteps());
+        assertEquals(2,plan.landing().steps());
+        assertTrue(plan.intact(plan.landing().blocks()));
+        var map=finalMap(plan.landing().blocks());
+        for(int x=-6;x<=-4;x++) for(int z=-2;z<0;z++)
+            assertTrue(map.get(new BlockPos(x,64,z)).isOf(Blocks.STONE_BRICKS));
+        var stair=map.get(new BlockPos(-5,64,-3));
+        assertTrue(stair.isOf(Blocks.STONE_BRICK_STAIRS));
+        assertEquals(net.minecraft.util.math.Direction.SOUTH,stair.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+        assertNull(map.get(new BlockPos(-5,63,-4)));
+        var changed=new ArrayList<>(plan.landing().blocks());
+        changed.removeIf(c->c.getPos().equals(new BlockPos(-5,64,-3)));
+        assertFalse(plan.intact(changed));
+    }
+
+    @Test void splitSearchPrefersAnAccessibleEntranceOverABlockedOne() {
+        var a=site(-9,64); var b=site(0,64);
+        var cells=house(a,true); cells.addAll(house(b,false));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(x<0?64:66,z==-4?'~':'.',null,null,null));
+        req.setUserMessage("【山地错层】【自动选址】【入口平台】住宅");
+        var choice=SplitLevelPlanner.choose(req,cells,List.of(a,b),ground((x,z)->x<0?64:66),
+                TerrainSupportPolicy.automatic());
+        assertNotNull(choice);
+        assertEquals(1,choice.dz());
+        assertTrue(choice.attempts()>1);
+        assertEquals(1,choice.plan().outdoorSteps());
+        assertEquals(0,choice.plan().landing().deferredAccess());
+    }
+
+    @Test void splitPorchDefersWithoutLeavingPartialBlocks() {
+        var a=site(-9,64); var b=site(0,64);
+        var cells=house(a,true); cells.addAll(house(b,false));
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(x<0?64:66,z==-4?'~':'.',null,null,null));
+        req.setUserMessage("【山地错层】【入口平台】住宅");
+        var plan=SplitLevelPlanner.prepare(cells,List.of(a,b),ground((x,z)->x<0?64:66),
+                TerrainSupportPolicy.automatic(),req);
+        assertNull(plan.landing().problem());
+        assertEquals(1,plan.landing().deferredAccess());
+        assertTrue(plan.landing().blocks().stream().noneMatch(c->c.getPos().getZ()<0));
+        assertTrue(plan.intact(plan.landing().blocks()));
+    }
+
     @Test void slopeRotationIsExplicitAndUsesRotatedWallsAndFloorKeys() {
         var units=List.of(site(-9,64),site(0,64));
         var cells=new ArrayList<>(house(units.getFirst(),false));

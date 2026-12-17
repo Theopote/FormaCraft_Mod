@@ -107,6 +107,7 @@ public final class SplitLevelPlanner {
             collect(req,rotation.bounds(box),sites.stream().map(u->clockwise(u,rotation)).toList(),rotation,options);
         }
         options.sort(Comparator.comparingLong(Offset::cost).thenComparingInt(o->Math.abs(o.dx)+Math.abs(o.dz)));
+        Placement fallback=null;
         int attempts=0;
         for(var o:options) {
             if(attempts>=12 || (long)attempts*cells.size()>=200000) break;
@@ -121,11 +122,15 @@ public final class SplitLevelPlanner {
             var blocks=cells.stream().map(cell->rotation==null ? cell : rotation.cell(cell))
                     .map(cell->new PlannedBlock(cell.getPos().add(o.dx,0,o.dz),
                     cell.getTargetState(),cell.getSource())).toList();
-            var plan=prepare(blocks,moved,ground,policy);
-            if(plan.landing.problem()==null && plan.landing.blocks().stream().allMatch(c->grid.limits().allow(c.getPos())))
-                return new Placement(o.dx,o.dz,o.cut,o.fill,attempts,plan,moved,rotation!=null,slope(req,grid,moved));
+            var plan=prepare(blocks,moved,ground,policy,req);
+            if(plan.landing.problem()!=null || plan.landing.blocks().stream().anyMatch(c->!grid.limits().allow(c.getPos())))
+                continue;
+            var choice=new Placement(o.dx,o.dz,o.cut,o.fill,attempts,plan,moved,rotation!=null,slope(req,grid,moved));
+            if(plan.landing.deferredAccess()==0) return choice;
+            if(fallback==null) fallback=choice;
         }
-        return null;
+        return fallback==null ? null : new Placement(fallback.dx,fallback.dz,fallback.cut,fallback.fill,
+                attempts,fallback.plan,fallback.sites,fallback.rotated,fallback.slope);
     }
 
     private static void collect(FormaRequest req,Bounds box,List<Site> sites,StreetRotation rotation,List<Offset> options) {
@@ -182,7 +187,8 @@ public final class SplitLevelPlanner {
         return true;
     }
 
-    public record Plan(Result landing,Map<BlockPos,BlockState> required) {
+    public record Plan(Result landing,Map<BlockPos,BlockState> required,int outdoorSteps) {
+        Plan(Result landing,Map<BlockPos,BlockState> required) { this(landing,required,-1); }
         public boolean intact(List<PlannedBlock> blocks) {
             var actual=new HashMap<BlockPos,BlockState>();
             for(var cell:blocks) if(required.containsKey(cell.getPos())) actual.put(cell.getPos(),cell.getTargetState());
@@ -207,6 +213,14 @@ public final class SplitLevelPlanner {
     }
 
     public static Plan prepare(List<PlannedBlock> cells,List<Site> sites,Ground ground,TerrainSupportPolicy policy) {
+        return prepare(cells,sites,ground,policy,null);
+    }
+
+    public static Plan prepare(List<PlannedBlock> cells,List<Site> sites,Ground ground,TerrainSupportPolicy policy,
+                               FormaRequest req) {
+        boolean porch=req!=null && requested(req) && message(req).contains("【入口平台】");
+        if(porch && policy.access()) policy=new TerrainSupportPolicy(policy.mode(),false,policy.material(),
+                policy.cutMode(),policy.clearAboveFoundation(),policy.rim());
         if(sites.size()<2 || sites.size()>4 || policy.access() || !policy.clearAboveFoundation())
             return fail("需要 2–4 个贴邻体量，且允许清场、不同时生成室外接地路线。");
         var ordered=new ArrayList<>(sites);
@@ -266,12 +280,89 @@ public final class SplitLevelPlanner {
             connected.add(added);
         }
         if(steps==0) return fail("地形没有形成高差，请使用普通建造。");
+        int outdoorSteps=porch ? porch(req,ordered,platforms,blocks,required,ground,fill) : -1;
         required.forEach((p,state)->{
             if(blocks.get(p).getTargetState()!=state)
                 blocks.put(p,new PlannedBlock(p,state,GeometrySource.generated("split_level")));
         });
-        return new Plan(new Result(List.copyOf(blocks.values()),0,null,supports,steps,Map.copyOf(shifts),0),
-                Map.copyOf(required));
+        return new Plan(new Result(List.copyOf(blocks.values()),0,null,supports,steps,Map.copyOf(shifts),porch && outdoorSteps<0?1:0),
+                Map.copyOf(required),outdoorSteps);
+    }
+
+    // One shared entrance for the connected wings. Stage each attempt locally:
+    // an obstructed or unsurveyed run must never leave a partial platform.
+    private static int porch(FormaRequest req,List<Site> sites,Map<Site,BlockPos> platforms,
+                             Map<BlockPos,PlannedBlock> blocks,Map<BlockPos,BlockState> required,
+                             Ground ground,BlockState fill) {
+        var grid=SitePlacement.grid(req,sites.getFirst().body());
+        if(grid==null) return -1;
+        var sorted=new ArrayList<>(sites);
+        sorted.sort(Comparator.comparingInt(u->platforms.get(u).getY()));
+        int openings=0;
+        for(var site:sorted) {
+            var b=site.body();
+            var faces=new LinkedHashSet<Direction>();
+            if(site.facing()!=null) faces.add(Direction.valueOf(site.facing().name()));
+            faces.addAll(List.of(Direction.NORTH,Direction.SOUTH,Direction.WEST,Direction.EAST));
+            for(var out:faces) {
+                boolean alongX=out.getOffsetZ()!=0;
+                int first=(alongX?b.minX():b.minZ())+1,last=(alongX?b.maxX():b.maxZ())-1;
+                for(int v=first;v<=last;v++) {
+                    var door=new BlockPos(alongX?v:out==Direction.EAST?b.maxX():b.minX(),
+                            platforms.get(site).getY(),alongX?out==Direction.SOUTH?b.maxZ():b.minZ():v);
+                    var link=new HashMap<BlockPos,BlockState>();
+                    for(int h=0;h<=2;h++) {
+                        var p=door.up(h);
+                        var cell=blocks.get(p);
+                        if(cell==null || required.containsKey(p) || !BuildConstraintContext.allow(p)) break;
+                        var state=cell.getTargetState();
+                        if(h==0 ? !state.isOpaqueFullCube() : !state.isAir() && !(state.getBlock() instanceof DoorBlock)) break;
+                        link.put(p,state);
+                    }
+                    if(link.size()!=3) continue;
+                    if(++openings>32) return -1;
+                    var edits=new LinkedHashMap<BlockPos,BlockState>();
+                    int steps=approach(door,out,sites,grid,ground,edits,fill);
+                    if(steps<0 || !corridor(b,platforms.get(site),door.offset(out,-1),blocks,required,link)) continue;
+                    edits.forEach((p,state)->blocks.put(p,new PlannedBlock(p,state,GeometrySource.generated("split_porch"))));
+                    required.putAll(link);
+                    required.putAll(edits);
+                    return steps;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int approach(BlockPos door,Direction out,List<Site> sites,SitePlacement.Grid grid,Ground ground,
+                                Map<BlockPos,BlockState> edits,BlockState fill) {
+        var side=out.rotateYClockwise();
+        for(int depth=1;depth<=9;depth++) {
+            int width=depth<=2?1:0;
+            for(int lateral=-width;lateral<=width;lateral++) {
+                var p=door.offset(out,depth).offset(side,lateral).down(Math.max(0,depth-3));
+                int x=p.getX(),z=p.getZ(),c=x-grid.ox(),r=z-grid.oz();
+                if(c<0 || r<0 || c>=grid.cols() || r>=grid.rows()
+                        || SitePlacement.rect(grid.blocked(),c,r,1,1)!=0) return -1;
+                for(var unit:sites) if(inside(unit.body(),p)) return -1;
+                int base=ground.surfaceY(x,z);
+                if(base<=ground.bottomY() || ground.placementY(x,z)!=base
+                        || !ground.bearing(new BlockPos(x,base-1,z)) || base>p.getY()+1 || p.getY()-base>6) return -1;
+                for(int y=base;y<=p.getY()+2;y++) {
+                    var cell=new BlockPos(x,y,z);
+                    if(!grid.limits().allow(cell) || !ground.state(cell).isAir()) return -1;
+                }
+                if(base==p.getY()+1) {
+                    if(depth>2) return depth-3;
+                    return -1;
+                }
+                if(depth==9) return -1;
+                for(int y=base;y<p.getY();y++) edits.put(new BlockPos(x,y,z),fill);
+                edits.put(p,depth<=2?Blocks.STONE_BRICKS.getDefaultState():
+                        Blocks.STONE_BRICK_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING,out.getOpposite()));
+            }
+        }
+        return -1;
     }
 
     private static boolean join(Site lower,Site upper,int rise,int floor,Map<BlockPos,PlannedBlock> blocks,
