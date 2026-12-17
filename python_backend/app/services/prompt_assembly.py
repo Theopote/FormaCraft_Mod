@@ -246,7 +246,7 @@ def resolve_llm_plan_prompts(
     chunks: list[str] = []
     if user_message:
         chunks.append(user_message)
-    if user_message and user_message.startswith("【山地错层】"):
+    if user_message and user_message.lstrip().startswith(("【山地错层】", "【自动选址】【山地错层】")):
         default_system += (
             "\nSplit-level terrain request: plan two independent rectangular MASS_MAIN hosts by default, or three or four if requested, "
             "at the same initial floor Y, side by side in a chain from downhill to uphill. Keep intermediate rooms open between flights. "

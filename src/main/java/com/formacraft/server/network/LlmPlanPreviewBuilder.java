@@ -992,7 +992,9 @@ public final class LlmPlanPreviewBuilder {
             String walkwaySummary = ClusterWalkways.requested(req) ? "内部步道需要多个独立落地单元。" : "";
             BuildingLandingPlanner.Site rotatedSite = null;
             String orientation = "保留原朝向";
-            if (SitePlacement.requested(req)) {
+            boolean split=SplitLevelPlanner.requested(req);
+            boolean autoSplit=SplitLevelPlanner.auto(req);
+            if (!split && SitePlacement.requested(req)) {
                 var initial = com.formacraft.server.terrain.BuildingLandingPlanner.sites(llmPlan,planOrigin);
                 var strategy = llmPlan.globalConstraints()==null ? null : llmPlan.globalConstraints().terrainStrategy();
                 if (!fixedBase && !initial.isEmpty() && !LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan)
@@ -1042,13 +1044,12 @@ public final class LlmPlanPreviewBuilder {
                 plannedBlocks=plannedBlocks.stream().map(cell -> new PlannedBlock(
                         cell.getPos().add(dx,0,dz),cell.getTargetState(),cell.getSource())).toList();
             }
-            var landingSites = rotatedSite==null ? BuildingLandingPlanner.sites(llmPlan, planOrigin) : List.of(rotatedSite);
-            boolean split=SplitLevelPlanner.requested(req);
+            var initialSites = rotatedSite==null ? BuildingLandingPlanner.sites(llmPlan, planOrigin) : List.of(rotatedSite);
             SplitLevelPlanner.Plan splitPlan=null;
-            if(split && (fixedBase || landingSites.size()<2 || landingSites.size()>4 || !circulation.isEmpty()
+            if(split && (fixedBase || initialSites.size()<2 || initialSites.size()>4 || !circulation.isEmpty()
                     || com.formacraft.server.dsl.FbdRepairLoop.hasProgram(llmPlan)
                     || LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan) || LlmPlanTerrainBounds.wantsStiltFoundation(req)
-                    || !SplitLevelPlanner.surveyed(req,landingSites)
+                    || (!autoSplit && !SplitLevelPlanner.surveyed(req,initialSites))
                     || llmPlan.globalConstraints()!=null && llmPlan.globalConstraints().terrainStrategy()!=null
                         && llmPlan.globalConstraints().terrainStrategy()!=GlobalConstraints.TerrainStrategy.ADAPTIVE)) {
                 hbAlive.set(false);
@@ -1056,6 +1057,22 @@ public final class LlmPlanPreviewBuilder {
                         "山地错层需要2–4 个贴邻独立体量完整位于已采样自然陆地和自适应地形。请勿锁定标高或预设楼梯、架空支撑及源程序。"));
                 return true;
             }
+            SplitLevelPlanner.Placement splitChoice=null;
+            if(autoSplit) {
+                var sourceCells=plannedBlocks;
+                splitChoice=BuildConstraintContext.withRequest(req,()->SplitLevelPlanner.choose(req,sourceCells,
+                        initialSites,BuildingLandingPlanner.ground(serverWorld),
+                        com.formacraft.server.terrain.TerrainSupportPolicy.fromRequest(req)));
+                if(splitChoice==null) {
+                    hbAlive.set(false);
+                    ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildErrorPayload(
+                            "错层选址未找到可通行方案。请检查裸地采样、选区、共墙和楼梯净空，或移除【自动选址】。"));
+                    return true;
+                }
+                planOrigin=planOrigin.add(splitChoice.dx(),0,splitChoice.dz());
+                splitPlan=splitChoice.plan();
+            }
+            var landingSites=autoSplit ? BuildingLandingPlanner.sites(llmPlan,planOrigin) : initialSites;
             if (!fixedBase) {
             boolean authoredSupports = LlmPlanTerrainBounds.hasAuthoredSupports(llmPlan);
             if (authoredSupports) {
@@ -1077,7 +1094,7 @@ public final class LlmPlanPreviewBuilder {
                 var landingPolicy=linkDoors ? new com.formacraft.server.terrain.TerrainSupportPolicy(
                         requestedPolicy.mode(),false,requestedPolicy.material(),requestedPolicy.cutMode(),
                         requestedPolicy.clearAboveFoundation()) : requestedPolicy;
-                if(split) splitPlan=BuildConstraintContext.withRequest(req, () ->
+                if(split && !autoSplit) splitPlan=BuildConstraintContext.withRequest(req, () ->
                         SplitLevelPlanner.prepare(landingInput,landingSites,BuildingLandingPlanner.ground(serverWorld),landingPolicy));
                 var landing = split ? splitPlan.landing() : BuildConstraintContext.withRequest(req, () ->
                         com.formacraft.server.terrain.BuildingLandingPlanner.prepare(landingInput, landingSites,
@@ -1528,6 +1545,9 @@ public final class LlmPlanPreviewBuilder {
                     serverWorld, structure.withAssetLock(assetLockId), req.getSiteContext());
             PreviewStorage.storeStructure(player, surveyed, activeSnapFp, true);
             if(splitPlan!=null) {
+                if(splitChoice!=null) player.sendMessage(net.minecraft.text.Text.literal(
+                        "错层选址：偏移 X "+splitChoice.dx()+"、Z "+splitChoice.dz()+"，估算挖 "+splitChoice.cut()
+                        +" 格、填 "+splitChoice.fill()+" 格，复核 "+splitChoice.attempts()+" 处。"),false);
                 var shifts=splitPlan.landing().siteShifts();
                 var levels=landingSites.stream().map(unit->String.valueOf(unit.body().minY()+shifts.get(unit)))
                         .collect(java.util.stream.Collectors.joining(" / "));

@@ -16,11 +16,84 @@ import java.util.*;
 /** Explicit multi-wing split level. All connector edits are made in the proposed plan only. */
 public final class SplitLevelPlanner {
     private SplitLevelPlanner() {}
-    public static boolean requested(FormaRequest req) {
+    private static String message(FormaRequest req) {
         var text=req.getUserMessage();
         if(text==null || text.isBlank()) text=req.getRequestText();
-        return text!=null && text.stripLeading().startsWith("【山地错层】")
+        return text==null ? "" : text.stripLeading();
+    }
+
+    public static boolean requested(FormaRequest req) {
+        var text=message(req);
+        return (text.startsWith("【山地错层】") || text.startsWith("【自动选址】【山地错层】"))
                 && (req.getPromptMode()==null || req.getPromptMode().isBlank() || "BUILD".equalsIgnoreCase(req.getPromptMode()));
+    }
+
+    public static boolean auto(FormaRequest req) {
+        var text=message(req);
+        return requested(req) && (text.startsWith("【山地错层】【自动选址】")
+                || text.startsWith("【自动选址】【山地错层】"));
+    }
+
+    public record Placement(int dx,int dz,int cut,int fill,int attempts,Plan plan) {}
+    private record Offset(int dx,int dz,int cut,int fill,long cost) {}
+
+    // Rank full rectangular floors from the survey. Only live landing can validate
+    // the actual floor mask, shared walls, stair flights and indoor routes.
+    public static Placement choose(FormaRequest req,List<PlannedBlock> cells,List<Site> sites,
+                                   Ground ground,TerrainSupportPolicy policy) {
+        if(!auto(req) || sites.size()<2 || sites.size()>4 || cells.isEmpty()) return null;
+        var box=com.formacraft.common.network.LlmPlanTerrainBounds.computePlannedBlockBounds(cells);
+        var grid=SitePlacement.grid(req,box);
+        if(grid==null) return null;
+        var g=req.getSiteContext().inner();
+        var intent=com.formacraft.common.model.request.SiteIntent.from(req);
+        var options=new ArrayList<Offset>();
+        for(int dz=-12;dz<=12;dz++) {
+            candidate: for(int dx=-12;dx<=12;dx++) {
+                int cut=0,fill=0,lo=Integer.MAX_VALUE,hi=Integer.MIN_VALUE;
+                for(var unit:sites) {
+                    var b=unit.body();
+                    int x=b.minX()+dx-grid.ox(),z=b.minZ()+dz-grid.oz();
+                    if(x<0 || z<0 || x+b.width()>grid.cols() || z+b.depth()>grid.rows()
+                            || SitePlacement.rect(grid.blocked(),x,z,b.width(),b.depth())!=0) continue candidate;
+                    var profile=new FoundationProfile();
+                    for(int r=z;r<z+b.depth();r++) for(int c=x;c<x+b.width();c++)
+                        profile.add(grid.oy()+g.groundRelY()[r][c]-b.minY(),false);
+                    int y=b.minY()+profile.elevation(32);
+                    lo=Math.min(lo,y);
+                    hi=Math.max(hi,y);
+                    if(!grid.limits().allow(new BlockPos(b.minX()+dx,y,b.minZ()+dz))
+                            || !grid.limits().allow(new BlockPos(b.maxX()+dx,y+b.maxY()-b.minY(),b.maxZ()+dz)))
+                        continue candidate;
+                    for(int r=z;r<z+b.depth();r++) for(int c=x;c<x+b.width();c++) {
+                        int gap=y-grid.oy()-g.groundRelY()[r][c];
+                        if(gap>96 || gap< -32) continue candidate;
+                        if(gap>0) fill+=gap; else cut-=gap;
+                    }
+                }
+                if(hi==lo || hi-lo>4*(sites.size()-1)) continue;
+                int distance=intent.locationCost(g,box.minX()+dx-grid.ox(),box.minZ()+dz-grid.oz(),
+                        box.width(),box.depth(),Math.abs(dx)+Math.abs(dz));
+                options.add(new Offset(dx,dz,cut,fill,(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*distance));
+            }
+        }
+        options.sort(Comparator.comparingLong(Offset::cost).thenComparingInt(o->Math.abs(o.dx)+Math.abs(o.dz)));
+        int attempts=0;
+        for(var o:options) {
+            if(attempts>=12 || (long)attempts*cells.size()>=200000) break;
+            attempts++;
+            var moved=sites.stream().map(unit->{
+                var b=unit.body();
+                return new Site(new Bounds(b.minX()+o.dx,b.minY(),b.minZ()+o.dz,
+                        b.maxX()+o.dx,b.maxY(),b.maxZ()+o.dz),unit.facing());
+            }).toList();
+            var blocks=cells.stream().map(cell->new PlannedBlock(cell.getPos().add(o.dx,0,o.dz),
+                    cell.getTargetState(),cell.getSource())).toList();
+            var plan=prepare(blocks,moved,ground,policy);
+            if(plan.landing.problem()==null && plan.landing.blocks().stream().allMatch(c->grid.limits().allow(c.getPos())))
+                return new Placement(o.dx,o.dz,o.cut,o.fill,attempts,plan);
+        }
+        return null;
     }
 
     public static boolean surveyed(FormaRequest req,List<Site> sites) {

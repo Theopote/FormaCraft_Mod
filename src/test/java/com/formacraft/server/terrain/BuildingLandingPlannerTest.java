@@ -905,6 +905,39 @@ class BuildingLandingPlannerTest {
         assertTrue(SplitLevelPlanner.surveyed(compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null)),units));
     }
 
+    @Test void splitSearchMovesWholeChainOnlyOnExplicitRequest() {
+        var a=site(-9,64); var b=site(0,64);
+        var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));
+        var units=List.of(a,b);
+        var policy=TerrainSupportPolicy.automatic();
+        var terrain=ground((x,z)->x<2?64:66);
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(x<2?64:66,'.',null,null,null));
+        req.setUserMessage("【山地错层】两翼住宅");
+        assertFalse(SplitLevelPlanner.auto(req));
+        assertNull(SplitLevelPlanner.choose(req,blocks,units,terrain,policy));
+        for(var prefix:List.of("【山地错层】【自动选址】","【自动选址】【山地错层】")) {
+            req.setUserMessage(prefix+"两翼住宅");
+            var choice=SplitLevelPlanner.choose(req,blocks,units,terrain,policy);
+            assertNotNull(choice);
+            assertEquals(2,choice.dx());
+            assertEquals(0,choice.dz());
+            assertEquals(0,choice.cut()+choice.fill());
+            assertEquals(2,choice.plan().landing().steps());
+            assertTrue(choice.plan().intact(choice.plan().landing().blocks()));
+        }
+        // The south edge has risen since survey. The cheapest offset now
+        // lacks stair headroom, but its northern neighbour still works.
+        var retry=SplitLevelPlanner.choose(req,blocks,units,
+                ground((x,z)->x<2?64:z==6?74:66),policy);
+        assertNotNull(retry);
+        assertTrue(retry.attempts()>1);
+        assertEquals(-1,retry.dz());
+        assertTrue(retry.plan().intact(retry.plan().landing().blocks()));
+        assertNull(SplitLevelPlanner.choose(req,blocks,units,ground((x,z)->64),policy));
+        req.setFixedBaseY(64);
+        assertNull(SplitLevelPlanner.choose(req,blocks,units,terrain,policy));
+    }
+
     @Test void fourWingChainKeepsEqualLandingAndBothStairs() {
         var units=List.of(site(9,64),site(-18,64),site(0,64),site(-9,64));
         var cells=new ArrayList<PlannedBlock>();
