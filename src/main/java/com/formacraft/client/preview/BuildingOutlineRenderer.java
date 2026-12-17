@@ -43,6 +43,12 @@ public final class BuildingOutlineRenderer {
             VertexRendering.drawBox(ctx.matrices.peek(),ctx.vertexConsumer,marker,
                     1.0f,note.priority()?0.22f:0.77f,0.12f,1.0f);
         }
+        var comparison=snap.feedback().comparison();
+        if(comparison!=null) for(var pos:comparison.changes()) {
+            Box marker=new Box(pos).expand(0.12).offset(-ctx.cameraX,-ctx.cameraY,-ctx.cameraZ);
+            VertexRendering.drawBox(ctx.matrices.peek(),ctx.vertexConsumer,marker,
+                    comparison.repaired()?0.20f:0.96f,comparison.repaired()?1.0f:0.40f,0.87f,1.0f);
+        }
         List<Box> merged = snap.mergedBoxes();
         if (!merged.isEmpty()) {
             int n = merged.size();

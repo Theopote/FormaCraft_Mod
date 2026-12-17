@@ -45,6 +45,9 @@ public class BuildConfirmPanel {
     double patchDragX,patchDragY;
 
     // 原版风格按钮（与 SettingsPanel 保持一致：ButtonWidget 渲染）
+    ButtonWidget compareButton;
+    ButtonWidget acceptRepairButton;
+    ButtonWidget discardRepairButton;
     ButtonWidget confirmButton;
     ButtonWidget cancelButton;
     ButtonWidget applyPatchButton;
@@ -178,6 +181,7 @@ public class BuildConfirmPanel {
     private static final long PATCH_APPLY_TIMEOUT_MS = 10_000L;
 
     public void confirm() {
+        if(mode!=Mode.PATCH && OutlinePreviewState.snapshot().feedback().comparison()!=null) return;
         if (mode == Mode.PATCH) {
             applyPatch();
             return;

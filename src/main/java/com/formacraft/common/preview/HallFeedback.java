@@ -6,7 +6,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Immutable diagnostics attached to exactly one outline. */
-public record HallFeedback(String summary,List<Note> notes) {
+public record HallFeedback(String summary,List<Note> notes,Comparison comparison) {
+    public HallFeedback(String summary,List<Note> notes) { this(summary,notes,null); }
+    public record Comparison(java.util.UUID token,boolean repaired,List<BlockPos> changes) {
+        public Comparison {
+            changes=List.copyOf(changes);
+            if(token==null || changes.isEmpty() || changes.size()>32) throw new IllegalArgumentException("hall changes");
+        }
+    }
     public static final HallFeedback EMPTY=new HallFeedback("",List.of());
     public static final int MAX_NOTES=12, MAX_POINTS=8;
     public record Note(boolean priority,String text,List<BlockPos> points) {
@@ -28,6 +35,12 @@ public record HallFeedback(String summary,List<Note> notes) {
             buf.writeVarInt(note.points().size());
             for(var p:note.points()) buf.writeBlockPos(p);
         }
+        if(comparison!=null) {
+            buf.writeUuid(comparison.token());
+            buf.writeBoolean(comparison.repaired());
+            buf.writeVarInt(comparison.changes().size());
+            for(var p:comparison.changes()) buf.writeBlockPos(p);
+        }
     }
     private static int count(PacketByteBuf buf,int limit) {
         int n=buf.readVarInt();
@@ -44,6 +57,11 @@ public record HallFeedback(String summary,List<Note> notes) {
             for(int k=count(buf,MAX_POINTS);k>0;k--) points.add(buf.readBlockPos());
             notes.add(new Note(priority,text,points));
         }
-        return new HallFeedback(summary,notes);
+        if(!buf.isReadable()) return new HallFeedback(summary,notes);
+        var token=buf.readUuid();
+        boolean repaired=buf.readBoolean();
+        var changes=new ArrayList<BlockPos>();
+        for(int k=count(buf,32);k>0;k--) changes.add(buf.readBlockPos());
+        return new HallFeedback(summary,notes,new Comparison(token,repaired,changes));
     }
 }

@@ -7,6 +7,9 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import org.junit.jupiter.api.*;
 import java.util.*;
+import com.formacraft.server.preview.PreviewStorage;
+import com.formacraft.server.build.quality.BuildQualityReport;
+import com.formacraft.common.build.GeneratedStructure;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChineseHallAuditTest {
@@ -98,6 +101,78 @@ class ChineseHallAuditTest {
         assertFalse(HallRepairReview.improves(before,new HallGeometryAudit.Result(300,30,21,List.of(other)),"HALL_GATE"));
         assertFalse(HallRepairReview.improves(before,new HallGeometryAudit.Result(300,30,19,List.of()),"HALL_GATE"));
         assertTrue(HallRepairReview.improves(before,new HallGeometryAudit.Result(300,30,30,List.of()),"HALL_GATE"));
+    }
+
+    private GeneratedStructure blockedPreview() {
+        var hall=TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null);
+        var cells=new ArrayList<>(hall.getBlocks());
+        cells.add(new PlannedBlock(ORIGIN.add(12,3,14),Blocks.STONE.getDefaultState()));
+        return new GeneratedStructure(null,ORIGIN,"original",cells).withAssetLock("sample")
+                .withSurfaceChecks(List.of(new GeneratedStructure.SurfaceCheck(2,3,4,5)));
+    }
+
+    @Test void comparisonCannotBuildAndAdoptionRequiresFreshTokenAndSecondConfirmation() {
+        var id=UUID.randomUUID();
+        var dim=net.minecraft.util.Identifier.ofVanilla("overworld");
+        try {
+            var original=blockedPreview();
+            var old=PreviewStorage.storeStructureAtomic(id,dim,original,"bound-assets",true);
+            var snapshot=PreviewStorage.captureSnapshotByUuid(id);
+            var trial=HallRepairReview.prepare(original.getBlocks()).orElseThrow().trials().getFirst();
+            var candidate=HallRepairReview.candidate(original,trial).orElseThrow();
+            assertEquals("sample",candidate.getAssetLockId());
+            assertEquals(original.getSurfaceChecks(),candidate.getSurfaceChecks());
+            assertTrue(HallGeometryAudit.preview(candidate.getBlocks()).notes().isEmpty());
+            var first=PreviewStorage.offerHallChoice(id,old.generation(),trial);
+            var report=new BuildQualityReport();
+            assertFalse(PreviewStorage.adoptHallChoice(id,first.token(),original,candidate,report));
+            var next=PreviewStorage.toggleHallChoice(id,first.token());
+            assertNull(PreviewStorage.toggleHallChoice(id,first.token()));
+            assertNull(PreviewStorage.confirmAndConsumeAtomic(id,dim,snapshot));
+            assertEquals(snapshot.digest(),PreviewStorage.captureSnapshotByUuid(id).digest());
+            var rejected=new BuildQualityReport();
+            rejected.add(com.formacraft.server.build.quality.BuildQualitySeverity.ERROR,"ERROR","reject");
+            assertFalse(PreviewStorage.adoptHallChoice(id,next.token(),original,candidate,rejected));
+            assertTrue(PreviewStorage.adoptHallChoice(id,next.token(),original,candidate,report));
+            assertFalse(PreviewStorage.adoptHallChoice(id,next.token(),original,candidate,report));
+            assertNull(PreviewStorage.confirmAndConsumeAtomic(id,dim,snapshot));
+            var current=PreviewStorage.captureSnapshotByUuid(id);
+            assertTrue(current.generation()>snapshot.generation());
+            assertEquals("bound-assets",current.snapshotFingerprint());
+            assertTrue(current.requireSnapshotIdentity());
+            assertSame(candidate,PreviewStorage.confirmAndConsumeAtomic(id,dim,current));
+        } finally { PreviewStorage.clear(id); }
+    }
+
+    @Test void discardKeepsOriginalAndReplacingPreviewInvalidatesPendingChoice() {
+        var id=UUID.randomUUID();
+        var dim=net.minecraft.util.Identifier.ofVanilla("overworld");
+        try {
+            var original=blockedPreview();
+            var meta=PreviewStorage.storeStructureAtomic(id,dim,original,"",false);
+            var trial=HallRepairReview.prepare(original.getBlocks()).orElseThrow().trials().getFirst();
+            var choice=PreviewStorage.offerHallChoice(id,meta.generation(),trial);
+            var toggled=PreviewStorage.toggleHallChoice(id,choice.token());
+            var back=PreviewStorage.toggleHallChoice(id,toggled.token());
+            assertFalse(back.repaired());
+            assertFalse(PreviewStorage.dismissHallChoice(id,toggled.token()));
+            assertTrue(PreviewStorage.dismissHallChoice(id,back.token()));
+            assertEquals(meta.structureDigest(),PreviewStorage.captureSnapshotByUuid(id).digest());
+            choice=PreviewStorage.offerHallChoice(id,meta.generation(),trial);
+            PreviewStorage.storeStructureAtomic(id,dim,original,"",false);
+            assertNull(PreviewStorage.toggleHallChoice(id,choice.token()));
+            assertNull(PreviewStorage.offerHallChoice(id,meta.generation(),trial));
+        } finally { PreviewStorage.clear(id); }
+    }
+
+    @Test void repairCannotReinsertFilteredCells() {
+        var original=blockedPreview();
+        var clipped=new ArrayList<>(original.getBlocks());
+        clipped.removeIf(b->b.getPos().equals(ORIGIN.add(2,5,0)));
+        var structure=new GeneratedStructure(null,ORIGIN,"clipped",clipped);
+        var trial=HallRepairReview.prepare(clipped).orElseThrow().trials().stream()
+                .filter(t->t.code().equals("HALL_WINDOW")).findFirst().orElseThrow();
+        assertTrue(HallRepairReview.candidate(structure,trial).isEmpty());
     }
 
     @Test void healthyModelsReportPhysicalClearanceInEveryDirection() {

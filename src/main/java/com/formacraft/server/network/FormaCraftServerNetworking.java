@@ -541,6 +541,9 @@ public final class FormaCraftServerNetworking {
 
     public static void sendPreviewOutline(ServerPlayerEntity player,List<OutlineBlock> blocks,
                                           com.formacraft.common.build.GeneratedStructure structure) {
+        // Ordinary outlines replace the comparison controls on the client.
+        var choice = PreviewStorage.hallChoice(player.getUuid());
+        if (choice != null) PreviewStorage.dismissHallChoice(player.getUuid(), choice.token());
         var feedback=structure==null || blocks.isEmpty() ? com.formacraft.common.preview.HallFeedback.EMPTY
                 : com.formacraft.server.generation.typology.builder.HallGeometryAudit.preview(structure.getBlocks());
         ServerPlayNetworking.send(player,new FormaCraftNetworking.PreviewOutlinePayload(blocks,feedback));

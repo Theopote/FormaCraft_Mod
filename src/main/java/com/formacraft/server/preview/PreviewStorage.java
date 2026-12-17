@@ -27,6 +27,35 @@ import java.util.UUID;
  * 冻结不变量见 {@code docs/PREVIEW_UNDO_INVARIANTS.md}。
  */
 public class PreviewStorage {
+    public record HallChoice(UUID token,long generation,
+                             com.formacraft.server.generation.typology.builder.HallRepairReview.Trial trial,
+                             boolean repaired) {}
+    private static final Map<UUID,HallChoice> hallChoices=new HashMap<>();
+
+    public static HallChoice hallChoice(UUID id) { return hallChoices.get(id); }
+
+    public static HallChoice offerHallChoice(UUID id,long generation,
+            com.formacraft.server.generation.typology.builder.HallRepairReview.Trial trial) {
+        var meta=metas.get(id);
+        if(meta==null || generation!=meta.generation() || trial==null) return null;
+        var choice=new HallChoice(UUID.randomUUID(),generation,trial,false);
+        hallChoices.put(id,choice);
+        return choice;
+    }
+
+    public static HallChoice toggleHallChoice(UUID id,UUID token) {
+        var old=hallChoices.get(id);
+        if(old==null || !old.token().equals(token)) return null;
+        var choice=new HallChoice(UUID.randomUUID(),old.generation(),old.trial(),!old.repaired());
+        hallChoices.put(id,choice);
+        return choice;
+    }
+
+    public static boolean dismissHallChoice(UUID id,UUID token) {
+        var old=hallChoices.get(id);
+        return old!=null && old.token().equals(token) && hallChoices.remove(id,old);
+    }
+
     private static final Map<UUID, GeneratedStructure> lastStructures = new HashMap<>();
     private static final Map<UUID, Boolean> hasPreview = new HashMap<>();
     private static final Map<UUID, Object> skeletonLayouts = new HashMap<>();
@@ -181,7 +210,7 @@ public class PreviewStorage {
             Identifier currentDim,
             PreviewSnapshot expectedSnapshot
     ) {
-        if (uuid == null || expectedSnapshot == null) return null;
+        if (uuid == null || expectedSnapshot == null || hallChoices.containsKey(uuid)) return null;
         GeneratedStructure structure = lastStructures.get(uuid);
         PreviewMeta meta = metas.get(uuid);
         if (structure == null || meta == null) return null;
@@ -318,6 +347,7 @@ public class PreviewStorage {
                     liveMeta.generation());
             return false;
         }
+        hallChoices.remove(uuid);
         lastStructures.put(uuid, snapshot.structure());
         hasPreview.put(uuid, true);
         metas.put(uuid, buildMeta(player, snapshot.structure(), snapshot.generation(),
@@ -354,7 +384,29 @@ public class PreviewStorage {
                 .withAssetLock(source.getAssetLockId()).withSurfaceChecks(source.getSurfaceChecks());
     }
 
+    /** Swap only the preview. Retain its original expiry, world, asset binding and surface checks. */
+    public static boolean adoptHallChoice(UUID id,UUID token,GeneratedStructure original,
+                                           GeneratedStructure candidate,BuildQualityReport checked) {
+        var choice=hallChoices.get(id);
+        var meta=metas.get(id);
+        if(choice==null || !choice.repaired() || !choice.token().equals(token) || meta==null
+                || choice.generation()!=meta.generation() || lastStructures.get(id)!=original
+                || candidate==null || checked==null || !checked.recommendApply()
+                || !meta.origin().equals(candidate.getOrigin()) || !meta.structureDigest().equals(digestStructure(original)))
+            return false;
+        String digest=digestStructure(candidate);
+        if(digest.equals(meta.structureDigest()) || digest.startsWith("digest-error:")) return false;
+        var updated=new PreviewMeta(meta.dimension(),meta.origin(),digest,meta.createdAtMs(),
+                nextGeneration(id),meta.snapshotFingerprint(),meta.requireSnapshotIdentity());
+        lastStructures.put(id,candidate);
+        metas.put(id,updated);
+        qualityReports.put(id,checked);
+        sourcePlans.remove(id); // old program no longer describes the edited geometry
+        return true;
+    }
+
     private static long nextGeneration(UUID uuid) {
+        hallChoices.remove(uuid);
         long next = previewGenerations.getOrDefault(uuid, 0L) + 1L;
         previewGenerations.put(uuid, next);
         return next;
@@ -449,6 +501,7 @@ public class PreviewStorage {
     }
 
     private static GeneratedStructure consumeValidated(UUID uuid) {
+        if(hallChoices.containsKey(uuid)) return null;
         GeneratedStructure structure = lastStructures.remove(uuid);
         hasPreview.put(uuid, false);
         skeletonLayouts.remove(uuid);
@@ -489,6 +542,7 @@ public class PreviewStorage {
      */
     public static void clear(UUID uuid) {
         if (uuid == null) return;
+        hallChoices.remove(uuid);
         lastStructures.remove(uuid);
         hasPreview.put(uuid, false);
         skeletonLayouts.remove(uuid);
@@ -501,6 +555,7 @@ public class PreviewStorage {
 
     /** Full wipe on server stop so integrated clients cannot leak previews across worlds. */
     public static void clearAll() {
+        hallChoices.clear();
         lastStructures.clear();
         hasPreview.clear();
         skeletonLayouts.clear();
@@ -520,6 +575,7 @@ public class PreviewStorage {
 
     public static void setPreview(ServerPlayerEntity player, boolean active) {
         if (player != null) {
+            if(!active) hallChoices.remove(player.getUuid());
             hasPreview.put(player.getUuid(), active);
         }
     }

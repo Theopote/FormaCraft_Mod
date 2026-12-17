@@ -168,6 +168,10 @@ public final class BuildConfirmService {
             return Result.of(Status.CANNOT_BUILD);
         }
 
+        if(PreviewStorage.hallChoice(player.getUuid())!=null) {
+            player.sendMessage(net.minecraft.text.Text.literal("请先采纳或放弃厅堂修复，再确认施工。"),false);
+            return Result.of(Status.CANNOT_BUILD);
+        }
         PreviewStorage.PreviewMeta meta = PreviewStorage.getMeta(player);
         if (meta == null || meta.origin() == null) {
             return Result.of(Status.STALE_PREVIEW);

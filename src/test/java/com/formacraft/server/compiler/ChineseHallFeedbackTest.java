@@ -37,6 +37,19 @@ class ChineseHallFeedbackTest {
         } finally { buf.release(); }
     }
 
+    @Test void comparisonIncludesExactChangesAndRequestToken() {
+        var points=java.util.stream.IntStream.range(0,32).mapToObj(i->new BlockPos(-i,30,1)).toList();
+        var data=new HallFeedback("修复方案",List.of(),new HallFeedback.Comparison(java.util.UUID.randomUUID(),true,points));
+        var buf=new PacketByteBuf(Unpooled.buffer());
+        try {
+            data.write(buf);
+            assertEquals(data,HallFeedback.read(buf));
+            assertFalse(buf.isReadable());
+            assertThrows(IllegalArgumentException.class,()->new HallFeedback.Comparison(java.util.UUID.randomUUID(),
+                    false,java.util.Collections.nCopies(33,BlockPos.ORIGIN)));
+        } finally { buf.release(); }
+    }
+
     @Test void decoderRejectsExcessMarkers() {
         var buf=new PacketByteBuf(Unpooled.buffer());
         try {

@@ -17,7 +17,9 @@ public final class HallRepairReview {
             "HALL_OBSTRUCTION","清除侵入原通行空间的方块");
     private static final int LIMIT=32;
 
-    public record Trial(String code,String action,int changed,int remaining,int reachable,BlockPos first) {}
+    public record Trial(String code,String action,int changed,int remaining,int reachable,BlockPos first,List<PlannedBlock> edits) {
+        public Trial { edits=List.copyOf(edits); }
+    }
     public record Review(HallGeometryAudit.Result before,BlockPos origin,List<Trial> trials) {
         /** Only bounded relative evidence goes to the planner. Never serialize the scene. */
         public Map<String,Object> diagnostic() {
@@ -84,7 +86,39 @@ public final class HallRepairReview {
         }
         if(edits.isEmpty() || !improves(before,after,issue.code())) return null;
         return new Trial(issue.code(),ACTIONS.get(issue.code()),edits.size(),
-                counts(after).getOrDefault(issue.code(),0),after.reachable(),edits.getFirst());
+                counts(after).getOrDefault(issue.code(),0),after.reachable(),edits.getFirst(),copy.subList(scene.cells().size(),copy.size()));
+    }
+
+    /** Rebuild the authorized edits from the live preview. Never accept block data from a client. */
+    public static Optional<com.formacraft.common.build.GeneratedStructure> candidate(
+            com.formacraft.common.build.GeneratedStructure original,Trial offered) {
+        var current=prepare(original.getBlocks()).orElse(null);
+        if(current==null) return Optional.empty();
+        var trial=current.trials().stream().filter(t->t.code().equals(offered.code())).findFirst().orElse(null);
+        if(trial==null || !changes(trial).equals(changes(offered))) return Optional.empty();
+        var cells=new LinkedHashMap<BlockPos,PlannedBlock>();
+        for(var cell:original.getBlocks()) cells.put(cell.getPos(),cell);
+        for(var edit:trial.edits()) {
+            var old=cells.get(edit.getPos());
+            // Missing writes may have been clipped by a selection or protection filter.
+            if(old==null || old.getTargetState().equals(edit.getTargetState())) return Optional.empty();
+            cells.put(edit.getPos(),new PlannedBlock(edit.getPos(),edit.getTargetState(),old.getSource()));
+        }
+        var finalCells=List.copyOf(cells.values());
+        var rechecked=prepare(finalCells).orElse(null);
+        if(rechecked==null || !improves(current.before(),rechecked.before(),trial.code())) return Optional.empty();
+        String desc=original.getDescription();
+        int split=desc.indexOf("；成品检查：");
+        if(split>=0) desc=desc.substring(0,split);
+        return Optional.of(new com.formacraft.common.build.GeneratedStructure(original.getOwner(),original.getOrigin(),
+                desc+"；局部修复："+trial.action()+rechecked.before().summary(),finalCells)
+                .withAssetLock(original.getAssetLockId()).withSurfaceChecks(original.getSurfaceChecks()));
+    }
+
+    private static Map<BlockPos,net.minecraft.block.BlockState> changes(Trial t) {
+        var map=new HashMap<BlockPos,net.minecraft.block.BlockState>();
+        for(var cell:t.edits()) map.put(cell.getPos(),cell.getTargetState());
+        return map;
     }
 
     static boolean improves(HallGeometryAudit.Result before,HallGeometryAudit.Result after,String target) {

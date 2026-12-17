@@ -48,8 +48,33 @@ final class BuildConfirmUi {
         if (p.redoPatchButton != null) p.redoPatchButton.visible = false;
     }
 
+    private static void choose(BuildConfirmPanel p,String action) {
+        var state=com.formacraft.client.preview.OutlinePreviewState.snapshot().feedback().comparison();
+        if(state!=null && p.client.getNetworkHandler()!=null)
+            p.client.getNetworkHandler().sendChatCommand("forma_hall_review "+action+" "+state.token());
+    }
+
+    private static boolean layoutComparison(BuildConfirmPanel p,int sw,int sh) {
+        var state=com.formacraft.client.preview.OutlinePreviewState.snapshot().feedback().comparison();
+        if(state==null) return false;
+        p.compareButton.setMessage(Text.literal(state.repaired()?"查看原方案":"查看修复"));
+        int w=Math.min(80,(sw-20)/3);
+        int left=(sw-3*w-8)/2;
+        for(var button:new ButtonWidget[]{p.compareButton,p.acceptRepairButton,p.discardRepairButton}) {
+            button.setPosition(left,sh-24);
+            button.setWidth(w);
+            button.visible=true;
+            left+=w+4;
+        }
+        p.acceptRepairButton.active=state.repaired();
+        return true;
+    }
+
     static void ensureWidgets(BuildConfirmPanel p) {
         if (p.confirmButton != null) return;
+        p.compareButton=ButtonWidget.builder(Text.literal("查看修复"),b->choose(p,"toggle")).build();
+        p.acceptRepairButton=ButtonWidget.builder(Text.literal("采纳修复"),b->choose(p,"accept")).build();
+        p.discardRepairButton=ButtonWidget.builder(Text.literal("放弃修复"),b->choose(p,"discard")).build();
         p.confirmButton = ButtonWidget.builder(Text.translatable("formacraft.preview.confirm"), b -> p.confirm())
                 .dimensions(0, 0, 120, 16)
                 .tooltip(Tooltip.of(Text.translatable("formacraft.preview.confirm.tooltip")))
@@ -104,6 +129,11 @@ final class BuildConfirmUi {
         if (p.mode != BuildConfirmPanel.Mode.PATCH) {
             layoutBuildButtons(p, sw, sh);
             drawHallFeedback(p,context,sw,sh);
+            if(layoutComparison(p,sw,sh)) {
+                for(var button:new ButtonWidget[]{p.compareButton,p.acceptRepairButton,p.discardRepairButton})
+                    button.render(context,mx,my,0);
+                return;
+            }
             p.confirmButton.render(context, mx, my, 0);
             p.cancelButton.render(context, mx, my, 0);
             drawFirstMatchingHudTooltip(p, context, mx, my, new ClickableWidget[]{p.confirmButton, p.cancelButton}, null);
@@ -198,6 +228,11 @@ final class BuildConfirmUi {
             if (button != 0) return true;
             layoutBuildButtons(p, p.client.getWindow().getScaledWidth(), p.client.getWindow().getScaledHeight());
             var click = new Click(mouseX, mouseY, new MouseInput(button, 0));
+            if(layoutComparison(p,p.client.getWindow().getScaledWidth(),p.client.getWindow().getScaledHeight())) {
+                if(!clickButton(p.compareButton,click) && !clickButton(p.acceptRepairButton,click))
+                    clickButton(p.discardRepairButton,click);
+                return true;
+            }
             if (!clickButton(p.confirmButton, click)) clickButton(p.cancelButton, click);
             return true;
         }

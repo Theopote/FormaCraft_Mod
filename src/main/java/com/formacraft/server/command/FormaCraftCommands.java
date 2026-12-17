@@ -173,6 +173,16 @@ public class FormaCraftCommands {
                 }));
 
         // 确认建造命令（专用服复验建造权限；降权后不得再 force 落盘）
+        dispatcher.register(literal("forma_hall_review")
+                .requires(source -> source.getEntity() instanceof ServerPlayerEntity && FormaCommandPermissions.mayBuild(source))
+                .then(com.mojang.brigadier.builder.RequiredArgumentBuilder.<net.minecraft.server.command.ServerCommandSource,String>argument(
+                        "action",com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .then(net.minecraft.server.command.CommandManager.argument("token",net.minecraft.command.argument.UuidArgumentType.uuid())
+                        .executes(ctx -> com.formacraft.server.network.HallReviewHandler.decide(
+                                (ServerPlayerEntity)ctx.getSource().getEntity(),
+                                com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"action"),
+                                net.minecraft.command.argument.UuidArgumentType.getUuid(ctx,"token"))))));
+
         dispatcher.register(literal("forma_confirm")
                 .requires(source -> source.getEntity() instanceof ServerPlayerEntity
                         && FormaCommandPermissions.mayBuild(source))
