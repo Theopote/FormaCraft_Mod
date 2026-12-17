@@ -973,6 +973,62 @@ class BuildingLandingPlannerTest {
         assertTrue(SplitLevelPlanner.surveyed(compoundRequest((x,z)->new SiteSurvey.Column(64,'.',null,null,null)),units));
     }
 
+    private SplitLevelPlanner.Plan forecourt(int lowerGround,boolean blockedEdge,boolean blockedFront) {
+        var a=site(-9,64); var b=site(0,64);
+        var cells=house(a,true); cells.addAll(house(b,false));
+        IntBinaryOperator height=(x,z)->z<=-4?lowerGround:x<0?64:66;
+        var req=compoundRequest((x,z)->new SiteSurvey.Column(height.applyAsInt(x,z),
+                (blockedEdge && x==-3 && z==-5) || (blockedFront && z==-6)?'~':'.',null,null,null));
+        req.setUserMessage("【山地错层】【入口前庭】两翼住宅");
+        var plan=SplitLevelPlanner.prepare(cells,List.of(a,b),ground(height),TerrainSupportPolicy.automatic(),req);
+        assertNull(plan.landing().problem());
+        assertTrue(plan.intact(plan.landing().blocks()));
+        return plan;
+    }
+
+    @Test void levelForecourtPavesFiveByFiveAndLeavesNaturalEndpoint() {
+        var plan=forecourt(64,false,false);
+        assertEquals("平层前庭 5×5",plan.platformLabel());
+        var map=finalMap(plan.landing().blocks());
+        for(int x=-7;x<=-3;x++) for(int z=-5;z<0;z++)
+            assertTrue(map.get(new BlockPos(x,64,z)).isOf(Blocks.STONE_BRICKS));
+        assertEquals(1,plan.outdoorSteps());
+        assertNull(map.get(new BlockPos(-5,63,-7)));
+    }
+
+    @Test void steppedForecourtCountsWideStairAsOneRiseAndChecksClearance() {
+        var plan=forecourt(63,false,false);
+        assertEquals("阶梯前庭 5×5",plan.platformLabel());
+        assertEquals(2,plan.outdoorSteps());
+        var map=finalMap(plan.landing().blocks());
+        for(int x=-7;x<=-3;x++) {
+            var stair=map.get(new BlockPos(x,64,-3));
+            assertTrue(stair.isOf(Blocks.STONE_BRICK_STAIRS));
+            assertEquals(net.minecraft.util.math.Direction.SOUTH,stair.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+            assertTrue(map.get(new BlockPos(x,63,-5)).isOf(Blocks.STONE_BRICKS));
+        }
+        var changed=new ArrayList<>(plan.landing().blocks());
+        changed.add(new PlannedBlock(new BlockPos(-3,65,-5),Blocks.STONE.getDefaultState()));
+        assertFalse(plan.intact(changed));
+    }
+
+    @Test void forecourtShrinksWithoutLeavingPartialPaving() {
+        for(var plan:List.of(forecourt(64,true,false),forecourt(60,false,false))) {
+            assertEquals("入口平台 3×2",plan.platformLabel());
+            assertTrue(plan.landing().blocks().stream().noneMatch(c->c.getPos().getZ()<0 && c.getPos().getX()==-7));
+        }
+    }
+
+    @Test void forecourtSideExitStartsOutsideFullWidth() {
+        var plan=forecourt(63,false,true);
+        assertEquals("阶梯前庭 5×5",plan.platformLabel());
+        assertTrue(plan.approachType().startsWith("平台"));
+        assertEquals(2,plan.outdoorSteps());
+        var map=finalMap(plan.landing().blocks());
+        int x=plan.approachType().contains("左")?-8:-2;
+        assertTrue(map.get(new BlockPos(x,63,-5)).isOf(Blocks.STONE_BRICK_STAIRS));
+    }
+
     @Test void bentApproachUsesAFlatCornerAndProtectsHeadroom() {
         var a=site(-9,64); var b=site(0,64);
         var cells=house(a,true); cells.addAll(house(b,false));

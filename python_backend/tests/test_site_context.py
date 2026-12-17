@@ -89,6 +89,11 @@ class SiteTest(unittest.TestCase):
         req.userMessage="【山地错层】【入口平台】两翼住宅"
         system,_=resolve_llm_plan_prompts(req,default_system="test")
         self.assertIn("ground-floor exterior doorway",system)
+        self.assertNotIn("5x5 forecourt",system)
+        req.userMessage="【山地错层】【入口前庭】住宅"
+        system,_=resolve_llm_plan_prompts(req,default_system="test")
+        self.assertIn("5x5 forecourt",system)
+        self.assertIn("ground-floor exterior doorway",system)
         req.userMessage="普通住宅"
         system,_=resolve_llm_plan_prompts(req,default_system="test")
         self.assertNotIn("Split-level terrain request",system)

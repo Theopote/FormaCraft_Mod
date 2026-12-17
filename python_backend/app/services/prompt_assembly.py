@@ -256,12 +256,14 @@ def resolve_llm_plan_prompts(
             "Do not author stairs, stilts, bridges, attached hosts or FBD. The server lands each wing "
             "and cuts the connecting opening and stairs."
         )
-        if "【入口平台】" in user_message or "【转折台阶】" in user_message:
+        if any(tag in user_message for tag in ("【入口平台】", "【转折台阶】", "【入口前庭】")):
             default_system += (
                 " Include a ground-floor exterior doorway on the lowest wing with a solid threshold, "
                 "two blocks of clear headroom and a clear indoor route to the shared wall. "
                 "Leave the outside approach empty. The server builds the entrance platform and steps."
             )
+            if "【入口前庭】" in user_message:
+                default_system += " Reserve a clear 5x5 forecourt centered outside the doorway. Do not author paving."
     site = format_site_context(req)
     if site:
         chunks.append(site)
