@@ -91,10 +91,16 @@ public final class CourtyardCompoundBuilder {
         int roofMargin=0;
         for(String role:roles) {
             Map<String,Object> mergedRoom=new LinkedHashMap<>(defaults);
+            if (role.equals("gate_house")) mergedRoom.remove("plinthHeight");
             mergedRoom.putAll(objectMap(rooms.get(role),"rooms."+role));
             var options=ChineseCourtyardRoomGenerator.options(mergedRoom,wallBlock,roofBlock,floorBlock,foundationBlock);
             roomOptions.put(role,options);roofMargin=Math.max(roofMargin,options.overhang());
         }
+        if (roomOptions.get("gate_house").plinthHeight()!=0)
+            throw new IllegalArgumentException("贯通门楼须与院路齐平");
+        boolean raised=roomOptions.values().stream().anyMatch(o->o.plinthHeight()>0);
+        boolean finish=roomOptions.values().stream().anyMatch(o->o.apron()!=null || o.plinthEdge()!=null);
+        if (finish) roofMargin=Math.max(1,roofMargin);
         boolean paved=getBool(extra,"paveCourtyard",false);
 
         // courtyard parameters
@@ -111,180 +117,271 @@ public final class CourtyardCompoundBuilder {
         for(String key:gallery.keySet()) if(!Set.of("clearWidth","floor_block","pillar_block","beam_block","roof_block").contains(key))
             throw new IllegalArgumentException("不支持的回廊参数："+key);
         int galleryWidth=getInt(gallery,"clearWidth",3);
-        Layout layout = resolveLayout(w,d,gateSide,pathWidth,roofMargin,includeGallery?galleryWidth:0);
-        Part main = layout.parts().get(0), left = layout.parts().get(1);
-        Part right = layout.parts().get(2), gate = layout.parts().get(3);
-        var galleryRing=includeGallery?ChineseCourtyardGalleryGenerator.resolve(layout.parts(),roofMargin,galleryWidth):null;
-        BlockState galleryFloor=ChineseCourtyardRoomGenerator.material(gallery,"floor_block",floorBlock);
-        BlockState galleryPillar=ChineseCourtyardRoomGenerator.material(gallery,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState());
-        BlockState galleryBeam=ChineseCourtyardRoomGenerator.material(gallery,"beam_block",Blocks.DARK_OAK_LOG.getDefaultState());
-        BlockState galleryRoof=ChineseCourtyardRoomGenerator.material(gallery,"roof_block",roofBlock);
-        int mainW = main.width(), mainD = main.depth();
-        int wingW = left.width(), wingD = left.depth();
-        int gateW = gate.width(), gateD = gate.depth();
-        BlockPos mainCorner = main.corner(), gateCorner = gate.corner();
-        BlockPos leftCorner = left.corner(), rightCorner = right.corner();
-        Direction inDir = gateSide.getOpposite();
-        Direction leftSide = inDir.rotateYCounterclockwise();
-        Direction rightSide = inDir.rotateYClockwise();
-
-        // Internal room specifications; dispatched only to the dedicated courtyard generator.
-        BuildingSpec mainHall = makeHallSpec(mainW, mainD, roofBlock, wallBlock, floorBlock, foundationBlock, "main_hall");
-        BuildingSpec leftWing = makeHallSpec(wingW, wingD, roofBlock, wallBlock, floorBlock, foundationBlock, "left_wing");
-        BuildingSpec rightWing = makeHallSpec(wingW, wingD, roofBlock, wallBlock, floorBlock, foundationBlock, "right_wing");
-        BuildingSpec gateHouse = makeHallSpec(gateW, gateD, roofBlock, wallBlock, floorBlock, foundationBlock, "gate_house");
-
-        // Propagate style genes + layout hints down to child specs (best-effort).
-        // - Child doors face toward the courtyard center.
-        // - For ring_corridor (compound circulation), we do NOT force child interior partitions.
-        inheritGenesAndLayout(spec, mainHall, gateSide, layoutPlan);
-        inheritGenesAndLayout(spec, gateHouse, gateSide.getOpposite(), layoutPlan);
-        inheritGenesAndLayout(spec, leftWing, rightSide, layoutPlan);  // left wing sits on leftSide, door faces rightSide
-        inheritGenesAndLayout(spec, rightWing, leftSide, layoutPlan); // right wing sits on rightSide, door faces leftSide
-
-        // enclosure plan
-        // Style-driven wall expression (extra explicitly overrides)
-        BuildingStyle style = (spec != null && spec.getStyle() != null) ? spec.getStyle() : BuildingStyle.ASIAN;
-        StyleProfile profile = (spec != null) ? StyleProfileRegistry.resolve(spec) : StyleProfileRegistry.forStyle(style);
-        DetailPreferences details = (profile != null) ? profile.details() : null;
-        boolean battlements = false;
-        int battlementSpacing = 2;
-        boolean banner = false;
-        String bannerColor = "red";
-        if (extra != null) {
-            if (extra.containsKey("wallBattlements")) battlements = getBool(extra, "wallBattlements", false);
-            if (extra.containsKey("wallBattlementSpacing")) battlementSpacing = clamp(getInt(extra, "wallBattlementSpacing", battlementSpacing), 1, 6);
-            if (extra.containsKey("wallBanner")) banner = getBool(extra, "wallBanner", false);
-            if (extra.containsKey("wallBannerColor")) bannerColor = String.valueOf(extra.get("wallBannerColor")).trim().toLowerCase(java.util.Locale.ROOT);
-        }
-        // Defaults from style when not explicitly provided
-        if (extra == null || !extra.containsKey("wallBattlements")) {
-            if (details != null && details.eavesProfile != null) {
-                battlements = details.eavesProfile.toLowerCase(java.util.Locale.ROOT).contains("battlement");
+        Object count = extra==null ? 1 : extra.getOrDefault("courtyardCount",1);
+        if (!(count instanceof Number n) || !(n.doubleValue() == 1 || n.doubleValue() == 2 || n.doubleValue() == 3))
+            throw new IllegalArgumentException("courtyardCount 仅支持整数 1、2、3");
+        int courts = n.intValue();
+        boolean hangingGate = getBool(extra,"includeHangingGate",courts>1);
+        boolean screen = getBool(extra,"includeScreenWall",false);
+        if(hangingGate && courts==1)
+            throw new IllegalArgumentException("分院垂花门需要二进或三进院落");
+        boolean alongX = gateSide.getAxis() == Direction.Axis.X;
+        int length = alongX ? w : d;
+        boolean reverse = gateSide == Direction.SOUTH || gateSide == Direction.EAST;
+        List<PlannedBlock> blocks = new java.util.ArrayList<>();
+        int components = 0, scale = 100;
+        Part previousGate = null;
+        for (int index=0; index<courts; index++) {
+            int slot = reverse ? courts-1-index : index;
+            int boundary = slot*length/courts - length/2;
+            int size = (slot+1)*length/courts - slot*length/courts;
+            // Give the two end courts room for the outer gate and rear hall.
+            if (courts==3 && includeGallery) {
+                int endSize = (length+2)/3+1;
+                boundary = -length/2 + (slot==0 ? 0 : slot==1 ? endSize : length-endSize);
+                size = slot==1 ? length-2*endSize : endSize;
             }
-        }
-        if (extra == null || !extra.containsKey("wallBanner")) {
-            if (details != null && details.bannerEnabled != null) banner = details.bannerEnabled;
-            else if (details != null && details.ornamentProfile != null) {
-                String op = details.ornamentProfile.toLowerCase(java.util.Locale.ROOT);
-                if (op.contains("banner")) banner = true;
-            }
-        }
-        if ((extra == null || !extra.containsKey("wallBannerColor")) && banner && details != null && details.bannerColor != null && !details.bannerColor.isBlank()) {
-            bannerColor = details.bannerColor.trim().toLowerCase(java.util.Locale.ROOT);
-        }
-
-        RectEnclosurePlan enclosure = new RectEnclosurePlan(w, d, wallHeight, wallThickness, gateSide, gateWidth,
-                battlements, battlementSpacing, banner, bannerColor);
-
-        CompoundPlan compound = new CompoundPlan()
-                .add(enclosure, BlockTransform.identity())
-                .add(new GeneratorBackedPlan(mainHall), BlockTransform.translate(mainCorner.getX(), 0, mainCorner.getZ()))
-                .add(new GeneratorBackedPlan(leftWing), BlockTransform.translate(leftCorner.getX(), 0, leftCorner.getZ()))
-                .add(new GeneratorBackedPlan(rightWing), BlockTransform.translate(rightCorner.getX(), 0, rightCorner.getZ()))
-                .add(new GeneratorBackedPlan(gateHouse), BlockTransform.translate(gateCorner.getX(), 0, gateCorner.getZ()));
-
-        // simple courtyard paths (v1): gate -> center -> main hall; center -> wings
-        if (includePaths) {
-            // start just inside the gate opening
-            BlockPos start = insideGatePoint(gateSide, w, d);
-            BlockPos center = new BlockPos(0, 0, 0);
-
-            // door points derived from child corners + entrance-facing directions
-            BlockPos mainDoor = doorPoint(mainCorner, mainW, mainD, gateSide);
-            BlockPos leftDoor = doorPoint(leftCorner, wingW, wingD, rightSide);
-            BlockPos rightDoor = doorPoint(rightCorner, wingW, wingD, leftSide);
-
-            // primary axial path
-            compound.add(new PolylinePathPlan(List.of(start, center, mainDoor), pathWidth, false, false, 10), BlockTransform.identity());
-
-            // cross paths to wings (orthogonal L to stay "courtyard-like")
-            compound.add(new PolylinePathPlan(PathPlanner.orthogonalL(center, leftDoor), pathWidth, false, false, 10), BlockTransform.identity());
-            compound.add(new PolylinePathPlan(PathPlanner.orthogonalL(center, rightDoor), pathWidth, false, false, 10), BlockTransform.identity());
-
-        }
-
-        // dispatcher wires child plan types to interpreters/generators
-        PlanDispatcher dispatcher = (plan, o, wld) -> {
-            if (plan instanceof GeneratorBackedPlan gbp) {
-                if (gbp.spec == null) return List.of();
-                var child = gbp.spec;
-                return ChineseCourtyardRoomGenerator.generate(child.getFootprint().getWidth(),
-                        child.getFootprint().getDepth(), StructureSpecParsers.resolveEntranceFacing(child, Direction.SOUTH),
-                        "gate_house".equals(child.getExtra().get("courtyardPart")),o,
-                        roomOptions.get(String.valueOf(child.getExtra().get("courtyardPart"))));
-            }
-            if (plan instanceof RectEnclosurePlan rep) {
-                StyleProfile enclosureProfile = (spec != null) ? StyleProfileRegistry.resolve(spec) : StyleProfileRegistry.forStyle(BuildingStyle.ASIAN);
-                BlockState pillar = getStateOrDefault(wld, enclosureProfile != null && enclosureProfile.palette() != null ? enclosureProfile.palette().pillar : null, wallBlock);
-                boolean openArcade = enclosureProfile != null && enclosureProfile.resolve("GATE", Set.of("gate")) == BuildStrategy.OPEN_ARCADE;
-                BlockState cap = getStateOrDefault(wld,
-                        enclosureProfile != null && enclosureProfile.palette() != null ? enclosureProfile.palette().cap : null,
-                        Blocks.DARK_OAK_SLAB.getDefaultState());
-                BlockState cap2 = getStateOrDefault(wld,
-                        enclosureProfile != null && enclosureProfile.palette() != null ? enclosureProfile.palette().trim : null,
-                        wallBlock);
-                int capLayers = (enclosureProfile != null && enclosureProfile.rules() != null) ? enclosureProfile.rules().capLayers : 1;
-                int capOverhang = (enclosureProfile != null && enclosureProfile.rules() != null) ? enclosureProfile.rules().capOverhang : 0;
-                String paletteId = null;
-                if (spec != null && spec.getExtra() != null) {
-                    Object pid = spec.getExtra().get("paletteId");
-                    if (pid != null) paletteId = String.valueOf(pid).trim();
+            int offset = boundary + size/2;
+            BlockPos center = alongX ? new BlockPos(offset,0,0) : new BlockPos(0,0,offset);
+            boolean last = index == courts-1;
+            var base = resolveLayout(alongX?size:w,alongX?d:size,gateSide,pathWidth,roofMargin,includeGallery && !(courts==3 && slot==1)?galleryWidth:0);
+            var parts = new java.util.ArrayList<>(base.parts());
+            if (previousGate != null) parts.set(3,relative(previousGate,center));
+            if (!last) {
+                // One shared through-house straddles the partition, in compound coordinates.
+                int axis = reverse ? boundary : boundary+size-1;
+                int span = alongX ? parts.get(3).depth() : parts.get(3).width();
+                BlockPos corner = alongX ? new BlockPos(axis-3,0,-span/2) : new BlockPos(-span/2,0,axis-3);
+                previousGate = new Part("gate_house",corner,alongX?7:span,alongX?span:7);
+                parts.set(0,relative(previousGate,center));
+                int cross = alongX ? d : w;
+                for (int c=-cross/2;c<cross-cross/2;c++) {
+                    if(c == -cross/2 || c == cross-cross/2-1 || (c>=-span/2 && c<span-span/2)) continue;
+                    BlockPos foot = origin.add(alongX?axis:c,0,alongX?c:axis);
+                    for(int y=0;y<=wallHeight;y++) blocks.add(new PlannedBlock(foot.up(y),y==0?foundationBlock:wallBlock));
+                    blocks.add(new PlannedBlock(foot.up(wallHeight+1),roofBlock));
                 }
-                if ((paletteId == null || paletteId.isBlank()) && enclosureProfile != null && enclosureProfile.details() != null
-                        && enclosureProfile.details().paletteId != null && !enclosureProfile.details().paletteId.isBlank()) {
-                    paletteId = enclosureProfile.details().paletteId.trim();
-                }
-                return new RectEnclosureInterpreter(wallBlock, cap, cap2, capLayers, capOverhang, pillar, openArcade, paletteId).interpret(rep, o, wld);
             }
-            if (plan instanceof PolylinePathPlan pp) {
-                // use floor as paving + stone brick border
-                BlockState border = Blocks.STONE_BRICKS.getDefaultState();
-                StyleProfile roadProfile = (spec != null) ? StyleProfileRegistry.resolve(spec) : StyleProfileRegistry.forStyle(BuildingStyle.ASIAN);
-                String paletteId = null;
-                if (spec != null && spec.getExtra() != null) {
-                    Object pid = spec.getExtra().get("paletteId");
-                    if (pid != null) paletteId = String.valueOf(pid).trim();
-                }
-                if ((paletteId == null || paletteId.isBlank()) && roadProfile != null && roadProfile.details() != null
-                        && roadProfile.details().paletteId != null && !roadProfile.details().paletteId.isBlank()) {
-                    paletteId = roadProfile.details().paletteId.trim();
-                }
-                var roadDetails = roadProfile != null ? roadProfile.details() : null;
-                String eavesProfile = roadDetails != null ? roadDetails.eavesProfile : null;
-                String ornamentProfile = roadDetails != null ? roadDetails.ornamentProfile : null;
-                boolean neon = eavesProfile != null && eavesProfile.toLowerCase(java.util.Locale.ROOT).contains("neon");
-                boolean cyber = ornamentProfile != null && (ornamentProfile.toLowerCase(java.util.Locale.ROOT).contains("cyber") || ornamentProfile.toLowerCase(java.util.Locale.ROOT).contains("sign"));
-                BlockState lamp = neon ? Blocks.SEA_LANTERN.getDefaultState() : Blocks.LANTERN.getDefaultState();
-                BlockState post = cyber ? Blocks.IRON_BARS.getDefaultState() : Blocks.COBBLESTONE_WALL.getDefaultState();
-                return new PathRoadInterpreter(floorBlock, border, true, paletteId, lamp, post, ornamentProfile, true, 2)
-                        .interpret(pp,o,wld).stream().filter(block -> {
-                            BlockPos local=block.getPos().subtract(o);
-                            if(local.getY()!=0) return true;
-                            for(var part:layout.parts()) if(local.getX()>=part.minX()&&local.getX()<=part.maxX()
-                                    &&local.getZ()>=part.minZ()&&local.getZ()<=part.maxZ()) return false;
-                            return true;
-                        }).toList();
-            }
-            return List.of();
-        };
+            Layout layout = new Layout(List.copyOf(parts),base.scalePercent());
+            scale = Math.min(scale,layout.scalePercent());
+            int sectionWidth = alongX?size:w, sectionDepth = alongX?d:size;
+            BlockPos sectionOrigin = origin.add(center);
+            Part main = layout.parts().get(0), left = layout.parts().get(1);
+            Part right = layout.parts().get(2), gate = layout.parts().get(3);
+            var galleryRing=includeGallery?ChineseCourtyardGalleryGenerator.resolve(layout.parts(),roofMargin,galleryWidth):null;
+            BlockState galleryFloor=ChineseCourtyardRoomGenerator.material(gallery,"floor_block",floorBlock);
+            BlockState galleryPillar=ChineseCourtyardRoomGenerator.material(gallery,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState());
+            BlockState galleryBeam=ChineseCourtyardRoomGenerator.material(gallery,"beam_block",Blocks.DARK_OAK_LOG.getDefaultState());
+            BlockState galleryRoof=ChineseCourtyardRoomGenerator.material(gallery,"roof_block",roofBlock);
+            int mainW = main.width(), mainD = main.depth();
+            int wingW = left.width(), wingD = left.depth();
+            int gateW = gate.width(), gateD = gate.depth();
+            BlockPos mainCorner = main.corner(), gateCorner = gate.corner();
+            BlockPos leftCorner = left.corner(), rightCorner = right.corner();
+            Direction inDir = gateSide.getOpposite();
+            Direction leftSide = inDir.rotateYCounterclockwise();
+            Direction rightSide = inDir.rotateYClockwise();
 
-        List<PlannedBlock> blocks = new CompoundInterpreter(dispatcher, true).interpret(compound, origin, world);
-        if(includeGallery) {
-            var doors=List.of(doorPoint(mainCorner,mainW,mainD,gateSide),doorPoint(leftCorner,wingW,wingD,rightSide),
-                    doorPoint(rightCorner,wingW,wingD,leftSide),doorPoint(gateCorner,gateW,gateD,inDir));
-            var galleryBlocks=ChineseCourtyardGalleryGenerator.generate(galleryRing,doors,layout.parts(),origin,pathWidth,
-                    galleryFloor,galleryPillar,galleryBeam,galleryRoof);
-            // Gallery carving cannot remove an authored room/eave or existing road surface.
-            var occupied=new java.util.HashMap<BlockPos,BlockState>();
-            blocks.forEach(block->occupied.put(block.getPos(),block.getTargetState()));
-            var mergedBlocks=new java.util.ArrayList<>(blocks);
-            for(var block:galleryBlocks) {
-                var previous=occupied.get(block.getPos());
-                if(block.getTargetState().isAir()&&previous!=null&&!previous.isAir()) continue;
-                mergedBlocks.add(block);
+            // Internal room specifications; dispatched only to the dedicated courtyard generator.
+            BuildingSpec mainHall = makeHallSpec(mainW, mainD, roofBlock, wallBlock, floorBlock, foundationBlock, last?"main_hall":"gate_house");
+            BuildingSpec leftWing = makeHallSpec(wingW, wingD, roofBlock, wallBlock, floorBlock, foundationBlock, "left_wing");
+            BuildingSpec rightWing = makeHallSpec(wingW, wingD, roofBlock, wallBlock, floorBlock, foundationBlock, "right_wing");
+            BuildingSpec gateHouse = makeHallSpec(gateW, gateD, roofBlock, wallBlock, floorBlock, foundationBlock, "gate_house");
+
+            // Propagate style genes + layout hints down to child specs (best-effort).
+            // - Child doors face toward the courtyard center.
+            // - For ring_corridor (compound circulation), we do NOT force child interior partitions.
+            inheritGenesAndLayout(spec, mainHall, gateSide, layoutPlan);
+            inheritGenesAndLayout(spec, gateHouse, gateSide.getOpposite(), layoutPlan);
+            inheritGenesAndLayout(spec, leftWing, rightSide, layoutPlan);  // left wing sits on leftSide, door faces rightSide
+            inheritGenesAndLayout(spec, rightWing, leftSide, layoutPlan); // right wing sits on rightSide, door faces leftSide
+
+            // enclosure plan
+            // Style-driven wall expression (extra explicitly overrides)
+            BuildingStyle style = (spec != null && spec.getStyle() != null) ? spec.getStyle() : BuildingStyle.ASIAN;
+            StyleProfile profile = (spec != null) ? StyleProfileRegistry.resolve(spec) : StyleProfileRegistry.forStyle(style);
+            DetailPreferences details = (profile != null) ? profile.details() : null;
+            boolean battlements = false;
+            int battlementSpacing = 2;
+            boolean banner = false;
+            String bannerColor = "red";
+            if (extra != null) {
+                if (extra.containsKey("wallBattlements")) battlements = getBool(extra, "wallBattlements", false);
+                if (extra.containsKey("wallBattlementSpacing")) battlementSpacing = clamp(getInt(extra, "wallBattlementSpacing", battlementSpacing), 1, 6);
+                if (extra.containsKey("wallBanner")) banner = getBool(extra, "wallBanner", false);
+                if (extra.containsKey("wallBannerColor")) bannerColor = String.valueOf(extra.get("wallBannerColor")).trim().toLowerCase(java.util.Locale.ROOT);
             }
-            blocks=mergedBlocks;
+            // Defaults from style when not explicitly provided
+            if (extra == null || !extra.containsKey("wallBattlements")) {
+                if (details != null && details.eavesProfile != null) {
+                    battlements = details.eavesProfile.toLowerCase(java.util.Locale.ROOT).contains("battlement");
+                }
+            }
+            if (extra == null || !extra.containsKey("wallBanner")) {
+                if (details != null && details.bannerEnabled != null) banner = details.bannerEnabled;
+                else if (details != null && details.ornamentProfile != null) {
+                    String op = details.ornamentProfile.toLowerCase(java.util.Locale.ROOT);
+                    if (op.contains("banner")) banner = true;
+                }
+            }
+            if ((extra == null || !extra.containsKey("wallBannerColor")) && banner && details != null && details.bannerColor != null && !details.bannerColor.isBlank()) {
+                bannerColor = details.bannerColor.trim().toLowerCase(java.util.Locale.ROOT);
+            }
+
+            RectEnclosurePlan enclosure = new RectEnclosurePlan(w, d, wallHeight, wallThickness, gateSide, gateWidth,
+                    battlements, battlementSpacing, banner, bannerColor);
+
+            CompoundPlan compound = new CompoundPlan();
+            if(index==0) compound.add(enclosure, BlockTransform.translate(-center.getX(),0,-center.getZ()));
+            compound.add(new GeneratorBackedPlan(mainHall), BlockTransform.translate(mainCorner.getX(), 0, mainCorner.getZ()))
+                    .add(new GeneratorBackedPlan(leftWing), BlockTransform.translate(leftCorner.getX(), 0, leftCorner.getZ()))
+                    .add(new GeneratorBackedPlan(rightWing), BlockTransform.translate(rightCorner.getX(), 0, rightCorner.getZ()));
+            if(index==0) compound.add(new GeneratorBackedPlan(gateHouse), BlockTransform.translate(gateCorner.getX(), 0, gateCorner.getZ()));
+
+            // simple courtyard paths (v1): gate -> center -> main hall; center -> wings
+            if (includePaths) {
+                // start just inside the gate opening
+                BlockPos start = insideGatePoint(gateSide, sectionWidth, sectionDepth);
+                BlockPos pathCenter = new BlockPos(0, 0, 0);
+
+                // door points derived from child corners + entrance-facing directions
+                BlockPos mainDoor = doorPoint(mainCorner, mainW, mainD, gateSide);
+                BlockPos leftDoor = doorPoint(leftCorner, wingW, wingD, rightSide);
+                BlockPos rightDoor = doorPoint(rightCorner, wingW, wingD, leftSide);
+
+                // primary axial path
+                compound.add(new PolylinePathPlan(List.of(start, pathCenter, mainDoor), pathWidth, false, false, 10), BlockTransform.identity());
+
+                // cross paths to wings (orthogonal L to stay "courtyard-like")
+                compound.add(new PolylinePathPlan(PathPlanner.orthogonalL(pathCenter, leftDoor), pathWidth, false, false, 10), BlockTransform.identity());
+                compound.add(new PolylinePathPlan(PathPlanner.orthogonalL(pathCenter, rightDoor), pathWidth, false, false, 10), BlockTransform.identity());
+
+            }
+
+            // dispatcher wires child plan types to interpreters/generators
+            PlanDispatcher dispatcher = (plan, o, wld) -> {
+                if (plan instanceof GeneratorBackedPlan gbp) {
+                    if (gbp.spec == null) return List.of();
+                    var child = gbp.spec;
+                    String role = String.valueOf(child.getExtra().get("courtyardPart"));
+                    return ChineseCourtyardRoomGenerator.generate(child.getFootprint().getWidth(),
+                            child.getFootprint().getDepth(), StructureSpecParsers.resolveEntranceFacing(child, Direction.SOUTH),
+                            role,o,roomOptions.get(role));
+                }
+                if (plan instanceof RectEnclosurePlan rep) {
+                    StyleProfile enclosureProfile = (spec != null) ? StyleProfileRegistry.resolve(spec) : StyleProfileRegistry.forStyle(BuildingStyle.ASIAN);
+                    BlockState pillar = getStateOrDefault(wld, enclosureProfile != null && enclosureProfile.palette() != null ? enclosureProfile.palette().pillar : null, wallBlock);
+                    boolean openArcade = enclosureProfile != null && enclosureProfile.resolve("GATE", Set.of("gate")) == BuildStrategy.OPEN_ARCADE;
+                    BlockState cap = getStateOrDefault(wld,
+                            enclosureProfile != null && enclosureProfile.palette() != null ? enclosureProfile.palette().cap : null,
+                            Blocks.DARK_OAK_SLAB.getDefaultState());
+                    BlockState cap2 = getStateOrDefault(wld,
+                            enclosureProfile != null && enclosureProfile.palette() != null ? enclosureProfile.palette().trim : null,
+                            wallBlock);
+                    int capLayers = (enclosureProfile != null && enclosureProfile.rules() != null) ? enclosureProfile.rules().capLayers : 1;
+                    int capOverhang = (enclosureProfile != null && enclosureProfile.rules() != null) ? enclosureProfile.rules().capOverhang : 0;
+                    String paletteId = null;
+                    if (spec != null && spec.getExtra() != null) {
+                        Object pid = spec.getExtra().get("paletteId");
+                        if (pid != null) paletteId = String.valueOf(pid).trim();
+                    }
+                    if ((paletteId == null || paletteId.isBlank()) && enclosureProfile != null && enclosureProfile.details() != null
+                            && enclosureProfile.details().paletteId != null && !enclosureProfile.details().paletteId.isBlank()) {
+                        paletteId = enclosureProfile.details().paletteId.trim();
+                    }
+                    return new RectEnclosureInterpreter(wallBlock, cap, cap2, capLayers, capOverhang, pillar, openArcade, paletteId).interpret(rep, o, wld);
+                }
+                if (plan instanceof PolylinePathPlan pp) {
+                    // use floor as paving + stone brick border
+                    BlockState border = Blocks.STONE_BRICKS.getDefaultState();
+                    StyleProfile roadProfile = (spec != null) ? StyleProfileRegistry.resolve(spec) : StyleProfileRegistry.forStyle(BuildingStyle.ASIAN);
+                    String paletteId = null;
+                    if (spec != null && spec.getExtra() != null) {
+                        Object pid = spec.getExtra().get("paletteId");
+                        if (pid != null) paletteId = String.valueOf(pid).trim();
+                    }
+                    if ((paletteId == null || paletteId.isBlank()) && roadProfile != null && roadProfile.details() != null
+                            && roadProfile.details().paletteId != null && !roadProfile.details().paletteId.isBlank()) {
+                        paletteId = roadProfile.details().paletteId.trim();
+                    }
+                    var roadDetails = roadProfile != null ? roadProfile.details() : null;
+                    String eavesProfile = roadDetails != null ? roadDetails.eavesProfile : null;
+                    String ornamentProfile = roadDetails != null ? roadDetails.ornamentProfile : null;
+                    boolean neon = eavesProfile != null && eavesProfile.toLowerCase(java.util.Locale.ROOT).contains("neon");
+                    boolean cyber = ornamentProfile != null && (ornamentProfile.toLowerCase(java.util.Locale.ROOT).contains("cyber") || ornamentProfile.toLowerCase(java.util.Locale.ROOT).contains("sign"));
+                    BlockState lamp = neon ? Blocks.SEA_LANTERN.getDefaultState() : Blocks.LANTERN.getDefaultState();
+                    BlockState post = cyber ? Blocks.IRON_BARS.getDefaultState() : Blocks.COBBLESTONE_WALL.getDefaultState();
+                    return new PathRoadInterpreter(floorBlock, border, true, paletteId, lamp, post, ornamentProfile, true, 2)
+                            .interpret(pp,o,wld).stream().filter(block -> {
+                                BlockPos local=block.getPos().subtract(o);
+                                if(local.getY()!=0) return true;
+                                for(var part:layout.parts()) if(local.getX()>=part.minX()&&local.getX()<=part.maxX()
+                                        &&local.getZ()>=part.minZ()&&local.getZ()<=part.maxZ()) return false;
+                                return true;
+                            }).toList();
+                }
+                return List.of();
+            };
+
+            List<PlannedBlock> sectionBlocks = new CompoundInterpreter(dispatcher, true).interpret(compound, sectionOrigin, world);
+            if(includeGallery) {
+                var doors=List.of(doorPoint(mainCorner,mainW,mainD,gateSide),doorPoint(leftCorner,wingW,wingD,rightSide),
+                        doorPoint(rightCorner,wingW,wingD,leftSide),doorPoint(gateCorner,gateW,gateD,inDir));
+                // A two-block plinth puts the landing under the gallery edge beam.
+                // Leave only the opening clear. The gallery roof and room header stay intact.
+                var omitBeam = new java.util.HashSet<BlockPos>();
+                for (int i=0;i<doors.size();i++) {
+                    var part=layout.parts().get(i);
+                    if (roomOptions.get(part.role()).plinthHeight()!=2) continue;
+                    Direction front=switch(i) {
+                        case 0 -> gateSide;
+                        case 1 -> rightSide;
+                        case 2 -> leftSide;
+                        default -> inDir;
+                    };
+                    var beam=sectionOrigin.add(doors.get(i)).offset(front).up(4);
+                    omitBeam.add(beam);
+                    omitBeam.add(front.getAxis()==Direction.Axis.X ? beam.north() : beam.west());
+                }
+                var galleryBlocks=ChineseCourtyardGalleryGenerator.generate(galleryRing,doors,layout.parts(),sectionOrigin,pathWidth,
+                        galleryFloor,galleryPillar,galleryBeam,galleryRoof);
+                // Gallery carving cannot remove an authored room/eave or existing road surface.
+                var occupied=new java.util.HashMap<BlockPos,BlockState>();
+                sectionBlocks.forEach(block->occupied.put(block.getPos(),block.getTargetState()));
+                var mergedBlocks=new java.util.ArrayList<>(sectionBlocks);
+                for(var block:galleryBlocks) {
+                    if(omitBeam.contains(block.getPos()) && !block.getTargetState().isAir()) continue;
+                    var previous=occupied.get(block.getPos());
+                    if(block.getTargetState().isAir()&&previous!=null&&!previous.isAir()) continue;
+                    mergedBlocks.add(block);
+                }
+                sectionBlocks=mergedBlocks;
+            }
+            if (finish || raised || (!last && hangingGate) || (index==0 && screen)) {
+                var entranceDetails = new CourtyardEntranceDetails(sectionBlocks);
+                if (raised) {
+                    if (last) entranceDetails.steps(sectionOrigin.add(doorPoint(mainCorner,mainW,mainD,gateSide)),
+                            gateSide,roomOptions.get("main_hall"));
+                    entranceDetails.steps(sectionOrigin.add(doorPoint(leftCorner,wingW,wingD,rightSide)),
+                            rightSide,roomOptions.get("left_wing"));
+                    entranceDetails.steps(sectionOrigin.add(doorPoint(rightCorner,wingW,wingD,leftSide)),
+                            leftSide,roomOptions.get("right_wing"));
+                }
+                if (!last && hangingGate)
+                    entranceDetails.hangingGate(sectionOrigin.add(doorPoint(mainCorner,mainW,mainD,gateSide)),
+                            gateSide,roomOptions.get("gate_house"));
+                if (index==0 && screen)
+                    entranceDetails.screen(sectionOrigin,gateSide,doorPoint(gateCorner,gateW,gateD,inDir),
+                            floorBlock,foundationBlock,wallBlock,roofBlock);
+                if (finish) {
+                    if (last) entranceDetails.perimeter(sectionOrigin,main,gateSide,roomOptions.get("main_hall"));
+                    entranceDetails.perimeter(sectionOrigin,left,rightSide,roomOptions.get("left_wing"));
+                    entranceDetails.perimeter(sectionOrigin,right,leftSide,roomOptions.get("right_wing"));
+                }
+                sectionBlocks=entranceDetails.result();
+            }
+            blocks.addAll(sectionBlocks);
+            components += compound.components.size();
         }
         if(paved) {
             var fullFloor=new java.util.ArrayList<PlannedBlock>();
@@ -305,13 +402,17 @@ public final class CourtyardCompoundBuilder {
             origin = origin.up(landing.dy());
         }
 
-        String desc = String.format("中式院落 courtyard_compound（围合%d×%d格，入口%s，底面中心锚点；专用木构正房/厢房/贯通门楼，共同地面；parts=%d, childScale=%d%%）",
-                w, d, gateSide.name(), compound.components.size(), layout.scalePercent());
-        desc+=" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
+        String desc = String.format("中式院落 courtyard_compound（围合%d×%d格，入口%s，底面中心锚点；专用木构正房/厢房/贯通门楼，共用院坪；parts=%d, childScale=%d%%）",
+                w, d, gateSide.name(), components, scale);
+        desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
         com.formacraft.FormacraftMod.LOGGER.info("[ChineseCourtyard] {}",desc);
-        if (layout.scalePercent() < 100) com.formacraft.FormacraftMod.LOGGER.info("courtyard layout resized derived children: w={} d={} scale={} facing={}",
-                w, d, layout.scalePercent(), gateSide);
+        if (scale < 100) com.formacraft.FormacraftMod.LOGGER.info("courtyard layout resized derived children: w={} d={} scale={} facing={}",
+                w, d, scale, gateSide);
         return new GeneratedStructure(null, origin, desc, blocks);
+    }
+
+    private static Part relative(Part part,BlockPos center) {
+        return new Part(part.role(),part.corner().subtract(center),part.width(),part.depth());
     }
 
     private static BuildingSpec makeHallSpec(int w, int d, BlockState roof, BlockState wall, BlockState floor, BlockState foundation, String role) {
@@ -368,14 +469,21 @@ public final class CourtyardCompoundBuilder {
         Direction rightSide = leftSide.getOpposite();
         if(overhang<0||overhang>3) throw new IllegalArgumentException("院落出檐范围为0–3格");
         int inset=Math.max(2,overhang+1);
+        // Size the compound in its entrance frame. Wing facades run along the court axis.
+        boolean eastWest = gateSide.getAxis() == Direction.Axis.X;
+        int frontage = eastWest ? depth : width;
+        int length = eastWest ? width : depth;
         for (int scale = 100; scale >= 0; scale -= 5) {
             double factor = scale / 100.0;
-            int mainW = Math.max(9, (int)Math.round(width * .45 * factor));
-            int mainD = Math.max(7, (int)Math.round(depth * .22 * factor));
-            int wingW = Math.max(7, (int)Math.round(width * .22 * factor));
-            int wingD = Math.max(7, (int)Math.round(depth * .18 * factor));
-            int gateW = Math.max(7, (int)Math.round(width * .28 * factor));
-            int gateD = Math.max(7, (int)Math.round(depth * .16 * factor));
+            int hallSpan = Math.max(9, (int)Math.round(frontage * .45 * factor));
+            int hallDepth = Math.min(hallSpan, Math.max(7, (int)Math.round(length * .22 * factor)));
+            int wingSpan = Math.min(hallSpan - 2, Math.max(7, (int)Math.round(length * .18 * factor)));
+            int wingDepth = Math.min(wingSpan, Math.max(7, (int)Math.round(frontage * .22 * factor)));
+            int gateSpan = Math.max(7, (int)Math.round(frontage * .28 * factor));
+            int gateDepth = Math.min(gateSpan, Math.max(7, (int)Math.round(length * .16 * factor)));
+            int mainW = eastWest ? hallDepth : hallSpan, mainD = eastWest ? hallSpan : hallDepth;
+            int wingW = eastWest ? wingSpan : wingDepth, wingD = eastWest ? wingDepth : wingSpan;
+            int gateW = eastWest ? gateDepth : gateSpan, gateD = eastWest ? gateSpan : gateDepth;
             var parts = List.of(
                     new Part("main_hall", placeCornerOnSide(gateSide.getOpposite(),width,depth,inset,mainW,mainD),mainW,mainD),
                     new Part("left_wing", placeCornerOnSide(leftSide,width,depth,inset,wingW,wingD),wingW,wingD),
@@ -415,7 +523,7 @@ public final class CourtyardCompoundBuilder {
         int minX = origin.getX() - size[0] / 2, minZ = origin.getZ() - size[1] / 2;
         return new com.formacraft.server.terrain.BuildingLandingPlanner.Site(
                 new com.formacraft.common.network.LlmPlanTerrainBounds.Bounds(minX, origin.getY(), minZ,
-                        minX + size[0] - 1, origin.getY() + 26, minZ + size[1] - 1),
+                        minX + size[0] - 1, origin.getY() + 28, minZ + size[1] - 1),
                 com.formacraft.common.llm.dto.GlobalConstraints.Facing.valueOf(resolveGateSide(spec).name()));
     }
 

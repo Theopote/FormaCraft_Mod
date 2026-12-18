@@ -34,7 +34,7 @@ class ChineseBuildingCoordinateTest {
     }
 
     @Test void compactLayoutReducesDerivedChildrenWithoutChangingRequestedEnclosure() {
-        var layout=CourtyardCompoundBuilder.resolveLayout(45,61,net.minecraft.util.math.Direction.EAST,3);
+        var layout=CourtyardCompoundBuilder.resolveLayout(45,61,net.minecraft.util.math.Direction.EAST,3,3);
         assertTrue(layout.scalePercent()<100);
         var anchor=new BlockPos(80,64,-120);
         var generated=CourtyardCompoundBuilder.generate(Map.of("width",32,"depth",32,

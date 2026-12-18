@@ -243,6 +243,8 @@ def resolve_llm_plan_prompts(
         else:
             user_message = request_text.strip()
 
+    from .courtyard_design import courtyard_guidance
+    default_system += courtyard_guidance(user_message)
     chunks: list[str] = []
     if user_message:
         chunks.append(user_message)

@@ -172,6 +172,35 @@ class TypologyPlanRepairTest(unittest.TestCase):
         self.assertEqual(comp["params"]["reference_landmark"], "gothic_cathedral")
         self.assertEqual(comp["params"]["width"], 25)
 
+    def test_courtyard_dimensions_override_only_soft_defaults(self):
+        from app.services.typology_plan_repair import repair_migrated_landmark_components
+
+        details = {"main_hall": {"facadeBays": 5, "plinthHeight": 2}}
+        for overrides, expected in [({}, (48, 85)), ({"width": 56}, (56, 85))]:
+            dims = {"width": 48, "depth": 85, "height": 18}
+            component = {"component_type": "MODULE", "dimensions": dims,
+                         "params": {"module_id": "mingqing_courtyard", "courtyardCount": 2,
+                                    "rooms": details, **overrides}}
+            plan, count = repair_migrated_landmark_components({"components": [component]})
+            self.assertEqual(1, count)
+            result = plan["components"][0]
+            for field in ("dimensions", "params"):
+                self.assertEqual(expected, (result[field]["width"], result[field]["depth"]))
+            self.assertEqual(18, result["dimensions"]["height"])
+            self.assertEqual(details, result["params"]["rooms"])
+            self.assertEqual(2, result["params"]["courtyardCount"])
+            self.assertEqual(48, dims["width"])
+
+    def test_courtyard_missing_dimensions_uses_one_consistent_preset(self):
+        from app.services.typology_plan_repair import repair_migrated_landmark_components
+
+        plan, _ = repair_migrated_landmark_components({"components": [
+            {"component_type": "MODULE", "params": {"module_id": "mingqing_courtyard"}}
+        ]})
+        component = plan["components"][0]
+        for field in ("dimensions", "params"):
+            self.assertEqual((32, 28), (component[field]["width"], component[field]["depth"]))
+
     def test_mingqing_courtyard_module_repaired_to_structure(self):
         from app.services.typology_plan_repair import repair_migrated_landmark_components
 

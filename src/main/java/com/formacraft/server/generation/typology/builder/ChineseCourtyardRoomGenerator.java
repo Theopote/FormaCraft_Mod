@@ -21,11 +21,15 @@ public final class ChineseCourtyardRoomGenerator {
 
     public record Options(String roofType,int rise,int overhang,int curve,int lift,
                           BlockState wall,BlockState roof,BlockState floor,BlockState foundation,
-                          BlockState pillar,BlockState beam,BlockState window) {}
+                          BlockState pillar,BlockState beam,BlockState window,int plinthHeight,BlockState stair,
+                          BlockState pillarBase,BlockState frame,BlockState threshold,
+                          BlockState plinthEdge,BlockState apron,int facadeBays,
+                          BlockState panel,BlockState bracket) {}
 
     public static Options options(Map<String,Object> params,BlockState wall,BlockState roof,
                                   BlockState floor,BlockState foundation) {
-        Set<String> allowed=Set.of("roofType","roofRise","roofOverhang","roofCurve","roofCornerLift",
+        Set<String> allowed=Set.of("facadeBays","panel_block","bracket_stair_block","pillar_base_block","door_frame_block","threshold_block",
+                "plinth_edge_block","apron_block","plinthHeight","stair_block","roofType","roofRise","roofOverhang","roofCurve","roofCornerLift",
                 "wall_block","roof_block","floor_block","foundation_block","pillar_block","beam_block","window_block");
         for(String key:params.keySet()) if(!allowed.contains(key))
             throw new IllegalArgumentException("不支持的院落分房参数："+key);
@@ -34,11 +38,32 @@ public final class ChineseCourtyardRoomGenerator {
         int e=integer(params,"roofOverhang",1,0,3),curve=integer(params,"roofCurve",0,0,100),lift=integer(params,"roofCornerLift",0,0,3);
         if(lift>0 && (e==0||form.equals("ying_shan")||form.equals("xuan_shan")))
             throw new IllegalArgumentException("院落翘角需要有出檐的歇山或庑殿屋顶");
+        BlockState stair=material(params,"stair_block",Blocks.STONE_BRICK_STAIRS.getDefaultState());
+        if (!(stair.getBlock() instanceof net.minecraft.block.StairsBlock))
+            throw new IllegalArgumentException("stair_block 必须为楼梯方块");
+        int bays=integer(params,"facadeBays",0,1,5);
+        if (bays!=0 && bays%2==0) throw new IllegalArgumentException("facadeBays 仅支持 1、3 或 5");
+        var bracket=material(params,"bracket_stair_block",null);
+        if (bracket!=null && !(bracket.getBlock() instanceof net.minecraft.block.StairsBlock))
+            throw new IllegalArgumentException("bracket_stair_block 必须为楼梯方块");
         return new Options(form,rise,e,curve,lift,material(params,"wall_block",wall),material(params,"roof_block",roof),
                 material(params,"floor_block",floor),material(params,"foundation_block",foundation),
                 material(params,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState()),
                 material(params,"beam_block",Blocks.DARK_OAK_LOG.getDefaultState()),
-                material(params,"window_block",Blocks.OAK_FENCE.getDefaultState()));
+                material(params,"window_block",Blocks.OAK_FENCE.getDefaultState()),integer(params,"plinthHeight",0,0,2),stair,
+                solidDetail(params,"pillar_base_block",null),solidDetail(params,"door_frame_block",null),
+                solidDetail(params,"threshold_block",floor),solidDetail(params,"plinth_edge_block",null),
+                solidDetail(params,"apron_block",null),bays,
+                solidDetail(params,"panel_block",null),bracket);
+    }
+
+    private static BlockState solidDetail(Map<String,Object> params,String key,BlockState fallback) {
+        if (!params.containsKey(key)) return fallback;
+        var state=material(params,key,fallback);
+        if (!net.minecraft.block.Block.isShapeFullCube(state.getCollisionShape(
+                net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN)))
+            throw new IllegalArgumentException(key+" 需要完整碰撞体方块");
+        return state;
     }
 
     private static int integer(Map<String,Object> params,String key,int fallback,int min,int max) {
@@ -67,11 +92,37 @@ public final class ChineseCourtyardRoomGenerator {
     }
 
     public static List<PlannedBlock> generate(int width,int depth,Direction facing,boolean gate,BlockPos corner,Options options) {
+        return generateRoom(width,depth,facing,gate,corner,options,5);
+    }
+
+    public static List<PlannedBlock> generate(int width,int depth,Direction facing,String role,BlockPos corner,Options options) {
+        return generateRoom(width,depth,facing,"gate_house".equals(role),corner,options,"main_hall".equals(role)?6:5);
+    }
+
+    // Axis distances include both end posts. Keep at least two free cells between the central posts.
+    private static int[] facadeAxes(int width,boolean main,int requested) {
+        int bays=requested==0 ? (width<8 ? 1 : main && width>=19 ? 5 : 3) : requested;
+        int span=width-1;
+        if (bays==1) return new int[]{0,span};
+        if (width<(bays==3 ? 8 : 13))
+            throw new IllegalArgumentException("面阔 "+width+" 格不足以容纳 "+bays+" 开间与双格门洞");
+        if (bays==3) {
+            int side=Math.min((span-3)/2,Math.round(span*.30f));
+            return new int[]{0,side,span-side,span};
+        }
+        int inner=Math.min((span-3)/2,Math.round(span*.36f));
+        int outer=Math.max(2,Math.round(inner*.45f));
+        return new int[]{0,outer,inner,span-inner,span-outer,span};
+    }
+
+    private static List<PlannedBlock> generateRoom(int width,int depth,Direction facing,boolean gate,BlockPos corner,
+                                                    Options options,int beamY) {
+        int roofY = beamY + 1;
         BlockState wall=options.wall(),roof=options.roof(),floor=options.floor(),foundation=options.foundation();
         if (width < 7 || depth < 7) throw new IllegalArgumentException("院落木构单体宽深至少为7格");
         boolean swapped = facing.getAxis() == Direction.Axis.X;
         int w = swapped ? depth : width, d = swapped ? width : depth;
-        int[] axes = TailiangTimberHallBuilder.bayAxis(w, 3);
+        int[] axes = facadeAxes(w,beamY==6,options.facadeBays());
         BlockState wood = options.pillar();
         BlockState beamX = options.beam().contains(Properties.AXIS)?options.beam().with(Properties.AXIS, Direction.Axis.X):options.beam();
         BlockState beamZ = options.beam().contains(Properties.AXIS)?options.beam().with(Properties.AXIS, Direction.Axis.Z):options.beam();
@@ -80,39 +131,61 @@ public final class ChineseCourtyardRoomGenerator {
         int rise = options.rise()==0?Math.max(3, Math.min(8, (d - 1) / 2)):options.rise();
         for (int x=0;x<w;x++) for (int z=0;z<d;z++) {
             add(local,x,0,z,(x==0||x==w-1||z==0||z==d-1)?foundation:floor);
-            for (int y=1;y<=6+rise;y++) add(local,x,y,z,Blocks.AIR.getDefaultState());
+            for (int y=1;y<=roofY+rise;y++) add(local,x,y,z,Blocks.AIR.getDefaultState());
             if (x==0||x==w-1||z==0||z==d-1)
-                for (int y=1;y<=5;y++) add(local,x,y,z,wall);
+                for (int y=1;y<=beamY;y++) add(local,x,y,z,wall);
         }
-        // Three front bays, matching rear columns; long side columns and beams share those walls.
+        // Matching front and rear axes; long side columns and beams share those walls.
         for (int x:axes) for (int z:new int[]{0,d-1})
-            for (int y=1;y<=5;y++) add(local,x,y,z,wood);
+            addColumn(local,x,z,beamY,wood,options.pillarBase());
         for (int z:new int[]{0,d/2,d-1}) for (int x:new int[]{0,w-1})
-            for (int y=1;y<=5;y++) add(local,x,y,z,wood);
-        for (int x=0;x<w;x++) for (int z:new int[]{0,d-1}) add(local,x,5,z,beamX);
-        for (int z=0;z<d;z++) for (int x:new int[]{0,w-1}) add(local,x,5,z,beamZ);
+            addColumn(local,x,z,beamY,wood,options.pillarBase());
+        for (int x=0;x<w;x++) for (int z:new int[]{0,d-1}) add(local,x,beamY,z,beamX);
+        for (int z=0;z<d;z++) for (int x:new int[]{0,w-1}) add(local,x,beamY,z,beamZ);
         BlockState lattice = options.window();
-        for (int bay=0;bay<3;bay++) {
-            int x=(axes[bay]+axes[bay+1])/2;
-            if (x<=axes[bay] || x>=axes[bay+1]) continue;
-            for (int z:new int[]{0,d-1}) for (int y=2;y<=3;y++) add(local,x,y,z,lattice);
+        int doorEnd=(facing==Direction.NORTH||facing==Direction.EAST)?w-w/2:w/2;
+        for (int bay=0;bay<axes.length-1;bay++) {
+            int left=axes[bay], right=axes[bay+1];
+            boolean central=bay==(axes.length-1)/2;
+            for (int z:new int[]{0,d-1}) {
+                boolean opening=central && (gate || z==d-1);
+                for(int x=left+1;x<right;x++) {
+                    if(opening && (x==doorEnd-1 || x==doorEnd)) continue;
+                    // Leave equal wall margins on broad window bays. Fixed panels flank the doorway.
+                    if (!opening && right-left>=5 && (x==left+1 || x==right-1)) continue;
+                    if (options.panel()!=null) add(local,x,1,z,options.panel());
+                    for(int y=2;y<=3;y++) add(local,x,y,z,lattice);
+                }
+                if (options.bracket()!=null && right-left>=3) {
+                    for(int x:new int[]{left+1,right-1}) {
+                        if(opening && x>=doorEnd-2 && x<=doorEnd+1) continue;
+                        var brace=options.bracket().with(Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.TOP)
+                                .with(Properties.HORIZONTAL_FACING,x==left+1?Direction.WEST:Direction.EAST);
+                        add(local,x,beamY-1,z,brace);
+                    }
+                }
+            }
         }
         for (int z:new int[]{d/4,3*d/4}) for (int x:new int[]{0,w-1})
             if (z>0&&z<d-1&&z!=d/2)
                 for (int y=2;y<=3;y++) add(local,x,y,z,lattice);
         // Two-cell opening also supports even-sized rooms and the shared compound axial path.
-        int doorEnd=(facing==Direction.NORTH||facing==Direction.EAST)?w-w/2:w/2;
         for (int x=doorEnd-1;x<=doorEnd;x++) {
             int start=gate?0:d-1;
             for (int z=start;z<d;z++) {
-                add(local,x,0,z,floor);
+                add(local,x,0,z,(z==0||z==d-1)?options.threshold():floor);
                 for (int y=1;y<=3;y++) add(local,x,y,z,Blocks.AIR.getDefaultState());
                 if (z==0||z==d-1) add(local,x,4,z,beamX);
             }
         }
+        // The two jambs take precedence over small-bay lattice infill.
+        if(options.frame()!=null) for(int z : gate ? new int[]{0,d-1} : new int[]{d-1}) {
+            for(int x : new int[]{doorEnd-2,doorEnd+1})
+                addColumn(local,x,z,4,options.frame(),options.pillarBase());
+        }
         // Roof generator slopes along its X axis. Transpose to keep the ridge parallel to the facade.
         var roofBlocks = new ArrayList<PlannedBlock>();
-        ChineseHallRoofGenerator.generate(roofBlocks,d,w,6,options.roofType(),rise,
+        ChineseHallRoofGenerator.generate(roofBlocks,d,w,roofY,options.roofType(),rise,
                 new ChineseHallRoofGenerator.Shape(options.overhang(),options.curve(),options.lift()),roof,roof,wall);
         for (var block:roofBlocks) {
             var p=block.getPos();
@@ -128,7 +201,11 @@ public final class ChineseCourtyardRoomGenerator {
             }
             add(local,p.getZ(),p.getY(),p.getX(),state);
         }
-        var out = new ArrayList<PlannedBlock>(local.size());
+        int height=options.plinthHeight();
+        if (gate && height!=0) throw new IllegalArgumentException("贯通门楼须与院路齐平");
+        var out = new ArrayList<PlannedBlock>(local.size()+width*depth*height);
+        for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int z=0;z<depth;z++)
+            out.add(new PlannedBlock(corner.add(x,y,z),foundation));
         BlockRotation rotation=switch(facing) {
             case NORTH -> BlockRotation.CLOCKWISE_180;
             case EAST -> BlockRotation.COUNTERCLOCKWISE_90;
@@ -143,9 +220,14 @@ public final class ChineseCourtyardRoomGenerator {
                 case WEST -> corner.add(d-1-z,p.getY(),x);
                 default -> corner.add(x,p.getY(),z);
             };
-            out.add(new PlannedBlock(world,block.getTargetState().rotate(rotation)));
+            out.add(new PlannedBlock(world.up(height),block.getTargetState().rotate(rotation)));
         }
         return out;
+    }
+
+    private static void addColumn(List<PlannedBlock> blocks,int x,int z,int top,BlockState wood,BlockState base) {
+        if(base!=null) add(blocks,x,0,z,base);
+        for(int y=1;y<=top;y++) add(blocks,x,y,z,wood);
     }
 
     private static void add(List<PlannedBlock> blocks,int x,int y,int z,BlockState state) {

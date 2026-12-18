@@ -111,7 +111,9 @@ class ChineseCourtyardRoomTest {
             for(int i=0;i<4;i++) {
                 var part=layout.parts().get(i);var corner=ANCHOR.add(part.corner());
                 assertTrue(states.get(corner.up()).isOf(Blocks.ACACIA_LOG));
-                assertTrue(states.get(corner.up(5)).isOf(Blocks.BIRCH_LOG));
+                int beamY = part.role().equals("main_hall") ? 6 : 5;
+                assertTrue(states.get(corner.up(beamY-1)).isOf(Blocks.ACACIA_LOG));
+                assertTrue(states.get(corner.up(beamY)).isOf(Blocks.BIRCH_LOG));
                 assertTrue(states.get(corner.add(part.width()/2,0,part.depth()/2)).isOf(Blocks.BIRCH_PLANKS));
                 assertTrue(air(states,corner.add(part.width()/2,7,part.depth()/2)));
                 final var tile=tiles.get(i);
@@ -147,5 +149,57 @@ class ChineseCourtyardRoomTest {
         var materials=new com.formacraft.common.model.build.Materials();materials.setWall("minecraft:stone_brick");
         spec.setMaterials(materials);
         assertThrows(IllegalArgumentException.class,()->CourtyardCompoundBuilder.generate(Map.of(),ANCHOR,null,spec));
+    }
+
+    private static Map<BlockPos,BlockState> facade(int width,Direction front,Map<String,Object> params) {
+        var stone=Blocks.STONE.getDefaultState();
+        var options=ChineseCourtyardRoomGenerator.options(params,stone,stone,stone,stone);
+        var cells=new HashMap<BlockPos,BlockState>();
+        boolean alongX=front.getAxis()==Direction.Axis.X;
+        ChineseCourtyardRoomGenerator.generate(alongX?9:width,alongX?width:9,front,"main_hall",ANCHOR,options)
+                .forEach(b->cells.put(b.getPos(),b.getTargetState()));
+        return cells;
+    }
+
+    @Test void centralDoorNeverCutsAColumnAndRearGridMatchesAfterRotation() {
+        for(int width:new int[]{7,8,9,10,11,12,13,18,19,20,25})
+            for(var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+                var cells=facade(width,front,Map.of("pillar_block","minecraft:acacia_log"));
+                boolean alongX=front.getAxis()==Direction.Axis.X;
+                var across=alongX?Direction.SOUTH:Direction.EAST;
+                var start=ANCHOR.add(front==Direction.EAST?8:0,0,front==Direction.SOUTH?8:0);
+                int posts=0;
+                for(int x=0;x<width;x++) {
+                    var p=start.offset(across,x);
+                    var rear=p.offset(front,-8);
+                    boolean column=cells.get(rear.up()).isOf(Blocks.ACACIA_LOG);
+                    if(column) posts++;
+                    for(int y=1;y<=5;y++) assertEquals(column,cells.get(p.up(y)).isOf(Blocks.ACACIA_LOG));
+                    if(x==width/2-1 || x==width/2)
+                        for(int y=1;y<=3;y++) assertTrue(air(cells,p.up(y)));
+                }
+                assertEquals(width==7?2:width>=19?6:4,posts);
+            }
+    }
+
+    @Test void fiveBayPanelsAndInvertedBracketsStayBelowTheBeam() {
+        var cells=facade(19,Direction.SOUTH,Map.of("facadeBays",5,"panel_block","minecraft:birch_planks",
+                "window_block","minecraft:glass","bracket_stair_block","minecraft:oak_stairs"));
+        var row=ANCHOR.add(0,0,8);
+        for(int x:new int[]{0,3,6,12,15,18}) assertTrue(cells.get(row.add(x,3,0)).isOf(Blocks.DARK_OAK_LOG));
+        for(int x:new int[]{1,2,4,5,7,10,11,13,14,16,17}) {
+            assertTrue(cells.get(row.add(x,1,0)).isOf(Blocks.BIRCH_PLANKS));
+            assertTrue(cells.get(row.add(x,2,0)).isOf(Blocks.GLASS));
+        }
+        for(int x:new int[]{1,2}) {
+            var brace=cells.get(row.add(x,5,0));
+            assertTrue(brace.isOf(Blocks.OAK_STAIRS));
+            assertEquals(net.minecraft.block.enums.BlockHalf.TOP,brace.get(net.minecraft.state.property.Properties.BLOCK_HALF));
+            assertEquals(x==1?Direction.WEST:Direction.EAST,brace.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+            assertTrue(cells.get(row.add(x,6,0)).isOf(Blocks.DARK_OAK_LOG));
+        }
+        assertThrows(IllegalArgumentException.class,()->facade(12,Direction.SOUTH,Map.of("facadeBays",5)));
+        assertThrows(IllegalArgumentException.class,()->facade(19,Direction.SOUTH,Map.of("facadeBays",4)));
+        assertThrows(IllegalArgumentException.class,()->facade(19,Direction.SOUTH,Map.of("bracket_stair_block","minecraft:stone")));
     }
 }

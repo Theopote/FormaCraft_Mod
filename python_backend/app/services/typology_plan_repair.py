@@ -885,6 +885,17 @@ def _convert_component(
 ) -> Dict[str, Any]:
     dims = comp.get("dimensions") or {"width": 16, "depth": 16, "height": 24}
     params = _typology_params(typology_id, reference_landmark, comp.get("params"))
+    if typology_id == "courtyard_compound":
+        # Do not let a reference footprint mask dimensions supplied by the plan.
+        authored = comp.get("params") or {}
+        supplied = comp.get("dimensions")
+        dims = dict(supplied) if isinstance(supplied, dict) else {"height": 24}
+        for axis in ("width", "depth"):
+            value = authored.get(axis, dims.get(axis))
+            if (type(value) is int or (isinstance(value, float) and value.is_integer())) and value > 0:
+                params[axis] = dims[axis] = int(value)
+            elif axis not in authored and axis in params:
+                dims[axis] = params[axis]
     features = [
         f
         for f in (comp.get("features") or [])

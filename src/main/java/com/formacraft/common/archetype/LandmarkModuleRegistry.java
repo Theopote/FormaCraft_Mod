@@ -126,6 +126,8 @@ public final class LandmarkModuleRegistry {
         sb.append("- 教堂/大教堂（未指明哥特）→ compositional MASS+ROOF+ENTRANCE；勿默认 gothic_cathedral_hall\n");
         sb.append("- 指名真实教堂（米兰大教堂/巴黎圣母院/圣家族等）→ research/compositional；禁止静默换成通用哥特模板\n");
         sb.append("- 明清官式院落 / Ming-Qing official courtyard (explicit preset) → RECOMMENDED STRUCTURE + typology:courtyard_compound (reference_landmark=mingqing_courtyard)\n");
+        sb.append("  官式 courtyard_compound 按明确要求设置 courtyardCount=1/2/3，默认一进。南北入口二进可用 48×85、三进 48×96，东西入口交换宽深。每进带厢房，分院共用贯通门厅，includeGallery 可选回廊。多进默认 includeHangingGate=true，入口影壁按需 includeScreenWall=true，需留两侧绕行空间。rooms.main_hall、left_wing、right_wing 可各设 plinthHeight=0..2 和 stair_block 楼梯，门楼保持齐平。可选完整方块 pillar_base_block 柱础、door_frame_block 门框、threshold_block 齐平门槛，正房和厢房可选 plinth_edge_block 台明收边、apron_block 散水。保留用户指定占地。\n");
+        sb.append("  courtyard_compound 分房可指定 facadeBays=1/3/5（3 间至少 8 格，5 间至少 13 格），panel_block 裙板与槛墙、window_block 窗棂、bracket_stair_block 楼梯形雀替。未指定开间时按面阔和房屋角色布置。\n");
         sb.append("- 四合院/民居院落（泛型） → compositional COURTYARD + MASS_WING（siheyuan）；勿与官式 preset 混用\n");
         sb.append("- 中世纪城堡 / Medieval castle compound (explicit preset) → RECOMMENDED STRUCTURE + typology:radial_fortress (reference_landmark=castle_compound)\n");
         sb.append("- 城堡/要塞（泛型） → RECOMMENDED typology:radial_fortress OR compositional MASS+TOWER+WALL\n");

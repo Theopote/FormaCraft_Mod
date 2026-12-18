@@ -902,10 +902,17 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
     repair_gothic_route(out, text)
     hints = out.setdefault('proportion_hints', {})
     if not isinstance(hints, dict): hints = {}; out['proportion_hints'] = hints
+    from .courtyard_design import bind_room_roofs
+    courtyard_diagnostics = []
     requirements = extract_requirements(text)
+    hints.pop('courtyard_roofs', None)
+    candidates = out.get('components')
+    if (isinstance(candidates, list) and len(candidates) == 1
+            and _typology_id(candidates[0]) == 'courtyard_compound'):
+        requirements = bind_room_roofs(candidates[0], hints, text, requirements, courtyard_diagnostics)
     # Persist scope_source so downstream trust / scope audits can prove authorization.
     persisted_requirements = [deepcopy(r) for r in requirements]
-    contract = {'schema': SCHEMA, 'requirements': persisted_requirements, 'diagnostics': [], 'validation_stage': 'plan'}
+    contract = {'schema': SCHEMA, 'requirements': persisted_requirements, 'diagnostics': courtyard_diagnostics, 'validation_stage': 'plan'}
     hints['building_contract'] = contract
     from .architecture_intent import describe_architecture
     hints['architecture_intent'] = describe_architecture(text)

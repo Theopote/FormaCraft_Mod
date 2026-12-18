@@ -45,7 +45,7 @@ class ChineseCourtyardGalleryTest {
                             Blocks.OAK_PLANKS.getDefaultState(),Blocks.STONE.getDefaultState());
                     var expected=new HashMap<BlockPos,BlockState>();
                     com.formacraft.server.generation.typology.builder.ChineseCourtyardRoomGenerator.generate(
-                            part.width(),part.depth(),entrance,part.role().equals("gate_house"),ORIGIN.add(part.corner()),options)
+                            part.width(),part.depth(),entrance,part.role(),ORIGIN.add(part.corner()),options)
                             .forEach(b->expected.put(b.getPos(),b.getTargetState()));
                     for(var e:expected.entrySet()) if(e.getKey().getY()>ORIGIN.getY()&&!e.getValue().isAir())
                         assertEquals(e.getValue(),with.get(e.getKey()),"gallery must preserve authored room solids");
@@ -103,5 +103,212 @@ class ChineseCourtyardGalleryTest {
         assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",64,"includeGallery",true,
                 "gallery",Map.of("roof_block","minecraft:air"))));
         assertThrows(IllegalArgumentException.class,()->states(Map.of("gallery",Map.of("unsupported",true))));
+    }
+
+    @Test void rotatingCourtPreservesFacadeHierarchyAndGalleryScale() {
+        for (int[] size : List.of(new int[]{48,64}, new int[]{64,48}, new int[]{48,144}, new int[]{61,55})) {
+            var reference = CourtyardCompoundBuilder.resolveLayout(size[0],size[1],Direction.SOUTH,3,2,3);
+            for (var facing : List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+                boolean swap = facing.getAxis()==Direction.Axis.X;
+                var plan = CourtyardCompoundBuilder.resolveLayout(size[swap?1:0],size[swap?0:1],facing,3,2,3);
+                assertEquals(reference.scalePercent(),plan.scalePercent());
+                for (int i=0;i<4;i++) {
+                    var expected=reference.parts().get(i);
+                    var actual=plan.parts().get(i);
+                    assertEquals(expected.role(),actual.role());
+                    assertEquals(expected.width(),swap?actual.depth():actual.width());
+                    assertEquals(expected.depth(),swap?actual.width():actual.depth());
+                }
+            }
+            var parts=reference.parts();
+            assertTrue(parts.get(0).width() >= parts.get(1).depth()+2);
+            assertTrue(parts.get(0).width() > parts.get(3).width());
+            assertTrue(parts.get(0).width() >= parts.get(0).depth());
+            assertTrue(parts.get(1).depth() >= parts.get(1).width());
+        }
+    }
+
+    @Test void postsNeverFillAnEntireEdgeOnFourBlockGrid() {
+        for(int h : List.of(2,3)) {
+            var ring=new ChineseCourtyardGalleryGenerator.Ring(-16+h,16-h,-20+h,20-h,h);
+            var posts=new HashSet<BlockPos>();
+            ChineseCourtyardGalleryGenerator.generate(ring,List.of(),List.of(),ORIGIN,3,
+                    Blocks.STONE.getDefaultState(),Blocks.ACACIA_LOG.getDefaultState(),
+                    Blocks.BIRCH_LOG.getDefaultState(),Blocks.BRICKS.getDefaultState())
+                    .forEach(b->{
+                        if(b.getTargetState().isOf(Blocks.ACACIA_LOG) && b.getPos().getY()==ORIGIN.getY()+1)
+                            posts.add(b.getPos().subtract(ORIGIN));
+                    });
+            for(int sign : List.of(-1,1)) {
+                assertTrue(posts.contains(new BlockPos(sign*16,1,20)));
+                assertTrue(posts.contains(new BlockPos(sign*16,1,8)));
+                assertTrue(posts.contains(new BlockPos(8,1,sign*20)));
+            }
+            for(var p : posts) {
+                assertFalse(posts.contains(p.east()),"adjacent X posts at "+p);
+                assertFalse(posts.contains(p.south()),"adjacent Z posts at "+p);
+                assertTrue(Math.abs(p.getX())>2 && Math.abs(p.getZ())>2);
+            }
+        }
+    }
+
+    @Test void successiveCourtsShareOneThroughGateAndKeepRearHallAccessible() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for(int count:List.of(2,3)) for(boolean gallery:List.of(false,true)) {
+                boolean x=facing.getAxis()==Direction.Axis.X;
+                int length=count==2?85:96;
+                var plan=states(Map.of("width",x?length:48,"depth",x?48:length,"facing",facing.name(),
+                        "includeGallery",gallery,"courtyardCount",count,"includePaths",true));
+                int front=facing==Direction.SOUTH||facing==Direction.EAST?length-length/2-1:length/2;
+                int partitions=0;
+                for(int i=1;i<length-4;i++) {
+                    var p=ORIGIN.offset(facing,front-i);
+                    assertTrue(walkable(plan,p),facing+" count="+count+" gallery="+gallery+" step="+i);
+                    var side=p.offset(facing.rotateYClockwise(),14);
+                    if(!air(plan,side.up(2)) && !air(plan,side.up(3)) && !air(plan,side.up(4))
+                            && air(plan,p.up(3)) && !air(plan,p.offset(facing,3).up(4))
+                            && !air(plan,p.offset(facing,-3).up(4))) partitions++;
+                }
+                assertTrue(partitions>=count-1);
+            }
+    }
+
+    @Test void rejectsUnsupportedCountsAndInsufficientGround() {
+        for(Object invalid:List.of(0,4,2.5,"two"))
+            assertThrows(IllegalArgumentException.class,()->states(Map.of("courtyardCount",invalid)));
+        assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",48,"courtyardCount",3)));
+    }
+
+    @Test void screenHasTwoPavedBypassesAndHangingPostsStayOutsideTheOpening() {
+        for (var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for (boolean gallery:List.of(false,true)) {
+                boolean x=facing.getAxis()==Direction.Axis.X;
+                var params=new HashMap<String,Object>(Map.of("width",x?96:48,"depth",x?48:96,
+                        "courtyardCount",2,"facing",facing.name(),"includeGallery",gallery,
+                        "rooms",Map.of("gate_house",Map.of("pillar_block","minecraft:acacia_log"))));
+                var across=facing.rotateYClockwise();
+                int axis=(facing==Direction.SOUTH||facing==Direction.EAST)?0:1;
+                var face=ORIGIN.offset(facing,axis+4);
+                var original=states(params);
+                for(int sign:List.of(-1,1)) {
+                    var post=face.offset(across,sign*2);
+                    assertTrue(original.get(post.up(3)).isOf(Blocks.ACACIA_LOG));
+                    assertTrue(walkable(original,post));
+                    assertFalse(air(original,post.up(4)));
+                }
+                assertTrue(air(original,face.up(3)));
+                params.put("includeHangingGate",false);
+                params.put("includeScreenWall",true);
+                var with=states(params);
+                assertTrue(air(with,face.offset(across,2).up(3)));
+                BlockPos screen=null;
+                for(int i=26;i<=36;i++) {
+                    var p=ORIGIN.offset(facing,i);
+                    if (!air(with,p.up(2)) && air(original,p.up(2))) {
+                        assertNull(screen);
+                        screen=p;
+                    }
+                }
+                assertNotNull(screen,"screen in front court "+facing);
+                for(int i=-2;i<=2;i++) for(int y=1;y<=4;y++)
+                    assertFalse(air(with,screen.offset(across,i).up(y)));
+                for(int sign:List.of(-1,1)) {
+                    for(int run=-2;run<=2;run++) for(int lane=3;lane<=4;lane++)
+                        assertTrue(walkable(with,screen.offset(across,sign*lane).offset(facing,run)));
+                    for(int side=-4;side<=4;side++)
+                        assertTrue(walkable(with,screen.offset(facing,sign*2).offset(across,side)));
+                }
+            }
+    }
+
+    @Test void rejectsHangingGateWithoutAPartition() {
+        assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",64,"includeHangingGate",true)));
+    }
+
+    @Test void raisedHallAndWingsKeepBothDoorLanesClear() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for(boolean gallery:List.of(false,true)) {
+                var plan=states(Map.of("width",49,"depth",64,"facing",facing.name(),"includeGallery",gallery,
+                        "roomDefaults",Map.of("plinthHeight",1,"stair_block","minecraft:andesite_stairs"),
+                        "rooms",Map.of("main_hall",Map.of("plinthHeight",2),"right_wing",Map.of("plinthHeight",0))));
+                var layout=CourtyardCompoundBuilder.resolveLayout(49,64,facing,3,1,gallery?3:0);
+                for(var part:layout.parts()) {
+                    int height=switch(part.role()) {
+                        case "main_hall" -> 2;
+                        case "left_wing" -> 1;
+                        default -> 0;
+                    };
+                    int x=part.minX()+part.width()/2,z=part.minZ()+part.depth()/2;
+                    Direction front=x==0 ? (z<0?Direction.SOUTH:Direction.NORTH) : (x<0?Direction.EAST:Direction.WEST);
+                    var door=ORIGIN.add(x==0?0:x<0?part.maxX():part.minX(),0,z==0?0:z<0?part.maxZ():part.minZ());
+                    var across=x==0?Direction.EAST:Direction.SOUTH;
+                    for(int lane=-1;lane<=0;lane++) {
+                        var axis=door.offset(across,lane);
+                        assertTrue(walkable(plan,axis.up(height)),part.role()+" "+facing);
+                        if(height==0) continue;
+                        assertTrue(walkable(plan,axis.offset(front).up(height)));
+                        if(gallery) assertFalse(air(plan,axis.offset(front).up(5)),"roof above landing");
+                        for(int step=0;step<height;step++) {
+                            var top=axis.offset(front,step+2).up(height-step);
+                            assertTrue(walkable(plan,top));
+                            assertTrue(plan.get(top).isOf(Blocks.ANDESITE_STAIRS));
+                            assertEquals(front.getOpposite(),plan.get(top).get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+                            for(int y=1;y<=height-step;y++) assertFalse(air(plan,top.down(y)));
+                        }
+                        assertTrue(walkable(plan,axis.offset(front,height+2)));
+                    }
+                }
+            }
+    }
+
+    @Test void rejectsUnsupportedPlatformsAndNonStairMaterials() {
+        for(var invalid:List.of(Map.of("plinthHeight",3),Map.of("plinthHeight",0.5),Map.of("stair_block","minecraft:stone")))
+            assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",64,"roomDefaults",invalid)));
+        assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",64,
+                "rooms",Map.of("gate_house",Map.of("plinthHeight",1)))));
+    }
+
+    @Test void perimeterTrimFollowsRotatedHallAndRespectsCirculation() {
+        var trim=Map.of("plinthHeight",2,"pillar_base_block","minecraft:polished_andesite",
+                "door_frame_block","minecraft:acacia_log","threshold_block","minecraft:birch_planks",
+                "plinth_edge_block","minecraft:bricks","apron_block","minecraft:granite");
+        for(var front:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST))
+            for(boolean gallery:List.of(false,true)) {
+                var plan=states(Map.of("width",64,"depth",64,"facing",front.name(),"includeGallery",gallery,
+                        "includePaths",gallery,"gallery",Map.of("floor_block","minecraft:quartz_block"),
+                        "rooms",Map.of("main_hall",trim)));
+                var hall=CourtyardCompoundBuilder.resolveLayout(64,64,front,3,1,gallery?3:0).parts().get(0);
+                var across=front.getAxis()==Direction.Axis.X?Direction.SOUTH:Direction.EAST;
+                var door=ORIGIN.add(front==Direction.EAST?hall.maxX():front==Direction.WEST?hall.minX():0,
+                        0,front==Direction.SOUTH?hall.maxZ():front==Direction.NORTH?hall.minZ():0);
+                for(int lane:new int[]{-1,0}) {
+                    var sill=door.offset(across,lane).up(2);
+                    assertTrue(plan.get(sill).isOf(Blocks.BIRCH_PLANKS));
+                    assertTrue(walkable(plan,sill));
+                    assertTrue(walkable(plan,sill.offset(front)));
+                    assertTrue(plan.get(sill.offset(front,2)).isOf(Blocks.STONE_BRICK_STAIRS));
+                }
+                for(int lane:new int[]{-2,1}) {
+                    var jamb=door.offset(across,lane).up(2);
+                    assertTrue(plan.get(jamb).isOf(Blocks.POLISHED_ANDESITE));
+                    assertTrue(plan.get(jamb.up()).isOf(Blocks.ACACIA_LOG));
+                    if(gallery) assertTrue(walkable(plan,jamb.down(2).offset(front,2)));
+                    else {
+                        assertTrue(plan.get(jamb.offset(front,2)).isOf(Blocks.BRICKS));
+                        assertTrue(plan.get(jamb.offset(front,3).down()).isOf(Blocks.BRICKS));
+                    }
+                }
+                var side=door.offset(across,7);
+                assertTrue(plan.get(side.offset(front).up(2)).isOf(Blocks.BRICKS));
+                assertTrue(plan.get(side.offset(front,2)).isOf(gallery ? Blocks.QUARTZ_BLOCK : Blocks.GRANITE));
+                var flank=ORIGIN.add(hall.maxX(),0,hall.maxZ()).offset(front.getAxis()==Direction.Axis.X ?
+                        Direction.SOUTH : Direction.EAST,2);
+                assertTrue(plan.get(flank).isOf(Blocks.GRANITE));
+            }
+    }
+
+    @Test void partialBlocksCannotObstructThreshold() {
+        assertThrows(IllegalArgumentException.class,()->states(Map.of("width",64,"depth",64,
+                "roomDefaults",Map.of("threshold_block","minecraft:oak_fence"))));
     }
 }

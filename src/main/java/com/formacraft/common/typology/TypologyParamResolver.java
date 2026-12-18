@@ -54,6 +54,20 @@ public final class TypologyParamResolver {
             }
         }
 
+        // A courtyard's component dimensions describe its full enclosure. Apply them
+        // after soft presets and before any axis explicitly supplied in params.
+        if ("courtyard_compound".equals(typologyId) && component != null && component.dimensions() != null) {
+            var size = component.dimensions();
+            if (size.width() > 0) {
+                merged.put("width", size.width());
+                sources.put("width", SOURCE_LLM_INFERRED);
+            }
+            if (size.depth() > 0) {
+                merged.put("depth", size.depth());
+                sources.put("depth", SOURCE_LLM_INFERRED);
+            }
+        }
+
         if (component != null && component.params() != null) {
             // Defense in depth: only HMAC-valid seals from stampVerified survive; static forgeries strip.
             Map<String, Object> incoming = new LinkedHashMap<>(component.params());
