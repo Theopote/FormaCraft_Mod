@@ -241,7 +241,7 @@ public final class TailiangTimberHallBuilder {
 
         fillWallsBetweenColumns(blocks, origin, entrance, ox, oz, xAxis, zAxis, yCol0, yWallTop, wall);
         if (p.boolVal("includeWindows", true))
-            addLatticeWindows(blocks, origin, entrance, ox, oz, xAxis, zAxis, yCol0, yWallTop, trim, lattice);
+            addLatticeWindows(blocks, origin, entrance, ox, oz, xAxis, zAxis, yCol0, yWallTop, trim, lattice, p.boolVal("includeEntrance",true));
         if (p.boolVal("includeEntrance", true))
             carveMainEntrance(blocks, origin, entrance, ox, oz, xAxis, d, yCol0);
         ringRect(blocks, origin, entrance, ox, yCol1, oz, ox+w-1, yCol1, oz+d-1, trim);
@@ -350,24 +350,17 @@ public final class TailiangTimberHallBuilder {
                     addBayArms(blocks, origin, entrance, x, z, axis, side, reach, yCol1,
                             roofBottom, trim, bracket, paint);
                 }
-                if (canLift) {
-                    for (int sx : new int[]{-1,1}) for (int sz : new int[]{-1,1}) {
-                        int x = sx<0 ? ox : ox+w-1;
-                        int z = sz<0 ? oz : oz+d-1;
-                        // Bridge each diagonal step with face-adjacent bearing blocks.
-                        for (int k=1;k<=reach;k++) {
-                            int ax=x+k*sx, az=z+k*sz;
-                            if (k>1) {
-                                addBracketPost(blocks,origin,entrance,ax-sx,az,yCol1,roofBottom,trim,paint);
-                                addBracketPost(blocks,origin,entrance,ax,az-sz,yCol1,roofBottom,trim,paint);
-                            }
-                            addBracketPost(blocks,origin,entrance,ax,az,yCol1,roofBottom,trim,paint);
-                        }
-                    }
-                }
+                if (canLift) addCornerArms(blocks,origin,entrance,ox,oz,w,d,reach,yCol1,roofBottom,trim,paint);
             }
-            if (subEaves) addPuzuoAtColumns(blocks, origin, entrance, 0, 0, outerW-1, outerD-1,
-                    outerColumns, yCol1, roofBottom, trim, bracket, paint);
+            if (subEaves) {
+                addPuzuoAtColumns(blocks, origin, entrance, 0, 0, outerW-1, outerD-1,
+                        outerColumns, yCol1, roofBottom, trim, bracket, paint);
+                // The porch ring owns its own column line. Only continue beyond
+                // it when the main hip actually projects past the outer columns.
+                if (canLift && roofOverhang>subDepth)
+                    addCornerArms(blocks,origin,entrance,0,0,outerW,outerD,
+                            roofOverhang-subDepth,yCol1,roofBottom,trim,paint);
+            }
         }
         if (subEaves) {
             if (!omitRoof) {
@@ -659,13 +652,13 @@ public final class TailiangTimberHallBuilder {
             put(blocks, origin, entrance, x0 - 1, yTop - 1, z, trim);
             put(blocks, origin, entrance, x1 + 1, yTop - 1, z, trim);
         }
-        int bottom = y0 + 1, top = Math.min(yTop - 1, y0 + 3);
+        int bottom = y0 + 1, top = windowHead(y0,yTop);
         // The continuous eave beam doubles as the header in a low hall.
         boolean separateHeader = top < yTop - 1;
         int entry = (xs.length - 1) / 2;
-        if (doorway && separateHeader)
+        if (doorway && y0+3 < yTop-1)
             for (int x=x0+xs[entry]+1;x<x0+xs[entry+1];x++)
-                put(blocks, origin, entrance, x, top, z1 + 1, moulding);
+                put(blocks, origin, entrance, x, y0+3, z1 + 1, moulding);
         if (!windows) return;
         for (int i = 0; i < xs.length - 1; i++) {
             for (int x = x0 + xs[i] + 1; x < x0 + xs[i + 1]; x++) {
@@ -687,22 +680,38 @@ public final class TailiangTimberHallBuilder {
         }
     }
 
+    // Keep a solid sill course and scale the lattice from one to three rows.
+    private static int windowHead(int y0,int yTop) {
+        return Math.min(yTop-1,y0+2+(yTop-y0+1)/4);
+    }
+
+    private static BlockState latticeAlongWall(BlockState state,boolean across) {
+        if (!(state.getBlock() instanceof net.minecraft.block.PaneBlock)
+                && !(state.getBlock() instanceof net.minecraft.block.FenceBlock)) return state;
+        // Local axes only. put() rotates both the position and the connections.
+        return state.with(Properties.WEST,across).with(Properties.EAST,across)
+                .with(Properties.NORTH,!across).with(Properties.SOUTH,!across);
+    }
+
     private static void addLatticeWindows(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
                                           int x0, int z0, int[] xs, int[] zs, int y0, int yTop,
-                                          BlockState frame, BlockState infill) {
-        int bottom=y0+1, top=Math.min(yTop-1,y0+3);
+                                          BlockState frame, BlockState infill, boolean doorway) {
+        int bottom=y0+1, top=windowHead(y0,yTop);
+        BlockState across=latticeAlongWall(infill,true), along=latticeAlongWall(infill,false);
+        int entry=doorway ? (xs.length-1)/2 : -1;
         for (int i=0;i<xs.length-1;i++) {
             int start=xs[i]+1, end=xs[i+1]-1;
             for(int x=start;x<=end;x++) for(int y=bottom;y<=top;y++) {
-                BlockState state=y==bottom || y==top ? frame : infill;
+                BlockState state=y==bottom || y==top ? frame : across;
                 put(blocks,origin,entrance,x0+x,y,z0,state);
-                put(blocks,origin,entrance,x0+x,y,z0+zs[zs.length-1],state);
+                if(i!=entry) put(blocks,origin,entrance,x0+x,y,z0+zs[zs.length-1],state);
+                else if(y==y0+3) put(blocks,origin,entrance,x0+x,y,z0+zs[zs.length-1],frame);
             }
         }
         for (int i=0;i<zs.length-1;i++) {
             int start=zs[i]+1,end=zs[i+1]-1;
             for(int z=start;z<=end;z++) for(int y=bottom;y<=top;y++) {
-                BlockState state=y==bottom || y==top ? frame : infill;
+                BlockState state=y==bottom || y==top ? frame : along;
                 put(blocks,origin,entrance,x0,y,z0+z,state);
                 put(blocks,origin,entrance,x0+xs[xs.length-1],y,z0+z,state);
             }
@@ -733,6 +742,24 @@ public final class TailiangTimberHallBuilder {
                 if(bottom==null||bottom<=y) continue;
                 // One horizontal arm touches the shaft; its cap ends strictly below the roof.
                 put(blocks,origin,entrance,ax,y-1,az,withFacing(gong,arm));
+                addBracketPost(blocks,origin,entrance,ax,az,y,roofBottom,timber,paint);
+            }
+        }
+    }
+
+    private static void addCornerArms(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
+                                      int x0,int z0,int width,int depth,int reach,int y,
+                                      Map<BlockPos,Integer> roofBottom,BlockState timber,BlockState paint) {
+        for (int sx:new int[]{-1,1}) for (int sz:new int[]{-1,1}) {
+            int x=sx<0 ? x0 : x0+width-1;
+            int z=sz<0 ? z0 : z0+depth-1;
+            for (int k=1;k<=reach;k++) {
+                int ax=x+k*sx, az=z+k*sz;
+                // Column arms already flank the first diagonal cell.
+                if (k>1) {
+                    addBracketPost(blocks,origin,entrance,ax-sx,az,y,roofBottom,timber,paint);
+                    addBracketPost(blocks,origin,entrance,ax,az-sz,y,roofBottom,timber,paint);
+                }
                 addBracketPost(blocks,origin,entrance,ax,az,y,roofBottom,timber,paint);
             }
         }

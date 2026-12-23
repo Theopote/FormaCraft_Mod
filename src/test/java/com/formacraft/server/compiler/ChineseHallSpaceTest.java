@@ -276,6 +276,38 @@ class ChineseHallSpaceTest {
             }
     }
 
+    @Test void tallerLatticeFollowsWallAxesAndKeepsTheDoorHeader() {
+        for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.WEST,Direction.EAST))
+            for(int height:new int[]{5,7,8,11,12}) {
+                var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"anchorMode","corner",
+                        "facing",facing.name(),"includeSubEaves",false,"hallHeight",height));
+                if(height==12) p.put("window_block","minecraft:glass_pane");
+                var states=generate(p);
+                int head=height<8?6:height<12?7:8;
+                for(boolean front:List.of(true,false)) {
+                    int x=front?1:0,z=front?0:1;
+                    boolean eastWest=front==(facing.getAxis()==Direction.Axis.Z);
+                    assertTrue(states.get(at(facing,x,3,z)).isOf(Blocks.RED_TERRACOTTA));
+                    assertTrue(states.get(at(facing,x,4,z)).isOf(Blocks.DARK_OAK_PLANKS));
+                    for(int y=5;y<head;y++) {
+                        var pane=states.get(at(facing,x,y,z));
+                        assertTrue(pane.isOf(height==12?Blocks.GLASS_PANE:Blocks.IRON_BARS));
+                        assertEquals(eastWest,pane.get(Properties.EAST));
+                        assertEquals(eastWest,pane.get(Properties.WEST));
+                        assertEquals(!eastWest,pane.get(Properties.NORTH));
+                        assertEquals(!eastWest,pane.get(Properties.SOUTH));
+                    }
+                    assertTrue(states.get(at(facing,x,head,z)).isOf(Blocks.DARK_OAK_PLANKS));
+                }
+                for(int y=3;y<=5;y++) assertTrue(states.get(at(facing,12,y,14)).isAir());
+                assertTrue(states.get(at(facing,12,6,14)).isOf(Blocks.DARK_OAK_PLANKS));
+                if(height>=8) {
+                    assertTrue(states.get(at(facing,1,head,-1)).isOf(Blocks.DARK_OAK_SLAB));
+                    assertTrue(states.get(at(facing,12,6,15)).isOf(Blocks.DARK_OAK_SLAB));
+                }
+            }
+    }
+
     @Test void projectedLintelSurvivesWindowOptOutAndLowHallKeepsBeam() {
         var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"anchorMode","corner",
                 "includeSubEaves",false,"includeWindows",false,"includeBrackets",false));
@@ -301,6 +333,36 @@ class ChineseHallSpaceTest {
             params.put("includeBrackets",false);
             assertTrue(generate(params).get(at(facing,12,6,15)).isAir());
         }
+    }
+
+    @Test void projectingHipCornersAreSupportedFromPorchColumns() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for(String form:List.of("wu_dian","xie_shan")) {
+                var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"anchorMode","corner",
+                        "includeSubEaves",true,"subEavesDepth",2,"roofOverhang",3,"roofCornerLift",3,
+                        "roofType",form,"facing",facing.name(),"includeBrackets",false));
+                var off=generate(p);
+                p.put("includeBrackets",true);
+                var on=generate(p);
+                p.put("includePainting",false);
+                var plain=generate(p);
+                for(int x:new int[]{-1,29}) for(int z:new int[]{-1,19}) {
+                    int bottom=9;
+                    while(bottom<13 && off.get(at(facing,x,bottom,z)).isAir()) bottom++;
+                    assertTrue(bottom<=12);
+                    assertEquals(off.get(at(facing,x,bottom,z)),on.get(at(facing,x,bottom,z)));
+                    for(int y=8;y<bottom;y++) {
+                        var pos=at(facing,x,y,z);
+                        assertTrue(off.get(pos).isAir());
+                        assertTrue(plain.get(pos).isOf(Blocks.DARK_OAK_PLANKS));
+                        assertTrue(on.get(pos).isOf(y==bottom-1?Blocks.GREEN_TERRACOTTA:Blocks.DARK_OAK_PLANKS));
+                    }
+                    // Both face-neighbours lead back to the outer corner column.
+                    int cx=x<0?0:28, cz=z<0?0:18;
+                    for(int u:new int[]{x,cx}) for(int v:new int[]{z,cz})
+                        assertFalse(on.get(at(facing,u,8,v)).isAir());
+                }
+            }
     }
 
     @Test void cornerArmsReachLiftedTipsWithoutChangingRoofTiles() {
