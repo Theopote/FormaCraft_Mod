@@ -24,6 +24,30 @@ class ChineseCourtyardGalleryTest {
         return !air(states,p)&&air(states,p.up())&&air(states,p.up(2));
     }
 
+    @Test void galleryRidgeClosesAtCornersAndBranchesOnlyAtDoorAxes() {
+        for(int half:new int[]{2,3}) {
+            var ring=new ChineseCourtyardGalleryGenerator.Ring(-9,9,-7,7,half);
+            var doors=List.of(new BlockPos(-15,0,1),new BlockPos(15,0,-1),
+                    new BlockPos(2,0,-13),new BlockPos(-2,0,13));
+            var blocks=ChineseCourtyardGalleryGenerator.generate(ring,doors,List.of(),ORIGIN,3,
+                    Blocks.STONE.getDefaultState(),Blocks.OAK_LOG.getDefaultState(),
+                    Blocks.BIRCH_LOG.getDefaultState(),Blocks.BRICKS.getDefaultState());
+            var ridge=new HashSet<BlockPos>();
+            for(var cell:blocks) if(cell.getPos().getY()==ORIGIN.getY()+6)
+                assertTrue(ridge.add(cell.getPos().subtract(ORIGIN)),"duplicate ridge cell");
+            var expected=new HashSet<BlockPos>();
+            for(int sign:new int[]{-1,1}) {
+                for(int x=-9;x<=9;x++) expected.add(new BlockPos(x,6,sign*7));
+                for(int z=-7;z<=7;z++) expected.add(new BlockPos(sign*9,6,z));
+                for(int i=1;i<=6;i++) {
+                    expected.add(new BlockPos(sign*(9+i),6,-sign));
+                    expected.add(new BlockPos(-sign*2,6,sign*(7+i)));
+                }
+            }
+            assertEquals(expected,ridge);
+        }
+    }
+
     @Test void roofedRingAndFourConnectionsRemainTraversableWithoutOverwritingRooms() {
         for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST))
             for(boolean paths:List.of(false,true)) {
@@ -56,6 +80,10 @@ class ChineseCourtyardGalleryTest {
                     assertFalse(air(with,p),"continuous gallery floor");
                     assertTrue(with.get(p.up(5)).isOf(Blocks.BRICKS),"continuous thin roof including corners");
                 }
+                for(int x=ring.minX();x<=ring.maxX();x++) for(int z:new int[]{ring.minZ(),ring.maxZ()})
+                    assertTrue(with.get(ORIGIN.add(x,6,z)).isOf(Blocks.BRICKS));
+                for(int z=ring.minZ();z<=ring.maxZ();z++) for(int x:new int[]{ring.minX(),ring.maxX()})
+                    assertTrue(with.get(ORIGIN.add(x,6,z)).isOf(Blocks.BRICKS));
                 assertTrue(air(with,ORIGIN.up(5)),"courtyard center stays open to sky");
                 for(int x=ring.minX();x<=ring.maxX();x++) for(int z:new int[]{ring.minZ(),ring.maxZ()})
                     for(int y=1;y<=3;y++) assertTrue(air(with,ORIGIN.add(x,y,z)),"three-high ring route");

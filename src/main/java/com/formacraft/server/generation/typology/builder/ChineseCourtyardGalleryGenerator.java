@@ -41,8 +41,12 @@ public final class ChineseCourtyardGalleryGenerator {
         int h=ring.halfWidth();
         for(int x=ring.minX()-h;x<=ring.maxX()+h;x++) for(int z=ring.minZ()-h;z<=ring.maxZ()+h;z++) {
             if(x>=ring.minX()+h+1&&x<=ring.maxX()-h-1&&z>=ring.minZ()+h+1&&z<=ring.maxZ()-h-1) continue;
-            cells.add(new BlockPos(x,0,z));
-            if(x==ring.minX()||x==ring.maxX()||z==ring.minZ()||z==ring.maxZ()) centerline.add(new BlockPos(x,0,z));
+            var cell=new BlockPos(x,0,z);
+            cells.add(cell);
+            // Stop both ridges at their shared corner, not at the outer eave.
+            boolean side=(x==ring.minX()||x==ring.maxX()) && z>=ring.minZ() && z<=ring.maxZ();
+            boolean front=(z==ring.minZ()||z==ring.maxZ()) && x>=ring.minX() && x<=ring.maxX();
+            if(side||front) centerline.add(cell);
         }
         for(BlockPos door:doors) {
             int x=door.getX(),z=door.getZ();
@@ -53,6 +57,7 @@ public final class ChineseCourtyardGalleryGenerator {
                 BlockPos p=horizontal?new BlockPos(run,0,z+cross):new BlockPos(x+cross,0,run);
                 if(inRoom(p,parts)) continue;
                 cells.add(p);connectors.add(p);
+                if(cross==0) centerline.add(p);
             }
         }
         var out=new ArrayList<PlannedBlock>();
@@ -83,7 +88,7 @@ public final class ChineseCourtyardGalleryGenerator {
                 out.add(new PlannedBlock(placed.up(4),state));
             }
             out.add(new PlannedBlock(placed.up(5),roof));
-            if(centerline.contains(p)&&!connectors.contains(p)) out.add(new PlannedBlock(placed.up(6),roof));
+            if(centerline.contains(p)) out.add(new PlannedBlock(placed.up(6),roof));
         }
         return out;
     }

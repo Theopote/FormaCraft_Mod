@@ -345,14 +345,15 @@ public final class CourtyardCompoundBuilder {
                 }
                 var galleryBlocks=ChineseCourtyardGalleryGenerator.generate(galleryRing,doors,layout.parts(),sectionOrigin,pathWidth,
                         galleryFloor,galleryPillar,galleryBeam,galleryRoof);
-                // Gallery carving cannot remove an authored room/eave or existing road surface.
+                // Keep room solids at the junction. Gallery paving still owns the floor.
                 var occupied=new java.util.HashMap<BlockPos,BlockState>();
                 sectionBlocks.forEach(block->occupied.put(block.getPos(),block.getTargetState()));
                 var mergedBlocks=new java.util.ArrayList<>(sectionBlocks);
                 for(var block:galleryBlocks) {
                     if(omitBeam.contains(block.getPos()) && !block.getTargetState().isAir()) continue;
                     var previous=occupied.get(block.getPos());
-                    if(block.getTargetState().isAir()&&previous!=null&&!previous.isAir()) continue;
+                    if(previous!=null && !previous.isAir()
+                            && (block.getTargetState().isAir() || block.getPos().getY()>sectionOrigin.getY())) continue;
                     mergedBlocks.add(block);
                 }
                 sectionBlocks=mergedBlocks;
