@@ -133,6 +133,31 @@ class ChineseCourtyardGalleryTest {
         assertThrows(IllegalArgumentException.class,()->states(Map.of("gallery",Map.of("unsupported",true))));
     }
 
+    @Test void raisedWingDoesNotOvertakeAutomaticMainRoofAcrossRotations() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+            var layout=CourtyardCompoundBuilder.resolveLayout(48,48,facing,3,1,0);
+            for(int authored:new int[]{0,3}) {
+                var plan=states(Map.of("width",48,"depth",48,"facing",facing.name(),
+                        "rooms",Map.of("left_wing",Map.of("plinthHeight",2),
+                                "main_hall",authored==0?Map.of():Map.of("roofRise",authored))));
+                for(var part:layout.parts()) {
+                    int top=plan.entrySet().stream().filter(e->!e.getValue().isAir())
+                            .map(e->e.getKey().subtract(ORIGIN))
+                            .filter(q->q.getX()>=part.minX() && q.getX()<=part.maxX()
+                                    && q.getZ()>=part.minZ() && q.getZ()<=part.maxZ())
+                            .mapToInt(BlockPos::getY).max().orElseThrow();
+                    int expected=switch(part.role()) {
+                        case "main_hall" -> authored==0?13:10;
+                        case "left_wing" -> 12;
+                        case "right_wing" -> 10;
+                        default -> 9;
+                    };
+                    assertEquals(expected,top,part.role()+" "+facing);
+                }
+            }
+        }
+    }
+
     @Test void rotatingCourtPreservesFacadeHierarchyAndGalleryScale() {
         for (int[] size : List.of(new int[]{48,64}, new int[]{64,48}, new int[]{48,144}, new int[]{61,55})) {
             var reference = CourtyardCompoundBuilder.resolveLayout(size[0],size[1],Direction.SOUTH,3,2,3);

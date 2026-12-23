@@ -62,7 +62,7 @@ def _layout(front, length, positive, eave, path, clear):
         if any(a<=f and b>=e and c<=h and d>=g
                for (a,b,c,d),(e,f,g,h) in combinations(expanded,2)):
             continue
-        return percent, hall, wing, gate, sides
+        return percent, hall, wing, gate, sides, (hd, wd, gd)
     return None
 
 
@@ -101,6 +101,7 @@ def _check(comp, report):
     if unknown:
         return "未知分房：" + "、".join(sorted(map(str, unknown)))
     eave, bays = 0, {}
+    rises, plinths = {}, {}
     for role, name in _NAMES.items():
         if not isinstance(rooms.get(role, {}), dict):
             return f"{name}配置须为对象"
@@ -120,6 +121,11 @@ def _check(comp, report):
             return "贯通门楼须与院路齐平"
         if not 0 <= height <= 2:
             return f"{name}台基须在 0～2 格内"
+        plinths[role] = height
+        if "roofRise" in options:
+            rises[role] = _integer(options["roofRise"])
+            if not 3 <= rises[role] <= 18:
+                return f"{name}屋顶升高应为 3 至 18 格"
         if "facadeBays" in options:
             bays[role] = _integer(options["facadeBays"])
             if bays[role] not in (1,3,5):
@@ -131,6 +137,12 @@ def _check(comp, report):
     if positive:
         sizes.reverse()
     report.update(width=width, depth=depth, gallery_clear_width=clear, frontage=front, axial_length=length, section_depths=sizes, roof_margin=eave, sections=[])
+    secondary_y = 0
+
+    def ridge(role, depth):
+        rise = rises.get(role, max(3, min(8, (depth-1)//2)))
+        return plinths[role] + (7 if role == "main_hall" else 6) + rise
+
     for i, size in enumerate(sizes):
         label = f"第{i+1}进（面阔 {front} 格、进深 {size} 格）"
         result = _layout(front,size,positive,eave,path,0 if count==3 and i==1 else clear)
@@ -138,7 +150,7 @@ def _check(comp, report):
             if clear and _layout(front,size,positive,eave,path,0):
                 return label+f"容不下净宽 {clear} 格的回廊，请增加占地或调整出檐、廊宽"
             return label+"无法分开屋檐及中央通道，请增加占地或减少出檐"
-        scale, hall, wing, gate, sides = result
+        scale, hall, wing, gate, sides, (hd, wd, gd) = result
         if clear:
             # Shared gate houses straddle the division: 3 cells each side of the partition.
             lo, hi = sides[1]
@@ -159,7 +171,21 @@ def _check(comp, report):
             spans["main_hall"] = hall
         if i==0 or i<count-1:
             spans["gate_house"] = gate
-        report["sections"].append({"scale_percent":scale,"spans":spans})
+        peaks = {role: ridge(role, wd) for role in ("left_wing", "right_wing")}
+        if i == 0:
+            peaks["gate_house"] = ridge("gate_house", gd)
+        if i < count-1:
+            peaks["partition_gate"] = ridge("gate_house", 7)
+        secondary_y = max(secondary_y, *peaks.values())
+        if i == count-1:
+            main = ridge("main_hall", hd)
+            if "main_hall" not in rises:
+                main = max(main, min(secondary_y+1, plinths["main_hall"]+7+8))
+            peaks["main_hall"] = main
+            report["main_ridge_advantage"] = main-secondary_y
+            if main <= secondary_y:
+                report["hierarchy_note"] = "正房未高于厢房或门楼，请核对屋高和台基设计。"
+        report["sections"].append({"scale_percent":scale,"spans":spans,"ridge_y":peaks})
         for role, span in spans.items():
             if role in bays:
                 minimum = {1:7,3:8,5:13}[bays[role]]

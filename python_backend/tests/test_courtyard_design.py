@@ -166,6 +166,33 @@ class CourtyardDesignTest(unittest.TestCase):
                 self.assertEqual(case["fits"], report["status"] == "estimated_fit", report)
                 self.assertEqual(case["fits"], "capability_gap" not in out)
 
+    def test_ridge_hierarchy_accounts_for_plinth_and_preserves_design(self):
+        for authored, expected in [(None,13),(3,10)]:
+            rooms = {"left_wing":{"plinthHeight":2}}
+            if authored:
+                rooms["main_hall"] = {"roofRise":authored}
+            request = plan(courtyardCount=1, rooms=rooms, width=48, depth=48)
+            out = apply_building_contract(request, "", finalize=True)
+            report = out["proportion_hints"]["courtyard_feasibility"]
+            self.assertEqual("estimated_fit",report["status"])
+            self.assertEqual({"main_hall":expected,"left_wing":12,"right_wing":10,"gate_house":9},
+                             report["sections"][0]["ridge_y"])
+            self.assertEqual(expected-12,report["main_ridge_advantage"])
+            self.assertEqual(bool(authored),"hierarchy_note" in report)
+            self.assertNotIn("capability_gap",out)
+
+    def test_three_court_ridge_cap_and_shared_gate_reporting(self):
+        request = plan(courtyardCount=3, width=48, depth=96, rooms={"left_wing":{"roofRise":18}})
+        out = apply_building_contract(request, "", finalize=True)
+        report = out["proportion_hints"]["courtyard_feasibility"]
+        sections = [s["ridge_y"] for s in report["sections"]]
+        self.assertEqual([9,9,None],[s.get("partition_gate") for s in sections])
+        self.assertEqual([9,None,None],[s.get("gate_house") for s in sections])
+        self.assertEqual([None,None,15],[s.get("main_hall") for s in sections])
+        self.assertEqual(-9,report["main_ridge_advantage"])
+        self.assertIn("hierarchy_note",report)
+        self.assertNotIn("capability_gap",out)
+
     def test_unknown_size_and_stale_reports(self):
         request = plan()
         del request["components"][0]["dimensions"]

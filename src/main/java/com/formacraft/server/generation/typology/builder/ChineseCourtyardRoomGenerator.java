@@ -24,7 +24,23 @@ public final class ChineseCourtyardRoomGenerator {
                           BlockState pillar,BlockState beam,BlockState window,int plinthHeight,BlockState stair,
                           BlockState pillarBase,BlockState frame,BlockState threshold,
                           BlockState plinthEdge,BlockState apron,int facadeBays,
-                          BlockState panel,BlockState bracket) {}
+                          BlockState panel,BlockState bracket) {
+        int resolvedRise(int depth) {
+            return rise==0 ? Math.clamp((depth-1)/2,3,8) : rise;
+        }
+
+        int ridgeY(int depth,boolean main) {
+            return plinthHeight+(main?7:6)+resolvedRise(depth);
+        }
+
+        Options withMainRidgeAbove(int depth,int secondaryY) {
+            if(rise!=0 || ridgeY(depth,true)>secondaryY) return this;
+            int adjusted=Math.min(8,secondaryY+1-plinthHeight-7);
+            return new Options(roofType,adjusted,overhang,curve,lift,wall,roof,floor,foundation,
+                    pillar,beam,window,plinthHeight,stair,pillarBase,frame,threshold,plinthEdge,apron,
+                    facadeBays,panel,bracket);
+        }
+    }
 
     public static Options options(Map<String,Object> params,BlockState wall,BlockState roof,
                                   BlockState floor,BlockState foundation) {
@@ -128,7 +144,7 @@ public final class ChineseCourtyardRoomGenerator {
         BlockState beamZ = options.beam().contains(Properties.AXIS)?options.beam().with(Properties.AXIS, Direction.Axis.Z):options.beam();
         var local = new ArrayList<PlannedBlock>();
         // Clear only this body's interior and roof cavity; never a neighboring room's envelope.
-        int rise = options.rise()==0?Math.max(3, Math.min(8, (d - 1) / 2)):options.rise();
+        int rise = options.resolvedRise(d);
         for (int x=0;x<w;x++) for (int z=0;z<d;z++) {
             add(local,x,0,z,(x==0||x==w-1||z==0||z==d-1)?foundation:floor);
             for (int y=1;y<=roofY+rise;y++) add(local,x,y,z,Blocks.AIR.getDefaultState());

@@ -130,6 +130,7 @@ public final class CourtyardCompoundBuilder {
         boolean reverse = gateSide == Direction.SOUTH || gateSide == Direction.EAST;
         List<PlannedBlock> blocks = new java.util.ArrayList<>();
         int components = 0, scale = 100;
+        int secondaryY=0,mainY=0;
         Part previousGate = null;
         for (int index=0; index<courts; index++) {
             int slot = reverse ? courts-1-index : index;
@@ -168,6 +169,19 @@ public final class CourtyardCompoundBuilder {
             BlockPos sectionOrigin = origin.add(center);
             Part main = layout.parts().get(0), left = layout.parts().get(1);
             Part right = layout.parts().get(2), gate = layout.parts().get(3);
+            // Compare actual roof levels across all courts. Count each shared gate once.
+            for(Part part:layout.parts()) {
+                if(part.role().equals("main_hall") || (index>0 && part==gate)) continue;
+                boolean wing=part==left || part==right;
+                int depth=alongX!=wing ? part.width() : part.depth();
+                secondaryY=Math.max(secondaryY,roomOptions.get(part.role()).ridgeY(depth,false));
+            }
+            if(last) {
+                int depth=alongX?main.width():main.depth();
+                var adjusted=roomOptions.get("main_hall").withMainRidgeAbove(depth,secondaryY);
+                roomOptions.put("main_hall",adjusted);
+                mainY=adjusted.ridgeY(depth,true);
+            }
             var galleryRing=includeGallery?ChineseCourtyardGalleryGenerator.resolve(layout.parts(),roofMargin,galleryWidth):null;
             BlockState galleryFloor=ChineseCourtyardRoomGenerator.material(gallery,"floor_block",floorBlock);
             BlockState galleryPillar=ChineseCourtyardRoomGenerator.material(gallery,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState());
@@ -408,6 +422,8 @@ public final class CourtyardCompoundBuilder {
                 w, d, gateSide.name(), components, scale);
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
         com.formacraft.FormacraftMod.LOGGER.info("[ChineseCourtyard] {}",desc);
+        desc+=" 正房脊高 "+mainY+" 格，厢房及门楼最高脊高 "+secondaryY+" 格。";
+        if(mainY<=secondaryY) desc+=" 正房未高于附属建筑，请核对屋高和台基设计。";
         if (scale < 100) com.formacraft.FormacraftMod.LOGGER.info("courtyard layout resized derived children: w={} d={} scale={} facing={}",
                 w, d, scale, gateSide);
         return new GeneratedStructure(null, origin, desc, blocks);
