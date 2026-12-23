@@ -258,6 +258,64 @@ class ChineseCourtyardRoomTest {
             }
     }
 
+    @Test void sideSupportsRespectGableFormAndMeetTilesAfterRotation() {
+        for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for (int e:new int[]{1,2,3}) for (String form:List.of("ying_shan","xuan_shan","wu_dian","xie_shan")) {
+                boolean hip=form.equals("wu_dian")||form.equals("xie_shan");
+                var cells=facade(19,front,Map.of("roofType",form,"roofCornerLift",hip?3:0,"roofOverhang",e,
+                        "bracket_stair_block","minecraft:oak_stairs","beam_block","minecraft:birch_log",
+                        "roof_block","minecraft:bricks"));
+                var across=front.getAxis()==Direction.Axis.X?Direction.SOUTH:Direction.EAST;
+                var start=ANCHOR.add(front==Direction.EAST?8:0,6,front==Direction.SOUTH?8:0);
+                for (var out:List.of(across,across.getOpposite())) for (int z:new int[]{0,2,4,6,8}) {
+                    var root=start.offset(across,out==across?18:0).offset(front,-z);
+                    var tip=root.offset(out,e);
+                    if (form.equals("ying_shan")) {
+                        for (int y=0;y<7;y++) assertTrue(air(cells,tip.up(y)));
+                        continue;
+                    }
+                    if (hip && (z==2 || z==6)) continue;
+                    int y=1;
+                    while (y<7 && !cells.getOrDefault(tip.up(y),Blocks.AIR.getDefaultState()).isOf(Blocks.BRICKS)) y++;
+                    assertTrue(y<7,form+" "+tip);
+                    if (hip) {
+                        assertTrue(cells.get(tip).isOf(Blocks.OAK_STAIRS));
+                        assertEquals(out.getOpposite(),cells.get(tip).get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+                        for (int i=1;i<y;i++) assertTrue(cells.get(tip.up(i)).isOf(Blocks.DARK_OAK_LOG));
+                    } else {
+                        assertFalse(air(cells,root.up(y-1)));
+                        for (int i=1;i<=e;i++) {
+                            var beam=cells.get(root.up(y-1).offset(out,i));
+                            assertTrue(beam.isOf(Blocks.BIRCH_LOG));
+                            assertEquals(out.getAxis(),beam.get(net.minecraft.state.property.Properties.AXIS));
+                        }
+                    }
+                }
+            }
+    }
+
+    @Test void evenSuspendedGablesCarryBothRidgeRowsSymmetrically() {
+        var stone=Blocks.STONE.getDefaultState();
+        var options=ChineseCourtyardRoomGenerator.options(Map.of("roofType","xuan_shan","roofOverhang",2,
+                "beam_block","minecraft:birch_log","bracket_stair_block","minecraft:oak_stairs"),stone,stone,stone,stone);
+        for (int depth:new int[]{8,10,12}) {
+            var cells=new HashMap<BlockPos,BlockState>();
+            ChineseCourtyardRoomGenerator.generate(19,depth,Direction.SOUTH,"main_hall",ANCHOR,options)
+                    .forEach(b->cells.put(b.getPos(),b.getTargetState()));
+            for (int x:new int[]{-2,20}) {
+                int count=0;
+                for (int z=0;z<depth;z++) for (int y=6;y<=14;y++) {
+                    var beam=cells.get(ANCHOR.add(x,y,z));
+                    if (beam==null || !beam.isOf(Blocks.BIRCH_LOG)) continue;
+                    count++;
+                    assertEquals(beam,cells.get(ANCHOR.add(x,y,depth-1-z)));
+                    assertTrue(cells.get(ANCHOR.add(x,y+1,z)).isOf(Blocks.STONE));
+                }
+                assertEquals(6,count);
+            }
+        }
+    }
+
     @Test void narrowEntranceOmitsBothBracesWhenOnlyOneFits() {
         var cells=facade(9,Direction.SOUTH,Map.of("bracket_stair_block","minecraft:oak_stairs"));
         for (int x=3;x<=5;x++) assertFalse(cells.get(ANCHOR.add(x,5,8)).isOf(Blocks.OAK_STAIRS));

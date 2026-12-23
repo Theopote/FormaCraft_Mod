@@ -239,28 +239,33 @@ public final class ChineseCourtyardRoomGenerator {
             add(local,p.getZ(),p.getY(),p.getX(),state);
         }
         if (options.bracket()!=null && options.overhang()>0) {
-            // Roof coordinates are transposed above. Measure the underside at each eave tip
-            // so that raised corners keep their original profile.
-            int projection=options.overhang();
-            int[][] underside=new int[2][w];
+            int e=options.overhang();
+            // The roof sampler runs along the depth axis. Keep each edge in room coordinates.
+            int[][] ends=new int[2][w], sides=new int[2][d];
             for (var block:roofBlocks) {
+                if (block.getTargetState().isAir()) continue;
                 var p=block.getPos();
-                int x=p.getZ();
-                if (x<0 || x>=w || block.getTargetState().isAir()) continue;
-                int side=p.getX()==-projection?0:p.getX()==d-1+projection?1:-1;
-                if (side<0) continue;
-                if (underside[side][x]==0 || p.getY()<underside[side][x]) underside[side][x]=p.getY();
+                int x=p.getZ(), z=p.getX();
+                if (x>=0 && x<w && (z==-e || z==d-1+e))
+                    recordBottom(ends[z<0?0:1],x,p.getY());
+                if (z>=0 && z<d && (x==-e || x==w-1+e))
+                    recordBottom(sides[x<0?0:1],z,p.getY());
             }
-            for (int side=0;side<2;side++) for (int x:axes) {
-                int bottom=underside[side][x];
-                if (bottom<=beamY) continue;
-                int start=side==0?0:d-1, step=side==0?-1:1;
-                int tip=start+step*projection;
-                for (int i=1;i<projection;i++) add(local,x,beamY,start+step*i,beamZ);
-                var brace=options.bracket().with(Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.TOP)
-                        .with(Properties.HORIZONTAL_FACING,side==0?Direction.SOUTH:Direction.NORTH);
-                add(local,x,beamY,tip,brace);
-                for (int y=beamY+1;y<bottom;y++) add(local,x,y,tip,wood);
+            for (int side=0;side<2;side++) {
+                for (int x:axes)
+                    supportEave(local,new BlockPos(x,beamY,side==0?0:d-1),
+                            side==0?Direction.NORTH:Direction.SOUTH,ends[side][x],options,beamZ,false);
+                if (options.roofType().equals("ying_shan")) continue;
+                boolean suspended=options.roofType().equals("xuan_shan");
+                int[] stations=new int[]{0,d/2,d-1};
+                if (suspended) {
+                    int quarter=Math.round((d-1)*0.25f);
+                    stations=d%2==0 ? new int[]{0,quarter,d/2-1,d/2,d-1-quarter,d-1}
+                                    : new int[]{0,quarter,d/2,d-1-quarter,d-1};
+                }
+                for (int z:stations)
+                    supportEave(local,new BlockPos(side==0?0:w-1,beamY,z),
+                            side==0?Direction.WEST:Direction.EAST,sides[side][z],options,beamX,suspended);
             }
         }
         int height=options.plinthHeight();
@@ -285,6 +290,29 @@ public final class ChineseCourtyardRoomGenerator {
             out.add(new PlannedBlock(world.up(height),block.getTargetState().rotate(rotation)));
         }
         return out;
+    }
+
+    private static void recordBottom(int[] edge,int index,int y) {
+        if (edge[index]==0 || y<edge[index]) edge[index]=y;
+    }
+
+    private static void supportEave(List<PlannedBlock> blocks,BlockPos post,Direction out,int bottom,
+                                    Options options,BlockState beam,boolean suspended) {
+        if (bottom<=post.getY()) return;
+        int e=options.overhang();
+        // A suspended gable carries horizontal purlins immediately below the slope.
+        if (suspended) {
+            var root=post.up(bottom-1-post.getY());
+            for (int i=1;i<=e;i++) blocks.add(new PlannedBlock(root.offset(out,i),beam));
+            return;
+        }
+        for (int i=1;i<e;i++) blocks.add(new PlannedBlock(post.offset(out,i),beam));
+        var tip=post.offset(out,e);
+        var brace=options.bracket().with(Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.TOP)
+                .with(Properties.HORIZONTAL_FACING,out.getOpposite());
+        blocks.add(new PlannedBlock(tip,brace));
+        for (int y=post.getY()+1;y<bottom;y++)
+            blocks.add(new PlannedBlock(tip.up(y-post.getY()),options.pillar()));
     }
 
     private static void addBracePair(List<PlannedBlock> blocks,BlockState stair,int low,int high,
