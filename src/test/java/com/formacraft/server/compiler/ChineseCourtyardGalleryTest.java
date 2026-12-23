@@ -180,6 +180,45 @@ class ChineseCourtyardGalleryTest {
         }
     }
 
+    @Test void widePathsRespectRoomThresholdsPlinthsAndJambs() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+            var params=new HashMap<String,Object>(Map.of("width",64,"depth",64,"pathWidth",7,
+                    "facing",facing.name(),"includePaths",false,"includeGallery",false,
+                    "roomDefaults",Map.of("door_frame_block","minecraft:acacia_log",
+                            "threshold_block","minecraft:quartz_block"),
+                    "rooms",Map.of("main_hall",Map.of("plinthHeight",2))));
+            var before=states(params);
+            params.put("includePaths",true);
+            var after=states(params);
+            assertTrue(walkable(after,ORIGIN));
+            var layout=CourtyardCompoundBuilder.resolveLayout(64,64,facing,7,1,0);
+            for(var part:layout.parts()) {
+                for(int x=part.minX();x<=part.maxX();x++) for(int z=part.minZ();z<=part.maxZ();z++)
+                    for(int y=0;y<=3;y++) {
+                        var pos=ORIGIN.add(x,y,z);
+                        assertEquals(before.get(pos),after.get(pos),part.role()+" "+facing+" "+pos);
+                    }
+            }
+        }
+    }
+
+    @Test void sharedGateKeepsBothJambsWhenRoadsCrossThePartition() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+            boolean x=facing.getAxis()==Direction.Axis.X;
+            var plan=states(Map.of("width",x?96:48,"depth",x?48:96,"courtyardCount",2,
+                    "facing",facing.name(),"includePaths",true,"pathWidth",5,
+                    "rooms",Map.of("gate_house",Map.of("door_frame_block","minecraft:acacia_log"))));
+            int axis=facing==Direction.SOUTH||facing==Direction.EAST?0:1;
+            var across=x?Direction.SOUTH:Direction.EAST;
+            for(int side:new int[]{-3,3}) {
+                var door=ORIGIN.offset(facing,axis+side);
+                for(int lane:new int[]{-1,0}) assertTrue(walkable(plan,door.offset(across,lane)));
+                for(int jamb:new int[]{-2,1}) for(int y=1;y<=3;y++)
+                    assertTrue(plan.get(door.offset(across,jamb).up(y)).isOf(Blocks.ACACIA_LOG));
+            }
+        }
+    }
+
     @Test void successiveCourtsShareOneThroughGateAndKeepRearHallAccessible() {
         for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
             for(int count:List.of(2,3)) for(boolean gallery:List.of(false,true)) {

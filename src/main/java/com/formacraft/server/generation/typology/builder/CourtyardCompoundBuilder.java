@@ -314,7 +314,8 @@ public final class CourtyardCompoundBuilder {
                     return new PathRoadInterpreter(floorBlock, border, true, paletteId, lamp, post, ornamentProfile, true, 2)
                             .interpret(pp,o,wld).stream().filter(block -> {
                                 BlockPos local=block.getPos().subtract(o);
-                                if(local.getY()!=0) return true;
+                                // Rooms own their thresholds and clear their own door lanes.
+                                // A wider road must not carve jambs, plinths or a shared gate.
                                 for(var part:layout.parts()) if(local.getX()>=part.minX()&&local.getX()<=part.maxX()
                                         &&local.getZ()>=part.minZ()&&local.getZ()<=part.maxZ()) return false;
                                 return true;
