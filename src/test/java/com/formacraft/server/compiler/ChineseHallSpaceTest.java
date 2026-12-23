@@ -670,6 +670,36 @@ class ChineseHallSpaceTest {
         }
     }
 
+    @Test void wideCentralBayTransfersUpperRingLoadsWithoutAddingFloorColumns() {
+        for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for(int levels:new int[]{1,3,4}) {
+                var params=new HashMap<String,Object>(Map.of("width",25,"depth",25,"baysX",3,
+                        "baySpansX","5,14,5","frameLevels",levels,"doubleEaves",true,
+                        "roofType","wu_dian","roofRise",12,"anchorMode","corner","facing",facing.name()));
+                var states=generate(params);
+                Direction.Axis axis=facing.getAxis()==Direction.Axis.X?Direction.Axis.Z:Direction.Axis.X;
+                for(int z:new int[]{6,18}) {
+                    for(int x=1;x<24;x++) {
+                        var beam=states.get(at(facing,x,8,z));
+                        assertTrue(beam.isOf(Blocks.DARK_OAK_LOG));
+                        assertEquals(axis,beam.get(Properties.AXIS));
+                    }
+                    for(int x:new int[]{6,18}) {
+                        assertTrue(states.get(at(facing,x,3,z)).isAir());
+                        for(int y=9;y<14;y++) {
+                            var post=states.get(at(facing,x,y,z));
+                            assertTrue(post.isOf(Blocks.DARK_OAK_LOG));
+                            assertEquals(Direction.Axis.Y,post.get(Properties.AXIS));
+                        }
+                        assertTrue(states.get(at(facing,x,14,z)).isOf(Blocks.DARK_OAK_PLANKS));
+                    }
+                }
+                params.put("includeTimberFrame",false);
+                var off=generate(params);
+                assertTrue(off.get(at(facing,6,9,6)).isAir());
+            }
+    }
+
     @Test void upperRingConnectsFrameToRoofAcrossRotations() {
         for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
             var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","facing",facing.name(),

@@ -566,11 +566,27 @@ public final class TailiangTimberHallBuilder {
         // The crown posts start on the top beam and stop below the actual
         // underside, including the bearing ring of a double-eaved hall.
         int seat=upperInset>0?upperInset:Math.max(1,retreat);
+        int[] seats={seat,d-1-seat};
+        boolean directBearing=false;
         for(int xi=1;xi<xs.length-1;xi++) {
             int x=xs[xi];
             if(x<upperInset || x>=w-upperInset) continue;
-            for(int z:new int[]{seat,d-1-seat})
+            directBearing=true;
+            for(int z:seats)
                 addBracketPost(blocks,origin,entrance,x0+x,z0+z,baseY+levels,roofBottom,post,null);
+        }
+        // A wide central bay can put every frame outside the upper ring.
+        // Span between the side plates on the top course, retaining the authored
+        // columns below. The last frame level may already carry these purlins.
+        if(upperInset>0 && !directBearing) {
+            for(int z:seats) {
+                if(levels==1 || retreat!=seat) {
+                    for(int x=1;x<w-1;x++)
+                        put(blocks,origin,entrance,x0+x,baseY+levels-1,z0+z,purlin);
+                }
+                for(int x:new int[]{upperInset,w-1-upperInset})
+                    addBracketPost(blocks,origin,entrance,x0+x,z0+z,baseY+levels,roofBottom,post,null);
+            }
         }
     }
 
