@@ -238,6 +238,31 @@ public final class ChineseCourtyardRoomGenerator {
             }
             add(local,p.getZ(),p.getY(),p.getX(),state);
         }
+        if (options.bracket()!=null && options.overhang()>0) {
+            // Roof coordinates are transposed above. Measure the underside at each eave tip
+            // so that raised corners keep their original profile.
+            int projection=options.overhang();
+            int[][] underside=new int[2][w];
+            for (var block:roofBlocks) {
+                var p=block.getPos();
+                int x=p.getZ();
+                if (x<0 || x>=w || block.getTargetState().isAir()) continue;
+                int side=p.getX()==-projection?0:p.getX()==d-1+projection?1:-1;
+                if (side<0) continue;
+                if (underside[side][x]==0 || p.getY()<underside[side][x]) underside[side][x]=p.getY();
+            }
+            for (int side=0;side<2;side++) for (int x:axes) {
+                int bottom=underside[side][x];
+                if (bottom<=beamY) continue;
+                int start=side==0?0:d-1, step=side==0?-1:1;
+                int tip=start+step*projection;
+                for (int i=1;i<projection;i++) add(local,x,beamY,start+step*i,beamZ);
+                var brace=options.bracket().with(Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.TOP)
+                        .with(Properties.HORIZONTAL_FACING,side==0?Direction.SOUTH:Direction.NORTH);
+                add(local,x,beamY,tip,brace);
+                for (int y=beamY+1;y<bottom;y++) add(local,x,y,tip,wood);
+            }
+        }
         int height=options.plinthHeight();
         if (gate && height!=0) throw new IllegalArgumentException("贯通门楼须与院路齐平");
         var out = new ArrayList<PlannedBlock>(local.size()+width*depth*height);

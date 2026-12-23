@@ -219,7 +219,7 @@ class ChineseCourtyardRoomTest {
 
     @Test void pairedBracesMeetPostsAndBeamsOnAllFourWalls() {
         for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
-            var cells=facade(19,front,Map.of("bracket_stair_block","minecraft:oak_stairs",
+            var cells=facade(19,front,Map.of("roofOverhang",0,"bracket_stair_block","minecraft:oak_stairs",
                     "pillar_block","minecraft:acacia_log","beam_block","minecraft:birch_log"));
             int braces=0;
             for (var cell:cells.entrySet()) {
@@ -234,6 +234,28 @@ class ChineseCourtyardRoomTest {
             }
             assertEquals(28,braces); // Five bays on each facade, two on each gable.
         }
+    }
+
+    @Test void eaveBracesTrackTheRoofAndColumnGridAcrossRotations() {
+        for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for (int e:new int[]{1,2,3}) for (String form:List.of("ying_shan","xuan_shan","wu_dian","xie_shan")) {
+                int lift=form.equals("wu_dian")||form.equals("xie_shan")?3:0;
+                var cells=facade(19,front,Map.of("roofType",form,"roofCornerLift",lift,"roofOverhang",e,
+                        "bracket_stair_block","minecraft:oak_stairs","beam_block","minecraft:birch_log",
+                        "roof_block","minecraft:bricks"));
+                var across=front.getAxis()==Direction.Axis.X?Direction.SOUTH:Direction.EAST;
+                var start=ANCHOR.add(front==Direction.EAST?8:0,6,front==Direction.SOUTH?8:0);
+                for (var out:List.of(front,front.getOpposite())) for (int x:new int[]{0,3,6,12,15,18}) {
+                    var post=start.offset(across,x).offset(front,out==front?0:-8);
+                    for (int i=1;i<e;i++) assertTrue(cells.get(post.offset(out,i)).isOf(Blocks.BIRCH_LOG));
+                    var tip=post.offset(out,e);
+                    assertTrue(cells.get(tip).isOf(Blocks.OAK_STAIRS));
+                    assertEquals(out.getOpposite(),cells.get(tip).get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
+                    var contact=tip.up();
+                    while (cells.get(contact)!=null && cells.get(contact).isOf(Blocks.DARK_OAK_LOG)) contact=contact.up();
+                    assertTrue(cells.get(contact)!=null && cells.get(contact).isOf(Blocks.BRICKS),form+" "+contact);
+                }
+            }
     }
 
     @Test void narrowEntranceOmitsBothBracesWhenOnlyOneFits() {
