@@ -146,10 +146,20 @@ def _check(comp, report):
             return f"courtDepths 总和必须等于入口轴向长度 {length} 格"
     report.update(width=width, depth=depth, gallery_clear_width=clear, frontage=front, axial_length=length, section_depths=sizes, roof_margin=eave, sections=[])
     secondary_y = 0
+    secondary_eave = 6 + max(plinths["left_wing"], plinths["right_wing"])
+    main_eave = 7 + plinths["main_hall"]
+    if "main_hall" not in rises:
+        main_eave = max(main_eave, secondary_eave + 1)
+    report["main_eave_advantage"] = main_eave - secondary_eave
+    if main_eave <= secondary_eave:
+        report["eave_note"] = "正房檐口未高于附属建筑，请核对台基和指定屋高。"
+
+    def eave_y(role):
+        return main_eave if role == "main_hall" else plinths[role] + 6
 
     def ridge(role, depth):
         rise = rises.get(role, max(3, min(8, (depth-1)//2)))
-        return plinths[role] + (7 if role == "main_hall" else 6) + rise
+        return eave_y(role) + rise
 
     for i, size in enumerate(sizes):
         label = f"第{i+1}进（面阔 {front} 格、进深 {size} 格）"
@@ -187,7 +197,7 @@ def _check(comp, report):
         if i == count-1:
             main = ridge("main_hall", hd)
             if "main_hall" not in rises:
-                main = max(main, min(secondary_y+1, plinths["main_hall"]+7+8))
+                main = max(main, min(secondary_y+1, main_eave+8))
             peaks["main_hall"] = main
             report["main_ridge_advantage"] = main-secondary_y
             if main <= secondary_y:
@@ -197,6 +207,7 @@ def _check(comp, report):
         open_width = sides[0][1] - sides[0][0] - 1 - 2*reserve
         open_depth = hi - lo - 1 - 2*reserve
         report["sections"].append({"scale_percent":scale,"spans":spans,"ridge_y":peaks,
+                                   "eave_y":{r:eave_y("gate_house" if r=="partition_gate" else r) for r in peaks},
                                    "open_width":open_width, "open_depth":open_depth,
                                    "width_depth_ratio":round(open_width/open_depth, 2) if open_depth > 0 else None})
         for role, span in spans.items():

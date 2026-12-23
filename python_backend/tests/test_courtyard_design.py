@@ -182,7 +182,7 @@ class CourtyardDesignTest(unittest.TestCase):
                 self.assertEqual(case["fits"], "capability_gap" not in out)
 
     def test_ridge_hierarchy_accounts_for_plinth_and_preserves_design(self):
-        for authored, expected in [(None,13),(3,10)]:
+        for authored, expected in [(None,14),(3,10)]:
             rooms = {"left_wing":{"plinthHeight":2}}
             if authored:
                 rooms["main_hall"] = {"roofRise":authored}
@@ -193,8 +193,22 @@ class CourtyardDesignTest(unittest.TestCase):
             self.assertEqual({"main_hall":expected,"left_wing":12,"right_wing":10,"gate_house":9},
                              report["sections"][0]["ridge_y"])
             self.assertEqual(expected-12,report["main_ridge_advantage"])
+            self.assertEqual({"main_hall":7 if authored else 9,"left_wing":8,"right_wing":6,"gate_house":6},
+                             report["sections"][0]["eave_y"])
+            self.assertEqual(-1 if authored else 1, report["main_eave_advantage"])
+            self.assertEqual(bool(authored), "eave_note" in report)
             self.assertEqual(bool(authored),"hierarchy_note" in report)
             self.assertNotIn("capability_gap",out)
+
+    def test_eave_hierarchy_with_raised_main_and_right_wing(self):
+        for main, wing, expected in [(0, 1, 8), (1, 2, 9), (2, 0, 9)]:
+            source = plan(rooms={"main_hall":{"plinthHeight":main}, "right_wing":{"plinthHeight":wing}})
+            report = apply_building_contract(source, "", finalize=True)["proportion_hints"]["courtyard_feasibility"]
+            front, rear = report["sections"]
+            self.assertEqual(6, front["eave_y"]["partition_gate"])
+            self.assertEqual(expected, rear["eave_y"]["main_hall"])
+            self.assertEqual(expected-6-wing, report["main_eave_advantage"])
+            self.assertNotIn("eave_note", report)
 
     def test_three_court_ridge_cap_and_shared_gate_reporting(self):
         request = plan(courtyardCount=3, width=48, depth=96, rooms={"left_wing":{"roofRise":18}})

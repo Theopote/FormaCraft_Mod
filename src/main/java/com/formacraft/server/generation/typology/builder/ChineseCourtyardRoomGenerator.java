@@ -29,13 +29,13 @@ public final class ChineseCourtyardRoomGenerator {
             return rise==0 ? Math.clamp((depth-1)/2,3,8) : rise;
         }
 
-        int ridgeY(int depth,boolean main) {
-            return plinthHeight+(main?7:6)+resolvedRise(depth);
+        int ridgeY(int depth,int beamY) {
+            return plinthHeight+beamY+1+resolvedRise(depth);
         }
 
-        Options withMainRidgeAbove(int depth,int secondaryY) {
-            if(rise!=0 || ridgeY(depth,true)>secondaryY) return this;
-            int adjusted=Math.min(8,secondaryY+1-plinthHeight-7);
+        Options withMainRidgeAbove(int depth,int secondaryY,int beamY) {
+            if(rise!=0 || ridgeY(depth,beamY)>secondaryY) return this;
+            int adjusted=Math.min(8,secondaryY+1-plinthHeight-beamY-1);
             return new Options(roofType,adjusted,overhang,curve,lift,wall,roof,floor,foundation,
                     pillar,beam,window,plinthHeight,stair,pillarBase,frame,threshold,plinthEdge,apron,
                     facadeBays,panel,bracket);
@@ -112,7 +112,13 @@ public final class ChineseCourtyardRoomGenerator {
     }
 
     public static List<PlannedBlock> generate(int width,int depth,Direction facing,String role,BlockPos corner,Options options) {
-        return generateRoom(width,depth,facing,"gate_house".equals(role),corner,options,"main_hall".equals(role)?6:5);
+        return generate(width,depth,facing,role,corner,options,6);
+    }
+
+    static List<PlannedBlock> generate(int width,int depth,Direction facing,String role,BlockPos corner,
+                                       Options options,int mainBeamY) {
+        return generateRoom(width,depth,facing,"gate_house".equals(role),corner,options,
+                "main_hall".equals(role)?mainBeamY:5);
     }
 
     // Axis distances include both end posts. Keep at least two free cells between the central posts.
@@ -138,7 +144,7 @@ public final class ChineseCourtyardRoomGenerator {
         if (width < 7 || depth < 7) throw new IllegalArgumentException("院落木构单体宽深至少为7格");
         boolean swapped = facing.getAxis() == Direction.Axis.X;
         int w = swapped ? depth : width, d = swapped ? width : depth;
-        int[] axes = facadeAxes(w,beamY==6,options.facadeBays());
+        int[] axes = facadeAxes(w,beamY>=6,options.facadeBays());
         BlockState wood = options.pillar();
         BlockState beamX = options.beam().contains(Properties.AXIS)?options.beam().with(Properties.AXIS, Direction.Axis.X):options.beam();
         BlockState beamZ = options.beam().contains(Properties.AXIS)?options.beam().with(Properties.AXIS, Direction.Axis.Z):options.beam();

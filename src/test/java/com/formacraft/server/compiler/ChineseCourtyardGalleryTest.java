@@ -139,7 +139,7 @@ class ChineseCourtyardGalleryTest {
             for(int authored:new int[]{0,3}) {
                 var plan=states(Map.of("width",48,"depth",48,"facing",facing.name(),
                         "rooms",Map.of("left_wing",Map.of("plinthHeight",2),
-                                "main_hall",authored==0?Map.of():Map.of("roofRise",authored))));
+                                "main_hall",authored==0?Map.of("beam_block","minecraft:acacia_log"):Map.of("roofRise",authored,"beam_block","minecraft:acacia_log"))));
                 for(var part:layout.parts()) {
                     int top=plan.entrySet().stream().filter(e->!e.getValue().isAir())
                             .map(e->e.getKey().subtract(ORIGIN))
@@ -147,12 +147,17 @@ class ChineseCourtyardGalleryTest {
                                     && q.getZ()>=part.minZ() && q.getZ()<=part.maxZ())
                             .mapToInt(BlockPos::getY).max().orElseThrow();
                     int expected=switch(part.role()) {
-                        case "main_hall" -> authored==0?13:10;
+                        case "main_hall" -> authored==0?14:10;
                         case "left_wing" -> 12;
                         case "right_wing" -> 10;
                         default -> 9;
                     };
                     assertEquals(expected,top,part.role()+" "+facing);
+                    if (part.role().equals("main_hall")) {
+                        int beam = plan.entrySet().stream().filter(e->e.getValue().isOf(Blocks.ACACIA_LOG))
+                                .mapToInt(e->e.getKey().getY()-ORIGIN.getY()).max().orElseThrow();
+                        assertEquals(authored==0?8:6,beam);
+                    }
                 }
             }
         }
