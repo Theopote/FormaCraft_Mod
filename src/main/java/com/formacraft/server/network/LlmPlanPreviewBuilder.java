@@ -623,7 +623,7 @@ public final class LlmPlanPreviewBuilder {
             return candidateAnchor;
         }
         double maxDist = FormaCraftServerNetworking.MAX_PATCH_ORIGIN_DISTANCE;
-        if (candidateAnchor.getSquaredDistance(requestedOrigin) > maxDist * maxDist) {
+        if (anchorTooFar(requestedOrigin, candidateAnchor)) {
             com.formacraft.server.assembly.AssemblyCompileDiagnostics.addSoftWarning(
                     "ANCHOR_DISTANCE_CLAMPED",
                     "方案自报锚点超出距离上限（>" + (int) maxDist + " 格），已回退到当前光标原点",
@@ -1544,6 +1544,11 @@ public final class LlmPlanPreviewBuilder {
             var surveyed = com.formacraft.server.terrain.SiteSurveyService.bindSurface(
                     serverWorld, structure.withAssetLock(assetLockId), req.getSiteContext());
             PreviewStorage.storeStructure(player, surveyed, activeSnapFp, true);
+            if (origin != null && llmPlan.anchor() != null && anchorTooFar(origin,
+                    new BlockPos(llmPlan.anchor().x(), llmPlan.anchor().y(), llmPlan.anchor().z()))) {
+                player.sendMessage(net.minecraft.text.Text.literal(
+                        "方案锚点超出距离上限，已改用光标位置作为选址起点，请核对预览落点。"), false);
+            }
             if(splitPlan!=null) {
                 if(splitChoice!=null) player.sendMessage(net.minecraft.text.Text.literal(
                         "错层选址：偏移 X "+splitChoice.dx()+"、Z "+splitChoice.dz()+"，估算挖 "+splitChoice.cut()
@@ -2074,6 +2079,27 @@ public final class LlmPlanPreviewBuilder {
             BlockPos requestOrigin,
             LlmPlan llmPlan
     ) {
+        BlockPos reference = requestOrigin != null ? requestOrigin : player.getBlockPos();
+        return checkedPatchOrigin(reference, patchCandidate(player, reference, llmPlan));
+    }
+
+    private static boolean anchorTooFar(BlockPos reference, BlockPos candidate) {
+        double limit = FormaCraftServerNetworking.MAX_PATCH_ORIGIN_DISTANCE;
+        double dx = (double) candidate.getX() - reference.getX();
+        double dy = (double) candidate.getY() - reference.getY();
+        double dz = (double) candidate.getZ() - reference.getZ();
+        return dx*dx + dy*dy + dz*dz > limit*limit;
+    }
+
+    static BlockPos checkedPatchOrigin(BlockPos reference, BlockPos candidate) {
+        double limit = FormaCraftServerNetworking.MAX_PATCH_ORIGIN_DISTANCE;
+        if (anchorTooFar(reference,candidate)) {
+            throw new IllegalArgumentException("修改锚点距离请求位置超过 " + (int) limit + " 格，请靠近目标后重试。");
+        }
+        return candidate;
+    }
+
+    private static BlockPos patchCandidate(ServerPlayerEntity player, BlockPos requestOrigin, LlmPlan llmPlan) {
         BlockPos fromPatch = com.formacraft.common.llm.bridge.BlockPatchBridge.toOrigin(llmPlan.patch());
         if (fromPatch != null && !fromPatch.equals(BlockPos.ORIGIN)) {
             return fromPatch;

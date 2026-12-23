@@ -83,7 +83,21 @@ public final class ChineseHallRoofGenerator {
         return Math.min(Math.min(e+2, (length-1)/2+e), Math.max(1,run-1));
     }
 
-    /** End of the geometric ridge along the hall facade, before height rounding. */
+    /** End positions in the local coordinates of the actual roof tier.
+     * Only a four-sided hip can turn its ridge onto the depth axis.
+     * An odd square hip terminates at a single apex, without paired caps. */
+    public static List<BlockPos> hallRidgeEnds(String form,int width,int depth,int e,int y) {
+        String type=normalize(form);
+        boolean alongDepth=type.equals("wu_dian") && depth>width;
+        int start=hallRidgeStart(type,width,depth,e);
+        int last=(alongDepth ? depth : width)-1-start;
+        if(start>=last) return List.of();
+        return alongDepth
+                ? List.of(new BlockPos(width/2,y,start),new BlockPos(width/2,y,last))
+                : List.of(new BlockPos(start,y,depth/2),new BlockPos(last,y,depth/2));
+    }
+
+    /** Distance from the end of the ridge axis, before height rounding. */
     public static int hallRidgeStart(String form,int width,int depth,int e) {
         return switch (normalize(form)) {
             case "xuan_shan" -> -e;
@@ -116,6 +130,15 @@ public final class ChineseHallRoofGenerator {
             double t = 1.0 - (double)i/span;
             taper[i] = t*t*(3-2*t);
         }
+        // Rounding the smooth curve independently can skip a whole course
+        // (span 4, lift 3). Keep the authored tip and limit inward loss on both axes.
+        int[][] sweep = new int[span][span];
+        for (int i=0;i<span;i++) for (int k=0;k<span;k++) {
+            int value=(int)Math.round(lift*taper[i]*taper[k]);
+            if (i>0) value=Math.max(value,sweep[i-1][k]-1);
+            if (k>0) value=Math.max(value,sweep[i][k-1]-1);
+            sweep[i][k]=value;
+        }
         int[][] heights = new int[xMax-xMin+1][zMax-zMin+1];
         for (int x=xMin;x<=xMax;x++) for (int z=zMin;z<=zMax;z++) {
             int dx=Math.min(x-xMin,xMax-x),dz=Math.min(z+e,depth-1+e-z);
@@ -123,7 +146,7 @@ public final class ChineseHallRoofGenerator {
             if (form.equals("wu_dian") || form.equals("xie_shan") && dz<hip) distance=Math.min(dx,dz);
             int h=elevation(Math.min(distance,run),run,rise,shape.curve());
             if (dx<span && dz<span)
-                h+=(int)Math.round(lift*taper[dx]*taper[dz]);
+                h+=sweep[dx][dz];
             heights[x-xMin][z-zMin]=Math.min(h,rise);
         }
         for (int x=xMin;x<=xMax;x++) for (int z=zMin;z<=zMax;z++) {
@@ -141,7 +164,7 @@ public final class ChineseHallRoofGenerator {
             Direction facing=endSlope&&dz<dx
                     ? (z<depth/2?Direction.SOUTH:Direction.NORTH)
                     : (x<width/2?Direction.EAST:Direction.WEST);
-            boolean lifted=dx<span && dz<span && Math.round(lift*taper[dx]*taper[dz])>0;
+            boolean lifted=dx<span && dz<span && sweep[dx][dz]>0;
             // Full tiles join the main ridge, gable verges and diagonal hips.
             // The shoulder cell belongs to both slopes at the xieshan junction.
             boolean diagonal=endSlope && (dx==dz || dx==dz+1);

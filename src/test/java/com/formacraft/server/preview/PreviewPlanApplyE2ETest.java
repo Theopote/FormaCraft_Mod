@@ -72,6 +72,33 @@ class PreviewPlanApplyE2ETest {
     }
 
     @Test
+    void incompleteOrProtectedSnapshotCannotAuthorizeApply() {
+        var cells = List.of(new BlockPatch(BlockPatch.PLACE,0,0,0,"minecraft:stone"),
+                new BlockPatch(BlockPatch.PLACE,1,0,0,"minecraft:stone"));
+        var access = new FakeBlockMutationAccess();
+        var expected = PreviewWorldStateCapture.capture(access, ORIGIN, cells);
+        var ticket = PreviewTicketStorage.create(UUID.randomUUID(), null, ORIGIN, cells, null,
+                60_000L, null, "", expected);
+        assertNotNull(ticket);
+        assertNull(PatchPreviewService.verifyExpectedStates(access,ticket));
+        access.setChunkReady(ORIGIN.east(),false);
+        assertTrue(PreviewWorldStateCapture.capture(access, ORIGIN, cells).isEmpty());
+        assertNotNull(PatchPreviewService.verifyExpectedStates(access,ticket));
+        access.setChunkReady(ORIGIN.east(),true);
+        for (var invalid : List.of(Map.of(ORIGIN,expected.get(ORIGIN)),
+                Map.of(ORIGIN,expected.get(ORIGIN),ORIGIN.west(),expected.get(ORIGIN)))) {
+            var stale = PreviewTicketStorage.create(UUID.randomUUID(), null, ORIGIN, cells, null,
+                    60_000L, null, "", invalid);
+            assertNotNull(stale);
+            assertNotNull(PatchPreviewService.verifyExpectedStates(access,stale));
+        }
+        access.states.put(ORIGIN.east(),Blocks.CHEST.getDefaultState());
+        assertTrue(PreviewWorldStateCapture.capture(access, ORIGIN, cells).isEmpty());
+        assertNotNull(PatchPreviewService.verifyExpectedStates(access,ticket));
+        assertEquals(0,access.writes);
+    }
+
+    @Test
     void worldConflictRejectsApply() {
         List<BlockPatch> frozen = List.of(
                 new BlockPatch(BlockPatch.PLACE, 0, 1, 0, "minecraft:stone")

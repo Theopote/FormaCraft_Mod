@@ -123,6 +123,30 @@ class ChineseHallSpaceTest {
         }
     }
 
+    @Test void deepHipCapsFollowActualRidgeInAllOrientations() {
+        for (boolean two:List.of(false,true))
+            for (var facing:List.of(Direction.SOUTH,Direction.WEST,Direction.NORTH,Direction.EAST)) {
+                var p=new HashMap<String,Object>(Map.of("width",15,"depth",25,"baysX",3,"roofType","wu_dian",
+                        "includeSubEaves",false,"facing",facing.name(),"roofOverhang",3,"roofRise",10,
+                        "doubleEaves",two,"roofCornerLift",2));
+                var off=generate(p);
+                p.put("includeRidgeCaps",true);
+                var on=generate(p);
+                var expected=Set.of(at(facing,0,20,-5),at(facing,0,20,5));
+                var changed=new HashSet<BlockPos>();
+                on.forEach((pos,state)->{
+                    if(!state.equals(off.get(pos))) changed.add(pos);
+                });
+                assertEquals(expected,changed,facing+" double="+two);
+                for(var pos:expected) {
+                    assertTrue(on.get(pos).isOf(Blocks.DEEPSLATE_TILE_SLAB));
+                    assertTrue(on.get(pos.down()).isOf(Blocks.DEEPSLATE_TILES));
+                }
+                for(int z=-5;z<=5;z++)
+                    assertTrue(on.get(at(facing,0,19,z)).isOf(Blocks.DEEPSLATE_TILES));
+            }
+    }
+
     @Test void ridgeCapsRespectActualVergeAndUpperTierInset() {
         for(boolean two:List.of(false,true)) for(String form:List.of("wu_dian","xie_shan","xuan_shan","ying_shan")) {
             var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType",form,"includeSubEaves",false,
@@ -313,6 +337,28 @@ class ChineseHallSpaceTest {
                     int end=form.equals("xuan_shan")?0:2;
                     assertTrue(states.get(at(facing,end,13,7)).isOf(Blocks.RED_TERRACOTTA));
                 }
+            }
+    }
+
+    @Test void projectingUpperEavesLeaveSpaceAndTheBearingRingClosesTheJoint() {
+        for(String form:List.of("wu_dian","xie_shan","xuan_shan","ying_shan"))
+            for(int rise:new int[]{5,8,12}) for(int e:new int[]{1,3}) {
+                var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","roofType",form,
+                        "doubleEaves",true,"roofRise",rise,"roofOverhang",e,"includeBrackets",false,
+                        "includeTimberFrame",false,"includeInteriorColumns",false));
+                for(int sign:new int[]{1,-1}) {
+                    int ring=sign==1?3:11;
+                    int edge=ring-e*sign;
+                    int upper=9+rise;
+                    while(upper>9 && states.get(ORIGIN.add(12,upper,edge)).isAir()) upper--;
+                    assertTrue(upper>=12 && upper<=9+rise-2,form+" upper eave");
+                    assertTrue(states.get(ORIGIN.add(12,upper-1,edge)).isAir(),form+" shadow line");
+                    int skirtTop=upper-2;
+                    assertTrue(states.get(ORIGIN.add(12,skirtTop,ring-sign)).isOf(Blocks.DEEPSLATE_TILES));
+                    for(int y=skirtTop;y<=upper;y++)
+                        assertFalse(states.get(ORIGIN.add(12,y,ring)).isAir(),form+" bearing ring");
+                }
+                assertTrue(states.get(ORIGIN.add(12,9+rise,7)).isOf(Blocks.DEEPSLATE_TILES));
             }
     }
 

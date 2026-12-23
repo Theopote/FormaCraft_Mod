@@ -9,6 +9,13 @@ _DENIED = re.compile(
 )
 
 
+_DENIED_AFTER = re.compile(
+    r"^\s*[,，]?\s*(?:请\s*)?(?:(?:不要|禁止|无需|不用|不许|别|不|请勿)(?:使用|用|采用|套用|启用|选用)?|禁用|关闭|取消|"
+    r"(?:is\s+)?(?:disabled|forbidden)|(?:do\s+not|don['’]t|never)\s+use)"
+    r"(?=$|[\s,，。.!?！？;；])"
+)
+
+
 def requested_preset_id(text: object) -> str | None:
     """Decline ambiguous choices and negated directives within the same clause."""
     if not isinstance(text, str):
@@ -18,6 +25,6 @@ def requested_preset_id(text: object) -> str | None:
     if len(matches) != 1:
         return None
     token = matches[0]
-    if _DENIED.search(lowered[:token.start()]):
+    if _DENIED.search(lowered[:token.start()]) or _DENIED_AFTER.match(lowered[token.end():]):
         return None
     return token.group(1)

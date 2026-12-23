@@ -38,4 +38,10 @@ class TerrainSupportPolicyTest {
         assertEquals(TerrainSupportPolicy.CutMode.SLOPE,policy("顺应地形，但不要设置挡土墙").cutMode());
         assertEquals(TerrainSupportPolicy.CutMode.VERTICAL,policy("顺应地形，垂直切坡").cutMode());
     }
+
+    @Test void negativeGroundPreferenceDoesNotEnableContour() {
+        assertFalse(com.formacraft.common.model.request.SiteIntent.read("不要顺应地形").lightTouch());
+        assertEquals(TerrainSupportPolicy.CutMode.SLOPE,policy("不要顺应地形").cutMode());
+        assertEquals(TerrainSupportPolicy.CutMode.CONTOUR,policy("不要顺坡布置，尽量不破坏地形").cutMode());
+    }
 }

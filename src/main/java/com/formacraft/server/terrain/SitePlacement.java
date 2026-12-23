@@ -167,19 +167,35 @@ public final class SitePlacement {
         candidates.sort(order);
         Choice best=null;
         long score=Long.MAX_VALUE;
+        SiteWindowIndex index=null;
+        int detailed=0;
         for(var c:candidates) {
             if(lowerBound(c.variance/(w*h),c.distance,intent.lightTouch())>=score) continue;
-            var profile=new FoundationProfile();
-            for(int z=c.z;z<c.z+h;z++) for(int x=c.x;x<c.x+w;x++)
-                profile.add(oy+g.groundRelY()[z][x]-floor,false);
-            int dy=profile.elevation(32), y=floor+dy;
-            if(min!=null && (box.minY()+dy<min.getY() || box.maxY()+dy>max.getY())) continue;
-            int cut=0,fill=0,breaks=0;
-            for(int z=c.z;z<c.z+h;z++) for(int x=c.x;x<c.x+w;x++) {
-                if(breaks<12) breaks+=breakCost(g.groundRelY(),x,z,x>c.x,z>c.z);
-                int gap=y-oy-g.groundRelY()[z][x];
-                if(gap>0) fill+=gap; else cut-=gap;
+            int dy,cut=0,fill=0,breaks=0;
+            if (c.variance==0) {
+                dy=oy+g.groundRelY()[c.z][c.x]-floor;
+            } else {
+                // Avoid indexing when pruning leaves only a few windows.
+                if (++detailed==8 && w*h>=256 && candidates.size()>=16)
+                    index=SiteWindowIndex.create(g.groundRelY());
+                FoundationProfile profile;
+                if (index!=null) {
+                    profile=index.profile(c.x,c.z,w,h,oy-floor);
+                    breaks=index.breaks(c.x,c.z,w,h);
+                } else {
+                    profile=new FoundationProfile();
+                    for(int z=c.z;z<c.z+h;z++) for(int x=c.x;x<c.x+w;x++) {
+                        profile.add(oy+g.groundRelY()[z][x]-floor,false);
+                        if(breaks<12) breaks+=breakCost(g.groundRelY(),x,z,x>c.x,z>c.z);
+                    }
+                }
+                dy=profile.elevation(32);
+                var work=profile.earthwork(dy);
+                cut=work.cut();
+                fill=work.fill();
             }
+            int y=floor+dy;
+            if(min!=null && (box.minY()+dy<min.getY() || box.maxY()+dy>max.getY())) continue;
             long cost=(intent.lightTouch()?3L:1L)*(2L*cut+fill)+2L*c.distance+Math.min(12,breaks);
             if(cost>=score) continue;
             var view=intent.waterfront()?view(g,grid,box,box,ox+c.x-box.minX(),oz+c.z-box.minZ(),y):null;

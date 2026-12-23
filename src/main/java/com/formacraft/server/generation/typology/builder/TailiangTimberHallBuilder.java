@@ -286,12 +286,17 @@ public final class TailiangTimberHallBuilder {
             // Divide one authored rise between the two tiers, proportional to their runs.
             int lowerRun=upperInset+roofOverhang-1;
             int upperRun=(("wu_dian".equals(roofForm)?Math.min(upperW,upperD):upperD)-1)/2+roofOverhang;
-            int lowerRise=Math.clamp(Math.round((float)roofRise*lowerRun/(lowerRun+upperRun)),1,roofRise-2);
-            // Reserve enough upper rise for the requested corner lift where possible.
-            lowerRise=Math.min(lowerRise,Math.max(1,roofRise-roofCornerLift));
-            int upperRise=roofRise-lowerRise;
-            upperBaseY=bodyTop+lowerRise;
-            ChineseHallRoofGenerator.skirt(roofBlocks,w,d,bodyTop,upperInset,lowerRise-1,roofShape,roofTile,roofStairs);
+            // Count the last skirt tile separately from the slope. Where the upper
+            // eave projects, leave one course for its shadow line or flying rafters.
+            int upperMinimum=Math.min(roofRise-1,Math.max(2,roofCornerLift));
+            int transition=roofOverhang>0 && roofRise-upperMinimum>=3 ? 2 : 1;
+            int slopeBudget=roofRise-transition;
+            int lowerSlope=Math.clamp(Math.round((float)slopeBudget*lowerRun/(lowerRun+upperRun)),
+                    Math.min(1,slopeBudget-upperMinimum),slopeBudget-upperMinimum);
+            int upperRise=slopeBudget-lowerSlope;
+            int skirtTop=bodyTop+lowerSlope;
+            upperBaseY=skirtTop+transition;
+            ChineseHallRoofGenerator.skirt(roofBlocks,w,d,bodyTop,upperInset,lowerSlope,roofShape,roofTile,roofStairs);
             if (rafters || flying)
                 sampleRafters(roofDetails,roofBlocks,w,d,0,true,rafters,flying,roofOverhang,pillar,trim);
             var upperRoof=new ArrayList<PlannedBlock>();
@@ -309,7 +314,7 @@ public final class TailiangTimberHallBuilder {
             for(int x=upperInset;x<w-upperInset;x++) for(int z=upperInset;z<d-upperInset;z++) {
                 if(x!=upperInset && x!=w-upperInset-1 && z!=upperInset && z!=d-upperInset-1) continue;
                 int bottom=underside.get(new BlockPos(x,0,z));
-                for(int y=upperBaseY-1;y<bottom;y++)
+                for(int y=skirtTop;y<bottom;y++)
                     roofBlocks.add(new PlannedBlock(new BlockPos(x,y,z),trim));
             }
         } else {
@@ -320,11 +325,9 @@ public final class TailiangTimberHallBuilder {
         }
         int rafterCandidates = roofDetails.size();
         if (caps) {
-            int end = upperInset + ChineseHallRoofGenerator.hallRidgeStart(
-                    roofForm,w-2*upperInset,d-2*upperInset,roofOverhang);
-            // A square hip can collapse to a single summit. It has no pair of ridge ends.
-            if (end<w/2) for (int x:new int[]{end,w-1-end})
-                roofDetails.add(new PlannedBlock(new BlockPos(x,bodyTop+roofRise+1,d/2),roofSlab));
+            for (BlockPos end : ChineseHallRoofGenerator.hallRidgeEnds(
+                    roofForm,w-2*upperInset,d-2*upperInset,roofOverhang,bodyTop+roofRise+1))
+                roofDetails.add(new PlannedBlock(end.add(upperInset,0,upperInset),roofSlab));
         }
         Map<BlockPos, Integer> roofBottom = new java.util.HashMap<>();
         for (PlannedBlock roofBlock : roofBlocks) {

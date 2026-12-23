@@ -869,6 +869,26 @@ class BuildingLandingPlannerTest {
         assertEquals(21,plan.edits().size(),plan.status());
     }
 
+    @Test void indexedCompoundMatchesCellRankingWithSeparateFloorLevels() {
+        var a=new BuildingLandingPlanner.Site(new Bounds(-26,61,-10,-7,66,9),GlobalConstraints.Facing.NORTH);
+        var b=new BuildingLandingPlanner.Site(new Bounds(7,69,-10,26,74,9),GlobalConstraints.Facing.NORTH);
+        var blocks=new ArrayList<>(house(a,false));
+        blocks.addAll(house(b,false));
+        for(int step:new int[]{0,1,3}) {
+            var req=new com.formacraft.common.model.request.FormaRequest();
+            var survey=new SiteSurvey(0,64,0,"test",new SiteSurvey.Bounds(-40,-32,39,31));
+            while(!survey.done()) survey.advance((x,z)->new SiteSurvey.Column(
+                    64+step*Math.floorMod(x/5+z/4,5),'.',null,null,null));
+            req.setSiteContext(survey.finish(List.of()));
+            var fast=ClusterPlacement.choose(req,List.of(a,b),blocks);
+            assertNotNull(fast);
+            assertEquals(625,fast.choice().count());
+            req.setSelectionMin(new BlockPos(-40,-64,-32));
+            req.setSelectionMax(new BlockPos(39,319,31));
+            assertEquals(fast,ClusterPlacement.choose(req,List.of(a,b),blocks));
+        }
+    }
+
     @Test void completeFloorStatisticsMatchPerCellRanking() {
         var a=site(-13,61); var b=site(4,69);
         var blocks=new ArrayList<>(house(a,false)); blocks.addAll(house(b,false));

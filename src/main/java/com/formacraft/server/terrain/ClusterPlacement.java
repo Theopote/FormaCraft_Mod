@@ -158,11 +158,39 @@ public final class ClusterPlacement {
         options.sort(Comparator.comparingLong(Option::roughness).thenComparingInt(Option::distance));
         Result best=null;
         long score=Long.MAX_VALUE;
+        int rectangularArea=0;
+        for(var b:rectangles) if(b!=null) rectangularArea+=b.width()*b.depth();
+        int detailed=0;
+        SiteWindowIndex index=null;
         candidates: for(var option:options) {
             if(SitePlacement.lowerBound(option.roughness,option.distance,intent.lightTouch())>=score) continue candidates;
+            if(option.roughness!=0 && ++detailed==8 && rectangularArea>=256 && options.size()>=16)
+                index=SiteWindowIndex.create(g.groundRelY());
             int[] shifts=new int[sites.size()];
             int cut=0,fill=0,approaches=0,breaks=0,viewCost=intent.waterfront()?48:0;
             for(var base:groups.values()) {
+                int group=base.getFirst().group;
+                var rectangle=rectangles[group];
+                if(rectangle!=null) {
+                    int x=rectangle.minX()-grid.ox()+option.dx,z=rectangle.minZ()-grid.oz()+option.dz;
+                    int w=rectangle.width(),h=rectangle.depth(),offset=grid.oy()-rectangle.minY();
+                    // Zero total means each group's nonnegative variance is zero.
+                    if(option.roughness==0) {
+                        shifts[group]=offset+g.groundRelY()[z][x];
+                        continue;
+                    }
+                    if(index!=null) {
+                        var indexed=index.profile(x,z,w,h,offset);
+                        int shift=indexed.elevation(32);
+                        if(!indexed.withinLimits(shift,32,96)) continue candidates;
+                        shifts[group]=shift;
+                        var work=indexed.earthwork(shift);
+                        cut+=work.cut();
+                        fill+=work.fill();
+                        if(breaks<12) breaks+=index.breaks(x,z,w,h);
+                        continue;
+                    }
+                }
                 var profile=new FoundationProfile();
                 for(var f:base) profile.add(grid.oy()+g.groundRelY()[f.z+option.dz][f.x+option.dx]-f.y,false);
                 int dy=profile.elevation(32);

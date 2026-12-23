@@ -9,7 +9,7 @@ import net.minecraft.client.gui.DrawContext;
 import static com.formacraft.common.network.SiteMapPayload.*;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal;
 
-/** North-up, read-only preview linked to one outline snapshot. */
+/** North-up, read-only preview linked to one outline revision. */
 @SuppressWarnings("deprecation")
 public final class SiteMapHud {
     private static final String[] TITLES={"场地","高程","挖填","关闭"};
@@ -23,16 +23,16 @@ public final class SiteMapHud {
             {0xffef8858,0xff50cdb6,0xffebc65b,0xffb0a6d8,0xff449ddd,0xff414856}};
     private static int layer;
     private static SiteMapPayload map;
-    private static OutlinePreviewState.Snapshot outline;
+    private static long outlineRevision;
     private static Object world;
 
-    public static void clear() { map=null; outline=null; world=null; }
+    public static void clear() { map=null; outlineRevision=-1; world=null; }
 
     public static void show(SiteMapPayload data) {
         clear();
         if(!OutlinePreviewState.isActive()) return;
         map=data;
-        outline=OutlinePreviewState.snapshot();
+        outlineRevision=OutlinePreviewState.revision();
         world=MinecraftClient.getInstance().world;
     }
 
@@ -89,7 +89,7 @@ public final class SiteMapHud {
     private static void draw(DrawContext ctx) {
         var client=MinecraftClient.getInstance();
         if(map==null) return;
-        if(world!=client.world || outline!=OutlinePreviewState.snapshot()) { clear(); return; }
+        if(world!=client.world || outlineRevision!=OutlinePreviewState.revision()) { clear(); return; }
         if(layer==3 || client.player==null || client.currentScreen!=null || client.options.hudHidden) return;
         int sw=ctx.getScaledWindowWidth(),sh=ctx.getScaledWindowHeight();
         int side=Math.min(120,Math.min(sw/3,sh-138));

@@ -33,12 +33,16 @@ public final class PreviewWorldStateCapture {
             return out;
         }
         for (BlockPatch p : patches) {
-            if (p == null) continue;
+            if (p == null) return Map.of();
             BlockPos pos = origin.add(p.dx(), p.dy(), p.dz()).toImmutable();
             if (!access.isInsideHeight(pos) || !access.isChunkReady(pos)) {
-                continue;
+                return Map.of();
             }
             BlockState state = access.getState(pos);
+            // A partial baseline would leave skipped cells unchecked after chunk reload.
+            if (state == null || com.formacraft.server.terrain.TerrainFit.isProtectedFromTerrainOverwrite(state)) {
+                return Map.of();
+            }
             out.put(pos, BlockStateStringUtil.fromState(state));
         }
         return out;
@@ -50,7 +54,7 @@ public final class PreviewWorldStateCapture {
     public static String conflictDetail(
             BlockMutationAccess access, Map<BlockPos, String> expected) {
         if (expected == null || expected.isEmpty()) {
-            return null;
+            return "missing_snapshot";
         }
         if (access == null) {
             return "access_null";
@@ -64,7 +68,11 @@ public final class PreviewWorldStateCapture {
                 if (sample == null) sample = pos;
                 continue;
             }
-            String live = BlockStateStringUtil.fromState(access.getState(pos));
+            BlockState state = access.getState(pos);
+            if (state == null || com.formacraft.server.terrain.TerrainFit.isProtectedFromTerrainOverwrite(state)) {
+                return "protected_or_unknown_at=" + pos;
+            }
+            String live = BlockStateStringUtil.fromState(state);
             String exp = e.getValue() == null ? "" : e.getValue();
             if (!exp.equalsIgnoreCase(live == null ? "" : live)) {
                 conflicts++;

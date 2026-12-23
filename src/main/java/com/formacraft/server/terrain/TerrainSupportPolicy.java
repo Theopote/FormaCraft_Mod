@@ -51,7 +51,7 @@ public record TerrainSupportPolicy(Mode mode, boolean access, BlockState materia
         CutMode cut=CutMode.SLOPE;
         if(Pattern.compile("直立切坡|垂直切坡|不要边坡|不削坡|保留陡壁").matcher(text).find()) cut=CutMode.VERTICAL;
         else if(Pattern.compile("(不要|禁止|不建|不用|不设|无需).{0,5}挡土墙").matcher(text).find()) cut=CutMode.SLOPE;
-        else if(Pattern.compile("自动挡土墙|顺应地形|顺坡布置|减少挖填|少挖少填|尽量不破坏地形").matcher(text).find())
+        else if(Pattern.compile("自动挡土墙|顺应地形|顺坡布置|减少挖填|少挖少填|尽量不破坏地形").matcher(com.formacraft.common.model.request.SiteIntent.withoutNegatedGroundPreferences(text)).find())
             cut=CutMode.CONTOUR;
         else if(Pattern.compile("(?<!不要)(?<!不用)(?:采用|设置|使用|增加)挡土墙").matcher(text).find()) cut=CutMode.RETAINING;
         // Default clears terrain within the building height; opt out only when the user asks explicitly.

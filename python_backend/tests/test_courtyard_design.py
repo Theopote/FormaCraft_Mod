@@ -81,3 +81,110 @@ class CourtyardDesignTest(unittest.TestCase):
         out = apply_building_contract(composition, "四合院，正房歇山顶", finalize=True)
         self.assertNotIn("courtyard_roofs", out["proportion_hints"])
         self.assertEqual("MASS_MAIN", out["components"][0]["component_type"])
+
+    def test_numeric_layout_and_materials_survive_two_passes(self):
+        original = plan(rooms={"left_wing": {"wall_block": "minecraft:bricks"}})
+        original["components"][0]["dimensions"]["depth"] = 96
+        before = deepcopy(original)
+        text = "五开间三进院落，正房歇山顶，正房台基两格，左右厢房各一开间，正房高于厢房，青砖灰瓦、素雅少装饰"
+        out = apply_building_contract(original, text)
+        out = apply_building_contract(out, text, finalize=True)
+        self.assertEqual(original, before)
+        self.assertNotIn("capability_gap", out)
+        params = out["components"][0]["params"]
+        self.assertEqual(3, params["courtyardCount"])
+        self.assertEqual({"roofType": "xie_shan", "plinthHeight": 2, "facadeBays": 5}, params["rooms"]["main_hall"])
+        for role in ("left_wing", "right_wing"):
+            self.assertEqual(1, params["rooms"][role]["facadeBays"])
+        self.assertEqual("minecraft:bricks", params["rooms"]["left_wing"]["wall_block"])
+        self.assertEqual({"wall_block": "minecraft:stone_bricks", "roof_block": "minecraft:deepslate_tiles"},
+                         params["roomDefaults"])
+        self.assertEqual({"main_hall": 8, "left_wing": 5, "right_wing": 5},
+                         out["proportion_hints"]["courtyard_layout"]["beam_heights"])
+
+    def test_switches_and_arabic_numerals(self):
+        out = apply_building_contract(plan(), "2 进院落，正房 5 开间，左厢房台基 1 格，带回廊，不要影壁，取消垂花门", finalize=True)
+        params = out["components"][0]["params"]
+        self.assertTrue(params["includeGallery"])
+        self.assertFalse(params["includeScreenWall"])
+        self.assertFalse(params["includeHangingGate"])
+        self.assertEqual(5, params["rooms"]["main_hall"]["facadeBays"])
+        self.assertEqual(1, params["rooms"]["left_wing"]["plinthHeight"])
+        self.assertNotIn("right_wing", params["rooms"])
+
+    def test_invalid_controls_leave_all_scoped_changes_unapplied(self):
+        for clause in ("正房四开间", "正房三开间，正房五开间", "门楼台基1格", "四进院落",
+                       "一进院落，带垂花门", "带回廊，不设回廊", "正房高于厢房，厢房台基两格"):
+            out = apply_building_contract(plan(), "正房歇山顶，" + clause, finalize=True)
+            self.assertIn("capability_gap", out, clause)
+            self.assertNotIn("rooms", out["components"][0]["params"])
+            self.assertNotIn("courtyard_roofs", out["proportion_hints"])
+            self.assertEqual("conflict", out["proportion_hints"]["courtyard_layout"]["status"])
+
+    def test_no_inference_from_ambiguous_or_negated_counts(self):
+        for text in ("不要三进院落", "第二进院落", "二进或三进院落", "不要正房五开间", "东厢房三开间"):
+            out = apply_building_contract(plan(), text, finalize=True)
+            self.assertNotIn("courtyard_layout", out["proportion_hints"], text)
+        multi = plan()
+        multi["components"].append(deepcopy(multi["components"][0]))
+        self.assertNotIn("courtyard_layout", apply_building_contract(multi, "五开间三进院落")["proportion_hints"])
+
+    def test_style_guidance_does_not_select_a_native_preset(self):
+        system = prompt("四合院，青砖灰瓦、素雅少装饰")
+        self.assertIn("减少彩绘", system)
+        self.assertIn("深板岩瓦", system)
+        self.assertNotIn("courtyardCount", system)
+        self.assertNotIn("减少彩绘", prompt("现代办公楼"))
+
+    def test_three_courts_cannot_silently_shrink_three_bay_wings(self):
+        original = plan()
+        original["components"][0]["dimensions"]["depth"] = 96
+        text = "五开间三进院落，左右厢房各三开间，正房歇山顶"
+        out = apply_building_contract(original, text, finalize=True)
+        report = out["proportion_hints"]["courtyard_feasibility"]
+        self.assertEqual("conflict", report["status"])
+        self.assertIn("差 1 格", report["reason"])
+        self.assertIn("左厢房", report["reason"])
+        self.assertEqual("conflict", out["proportion_hints"]["courtyard_layout"]["status"])
+        self.assertEqual(2, out["components"][0]["params"]["courtyardCount"])
+        self.assertNotIn("rooms", out["components"][0]["params"])
+        self.assertIn("capability_gap", out)
+        fixed = apply_building_contract(out, "五开间三进院落，带回廊", finalize=True)
+        self.assertNotIn("capability_gap", fixed)
+        self.assertEqual([33, 30, 33], fixed["proportion_hints"]["courtyard_feasibility"]["section_depths"])
+
+    def test_shared_java_courtyard_examples(self):
+        import json
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[2] / "src/test/resources/courtyard-feasibility.json"
+        for case in json.loads(path.read_text(encoding="utf8")):
+            with self.subTest(params=case["params"]):
+                request = plan()
+                request["components"][0]["params"] = {"typology_id": "courtyard_compound", **case["params"]}
+                out = apply_building_contract(request, "", finalize=True)
+                report = out["proportion_hints"]["courtyard_feasibility"]
+                self.assertEqual(case["fits"], report["status"] == "estimated_fit", report)
+                self.assertEqual(case["fits"], "capability_gap" not in out)
+
+    def test_unknown_size_and_stale_reports(self):
+        request = plan()
+        del request["components"][0]["dimensions"]
+        out = apply_building_contract(request, "", finalize=True)
+        self.assertEqual("unknown_dimensions", out["proportion_hints"]["courtyard_feasibility"]["status"])
+        request["components"].append(deepcopy(request["components"][0]))
+        request["proportion_hints"] = out["proportion_hints"]
+        out = apply_building_contract(request, "", finalize=True)
+        self.assertNotIn("courtyard_feasibility", out["proportion_hints"])
+
+    def test_generated_controls_checked_even_without_text(self):
+        for overrides, fragment in [
+                ({"courtyardCount": 1, "includeHangingGate": True}, "垂花门"),
+                ({"rooms": {"east_wing": {}}}, "未知分房"),
+                ({"rooms": {"main_hall": {"roofCornerLift": 2, "roofType": "xuan_shan"}}}, "正房翘角"),
+                ({"roomDefaults": {"roofOverhang": 4}}, "出檐"),
+                ({"includeGallery": True, "gallery": {"clearWidth": 4}}, "净宽")]:
+            request = plan()
+            request["components"][0]["params"].update(overrides)
+            out = apply_building_contract(request, "", finalize=True)
+            self.assertIn(fragment, out["proportion_hints"]["courtyard_feasibility"]["reason"])
+            self.assertIn("capability_gap", out)

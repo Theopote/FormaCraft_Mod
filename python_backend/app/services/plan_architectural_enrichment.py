@@ -605,7 +605,7 @@ def enrich_llm_plan_architectural_detail(
     overhang = 2 if tier == "monumental" else 1
     roof_w = width + overhang * 2
     roof_d = depth + overhang * 2
-    roof_type = params.get("roof_type") or ("hip" if tier == "monumental" else "gable")
+    roof_type = params.get("roof_type") or params.get("roofType") or ("hip" if tier == "monumental" else "gable")
     if isinstance(ph, dict) and str(ph.get("roof_specialty") or "").lower().find("mansard") >= 0:
         roof_type = "mansard"
     roof_spec = {

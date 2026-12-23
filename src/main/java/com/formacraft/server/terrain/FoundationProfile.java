@@ -12,6 +12,26 @@ final class FoundationProfile {
         if (water) waterFloor = Math.max(waterFloor,offset);
     }
 
+    void addDry(int offset, int count) {
+        if (count > 0) counts.merge(offset,count,Integer::sum);
+    }
+
+    record Earthwork(int cut,int fill) {}
+
+    Earthwork earthwork(int landing) {
+        int cut=0,fill=0;
+        for (var entry:counts.entrySet()) {
+            int gap=landing-entry.getKey();
+            if (gap>0) fill+=gap*entry.getValue();
+            else cut-=gap*entry.getValue();
+        }
+        return new Earthwork(cut,fill);
+    }
+
+    boolean withinLimits(int landing,int maxCut,int maxFill) {
+        return landing-counts.firstKey()<=maxFill && counts.lastKey()-landing<=maxCut;
+    }
+
     boolean empty() { return counts.isEmpty(); }
 
     int elevation(int maxCut) {

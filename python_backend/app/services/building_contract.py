@@ -902,14 +902,28 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
     repair_gothic_route(out, text)
     hints = out.setdefault('proportion_hints', {})
     if not isinstance(hints, dict): hints = {}; out['proportion_hints'] = hints
-    from .courtyard_design import bind_room_roofs
+    from .courtyard_design import bind_room_roofs, bind_layout
     courtyard_diagnostics = []
     requirements = extract_requirements(text)
     hints.pop('courtyard_roofs', None)
+    hints.pop('courtyard_layout', None)
+    hints.pop('courtyard_feasibility', None)
     candidates = out.get('components')
     if (isinstance(candidates, list) and len(candidates) == 1
             and _typology_id(candidates[0]) == 'courtyard_compound'):
-        requirements = bind_room_roofs(candidates[0], hints, text, requirements, courtyard_diagnostics)
+        candidate = deepcopy(candidates[0])
+        remaining = bind_room_roofs(candidate, hints, text, requirements, courtyard_diagnostics)
+        bind_layout(candidate, hints, text, courtyard_diagnostics)
+        if not courtyard_diagnostics:
+            from .courtyard_feasibility import check_courtyard
+            check_courtyard(candidate, hints, courtyard_diagnostics, text)
+        if not courtyard_diagnostics:
+            requirements = remaining
+            candidates[0].update(candidate)
+        else:
+            hints.pop('courtyard_roofs', None)
+            if 'courtyard_layout' in hints:
+                hints['courtyard_layout']['status'] = 'conflict'
     # Persist scope_source so downstream trust / scope audits can prove authorization.
     persisted_requirements = [deepcopy(r) for r in requirements]
     contract = {'schema': SCHEMA, 'requirements': persisted_requirements, 'diagnostics': courtyard_diagnostics, 'validation_stage': 'plan'}
@@ -1424,7 +1438,7 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
         roofs = [c for c in components if c.get('component_type') in ('ROOF', 'ROOF_STRUCTURE')
                  and c['params'].get('host_id') == params['component_id']]
         if params.get('roof_type') == 'none' and requested and not prohibited and roofs:
-            params['roof_type'] = roofs[0]['params'].get('roof_type', 'gable')
+            params['roof_type'] = roofs[0]['params'].get('roof_type', roofs[0]['params'].get('roofType', 'gable'))
     has_slots = bool((out.get('layout') or {}).get('slots'))
     for mass in owners:
         mass['params'].setdefault('building_id', mass['params']['component_id'])
@@ -1914,7 +1928,10 @@ def apply_building_contract(plan: dict, text: str, *, finalize: bool = False) ->
         out['capability_gap'] = {'code': 'E_BUILDING_CONTRACT', 'message': '建筑方案未满足明确要求或主体引用无效',
                                  'path': 'proportion_hints.building_contract',
                                  'suggestions': [f"{r['id']}: expected {r['value']}, components {r['mismatched_components']}" for r in failures]
-                                                + [str(d) for d in contract['diagnostics']]}
+                                                + [d['message'] if d.get('code') == 'E_COURTYARD_LAYOUT' else str(d)
+                                                   for d in contract['diagnostics']]}
+        for option in hints.get('courtyard_feasibility', {}).get('alternatives', []):
+            out['capability_gap']['suggestions'].append(option['summary'])
     from .window_language_contract import apply_window_language_contract
     apply_window_language_contract(out, text)
     from .building_use_intent import record_building_use_intent

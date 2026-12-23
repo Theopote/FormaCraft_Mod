@@ -7,7 +7,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-from .architecture_researcher import safe_error_message
 from .search_config import SearchRuntimeConfig, VALID_SEARCH_PROVIDERS
 
 logger = logging.getLogger(__name__)
@@ -50,9 +49,24 @@ def _count_results(batch: List[Dict[str, str]]) -> int:
     return len(batch or [])
 
 
+def validate_search_request(req: Any) -> Dict[str, Any]:
+    from .search_config import resolve_search_config
+
+    provider = (req.searchProvider or "").strip().lower() or "auto"
+    if provider not in VALID_SEARCH_PROVIDERS:
+        return _fail(provider, "未知搜索服务，请重新选择。")
+    if req.searchApiKey and provider not in {"bing", "google_cse", "tavily", "serpapi"}:
+        return _fail(provider, "校验密钥前请明确选择对应的搜索服务。")
+    return validate_search_credentials(resolve_search_config(req))
+
+
 def validate_search_credentials(cfg: SearchRuntimeConfig) -> Dict[str, Any]:
     """Run a lightweight probe query against the selected search provider."""
+    provider = (cfg.provider or "auto").strip().lower()
+    if provider not in VALID_SEARCH_PROVIDERS:
+        return _fail(provider, "未知搜索服务，请重新选择。")
     from .architecture_researcher import (
+        safe_error_message,
         _search_wikipedia,
         _search_with_bing,
         _search_with_duckduckgo,
@@ -63,10 +77,6 @@ def validate_search_credentials(cfg: SearchRuntimeConfig) -> Dict[str, Any]:
         serpapi_configured,
         tavily_configured,
     )
-
-    provider = (cfg.provider or "auto").strip().lower()
-    if provider not in VALID_SEARCH_PROVIDERS:
-        provider = "auto"
 
     try:
         if provider == "wikipedia_only":

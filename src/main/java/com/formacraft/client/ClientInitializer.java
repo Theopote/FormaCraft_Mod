@@ -41,6 +41,7 @@ public class ClientInitializer implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             BackendAutoStarter.ensureStartedAsync();
             ComponentCatalogAutoSync.tick(client);
+            com.formacraft.client.preview.OutlinePreviewState.tick();
         });
         
         // 注册 S2C 数据包（服务端 → 客户端）

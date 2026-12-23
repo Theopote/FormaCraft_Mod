@@ -23,6 +23,44 @@ class ChineseRoofFormsTest {
         blocks.forEach(b->states.put(b.getPos(),b.getTargetState()));
         return states;
     }
+    @Test void wingSweepNeverSkipsACourseAlongEitherEave() {
+        for(String form:List.of("wu_dian","xie_shan"))
+            for(int e=1;e<=3;e++) for(int lift=1;lift<=3;lift++) for(int rise:new int[]{2,8}) {
+                var shape=new ChineseHallRoofGenerator.Shape(e,55,lift);
+                var map=roof(form,25,15,rise,shape);
+                for(int sx:new int[]{1,-1}) for(int sz:new int[]{1,-1}) for(boolean alongX:new boolean[]{true,false}) {
+                    int previous=Math.min(lift,rise);
+                    for(int n=0;n<=e+2;n++) {
+                        int x=(sx>0?-e:24+e)+(alongX?sx*n:0);
+                        int z=(sz>0?-e:14+e)+(alongX?0:sz*n);
+                        int y=rise;
+                        while(y>=0 && !map.containsKey(new BlockPos(x,y,z))) y--;
+                        assertTrue(y>=0 && y<=previous && previous-y<=1,form+" e="+e+" lift="+lift+" n="+n);
+                        if(n==0) assertEquals(Math.min(lift,rise),y);
+                        if(n==e+2) assertEquals(0,y);
+                        if(y>0) assertTrue(map.get(new BlockPos(x,y,z)).isOf(Blocks.DEEPSLATE_TILES));
+                        previous=y;
+                    }
+                }
+            }
+    }
+
+    @Test void lowerSkirtRetainsEveryWingCourseWithoutFillingTheCentre() {
+        var blocks=new ArrayList<PlannedBlock>();
+        ChineseHallRoofGenerator.skirt(blocks,25,15,9,3,4,
+                new ChineseHallRoofGenerator.Shape(2,35,3),Blocks.DEEPSLATE_TILES.getDefaultState(),
+                Blocks.DEEPSLATE_BRICK_STAIRS.getDefaultState());
+        var tops=new HashMap<BlockPos,Integer>();
+        for(var b:blocks) {
+            var p=b.getPos();
+            tops.merge(new BlockPos(p.getX(),0,p.getZ()),p.getY(),Math::max);
+        }
+        assertFalse(tops.containsKey(new BlockPos(12,0,7)));
+        int[] expected={3,3,2,1,0};
+        for(int i=0;i<expected.length;i++)
+            assertEquals(9+expected[i],tops.get(new BlockPos(-2+i,0,-2)));
+    }
+
     @Test void deepEaveLiftTapersBeyondThreeCellsButKeepsTheRidge() {
         for(String form:List.of("wu_dian","xie_shan")) {
             var states=roof(form,25,15,8,new ChineseHallRoofGenerator.Shape(3,55,3));

@@ -23,6 +23,12 @@ def _stamp_technical_default(params: Dict[str, Any], key: str, value: Any, *, so
 
 def _fill_component_params(params: Dict[str, Any], comp: Dict[str, Any], genome: Dict[str, Any]) -> None:
     ctype = str(comp.get("component_type", "")).upper()
+    # Resolve aliases before style or feature defaults can mask an authored roof.
+    if "roof_type" not in params and "roofType" in params:
+        params["roof_type"] = params["roofType"]
+        sources = params.get("design_sources")
+        if isinstance(sources, dict) and "roofType" in sources:
+            sources.setdefault("roof_type", sources["roofType"])
     from .style_feature_compiler import component_style_defaults
     for key, value in component_style_defaults(comp.get("_style_hint"), ctype).items():
         if key not in params:

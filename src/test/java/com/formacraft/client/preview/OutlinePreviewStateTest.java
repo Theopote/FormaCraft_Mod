@@ -12,6 +12,34 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OutlinePreviewStateTest {
+    @Test void largeOutlinePublishesOnlyCompleteDetailAndDropsObsoleteWork() {
+        var blocks=new ArrayList<OutlineBlock>();
+        for(int i=0;i<OutlinePreviewState.SLICE_SIZE+200;i++)
+            blocks.add(new OutlineBlock(new BlockPos(i%64,i/1024,i/64%16)));
+        OutlinePreviewState.setBlocks(blocks);
+        var coarse=OutlinePreviewState.snapshot();
+        long revision=OutlinePreviewState.revision();
+        assertEquals(List.of(coarse.overallBounds()),coarse.mergedBoxes());
+        OutlinePreviewState.tick();
+        assertSame(coarse,OutlinePreviewState.snapshot());
+        for(int i=0;i<200 && OutlinePreviewState.snapshot()==coarse;i++) OutlinePreviewState.tick();
+        assertNotSame(coarse,OutlinePreviewState.snapshot());
+        assertEquals(revision,OutlinePreviewState.revision());
+        assertEquals(OutlinePreviewState.greedyMergeToBoxes(blocks,coarse.overallBounds()),
+                OutlinePreviewState.snapshot().mergedBoxes());
+        OutlinePreviewState.setBlocks(blocks);
+        OutlinePreviewState.tick();
+        OutlinePreviewState.setBlocks(List.of(new OutlineBlock(BlockPos.ORIGIN)));
+        var small=OutlinePreviewState.snapshot();
+        assertNotEquals(revision,OutlinePreviewState.revision());
+        for(int i=0;i<10;i++) OutlinePreviewState.tick();
+        assertSame(small,OutlinePreviewState.snapshot());
+        OutlinePreviewState.setBlocks(blocks);
+        OutlinePreviewState.clear();
+        for(int i=0;i<10;i++) OutlinePreviewState.tick();
+        assertFalse(OutlinePreviewState.isActive());
+    }
+
     @AfterEach
     void tearDown() {
         OutlinePreviewState.clear();

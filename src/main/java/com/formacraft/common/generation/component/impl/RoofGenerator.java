@@ -2519,7 +2519,7 @@ public class RoofGenerator implements ComponentGenerator {
         if (id == null || id.isBlank()) return id;
         String base = id.split("\\[", 2)[0].toLowerCase(java.util.Locale.ROOT);
         String roofType = params == null ? ""
-                : String.valueOf(params.getOrDefault("roof_type", "")).toLowerCase(java.util.Locale.ROOT);
+                : String.valueOf(params.getOrDefault("roof_type", params.getOrDefault("roofType", ""))).toLowerCase(java.util.Locale.ROOT);
         boolean flatRoof = roofType.contains("flat") || roofType.equals("none");
         boolean preferStairs = getParamBoolean(params, "prefer_stairs", "preferStairs", "stair_roof")
                 || base.endsWith("_stairs")

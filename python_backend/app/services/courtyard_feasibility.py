@@ -1,0 +1,182 @@
+"""Plan-only courtyard checks. Keep the scale search aligned with CourtyardCompoundBuilder."""
+from itertools import combinations
+from math import floor
+
+_NAMES = {"main_hall": "正房", "left_wing": "左厢房", "right_wing": "右厢房", "gate_house": "门楼"}
+
+
+def _integer(value):
+    if type(value) is int or (isinstance(value, float) and value.is_integer()):
+        return int(value)
+    if isinstance(value, str) and value.strip().isdigit() and len(value.strip()) <= 4:
+        return int(value)
+    raise ValueError
+
+
+def _on(value):
+    return str(value).strip().lower() in {"true", "1", "yes", "y", "on"}
+
+
+def _gallery_fits(sides, eave, clear):
+    # Inner edges of the two wings and two axial buildings, before projecting the eaves.
+    half = (clear + 2) // 2
+    for lo, hi in sides:
+        low = lo + eave + half + 1
+        high = hi - eave - half - 1
+        if high-low < 2*half+3 or low+half > -2 or high-half < 2:
+            return False
+    return True
+
+
+def _layout(front, length, positive, eave, path, clear):
+    """Entrance-relative inclusive rectangles. Java Math.round rounds a tie upward."""
+    x0, z0 = -(front//2), -(length//2)
+    x1, z1 = x0+front-1, z0+length-1
+    inset = max(2, eave+1)
+    radius = max(1, path//2)+1
+    for percent in range(100, -1, -5):
+        def size(n, ratio, minimum=7):
+            return max(minimum, floor(n*ratio*(percent/100)+0.5))
+
+        hall = size(front, .45, 9)
+        wing = min(hall-2, size(length, .18))
+        gate = size(front, .28)
+        hd = min(hall, size(length, .22))
+        wd = min(wing, size(front, .22))
+        gd = min(gate, size(length, .16))
+        near, far = ((hall, hd), (gate, gd)) if positive else ((gate, gd), (hall, hd))
+        left, right = x0+inset, x1-inset
+        low, high = z0+inset, z1-inset
+        sides = [(left+wd-1, right-wd+1), (low+near[1]-1, high-far[1]+1)]
+        if clear and not _gallery_fits(sides, eave, clear):
+            continue
+        boxes = [(left, left+wd-1, -(wing//2), (wing-1)//2),
+                 (right-wd+1, right, -(wing//2), (wing-1)//2),
+                 (-(near[0]//2), (near[0]-1)//2, low, low+near[1]-1),
+                 (-(far[0]//2), (far[0]-1)//2, high-far[1]+1, high)]
+        expanded = [(a-eave,b+eave,c-eave,d+eave) for a,b,c,d in boxes]
+        if any(a<=x0 or b>=x1 or c<=z0 or d>=z1 or
+               (a<=radius and b>=-radius and c<=radius and d>=-radius)
+               for a,b,c,d in expanded):
+            continue
+        if any(a<=f and b>=e and c<=h and d>=g
+               for (a,b,c,d),(e,f,g,h) in combinations(expanded,2)):
+            continue
+        return percent, hall, wing, gate, sides
+    return None
+
+
+def _check(comp, report):
+    params = comp.get("params") or {}
+    dims = comp.get("dimensions") or {}
+    if not isinstance(params, dict) or not isinstance(dims, dict):
+        raise ValueError
+    raw = [params.get(axis, dims.get(axis)) for axis in ("width", "depth")]
+    if None in raw:
+        report["status"] = "unknown_dimensions"
+        return
+    width, depth = map(_integer, raw)
+    if not (16 <= width <= 96 and 16 <= depth <= 96):
+        return "院落宽深须在 16～96 格内，请核对占地"
+    layout = params.get("layout") or {}
+    facing = str(layout.get("entranceFacing") or params.get("doorSide") or params.get("facing") or "SOUTH").upper().strip()
+    along_x = facing in {"E", "EAST", "东", "朝东", "W", "WEST", "西", "朝西"}
+    positive = facing not in {"N", "NORTH", "北", "朝北", "W", "WEST", "西", "朝西"}
+    front, length = (depth,width) if along_x else (width,depth)
+    count = _integer(params.get("courtyardCount", 1))
+    if not isinstance(params.get("courtyardCount", 1), (int, float)) or not 1 <= count <= 3:
+        return "院落仅支持一至三进"
+    if count == 1 and _on(params.get("includeHangingGate", False)):
+        return "分院垂花门需要二进或三进院落"
+    gallery = _on(params.get("includeGallery", str(layout.get("plan","")).lower() in
+                             {"ring_corridor","ring","courtyard_corridor","gallery","cloister","回廊","环廊","环形走廊","围绕中庭","回字形","回字布局","回字走廊"}))
+    clear = _integer((params.get("gallery") or {}).get("clearWidth",3)) if gallery else 0
+    if gallery and clear not in (3,5):
+        return "回廊净宽仅支持 3 或 5 格"
+    path = min(7,max(1,_integer(params.get("pathWidth",3))))
+    defaults, rooms = params.get("roomDefaults",{}), params.get("rooms",{})
+    if not isinstance(defaults, dict) or not isinstance(rooms, dict):
+        return "分房和默认配置须为对象"
+    unknown = set(rooms).difference(_NAMES)
+    if unknown:
+        return "未知分房：" + "、".join(sorted(map(str, unknown)))
+    eave, bays = 0, {}
+    for role, name in _NAMES.items():
+        if not isinstance(rooms.get(role, {}), dict):
+            return f"{name}配置须为对象"
+        options = {**defaults, **rooms.get(role,{})}
+        overhang = _integer(options.get("roofOverhang",1))
+        if not 0 <= overhang <= 3:
+            return f"{name}出檐须在 0～3 格内"
+        lift = _integer(options.get("roofCornerLift", 0))
+        form = str(options.get("roofType", "ying_shan")).lower().strip()
+        if not 0 <= lift <= 3:
+            return f"{name}翘角高度须在 0～3 格内"
+        if lift and (not overhang or form in {"ying_shan", "yingshan", "硬山", "xuan_shan", "xuanshan", "悬山"}):
+            return f"{name}翘角需要有出檐的歇山或庑殿屋顶"
+        eave = max(eave,overhang,int(bool(options.get("apron_block") or options.get("plinth_edge_block"))))
+        height = _integer((rooms.get(role,{}) if role=="gate_house" else options).get("plinthHeight",0))
+        if role=="gate_house" and height:
+            return "贯通门楼须与院路齐平"
+        if not 0 <= height <= 2:
+            return f"{name}台基须在 0～2 格内"
+        if "facadeBays" in options:
+            bays[role] = _integer(options["facadeBays"])
+            if bays[role] not in (1,3,5):
+                return f"{name}仅支持一、三、五开间"
+    sizes = [(i+1)*length//count-i*length//count for i in range(count)]
+    if gallery and count==3:
+        end = (length+2)//3+1
+        sizes = [end,length-2*end,end]
+    if positive:
+        sizes.reverse()
+    report.update(width=width, depth=depth, gallery_clear_width=clear, frontage=front, axial_length=length, section_depths=sizes, roof_margin=eave, sections=[])
+    for i, size in enumerate(sizes):
+        label = f"第{i+1}进（面阔 {front} 格、进深 {size} 格）"
+        result = _layout(front,size,positive,eave,path,0 if count==3 and i==1 else clear)
+        if result is None:
+            if clear and _layout(front,size,positive,eave,path,0):
+                return label+f"容不下净宽 {clear} 格的回廊，请增加占地或调整出檐、廊宽"
+            return label+"无法分开屋檐及中央通道，请增加占地或减少出檐"
+        scale, hall, wing, gate, sides = result
+        if clear:
+            # Shared gate houses straddle the division: 3 cells each side of the partition.
+            lo, hi = sides[1]
+            if i>0:
+                if positive:
+                    hi = size-size//2-3
+                else:
+                    lo = -(size//2)+2
+            if i<count-1:
+                if positive:
+                    lo = -(size//2)+3
+                else:
+                    hi = size-size//2-4
+            if not _gallery_fits([sides[0],(lo,hi)],eave,clear):
+                return label+"分院门厅与回廊间距不足，请增加进深或调整廊宽"
+        spans = {"left_wing":wing,"right_wing":wing}
+        if i==count-1:
+            spans["main_hall"] = hall
+        if i==0 or i<count-1:
+            spans["gate_house"] = gate
+        report["sections"].append({"scale_percent":scale,"spans":spans})
+        for role, span in spans.items():
+            if role in bays:
+                minimum = {1:7,3:8,5:13}[bays[role]]
+                if span < minimum:
+                    return label+f"{_NAMES[role]}面阔仅 {span} 格，{bays[role]} 开间至少需 {minimum} 格，差 {minimum-span} 格；请调整开间或占地"
+
+
+def check_courtyard(comp, hints, diagnostics, text=""):
+    report = {"verification_level":"layout_only", "status":"estimated_fit"}
+    hints["courtyard_feasibility"] = report
+    try:
+        reason = _check(comp,report)
+    except (TypeError, ValueError, AttributeError, OverflowError):
+        reason = "院落尺寸、开间、出檐或回廊参数格式不正确，请核对"
+    if reason:
+        report.update(status="conflict",reason=reason)
+        diagnostics.append({"code":"E_COURTYARD_LAYOUT","message":reason})
+        if "section_depths" in report:
+            from .courtyard_trials import alternatives
+            report["alternatives"] = alternatives(comp, report, hints.get("courtyard_layout", {}), text)

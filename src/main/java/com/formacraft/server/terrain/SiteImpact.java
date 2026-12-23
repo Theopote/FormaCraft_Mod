@@ -17,10 +17,16 @@ public final class SiteImpact {
         fingerprint=(fingerprint ^ stateId)*1099511628211L;
     }
 
-    public boolean unchanged(long expected) {
-        return unknown==0 && protectedCount==0 && fingerprint==expected;
+    public boolean safeToApply() {
+        return unknown==0 && protectedCount==0;
     }
 
+    public boolean unchanged(long expected) {
+        return safeToApply() && fingerprint==expected;
+    }
+
+    private int bodyChanges;
+    private BlockPos firstBodyChange;
     private int cut, fill, replace, wet, overlap, occupied, protectedCount, unknown;
     private BlockPos firstConflict, firstProtected;
 
@@ -55,6 +61,9 @@ public final class SiteImpact {
             else if (clearing) cut++;
             else if (empty) fill++;
             else replace++;
+        } else if (!empty && !guarded && !inside(site,p)) {
+            bodyChanges++;
+            if (firstBodyChange==null) firstBodyChange=p.toImmutable();
         }
     }
 
@@ -102,6 +111,8 @@ public final class SiteImpact {
 
     public void report(BuildQualityReport report) {
         report.setSiteFingerprint(fingerprint);
+        if (bodyChanges>0) report.add(BuildQualitySeverity.WARNING,"SITE_BODY_OVERWRITE",
+                "主体将清除或替换登记范围外的非空气方块 "+bodyChanges+" 格，首处 "+firstBodyChange.toShortString()+"，请核对原有建筑与地表。");
         if (protectedCount>0) report.add(BuildQualitySeverity.FATAL,"SITE_PROTECTED",
                 "将改写受保护方块 "+protectedCount+" 格，首处 "+firstProtected.toShortString()+"，请调整位置。");
         if (unknown>0) report.add(BuildQualitySeverity.FATAL,"SITE_UNLOADED",
@@ -115,6 +126,7 @@ public final class SiteImpact {
     public String summary(int clipped) {
         String text="场地工程量（格） 清除 "+cut+"，填筑 "+fill+"，换铺 "+replace+"，涉液 "+wet
                 +"，约束裁剪 "+clipped+"。";
+        if (bodyChanges>0) text+=" 主体覆盖登记范围外非空气方块 "+bodyChanges+" 格。";
         if (unknown>0) text+=" 未加载 "+unknown+" 格，需重新预览。";
         if (protectedCount>0) text+=" 受保护 "+protectedCount+" 格，首处 "+firstProtected.toShortString()+"，禁止施工。";
         if (overlap>0) text+=" 登记建筑范围内改动 "+overlap+" 格，其中非空气 "+occupied+" 格。";

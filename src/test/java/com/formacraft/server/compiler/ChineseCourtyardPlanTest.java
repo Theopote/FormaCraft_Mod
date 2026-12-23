@@ -64,4 +64,22 @@ class ChineseCourtyardPlanTest {
         assertEquals(85,merged.get("depth"));
         assertEquals(component.params().get("rooms"),merged.get("rooms"));
     }
+
+    @Test void sharedBackendExamplesAgreeWithActualCourtyardGeneration() throws Exception {
+        var mapper = new ObjectMapper();
+        try (var input = getClass().getResourceAsStream("/courtyard-feasibility.json")) {
+            assertNotNull(input);
+            for (var example : mapper.readTree(input)) {
+                Map<String,Object> params = mapper.convertValue(example.get("params"),
+                        new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {});
+                var origin = new BlockPos(-97,64,126);
+                if (example.get("fits").asBoolean()) {
+                    assertFalse(CourtyardCompoundBuilder.generate(params,origin,null,null).getBlocks().isEmpty(),params.toString());
+                } else {
+                    assertThrows(IllegalArgumentException.class,
+                            () -> CourtyardCompoundBuilder.generate(params,origin,null,null),params.toString());
+                }
+            }
+        }
+    }
 }

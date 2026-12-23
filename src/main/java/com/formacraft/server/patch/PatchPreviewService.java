@@ -208,6 +208,12 @@ public final class PatchPreviewService {
         if (filtered.rejected != null && !filtered.rejected.isEmpty()) {
             finalQuality.stats().rejectedPatches = filtered.rejected.size();
         }
+        Map<BlockPos, String> expected = finalQuality.allowPreview()
+                ? PreviewWorldStateCapture.capture(sw, origin, acceptedFinal) : Map.of();
+        if (finalQuality.allowPreview() && expected.isEmpty()) {
+            finalQuality.add(BuildQualitySeverity.FATAL, "PATCH_INCOMPLETE_SNAPSHOT",
+                    "修改范围含受保护方块或无法完整读取，请检查位置及区块加载状态后重新预览。");
+        }
         finalQuality.logIssues("patch-preview");
         quality = finalQuality;
 
@@ -222,7 +228,7 @@ public final class PatchPreviewService {
 
         Identifier dimension = sw.getRegistryKey().getValue();
         BuildQualityGate.QualitySnapshot qualitySnap = BuildQualityGate.QualitySnapshot.from(quality);
-        Map<BlockPos, String> expected = PreviewWorldStateCapture.capture(sw, origin, acceptedFinal);
+
         PreviewTicket ticket = PreviewTicketStorage.create(
                 player.getUuid(), dimension, origin, acceptedFinal, qualitySnap,
                 PLAN_TTL_MS, explicitPlanId, ctx, expected, requiresPlan, requestId,
@@ -330,7 +336,7 @@ public final class PatchPreviewService {
         }
 
         BlockMutationAccess access = com.formacraft.server.world.ServerBlockMutationAccess.forWorld(sw);
-        String conflict = PreviewWorldStateCapture.conflictDetail(access, pending.expectedStates());
+        String conflict = verifySnapshotCoverageAndState(access, pending);
         if (conflict != null) {
             ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildErrorPayload(
                     "建造区域已被修改，预览已过期，请重新预览。(" + conflict + ")"
@@ -414,7 +420,11 @@ public final class PatchPreviewService {
         PreviewTicket ticket = consumption.ticket();
         PalacePreviewPlan consumedPlan = consumption.boundPlan();
 
-        conflict = PreviewWorldStateCapture.conflictDetail(access, ticket.expectedStates());
+        // Frozen ticket identity preserves the integrity and coverage checks above.
+        // Only live world states can change between the two reads.
+        conflict = ticket == pending
+                ? PreviewWorldStateCapture.conflictDetail(access, ticket.expectedStates())
+                : "ticket_replaced";
         if (conflict != null) {
             if (txnId != null && editService != null) editService.abortTransaction(txnId);
             ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildErrorPayload(
@@ -662,6 +672,16 @@ public final class PatchPreviewService {
     public static String verifyExpectedStates(BlockMutationAccess access, PreviewTicket ticket) {
         if (ticket == null) return "ticket_null";
         if (!ticket.patchIntegrityOk()) return "patch_integrity";
+        return verifySnapshotCoverageAndState(access, ticket);
+    }
+
+    private static String verifySnapshotCoverageAndState(BlockMutationAccess access, PreviewTicket ticket) {
+        if (ticket.origin() == null || ticket.patches().isEmpty()
+                || ticket.expectedStates().size() != ticket.patches().size()) return "incomplete_snapshot";
+        for (BlockPatch patch : ticket.patches()) {
+            BlockPos pos = ticket.origin().add(patch.dx(), patch.dy(), patch.dz());
+            if (!ticket.expectedStates().containsKey(pos)) return "missing_snapshot_at=" + pos;
+        }
         return PreviewWorldStateCapture.conflictDetail(access, ticket.expectedStates());
     }
 }

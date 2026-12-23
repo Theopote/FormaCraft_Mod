@@ -1,0 +1,18 @@
+[
+  {"fits":true,"params":{"width":48,"depth":96,"courtyardCount":3,"includeGallery":true,"rooms":{"main_hall":{"facadeBays":5,"plinthHeight":2}}}},
+  {"fits":true,"params":{"width":96,"depth":48,"facing":"EAST","courtyardCount":3,"includeGallery":true}},
+  {"fits":true,"params":{"width":48,"depth":85,"courtyardCount":2,"includeGallery":true,"rooms":{"left_wing":{"facadeBays":3}}}},
+  {"fits":true,"params":{"width":64,"depth":64,"gallery":{"clearWidth":5},"includeGallery":true,"roomDefaults":{"roofOverhang":2}}},
+  {"fits":false,"params":{"width":48,"depth":96,"courtyardCount":3,"rooms":{"left_wing":{"facadeBays":3}}}},
+  {"fits":false,"params":{"width":48,"depth":85,"courtyardCount":3,"includeGallery":true}},
+  {"fits":false,"params":{"width":96,"depth":48,"facing":"SOUTH","courtyardCount":3}},
+  {"fits":false,"params":{"width":32,"depth":32,"roomDefaults":{"roofOverhang":3},"includeGallery":true}},
+  {"fits":false,"params":{"width":48,"depth":96,"courtyardCount":3,"includeGallery":true,"gallery":{"clearWidth":5}}},
+  {"fits":false,"params":{"width":48,"depth":64,"rooms":{"gate_house":{"plinthHeight":1}}}},
+  {"fits":false,"params":{"width":48,"depth":93,"courtyardCount":3,"includeGallery":true}},
+  {"fits":true,"params":{"width":48,"depth":94,"courtyardCount":3,"includeGallery":true}},
+  {"fits":true,"params":{"width":94,"depth":48,"facing":"WEST","courtyardCount":3,"includeGallery":true}},
+  {"fits":true,"params":{"width":41,"depth":41,"roomDefaults":{"roofOverhang":3},"includeGallery":true}},
+  {"fits":true,"params":{"width":32,"depth":32,"roomDefaults":{"roofOverhang":0},"includeGallery":true}},
+  {"fits":true,"params":{"width":48,"depth":96,"courtyardCount":3,"rooms":{"left_wing":{"facadeBays":1},"right_wing":{"facadeBays":1}}}}
+]

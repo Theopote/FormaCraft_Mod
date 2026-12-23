@@ -225,4 +225,11 @@ class OffThreadPlanCompileGuardTest {
                 .map(p -> p.action() + "@" + p.dx() + "," + p.dy() + "," + p.dz() + ":" + p.targetBlock())
                 .collect(Collectors.toSet());
     }
+
+    @Test void patchOriginRejectsRemoteTargetsWithoutRelocatingThem() {
+        BlockPos edge = new BlockPos(96,0,0);
+        org.junit.jupiter.api.Assertions.assertEquals(edge,LlmPlanPreviewBuilder.checkedPatchOrigin(BlockPos.ORIGIN,edge));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> LlmPlanPreviewBuilder.checkedPatchOrigin(BlockPos.ORIGIN,edge.up()));
+    }
 }

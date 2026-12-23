@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Header, Query
 
-from ..services.search_config import SearchRuntimeConfig, resolve_search_config
-from ..services.search_validate import validate_search_credentials
+from ..services.search_validate import validate_search_request
 
 router = APIRouter()
-logger = logging.getLogger("formacraft.search")
 
 
 class _Tmp:
@@ -51,21 +48,4 @@ def search_validate(
         search_api_key=api_key,
         google_cse_cx=google_cse_cx,
     )
-    cfg = resolve_search_config(req)
-    if provider and provider.strip():
-        cfg = SearchRuntimeConfig(
-            provider=provider.strip().lower(),
-            bing_api_key=cfg.bing_api_key,
-            google_api_key=cfg.google_api_key,
-            google_cse_cx=(google_cse_cx or cfg.google_cse_cx or "").strip(),
-            tavily_api_key=cfg.tavily_api_key,
-            serpapi_api_key=cfg.serpapi_api_key,
-        )
-
-    logger.info(
-        "GET /search/validate provider=%s has_auth=%s has_cx=%s",
-        cfg.provider,
-        bool(api_key),
-        bool(cfg.google_cse_cx),
-    )
-    return validate_search_credentials(cfg)
+    return validate_search_request(req)

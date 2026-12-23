@@ -132,4 +132,14 @@ class SiteSurveyTest {
             assertTrue(previous>=0 && span-1-previous<=2);
         }
     }
+
+    @Test void ordinaryBodyOverwriteIsVisibleOutsideRegistry() {
+        var impact=new SiteImpact();
+        impact.record(null,BlockPos.ORIGIN,"wall",false,false,false,false);
+        impact.record(null,BlockPos.ORIGIN.up(),"wall",true,false,false,false);
+        assertTrue(impact.summary(0).contains("登记范围外非空气方块 1 格"));
+        assertTrue(impact.safeToApply());
+        impact.record(null,BlockPos.ORIGIN.down(),null,false,false,true,true);
+        assertFalse(impact.safeToApply());
+    }
 }
