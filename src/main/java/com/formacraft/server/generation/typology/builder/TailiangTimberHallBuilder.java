@@ -420,7 +420,7 @@ public final class TailiangTimberHallBuilder {
         }
 
         if (p.boolVal("includeEntrance", true) && p.boolVal("includeEntranceSteps", true))
-            addTerraceSteps(blocks, origin, entrance, doorMin, doorMax, outerD, platformH, stone);
+            addTerraceSteps(blocks, origin, entrance, doorMin, doorMax, outerD, platformH, clearMargin, stone);
 
         String ref = p.strVal("reference_landmark", "");
         String desc = String.format(
@@ -808,7 +808,7 @@ public final class TailiangTimberHallBuilder {
     }
 
     private static void addTerraceSteps(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
-                                        int doorMin, int doorMax, int outerDepth, int platformH, BlockState stone) {
+                                        int doorMin, int doorMax, int outerDepth, int platformH, int clearMargin, BlockState stone) {
         BlockState stair = withFacing(foundationStair(stone), Direction.NORTH);
         // The floor occupies platformH itself. The last tread must start at local y=0.
         for (int tier=0;tier<=platformH;tier++) {
@@ -817,6 +817,10 @@ public final class TailiangTimberHallBuilder {
                 for (int below=0;below<y;below++)
                     put(blocks, origin, entrance, x, below, z, stone);
                 put(blocks, origin, entrance, x, y, z, stair);
+                // The outer treads can extend beyond the hall's rectangular air pass.
+                // Keep clearance inside the stair width and in the normal protected edit plan.
+                if (tier>=clearMargin) for (int h=1;h<=2;h++)
+                    put(blocks,origin,entrance,x,y+h,z,Blocks.AIR.getDefaultState());
             }
         }
     }

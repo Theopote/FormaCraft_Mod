@@ -260,6 +260,24 @@ class ChineseHallSpaceTest {
         for(int y=0;y<=2;y++) assertTrue(off.get(at(Direction.SOUTH,14,y,21)).isAir());
     }
 
+    @Test void outerStairClearanceStopsAtDoorEdgesAndRespectsOptOuts() {
+        var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"platformHeight",4,
+                "baysX",5,"baySpansX","3,5,8,5,3","anchorMode","corner","includeSubEaves",true,
+                "includePorchRailings",true,"subEavesDepth",3));
+        var states=generate(p);
+        for(int x=12;x<=18;x++) {
+            assertTrue(states.get(ORIGIN.add(x,0,25)).isOf(Blocks.STONE_BRICK_STAIRS));
+            for(int y=1;y<=2;y++) assertTrue(states.get(ORIGIN.add(x,y,25)).isAir());
+            assertNull(states.get(ORIGIN.add(x,3,25)));
+        }
+        for(int x:new int[]{11,19}) assertNull(states.get(ORIGIN.add(x,1,25)));
+        for(String option:List.of("includeEntrance","includeEntranceSteps")) {
+            p.put(option,false);
+            assertNull(generate(p).get(ORIGIN.add(15,1,25)));
+            p.remove(option);
+        }
+    }
+
     @Test void stepsFollowDoorAndRestOnFoundationAtEveryPlatformHeight() {
         for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.WEST,Direction.EAST))
             for(int h=1;h<=4;h++) {
@@ -269,6 +287,11 @@ class ChineseHallSpaceTest {
                     var stair=states.get(at(facing,x,h-tier,15+tier));
                     assertNotNull(stair);
                     assertTrue(stair.isOf(Blocks.ANDESITE_STAIRS));
+                    for(int head=1;head<=2;head++) {
+                        var clear=states.get(at(facing,x,h-tier+head,15+tier));
+                        assertNotNull(clear,"clearance must be explicitly planned even past the eave margin");
+                        assertTrue(clear.isAir());
+                    }
                     assertEquals(facing.getOpposite(),stair.get(Properties.HORIZONTAL_FACING));
                     for(int y=0;y<h-tier;y++)
                         assertTrue(states.get(at(facing,x,y,15+tier)).isOf(Blocks.ANDESITE));

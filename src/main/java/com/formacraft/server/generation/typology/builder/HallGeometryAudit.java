@@ -104,7 +104,7 @@ public final class HallGeometryAudit {
             if(audit.reachable>=0) { checked++; clear+=audit.clear; reachable+=audit.reachable; }
             for(var issue:audit.issues) {
                 boolean priority=switch(issue.code()) {
-                    case "HALL_SUPPORT","HALL_GATE","HALL_ACCESS","HALL_FLOOR","HALL_DISCONNECTED" -> true;
+                    case "HALL_SUPPORT","HALL_GATE","HALL_STEPS","HALL_ACCESS","HALL_FLOOR","HALL_DISCONNECTED" -> true;
                     default -> false;
                 };
                 var points=issue.positions().stream().map(p->new BlockPos(p.x(),p.y(),p.z())).toList();
@@ -123,6 +123,7 @@ public final class HallGeometryAudit {
     private enum Problem {
         DISCONNECTED("孤立构件，请检查与台基的连接"),
         SUPPORT("内柱或柱头断开，请检查梁底与柱顶"),
+        STEPS("入口踏步缺失、方向异常或净空受阻，请检查台阶及其上方两格"),
         GATE("入口三格净空受阻，请检查门洞和副阶"),
         WINDOW("窗格缺失或被覆盖，请检查窗材和梁枋"),
         FLOOR("室内地面缺失，请检查铺地"),
@@ -204,6 +205,15 @@ public final class HallGeometryAudit {
         }
         int clear=walk.size(), reachable=-1;
         if(l.entrance) {
+            if(l.steps) for(int x=left;x<=right;x++) for(int tier=0;tier<=l.floor;tier++) {
+                var tread=l.at(x,l.floor-tier,d+l.porch+1+tier);
+                var state=cells.get(tread);
+                if(state==null || !(state.getBlock() instanceof net.minecraft.block.StairsBlock)
+                        || state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING)!=l.facing.getOpposite()
+                        || state.get(net.minecraft.state.property.Properties.BLOCK_HALF)!=net.minecraft.block.enums.BlockHalf.BOTTOM)
+                    flag(Problem.STEPS,tread);
+                for(int h=1;h<=2;h++) if(cells.containsKey(tread.up(h))) flag(Problem.STEPS,tread.up(h));
+            }
             var starts=new ArrayDeque<BlockPos>();
             var route=new HashSet<>(walk);
             for(int x=left;x<=right;x++) for(int z=d;z<=d+l.porch;z++) {

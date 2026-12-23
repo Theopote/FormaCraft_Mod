@@ -30,6 +30,19 @@ class ChineseHallAuditTest {
         assertTrue(HallGeometryAudit.preview(cells).notes().getFirst().points().contains(door));
     }
 
+    @Test void previewFlagsDamagedStairsAndBlockedHeadroomAtExactPositions() {
+        var cells=new ArrayList<>(TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null).getBlocks());
+        var missing=ORIGIN.add(9,0,17);
+        var reversed=ORIGIN.add(10,1,16);
+        var blocked=ORIGIN.add(11,2,17);
+        cells.add(new PlannedBlock(missing,Blocks.AIR.getDefaultState()));
+        cells.add(new PlannedBlock(reversed,Blocks.STONE_BRICK_STAIRS.getDefaultState()
+                .with(net.minecraft.state.property.Properties.HORIZONTAL_FACING,Direction.SOUTH)));
+        cells.add(new PlannedBlock(blocked,Blocks.STONE.getDefaultState()));
+        assertTrue(HallGeometryAudit.preview(cells).notes().stream().anyMatch(note->note.priority()
+                && Set.copyOf(note.points()).equals(Set.of(missing,reversed,blocked))));
+    }
+
     @Test void previewRechecksConvertedCellsAndShiftsEvidenceWithTheHall() {
         var hall=TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null);
         var patches=com.formacraft.common.typology.TypologyPatchBridge.toBlockPatches(hall,ORIGIN);
