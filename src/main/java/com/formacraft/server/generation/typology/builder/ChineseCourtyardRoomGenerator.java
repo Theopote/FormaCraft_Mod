@@ -178,6 +178,14 @@ public final class ChineseCourtyardRoomGenerator {
                     if (options.panel()!=null) add(local,x,1,z,options.panel());
                     for(int y=2;y<=3;y++) add(local,x,y,z,lattice);
                 }
+                // A transom over the main entrance ties the lintel to the bay posts.
+                // Leave the upper corners to the brackets, which are placed last.
+                if (opening && !gate && beamY>=6) {
+                    for (int x=left+1;x<right;x++) {
+                        add(local,x,4,z,beamX);
+                        add(local,x,5,z,lattice);
+                    }
+                }
                 if (options.bracket()!=null && right-left>=3) {
                     for(int x:new int[]{left+1,right-1}) {
                         if(opening && x>=doorEnd-2 && x<=doorEnd+1) continue;
@@ -188,9 +196,12 @@ public final class ChineseCourtyardRoomGenerator {
                 }
             }
         }
-        for (int z:new int[]{d/4,3*d/4}) for (int x:new int[]{0,w-1})
-            if (z>0&&z<d-1&&z!=d/2)
-                for (int y=2;y<=3;y++) add(local,x,y,z,lattice);
+        // Mirror around the actual wall span (d-1), including even depths.
+        int inset = Math.round((d-1)*0.25f);
+        for (int z:new int[]{inset,d-1-inset}) for (int x:new int[]{0,w-1}) {
+            if (options.panel()!=null) add(local,x,1,z,options.panel());
+            for (int y=2;y<=3;y++) add(local,x,y,z,lattice);
+        }
         // Two-cell opening also supports even-sized rooms and the shared compound axial path.
         for (int x=doorEnd-1;x<=doorEnd;x++) {
             int start=gate?0:d-1;

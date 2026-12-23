@@ -182,6 +182,41 @@ class ChineseCourtyardRoomTest {
             }
     }
 
+    @Test void mainTransomAndMirroredGableWindowsFollowRotations() {
+        var stone=Blocks.STONE.getDefaultState();
+        var options=ChineseCourtyardRoomGenerator.options(Map.of("window_block","minecraft:glass",
+                "panel_block","minecraft:birch_planks","bracket_stair_block","minecraft:oak_stairs"),
+                stone,stone,stone,stone);
+        for (int depth:new int[]{7,8,9,10,11,12})
+            for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+                var cells=new HashMap<BlockPos,BlockState>();
+                boolean x=front.getAxis()==Direction.Axis.X;
+                var across=x?Direction.SOUTH:Direction.EAST;
+                ChineseCourtyardRoomGenerator.generate(x?depth:19,x?19:depth,front,"main_hall",ANCHOR,options)
+                        .forEach(b->cells.put(b.getPos(),b.getTargetState()));
+                var start=ANCHOR.add(front==Direction.EAST?depth-1:0,0,front==Direction.SOUTH?depth-1:0);
+                for (int i:new int[]{8,9}) {
+                    var door=start.offset(across,i);
+                    for (int y=1;y<=3;y++) assertTrue(air(cells,door.up(y)));
+                    assertTrue(cells.get(door.up(4)).isOf(Blocks.DARK_OAK_LOG));
+                    assertTrue(cells.get(door.up(5)).isOf(Blocks.GLASS));
+                    assertTrue(cells.get(door.up(6)).isOf(Blocks.DARK_OAK_LOG));
+                }
+                for (int side:new int[]{0,18}) {
+                    var corner=start.offset(across,side);
+                    int windows=0;
+                    for (int i=1;i<depth-1;i++) {
+                        var p=corner.offset(front,-i);
+                        if (!cells.get(p.up(2)).isOf(Blocks.GLASS)) continue;
+                        windows++;
+                        assertTrue(cells.get(p.up()).isOf(Blocks.BIRCH_PLANKS));
+                        assertTrue(cells.get(corner.offset(front,i-depth+1).up(2)).isOf(Blocks.GLASS));
+                    }
+                    assertEquals(2,windows);
+                }
+            }
+    }
+
     @Test void fiveBayPanelsAndInvertedBracketsStayBelowTheBeam() {
         var cells=facade(19,Direction.SOUTH,Map.of("facadeBays",5,"panel_block","minecraft:birch_planks",
                 "window_block","minecraft:glass","bracket_stair_block","minecraft:oak_stairs"));
