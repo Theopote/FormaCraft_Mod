@@ -106,6 +106,9 @@ def _check(comp, report):
         if not isinstance(rooms.get(role, {}), dict):
             return f"{name}配置须为对象"
         options = {**defaults, **rooms.get(role,{})}
+        for key in ("includeGableTrim", "includeBargeboards"):
+            if key in options and not isinstance(options[key], bool):
+                return f"{name}的 {key} 必须为布尔值"
         overhang = _integer(options.get("roofOverhang",1))
         if not 0 <= overhang <= 3:
             return f"{name}出檐须在 0～3 格内"

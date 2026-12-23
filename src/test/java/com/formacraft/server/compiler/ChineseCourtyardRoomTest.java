@@ -316,6 +316,38 @@ class ChineseCourtyardRoomTest {
         }
     }
 
+    @Test void gableDetailsFillOnlyFreeEdgesAndPreservePurlins() {
+        for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for (String form:List.of("xuan_shan","xie_shan","ying_shan","wu_dian")) {
+                var params=new HashMap<String,Object>(Map.of("roofType",form,"roofOverhang",2,"roofRise",7,
+                        "roof_block","minecraft:bricks","trim_block","minecraft:birch_planks",
+                        "beam_block","minecraft:acacia_log","bracket_stair_block","minecraft:oak_stairs"));
+                var base=facade(19,front,params);
+                params.put("includeGableTrim",true);
+                var trimmed=facade(19,front,params);
+                params.put("includeBargeboards",true);
+                var detailed=facade(19,front,params);
+                if (form.equals("ying_shan") || form.equals("wu_dian")) {
+                    assertEquals(base,detailed);
+                    continue;
+                }
+                assertTrue(trimmed.values().stream().anyMatch(state->state.isOf(Blocks.BIRCH_PLANKS)),form);
+                int boards=0;
+                for (var cell:detailed.entrySet()) {
+                    var pos=cell.getKey();
+                    if (cell.getValue().equals(trimmed.get(pos))) continue;
+                    assertTrue(air(trimmed,pos));
+                    assertTrue(cell.getValue().isOf(Blocks.BIRCH_PLANKS));
+                    boards++;
+                }
+                assertTrue(boards>0,form+" "+front);
+                for (var cell:base.entrySet()) if (cell.getValue().isOf(Blocks.BRICKS)
+                        || cell.getValue().isOf(Blocks.ACACIA_LOG) || cell.getValue().isOf(Blocks.OAK_STAIRS))
+                    assertEquals(cell.getValue(),detailed.get(cell.getKey()));
+            }
+        assertThrows(IllegalArgumentException.class,()->facade(19,Direction.SOUTH,Map.of("includeBargeboards","false")));
+    }
+
     @Test void narrowEntranceOmitsBothBracesWhenOnlyOneFits() {
         var cells=facade(9,Direction.SOUTH,Map.of("bracket_stair_block","minecraft:oak_stairs"));
         for (int x=3;x<=5;x++) assertFalse(cells.get(ANCHOR.add(x,5,8)).isOf(Blocks.OAK_STAIRS));

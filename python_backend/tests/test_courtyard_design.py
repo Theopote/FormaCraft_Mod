@@ -28,6 +28,16 @@ class CourtyardDesignTest(unittest.TestCase):
             self.assertEqual([(18, 15, 1.2), (14, 20, 0.7)], [
                 (s["open_width"], s["open_depth"], s["width_depth_ratio"]) for s in report["sections"]])
 
+    def test_gable_details_respect_room_overrides_and_boolean_types(self):
+        for key in ("includeGableTrim", "includeBargeboards"):
+            for value, expected in [(False, "estimated_fit"), ("false", "conflict")]:
+                source = plan(roomDefaults={key:True}, rooms={"main_hall":{"roofType":"xie_shan",key:value}})
+                out = apply_building_contract(source, "", finalize=True)
+                report = out["proportion_hints"]["courtyard_feasibility"]
+                self.assertEqual(expected, report["status"])
+                if expected == "conflict":
+                    self.assertIn(key, report["reason"])
+
     def test_invalid_authored_depths(self):
         for depths in ([88], [40, 47], [40.5, 47.5], [0, 88], [True, 87], [5, 83], "40,48"):
             source = plan(width=48, depth=88, courtDepths=depths)

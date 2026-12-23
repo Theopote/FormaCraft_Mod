@@ -24,7 +24,8 @@ public final class ChineseCourtyardRoomGenerator {
                           BlockState pillar,BlockState beam,BlockState window,int plinthHeight,BlockState stair,
                           BlockState pillarBase,BlockState frame,BlockState threshold,
                           BlockState plinthEdge,BlockState apron,int facadeBays,
-                          BlockState panel,BlockState bracket) {
+                          BlockState panel,BlockState bracket,BlockState trim,
+                          boolean includeGableTrim,boolean includeBargeboards) {
         int resolvedRise(int depth) {
             return rise==0 ? Math.clamp((depth-1)/2,3,8) : rise;
         }
@@ -38,13 +39,13 @@ public final class ChineseCourtyardRoomGenerator {
             int adjusted=Math.min(8,secondaryY+1-plinthHeight-beamY-1);
             return new Options(roofType,adjusted,overhang,curve,lift,wall,roof,floor,foundation,
                     pillar,beam,window,plinthHeight,stair,pillarBase,frame,threshold,plinthEdge,apron,
-                    facadeBays,panel,bracket);
+                    facadeBays,panel,bracket,trim,includeGableTrim,includeBargeboards);
         }
     }
 
     public static Options options(Map<String,Object> params,BlockState wall,BlockState roof,
                                   BlockState floor,BlockState foundation) {
-        Set<String> allowed=Set.of("facadeBays","panel_block","bracket_stair_block","pillar_base_block","door_frame_block","threshold_block",
+        Set<String> allowed=Set.of("includeGableTrim","includeBargeboards","trim_block","facadeBays","panel_block","bracket_stair_block","pillar_base_block","door_frame_block","threshold_block",
                 "plinth_edge_block","apron_block","plinthHeight","stair_block","roofType","roofRise","roofOverhang","roofCurve","roofCornerLift",
                 "wall_block","roof_block","floor_block","foundation_block","pillar_block","beam_block","window_block");
         for(String key:params.keySet()) if(!allowed.contains(key))
@@ -70,7 +71,14 @@ public final class ChineseCourtyardRoomGenerator {
                 solidDetail(params,"pillar_base_block",null),solidDetail(params,"door_frame_block",null),
                 solidDetail(params,"threshold_block",floor),solidDetail(params,"plinth_edge_block",null),
                 solidDetail(params,"apron_block",null),bays,
-                solidDetail(params,"panel_block",null),bracket);
+                solidDetail(params,"panel_block",null),bracket,
+                solidDetail(params,"trim_block",Blocks.DARK_OAK_PLANKS.getDefaultState()),
+                detailEnabled(params,"includeGableTrim"),detailEnabled(params,"includeBargeboards"));
+    }
+
+    private static boolean detailEnabled(Map<String,Object> params,String key) {
+        if (params.getOrDefault(key,false) instanceof Boolean enabled) return enabled;
+        throw new IllegalArgumentException(key+" 必须为布尔值");
     }
 
     private static BlockState solidDetail(Map<String,Object> params,String key,BlockState fallback) {
@@ -220,32 +228,22 @@ public final class ChineseCourtyardRoomGenerator {
             for(int x : new int[]{doorEnd-2,doorEnd+1})
                 addColumn(local,x,z,4,options.frame(),options.pillarBase());
         }
-        // Roof generator slopes along its X axis. Transpose to keep the ridge parallel to the facade.
+        // Use the same facade-oriented roof and gable samples as timber halls.
         var roofBlocks = new ArrayList<PlannedBlock>();
-        ChineseHallRoofGenerator.generate(roofBlocks,d,w,roofY,options.roofType(),rise,
-                new ChineseHallRoofGenerator.Shape(options.overhang(),options.curve(),options.lift()),roof,roof,wall);
-        for (var block:roofBlocks) {
-            var p=block.getPos();
-            var state=block.getTargetState();
-            if(state.contains(Properties.HORIZONTAL_FACING)) {
-                Direction transposed=switch(state.get(Properties.HORIZONTAL_FACING)) {
-                    case EAST -> Direction.SOUTH;
-                    case WEST -> Direction.NORTH;
-                    case NORTH -> Direction.WEST;
-                    default -> Direction.EAST;
-                };
-                state=state.with(Properties.HORIZONTAL_FACING,transposed);
-            }
-            add(local,p.getZ(),p.getY(),p.getX(),state);
-        }
+        boolean gabled=options.roofType().equals("xuan_shan") || options.roofType().equals("xie_shan");
+        List<BlockPos> boards=gabled && options.includeBargeboards() ? new ArrayList<>() : null;
+        ChineseHallRoofGenerator.hall(roofBlocks,w,d,roofY,options.roofType(),rise,
+                new ChineseHallRoofGenerator.Shape(options.overhang(),options.curve(),options.lift()),roof,roof,wall,
+                gabled && options.includeGableTrim()?options.trim():null,boards);
+        local.addAll(roofBlocks);
         if (options.bracket()!=null && options.overhang()>0) {
             int e=options.overhang();
-            // The roof sampler runs along the depth axis. Keep each edge in room coordinates.
+            // Keep each edge in room coordinates.
             int[][] ends=new int[2][w], sides=new int[2][d];
             for (var block:roofBlocks) {
                 if (block.getTargetState().isAir()) continue;
                 var p=block.getPos();
-                int x=p.getZ(), z=p.getX();
+                int x=p.getX(), z=p.getZ();
                 if (x>=0 && x<w && (z==-e || z==d-1+e))
                     recordBottom(ends[z<0?0:1],x,p.getY());
                 if (z>=0 && z<d && (x==-e || x==w-1+e))
@@ -267,6 +265,11 @@ public final class ChineseCourtyardRoomGenerator {
                     supportEave(local,new BlockPos(side==0?0:w-1,beamY,z),
                             side==0?Direction.WEST:Direction.EAST,sides[side][z],options,beamX,suspended);
             }
+        }
+        if (boards!=null && !boards.isEmpty()) {
+            var occupied=new java.util.HashSet<BlockPos>();
+            for (var block:local) if (!block.getTargetState().isAir()) occupied.add(block.getPos());
+            for (var pos:boards) if (occupied.add(pos)) local.add(new PlannedBlock(pos,options.trim()));
         }
         int height=options.plinthHeight();
         if (gate && height!=0) throw new IllegalArgumentException("贯通门楼须与院路齐平");

@@ -22,6 +22,7 @@ roofRise=3..18，roofOverhang=0..3，roofCurve=0..100；仅有出檐的歇山、
 facadeBays=1/3/5，三间至少面阔 8 格、五间至少 13 格。正房可用较高 plinthHeight=0..2 和较宽明间，
 厢房可简化，贯通门楼台基必须为 0。按需选用 window_block、panel_block、pillar_base_block、
 door_frame_block、threshold_block、plinth_edge_block、apron_block，stair_block 与 bracket_stair_block 必须是楼梯方块。
+悬山、歇山可在 roomDefaults 或 rooms 分房设置 includeGableTrim（山花收边）、includeBargeboards（博风板），均为布尔值，默认关闭，trim_block 指定实心收边材质。
 """
 
 
