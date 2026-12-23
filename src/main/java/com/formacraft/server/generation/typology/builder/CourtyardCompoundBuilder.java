@@ -132,20 +132,16 @@ public final class CourtyardCompoundBuilder {
         int components = 0, scale = 100;
         int secondaryY=0,mainY=0;
         Part previousGate = null;
+        int[] depths = resolveDepths(extra, courts, length, reverse, includeGallery);
+        int consumed = 0;
         for (int index=0; index<courts; index++) {
-            int slot = reverse ? courts-1-index : index;
-            int boundary = slot*length/courts - length/2;
-            int size = (slot+1)*length/courts - slot*length/courts;
-            // Give the two end courts room for the outer gate and rear hall.
-            if (courts==3 && includeGallery) {
-                int endSize = (length+2)/3+1;
-                boundary = -length/2 + (slot==0 ? 0 : slot==1 ? endSize : length-endSize);
-                size = slot==1 ? length-2*endSize : endSize;
-            }
+            int size = depths[index];
+            int boundary = reverse ? length-length/2-consumed-size : consumed-length/2;
+            consumed += size;
             int offset = boundary + size/2;
             BlockPos center = alongX ? new BlockPos(offset,0,0) : new BlockPos(0,0,offset);
             boolean last = index == courts-1;
-            var base = resolveLayout(alongX?size:w,alongX?d:size,gateSide,pathWidth,roofMargin,includeGallery && !(courts==3 && slot==1)?galleryWidth:0);
+            var base = resolveLayout(alongX?size:w,alongX?d:size,gateSide,pathWidth,roofMargin,includeGallery && !(courts==3 && index==1)?galleryWidth:0);
             var parts = new java.util.ArrayList<>(base.parts());
             if (previousGate != null) parts.set(3,relative(previousGate,center));
             if (!last) {
@@ -420,6 +416,7 @@ public final class CourtyardCompoundBuilder {
 
         String desc = String.format("中式院落 courtyard_compound（围合%d×%d格，入口%s，底面中心锚点；专用木构正房/厢房/贯通门楼，共用院坪；parts=%d, childScale=%d%%）",
                 w, d, gateSide.name(), components, scale);
+        desc+=" 各进进深="+java.util.Arrays.toString(depths);
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
         com.formacraft.FormacraftMod.LOGGER.info("[ChineseCourtyard] {}",desc);
         desc+=" 正房脊高 "+mainY+" 格，厢房及门楼最高脊高 "+secondaryY+" 格。";
@@ -427,6 +424,34 @@ public final class CourtyardCompoundBuilder {
         if (scale < 100) com.formacraft.FormacraftMod.LOGGER.info("courtyard layout resized derived children: w={} d={} scale={} facing={}",
                 w, d, scale, gateSide);
         return new GeneratedStructure(null, origin, desc, blocks);
+    }
+
+    private static int[] resolveDepths(Map<String,Object> extra, int courts, int length,
+                                       boolean reverse, boolean gallery) {
+        int[] sizes = new int[courts];
+        if (extra != null && extra.containsKey("courtDepths")) {
+            if (!(extra.get("courtDepths") instanceof List<?> values) || values.size() != courts)
+                throw new IllegalArgumentException("courtDepths 必须按入口到后院逐进指定进深，数量与 courtyardCount 一致");
+            long sum = 0;
+            for (int i=0; i<courts; i++) {
+                if (!(values.get(i) instanceof Number n) || n.doubleValue()!=n.intValue()
+                        || n.intValue()<1 || n.intValue()>length)
+                    throw new IllegalArgumentException("courtDepths 每进进深必须为范围内的正整数");
+                sizes[i] = n.intValue();
+                sum += sizes[i];
+            }
+            if (sum != length) throw new IllegalArgumentException("courtDepths 总和必须等于入口轴向长度 "+length);
+        } else if (courts==3 && gallery) {
+            int end = (length+2)/3+1;
+            return new int[]{end, length-2*end, end};
+        } else {
+            // Keep rounding remainders on the same world side as the original partition.
+            for (int i=0; i<courts; i++) {
+                int slot = reverse ? courts-1-i : i;
+                sizes[i] = (slot+1)*length/courts - slot*length/courts;
+            }
+        }
+        return sizes;
     }
 
     private static Part relative(Part part,BlockPos center) {

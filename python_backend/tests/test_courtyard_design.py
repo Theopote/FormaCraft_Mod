@@ -19,6 +19,21 @@ def plan(**params):
 
 
 class CourtyardDesignTest(unittest.TestCase):
+    def test_authored_depths_and_clear_proportions(self):
+        for facing in ("NORTH", "SOUTH", "EAST", "WEST"):
+            w, d = (88, 48) if facing in ("EAST", "WEST") else (48, 88)
+            source = plan(width=w, depth=d, facing=facing, courtDepths=[40, 48], includeGallery=True)
+            report = apply_building_contract(source, "", finalize=True)["proportion_hints"]["courtyard_feasibility"]
+            self.assertEqual([40, 48], report["section_depths"])
+            self.assertEqual([(18, 15, 1.2), (14, 20, 0.7)], [
+                (s["open_width"], s["open_depth"], s["width_depth_ratio"]) for s in report["sections"]])
+
+    def test_invalid_authored_depths(self):
+        for depths in ([88], [40, 47], [40.5, 47.5], [0, 88], [True, 87], [5, 83], "40,48"):
+            source = plan(width=48, depth=88, courtDepths=depths)
+            report = apply_building_contract(source, "", finalize=True)["proportion_hints"]["courtyard_feasibility"]
+            self.assertEqual("conflict", report["status"], depths)
+
     def test_backend_prompt_contains_room_controls_only_for_explicit_native_requests(self):
         for token in ("typology:courtyard_compound", "typology_id=courtyard_compound", "preset:courtyard_compound"):
             system = prompt(token + " 二进院落")

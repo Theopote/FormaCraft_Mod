@@ -136,6 +136,14 @@ def _check(comp, report):
         sizes = [end,length-2*end,end]
     if positive:
         sizes.reverse()
+    if "courtDepths" in params:
+        raw = params["courtDepths"]
+        if not isinstance(raw, list) or len(raw) != count or any(
+                type(v) not in (int, float) or not 1 <= v <= length or int(v) != v for v in raw):
+            return "courtDepths 必须从入口到后院逐进填写正整数，数量与 courtyardCount 一致"
+        sizes = list(map(int, raw))
+        if sum(sizes) != length:
+            return f"courtDepths 总和必须等于入口轴向长度 {length} 格"
     report.update(width=width, depth=depth, gallery_clear_width=clear, frontage=front, axial_length=length, section_depths=sizes, roof_margin=eave, sections=[])
     secondary_y = 0
 
@@ -151,21 +159,20 @@ def _check(comp, report):
                 return label+f"容不下净宽 {clear} 格的回廊，请增加占地或调整出檐、廊宽"
             return label+"无法分开屋檐及中央通道，请增加占地或减少出檐"
         scale, hall, wing, gate, sides, (hd, wd, gd) = result
-        if clear:
-            # Shared gate houses straddle the division: 3 cells each side of the partition.
-            lo, hi = sides[1]
-            if i>0:
-                if positive:
-                    hi = size-size//2-3
-                else:
-                    lo = -(size//2)+2
-            if i<count-1:
-                if positive:
-                    lo = -(size//2)+3
-                else:
-                    hi = size-size//2-4
-            if not _gallery_fits([sides[0],(lo,hi)],eave,clear):
-                return label+"分院门厅与回廊间距不足，请增加进深或调整廊宽"
+        # Shared gate houses straddle the division: 3 cells each side of the partition.
+        lo, hi = sides[1]
+        if i>0:
+            if positive:
+                hi = size-size//2-3
+            else:
+                lo = -(size//2)+2
+        if i<count-1:
+            if positive:
+                lo = -(size//2)+3
+            else:
+                hi = size-size//2-4
+        if clear and not _gallery_fits([sides[0],(lo,hi)],eave,clear):
+            return label+"分院门厅与回廊间距不足，请增加进深或调整廊宽"
         spans = {"left_wing":wing,"right_wing":wing}
         if i==count-1:
             spans["main_hall"] = hall
@@ -185,7 +192,13 @@ def _check(comp, report):
             report["main_ridge_advantage"] = main-secondary_y
             if main <= secondary_y:
                 report["hierarchy_note"] = "正房未高于厢房或门楼，请核对屋高和台基设计。"
-        report["sections"].append({"scale_percent":scale,"spans":spans,"ridge_y":peaks})
+        # Conservative central rectangle before screens, paths and planting.
+        reserve = eave + (clear + 2 if clear else 0)
+        open_width = sides[0][1] - sides[0][0] - 1 - 2*reserve
+        open_depth = hi - lo - 1 - 2*reserve
+        report["sections"].append({"scale_percent":scale,"spans":spans,"ridge_y":peaks,
+                                   "open_width":open_width, "open_depth":open_depth,
+                                   "width_depth_ratio":round(open_width/open_depth, 2) if open_depth > 0 else None})
         for role, span in spans.items():
             if role in bays:
                 minimum = {1:7,3:8,5:13}[bays[role]]

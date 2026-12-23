@@ -244,6 +244,22 @@ class ChineseCourtyardGalleryTest {
         }
     }
 
+    @Test void authoredCourtDepthsFollowEntranceAndKeepPassageOpen() {
+        for (var facing : List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+            boolean x = facing.getAxis()==Direction.Axis.X;
+            var plan = states(Map.of("width",x?88:48,"depth",x?48:88,"facing",facing.name(),
+                    "includeGallery",true,"courtyardCount",2,"courtDepths",List.of(40,48),"includePaths",true));
+            int front = facing==Direction.SOUTH || facing==Direction.EAST ? 43 : 44;
+            var gate = ORIGIN.offset(facing,front-39);
+            var wall = gate.offset(facing.rotateYClockwise(),14);
+            assertFalse(air(plan,wall.up(3)));
+            for (int i=1;i<84;i++) assertTrue(walkable(plan,ORIGIN.offset(facing,front-i)),facing+" "+i);
+        }
+        for (var invalid : List.of(List.of(88),List.of(40,47),List.of(40.5,47.5),List.of(0,88),List.of(5,83)))
+            assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",88,
+                    "courtyardCount",2,"courtDepths",invalid)));
+    }
+
     @Test void successiveCourtsShareOneThroughGateAndKeepRearHallAccessible() {
         for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
             for(int count:List.of(2,3)) for(boolean gallery:List.of(false,true)) {
