@@ -23,6 +23,29 @@ class ChineseRoofFormsTest {
         blocks.forEach(b->states.put(b.getPos(),b.getTargetState()));
         return states;
     }
+    @Test void compactGablesKeepRidgeEndsOnTheActualRoofAcrossEaveWidths() {
+        for (int width:new int[]{7,8,9,15}) for (int depth:new int[]{7,8,9,15})
+            for (int e=0;e<=3;e++) {
+                int inset=width<9 || depth<9 ? 1 : 2;
+                int rise=(depth-1)/2+e;
+                var map=roof("xie_shan",depth,width,rise,new ChineseHallRoofGenerator.Shape(e,0,0));
+                var ends=ChineseHallRoofGenerator.hallRidgeEnds("xie_shan",width,depth,e,rise);
+                assertEquals(List.of(new BlockPos(inset,rise,depth/2),
+                        new BlockPos(width-1-inset,rise,depth/2)),ends);
+                assertTrue(width-2*inset>=5);
+                for (int z=-e;z<width+e;z++) {
+                    var tile=map.get(new BlockPos(depth/2,rise,z));
+                    if (z<inset || z>=width-inset) assertNull(tile);
+                    else assertTrue(tile.isOf(Blocks.DEEPSLATE_TILES));
+                }
+                for (int z:new int[]{inset,width-1-inset}) {
+                    var wall=new BlockPos(depth/2,rise-2,z);
+                    assertTrue(map.get(wall).isOf(Blocks.RED_TERRACOTTA));
+                    assertNull(map.get(wall.add(0,0,z==inset?-1:1)));
+                }
+            }
+    }
+
     @Test void wingSweepNeverSkipsACourseAlongEitherEave() {
         for(String form:List.of("wu_dian","xie_shan"))
             for(int e=1;e<=3;e++) for(int lift=1;lift<=3;lift++) for(int rise:new int[]{2,8}) {

@@ -80,7 +80,11 @@ public final class ChineseHallRoofGenerator {
     }
 
     private static int hipRun(int e, int length, int run) {
-        return Math.min(Math.min(e+2, (length-1)/2+e), Math.max(1,run-1));
+        // Preserve at least five ridge cells and two upper-slope steps on compact halls.
+        // Work in body coordinates so adding eaves never moves the gable plane.
+        int halfDepth=run-e;
+        int inset=Math.clamp(Math.min((length-5)/2,halfDepth-2),1,2);
+        return Math.min(Math.min(e+inset, (length-1)/2+e), Math.max(1,run-1));
     }
 
     /** End positions in the local coordinates of the actual roof tier.
@@ -120,7 +124,7 @@ public final class ChineseHallRoofGenerator {
         if (form.equals("wu_dian")) run = Math.min(run, (depth - 1) / 2 + e);
         if(inset>0) run=inset+e-1;
         if(run<=0) throw new IllegalArgumentException("屋面坡长不足");
-        // Place the gable two cells inside the end wall, independent of eave projection.
+        // Use the same setback as the ridge-end ornaments.
         int hip = hipRun(e,depth,run);
         // A shallow upper tier has only its own rise available for the corner sweep.
         int lift = Math.min(shape.cornerLift(),rise);
