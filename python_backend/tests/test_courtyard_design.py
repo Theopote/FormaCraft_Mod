@@ -48,7 +48,7 @@ class CourtyardDesignTest(unittest.TestCase):
         for token in ("typology:courtyard_compound", "typology_id=courtyard_compound", "preset:courtyard_compound"):
             system = prompt(token + " 二进院落")
             for field in ("courtyardCount", "roofCornerLift", "facadeBays", "plinthHeight", "includeGallery",
-                          "includeScreenWall", "bracket_stair_block", "main_hall", "gate_house"):
+                          "includeScreenWall", "bracket_stair_block", "ridge_block", "main_hall", "gate_house"):
                 self.assertIn(field, system)
         self.assertIn("侧向绕行", prompt("四合院带影壁"))
         self.assertNotIn("courtyardCount", prompt("四合院"))

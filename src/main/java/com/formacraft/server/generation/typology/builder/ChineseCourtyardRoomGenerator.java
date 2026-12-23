@@ -24,7 +24,7 @@ public final class ChineseCourtyardRoomGenerator {
                           BlockState pillar,BlockState beam,BlockState window,int plinthHeight,BlockState stair,
                           BlockState pillarBase,BlockState frame,BlockState threshold,
                           BlockState plinthEdge,BlockState apron,int facadeBays,
-                          BlockState panel,BlockState bracket,BlockState trim,
+                          BlockState panel,BlockState bracket,BlockState trim,BlockState ridge,
                           boolean includeGableTrim,boolean includeBargeboards) {
         int resolvedRise(int depth) {
             return rise==0 ? Math.clamp((depth-1)/2,3,8) : rise;
@@ -39,13 +39,13 @@ public final class ChineseCourtyardRoomGenerator {
             int adjusted=Math.min(8,secondaryY+1-plinthHeight-beamY-1);
             return new Options(roofType,adjusted,overhang,curve,lift,wall,roof,floor,foundation,
                     pillar,beam,window,plinthHeight,stair,pillarBase,frame,threshold,plinthEdge,apron,
-                    facadeBays,panel,bracket,trim,includeGableTrim,includeBargeboards);
+                    facadeBays,panel,bracket,trim,ridge,includeGableTrim,includeBargeboards);
         }
     }
 
     public static Options options(Map<String,Object> params,BlockState wall,BlockState roof,
                                   BlockState floor,BlockState foundation) {
-        Set<String> allowed=Set.of("includeGableTrim","includeBargeboards","trim_block","facadeBays","panel_block","bracket_stair_block","pillar_base_block","door_frame_block","threshold_block",
+        Set<String> allowed=Set.of("includeGableTrim","includeBargeboards","trim_block","ridge_block","facadeBays","panel_block","bracket_stair_block","pillar_base_block","door_frame_block","threshold_block",
                 "plinth_edge_block","apron_block","plinthHeight","stair_block","roofType","roofRise","roofOverhang","roofCurve","roofCornerLift",
                 "wall_block","roof_block","floor_block","foundation_block","pillar_block","beam_block","window_block");
         for(String key:params.keySet()) if(!allowed.contains(key))
@@ -73,6 +73,7 @@ public final class ChineseCourtyardRoomGenerator {
                 solidDetail(params,"apron_block",null),bays,
                 solidDetail(params,"panel_block",null),bracket,
                 solidDetail(params,"trim_block",Blocks.DARK_OAK_PLANKS.getDefaultState()),
+                solidDetail(params,"ridge_block",null),
                 detailEnabled(params,"includeGableTrim"),detailEnabled(params,"includeBargeboards"));
     }
 
@@ -234,7 +235,7 @@ public final class ChineseCourtyardRoomGenerator {
         List<BlockPos> boards=gabled && options.includeBargeboards() ? new ArrayList<>() : null;
         ChineseHallRoofGenerator.hall(roofBlocks,w,d,roofY,options.roofType(),rise,
                 new ChineseHallRoofGenerator.Shape(options.overhang(),options.curve(),options.lift()),roof,roof,wall,
-                gabled && options.includeGableTrim()?options.trim():null,boards);
+                gabled && options.includeGableTrim()?options.trim():null,boards,options.ridge());
         local.addAll(roofBlocks);
         if (options.bracket()!=null && options.overhang()>0) {
             int e=options.overhang();

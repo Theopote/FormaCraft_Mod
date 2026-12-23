@@ -348,6 +348,37 @@ class ChineseCourtyardRoomTest {
         assertThrows(IllegalArgumentException.class,()->facade(19,Direction.SOUTH,Map.of("includeBargeboards","false")));
     }
 
+    @Test void xieshanRidgeFinishConnectsAllCornersWithoutChangingTheShell() {
+        for (int width:new int[]{7,8,19,20}) for (int e=0;e<=3;e++)
+            for (int rise:new int[]{3,12}) for (int curve:new int[]{0,100}) {
+                var params=new HashMap<String,Object>(Map.of("roofType","xie_shan","roofOverhang",e,
+                        "roofRise",rise,"roofCurve",curve,"roofCornerLift",e==0?0:3,"roof_block","minecraft:bricks"));
+                var original=facade(width,Direction.SOUTH,params);
+                params.put("ridge_block","minecraft:gold_block");
+                var cells=facade(width,Direction.SOUTH,params);
+                assertEquals(original.keySet(),cells.keySet());
+                var ridge=new HashSet<BlockPos>();
+                cells.forEach((p,state)->{
+                    if (state.isOf(Blocks.GOLD_BLOCK)) {
+                        assertTrue(original.get(p).isOf(Blocks.BRICKS));
+                        ridge.add(p);
+                    } else assertEquals(original.get(p),state);
+                });
+                int inset=width<9?1:2;
+                for (int x=inset;x<width-inset;x++) assertTrue(ridge.contains(ANCHOR.add(x,7+rise,4)));
+                for (int x:new int[]{-e,width-1+e}) for (int z:new int[]{-e,8+e})
+                    assertTrue(ridge.contains(ANCHOR.add(x,7+(e==0?0:3),z)));
+                var queue=new ArrayDeque<BlockPos>();
+                queue.add(ANCHOR.add(inset,7+rise,4));
+                while (!queue.isEmpty()) {
+                    var pos=queue.remove();
+                    if (ridge.remove(pos)) for (var dir:Direction.values()) queue.add(pos.offset(dir));
+                }
+                assertTrue(ridge.isEmpty(),params+" width="+width);
+            }
+        assertThrows(IllegalArgumentException.class,()->facade(19,Direction.SOUTH,Map.of("ridge_block","minecraft:oak_stairs")));
+    }
+
     @Test void narrowEntranceOmitsBothBracesWhenOnlyOneFits() {
         var cells=facade(9,Direction.SOUTH,Map.of("bracket_stair_block","minecraft:oak_stairs"));
         for (int x=3;x<=5;x++) assertFalse(cells.get(ANCHOR.add(x,5,8)).isOf(Blocks.OAK_STAIRS));

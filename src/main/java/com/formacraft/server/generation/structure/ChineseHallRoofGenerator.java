@@ -42,7 +42,7 @@ public final class ChineseHallRoofGenerator {
 
     public static void generate(List<PlannedBlock> blocks, int width, int depth, int baseY,
                                 String form, int rise, Shape shape, BlockState tile, BlockState stairs, BlockState wall) {
-        surface(blocks,width,depth,baseY,form,rise,shape,tile,stairs,wall,0,null,null);
+        surface(blocks,width,depth,baseY,form,rise,shape,tile,stairs,wall,0,null,null,null);
     }
 
     /** Hall X is the facade span. The low-level gable sampler runs its ridge along Z. */
@@ -59,9 +59,15 @@ public final class ChineseHallRoofGenerator {
     public static void hall(List<PlannedBlock> blocks,int width,int depth,int baseY,String form,int rise,
                             Shape shape,BlockState tile,BlockState stairs,BlockState wall,BlockState gableTrim,
                             List<BlockPos> boards) {
+        hall(blocks,width,depth,baseY,form,rise,shape,tile,stairs,wall,gableTrim,boards,null);
+    }
+
+    public static void hall(List<PlannedBlock> blocks,int width,int depth,int baseY,String form,int rise,
+                            Shape shape,BlockState tile,BlockState stairs,BlockState wall,BlockState gableTrim,
+                            List<BlockPos> boards,BlockState ridge) {
         var local=new ArrayList<PlannedBlock>();
         List<BlockPos> localBoards = boards==null ? null : new ArrayList<>();
-        surface(local,depth,width,baseY,form,rise,shape,tile,stairs,wall,0,gableTrim,localBoards);
+        surface(local,depth,width,baseY,form,rise,shape,tile,stairs,wall,0,gableTrim,localBoards,ridge);
         if (boards!=null) for (BlockPos p:localBoards)
             boards.add(new BlockPos(width-1-p.getZ(),p.getY(),p.getX()));
         for(var cell:local) {
@@ -76,7 +82,7 @@ public final class ChineseHallRoofGenerator {
                              Shape shape,BlockState tile,BlockState stairs) {
         if(inset<2 || inset*2>=Math.min(width,depth) || rise<0)
             throw new IllegalArgumentException("重檐收分或下檐高度无效");
-        surface(blocks,width,depth,baseY,"wu_dian",rise,shape,tile,stairs,tile,inset,null,null);
+        surface(blocks,width,depth,baseY,"wu_dian",rise,shape,tile,stairs,tile,inset,null,null,null);
     }
 
     private static int hipRun(int e, int length, int run) {
@@ -112,7 +118,7 @@ public final class ChineseHallRoofGenerator {
     }
 
     private static void surface(List<PlannedBlock> blocks,int width,int depth,int baseY,String form,int rise,
-                                Shape shape,BlockState tile,BlockState stairs,BlockState wall,int inset,BlockState gableTrim,List<BlockPos> boards) {
+                                Shape shape,BlockState tile,BlockState stairs,BlockState wall,int inset,BlockState gableTrim,List<BlockPos> boards,BlockState ridge) {
         form = normalize(form);
         boolean fourSides = form.equals("wu_dian") || form.equals("xie_shan");
         if (shape.cornerLift() > 0 && (!fourSides || shape.overhang() == 0))
@@ -175,8 +181,13 @@ public final class ChineseHallRoofGenerator {
             boolean verge=gableEdge && dx>=hip-1 || form.equals("xuan_shan") && dz==0;
             BlockState surface=h==rise||lifted||diagonal||verge?tile
                     : stairs.contains(Properties.HORIZONTAL_FACING)?stairs.with(Properties.HORIZONTAL_FACING,facing):tile;
+            // Use plan distances, not rounded elevations: raised corners can reach ridge height.
+            // Carry the finish down each riser to join steep steps by faces.
+            boolean crest=form.equals("wu_dian") ? Math.min(dx,dz)==run
+                    : dx==run && (!form.equals("xie_shan") || dz>=hip);
+            boolean ridgeCell=ridge!=null && (crest || diagonal || verge);
             for(int y=bottom;y<=h;y++)
-                blocks.add(new PlannedBlock(new BlockPos(x,baseY+y,z),y==h?surface:tile));
+                blocks.add(new PlannedBlock(new BlockPos(x,baseY+y,z),ridgeCell?ridge:(y==h?surface:tile)));
             // Suspended gables carry the board under the outermost tile. On a hip-and-gable
             // roof move one cell out from the wall, stopping above the lower hip surface.
             if (boards!=null && (gableEdge || form.equals("xuan_shan") && e>0 && dz==0)) {
