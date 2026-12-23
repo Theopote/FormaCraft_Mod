@@ -187,13 +187,17 @@ public final class ChineseCourtyardRoomGenerator {
                     }
                 }
                 if (options.bracket()!=null && right-left>=3) {
-                    for(int x:new int[]{left+1,right-1}) {
-                        if(opening && x>=doorEnd-2 && x<=doorEnd+1) continue;
-                        var brace=options.bracket().with(Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.TOP)
-                                .with(Properties.HORIZONTAL_FACING,x==left+1?Direction.WEST:Direction.EAST);
-                        add(local,x,beamY-1,z,brace);
-                    }
+                    // A two-cell door can be off centre by half a block. Keep or omit both braces.
+                    int margin = beamY-1==4 && options.frame()!=null ? 1 : 0;
+                    if (opening && (left+1>=doorEnd-1-margin || right-1<=doorEnd+margin)) continue;
+                    addBracePair(local,options.bracket(),left,right,z,beamY-1,true);
                 }
+            }
+        }
+        if (options.bracket()!=null) {
+            for (int x:new int[]{0,w-1}) {
+                addBracePair(local,options.bracket(),0,d/2,x,beamY-1,false);
+                addBracePair(local,options.bracket(),d/2,d-1,x,beamY-1,false);
             }
         }
         // Mirror around the actual wall span (d-1), including even depths.
@@ -256,6 +260,19 @@ public final class ChineseCourtyardRoomGenerator {
             out.add(new PlannedBlock(world.up(height),block.getTargetState().rotate(rotation)));
         }
         return out;
+    }
+
+    private static void addBracePair(List<PlannedBlock> blocks,BlockState stair,int low,int high,
+                                     int fixed,int y,boolean alongX) {
+        if (high-low<3) return;
+        var top=stair.with(Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.TOP);
+        if (alongX) {
+            add(blocks,low+1,y,fixed,top.with(Properties.HORIZONTAL_FACING,Direction.WEST));
+            add(blocks,high-1,y,fixed,top.with(Properties.HORIZONTAL_FACING,Direction.EAST));
+        } else {
+            add(blocks,fixed,y,low+1,top.with(Properties.HORIZONTAL_FACING,Direction.NORTH));
+            add(blocks,fixed,y,high-1,top.with(Properties.HORIZONTAL_FACING,Direction.SOUTH));
+        }
     }
 
     private static void addColumn(List<PlannedBlock> blocks,int x,int z,int top,BlockState wood,BlockState base) {

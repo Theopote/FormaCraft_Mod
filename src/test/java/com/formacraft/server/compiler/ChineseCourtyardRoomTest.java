@@ -217,6 +217,30 @@ class ChineseCourtyardRoomTest {
             }
     }
 
+    @Test void pairedBracesMeetPostsAndBeamsOnAllFourWalls() {
+        for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+            var cells=facade(19,front,Map.of("bracket_stair_block","minecraft:oak_stairs",
+                    "pillar_block","minecraft:acacia_log","beam_block","minecraft:birch_log"));
+            int braces=0;
+            for (var cell:cells.entrySet()) {
+                var state=cell.getValue();
+                if (!state.isOf(Blocks.OAK_STAIRS)) continue;
+                var p=cell.getKey();
+                var toward=state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING);
+                assertTrue(cells.get(p.offset(toward)).isOf(Blocks.ACACIA_LOG));
+                assertTrue(cells.get(p.up()).isOf(Blocks.BIRCH_LOG));
+                assertEquals(toward.getAxis(),cells.get(p.up()).get(net.minecraft.state.property.Properties.AXIS));
+                braces++;
+            }
+            assertEquals(28,braces); // Five bays on each facade, two on each gable.
+        }
+    }
+
+    @Test void narrowEntranceOmitsBothBracesWhenOnlyOneFits() {
+        var cells=facade(9,Direction.SOUTH,Map.of("bracket_stair_block","minecraft:oak_stairs"));
+        for (int x=3;x<=5;x++) assertFalse(cells.get(ANCHOR.add(x,5,8)).isOf(Blocks.OAK_STAIRS));
+    }
+
     @Test void fiveBayPanelsAndInvertedBracketsStayBelowTheBeam() {
         var cells=facade(19,Direction.SOUTH,Map.of("facadeBays",5,"panel_block","minecraft:birch_planks",
                 "window_block","minecraft:glass","bracket_stair_block","minecraft:oak_stairs"));
