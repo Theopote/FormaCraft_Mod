@@ -49,7 +49,9 @@ GOLDEN_PROMPTS: List[str] = [
 
 # gate 模式下按 scenario 标签提升为 HARD 的 SOFT 检查（与 eval/ci_gate.py 对齐）
 _SCENARIO_HARD_BY_TAG: Dict[str, frozenset] = {
+    "courtyard": frozenset({"courtyard_layout_fit", "courtyard_room_roles"}),
     "high_frequency": frozenset({
+        "courtyard_layout_fit", "courtyard_room_roles",
         "has_proportion_hints",
         "has_entrance",
         "has_windows",
@@ -864,6 +866,32 @@ def _evaluate_capability_gap_plan(plan: Dict[str, Any], res: EvalResult) -> Eval
     return res
 
 
+def _courtyard_layout_checks(component: Dict[str, Any]) -> List[Check]:
+    """Inspect native room layout only. This does not certify generated windows or doors."""
+    from app.services.courtyard_feasibility import check_courtyard
+
+    hints = {}
+    check_courtyard(component, hints, [])
+    report = hints["courtyard_feasibility"]
+    sections = report.get("sections", [])
+    fits = report["status"] == "estimated_fit" and bool(sections)
+    checks = [Check("courtyard_layout_fit", fits, hard=False,
+                    detail=report.get("reason", f"{report['status']}, sections={len(sections)}"))]
+    if not fits:
+        return checks
+    roles = {role for section in sections for role in section["ridge_y"]}
+    required = {"main_hall", "left_wing", "right_wing", "gate_house"}
+    if len(sections) > 1:
+        required.add("partition_gate")
+    checks.append(Check("courtyard_room_roles", required <= roles, hard=False,
+                        detail=f"planned roles={sorted(roles)}"))
+    for key, note in (("eave", "eave_note"), ("ridge", "hierarchy_note")):
+        delta = report[f"main_{key}_advantage"]
+        checks.append(Check(f"courtyard_main_{key}_advantage", delta > 0, hard=False,
+                            detail=report.get(note, f"delta={delta}")))
+    return checks
+
+
 def evaluate_plan(plan: Dict[str, Any], label: str = "plan", prompt: Optional[str] = None) -> EvalResult:
     res = EvalResult(label=label)
     add = res.checks.append
@@ -922,7 +950,14 @@ def evaluate_plan(plan: Dict[str, Any], label: str = "plan", prompt: Optional[st
     # SOFT：语义丰富度 —— 有入口 / 有窗 / 有屋顶。
     # 仅对 components/slots 几何有意义；plan_skeleton/plan_program 走 2D→挤出，
     # 组件级 token 检查不适用，跳过以免产生噪声告警。
-    if comps or slots:
+    # Native courtyard rooms are emitted inside one STRUCTURE. Component tokens
+    # cannot establish the presence or absence of individual windows and doors.
+    native_court = (len(comps) == 1 and not slots
+                    and str(comps[0].get("component_type", "")).upper() == "STRUCTURE"
+                    and _has_typology_feature(comps[0], "courtyard_compound"))
+    if native_court:
+        res.checks.extend(_courtyard_layout_checks(comps[0]))
+    elif comps or slots:
         add(Check("has_entrance", _any_token(types, _ENTRANCE_TOKENS), hard=False,
                   detail=f"types={types}"))
         add(Check("has_windows", _any_token(types, _WINDOW_TOKENS), hard=False,
@@ -971,6 +1006,8 @@ def evaluate_plan(plan: Dict[str, Any], label: str = "plan", prompt: Optional[st
         for name, ok, detail in evaluate_proportions(plan, prompt):
             add(Check(name, ok, hard=False, detail=detail))
         for name, ok, detail in evaluate_enclosure(plan, prompt):
+            if native_court and name == "has_entrance_component":
+                continue
             add(Check(name, ok, hard=False, detail=detail))
     except Exception:
         pass

@@ -19,6 +19,44 @@ def plan(**params):
 
 
 class CourtyardDesignTest(unittest.TestCase):
+    def test_native_courtyard_eval_checks_real_layout_not_component_count(self):
+        import json
+        from pathlib import Path
+        from eval.golden_eval import evaluate_plan, promote_scenario_hard_checks
+        example = Path(__file__).resolve().parents[1] / "eval/fixtures/plans/mingqing_courtyard_golden.json"
+        source = json.loads(example.read_text(encoding="utf8"))
+        component = source["components"][0]
+        checks = {c.name: c for c in evaluate_plan(source).checks}
+        for name in ("courtyard_layout_fit", "courtyard_room_roles",
+                     "courtyard_main_eave_advantage", "courtyard_main_ridge_advantage"):
+            self.assertTrue(checks[name].passed)
+        self.assertNotIn("has_windows", checks)
+        self.assertNotIn("has_entrance_component", checks)
+
+        params = component["params"]
+        params.update(width=48, depth=85, courtyardCount=2,
+                      rooms={"main_hall":{"roofRise":3}, "left_wing":{"plinthHeight":2,"roofRise":12}})
+        original = deepcopy(source)
+        checks = {c.name: c for c in evaluate_plan(source).checks}
+        for key in ("eave", "ridge"):
+            check = checks[f"courtyard_main_{key}_advantage"]
+            self.assertFalse(check.passed)
+            self.assertIn("第1进左厢房", check.detail)
+            self.assertIn("低 ", check.detail)
+            self.assertFalse(check.hard)
+        self.assertEqual(source, original)
+
+        params.update(width=16,depth=16)
+        result = evaluate_plan(source)
+        promote_scenario_hard_checks(result, {"tags":["courtyard"]})
+        failed = next(c for c in result.checks if c.name == "courtyard_layout_fit")
+        self.assertTrue(failed.hard)
+        self.assertFalse(failed.passed)
+        component.update(features=[],params={"typology_id":"unknown_cloud_pavilion"})
+        ordinary = {c.name: c for c in evaluate_plan(source).checks}
+        self.assertNotIn("courtyard_layout_fit", ordinary)
+        self.assertFalse(ordinary["has_entrance_component"].passed)
+
     def test_authored_depths_and_clear_proportions(self):
         for facing in ("NORTH", "SOUTH", "EAST", "WEST"):
             w, d = (88, 48) if facing in ("EAST", "WEST") else (48, 88)
@@ -160,6 +198,49 @@ class CourtyardDesignTest(unittest.TestCase):
         self.assertIn("深板岩瓦", system)
         self.assertNotIn("courtyardCount", system)
         self.assertNotIn("减少彩绘", prompt("现代办公楼"))
+
+    def test_screen_clearance_respects_gate_axis_gallery_and_opt_out(self):
+        from app.services.courtyard_feasibility import check_courtyard
+        for facing in ("NORTH","SOUTH","WEST","EAST"):
+            for front,length,gallery,reason in (
+                    (33,25,False,"至少需要 5 格"), (33,27,False,None),
+                    (33,43,True,"面阔"), (43,33,True,"净空"), (43,43,True,None)):
+                width,depth = (front,length) if facing in ("NORTH","SOUTH") else (length,front)
+                params = dict(width=width,depth=depth,facing=facing,includeGallery=gallery)
+                for screen in (True,False):
+                    comp = {"params":dict(params,includeScreenWall=screen)}
+                    original = deepcopy(comp)
+                    hints = {}
+                    check_courtyard(comp,hints,[])
+                    report = hints["courtyard_feasibility"]
+                    self.assertEqual(original,comp)
+                    if screen and reason:
+                        self.assertEqual("conflict", report["status"], report)
+                        self.assertIn(reason,report["reason"])
+                    else:
+                        self.assertEqual("estimated_fit",report["status"],report)
+                        self.assertEqual(screen,"screen_clearance" in report)
+                        if screen:
+                            self.assertGreaterEqual(report["screen_clearance"]["max_offset"],2)
+
+    def test_shared_gate_gallery_uses_actual_partition_on_each_axis(self):
+        from app.services.courtyard_feasibility import check_courtyard
+        for facing in ("SOUTH","NORTH","EAST","WEST"):
+            width,depth = (33,65) if facing in ("SOUTH","NORTH") else (65,33)
+            sizes = [33,32] if facing in ("SOUTH","EAST") else [32,33]
+            params = dict(width=width,depth=depth,facing=facing,includeGallery=True,
+                          courtyardCount=2,courtDepths=sizes)
+            for order,expected in ((sizes,"estimated_fit"),(sizes[::-1],"conflict")):
+                hints = {}
+                comp = {"params":dict(params,courtDepths=order)}
+                before = deepcopy(comp)
+                check_courtyard(comp,hints,[])
+                report = hints["courtyard_feasibility"]
+                self.assertEqual(expected,report["status"],report)
+                self.assertEqual(before,comp)
+                if expected == "estimated_fit":
+                    self.assertEqual(order,report["section_depths"])
+                    self.assertTrue(all(s["open_depth"]>=3 for s in report["sections"]))
 
     def test_three_courts_cannot_silently_shrink_three_bay_wings(self):
         original = plan()

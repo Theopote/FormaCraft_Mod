@@ -16,8 +16,11 @@ final class CourtyardEntranceDetails {
     private final List<PlannedBlock> blocks;
     private final Map<BlockPos,BlockState> occupied = new HashMap<>();
 
-    CourtyardEntranceDetails(List<PlannedBlock> source) {
+    CourtyardEntranceDetails(List<PlannedBlock> previous, List<PlannedBlock> source) {
+        // The enclosure belongs to the first court, but its walls surround every
+        // section. Read earlier writes without emitting those blocks a second time.
         blocks = new ArrayList<>(source);
+        for (var block : previous) occupied.put(block.getPos(),block.getTargetState());
         for (var block : source) occupied.put(block.getPos(),block.getTargetState());
     }
 
@@ -80,6 +83,9 @@ final class CourtyardEntranceDetails {
                     default -> x<part.minX();
                 };
                 if(entrance && (lane==-1 || lane==0)) continue;
+                // Only stairEdges may build the paired cheeks. If a road or gallery
+                // blocked one side, the perimeter pass must not rebuild its mate.
+                if(entrance && ledge && distance==1 && (lane==-2 || lane==1)) continue;
                 var p=origin.add(x,0,z);
                 if(!free(p) || !free(p.up()) || !free(p.up(2))) continue;
                 if(ledge && distance==1) {
@@ -120,7 +126,7 @@ final class CourtyardEntranceDetails {
         }
     }
 
-    void screen(BlockPos center, Direction front, BlockPos localGateDoor, BlockState floor,
+    int screen(BlockPos center, Direction front, BlockPos localGateDoor, BlockState floor,
                 BlockState foundation, BlockState wall, BlockState cap) {
         var across = front.rotateYClockwise();
         int distance = localGateDoor.getX()*front.getOffsetX()+localGateDoor.getZ()*front.getOffsetZ();
@@ -140,7 +146,7 @@ final class CourtyardEntranceDetails {
                         put(p.up(y),net.minecraft.block.Blocks.AIR.getDefaultState());
                 }
             }
-            return;
+            return distance-offset-1;
         }
         throw new IllegalArgumentException("首进无法容纳五格影壁及两侧各两格通道，请增大首进或关闭影壁");
     }

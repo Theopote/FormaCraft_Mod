@@ -123,6 +123,7 @@ public final class CourtyardCompoundBuilder {
         int courts = n.intValue();
         boolean hangingGate = getBool(extra,"includeHangingGate",courts>1);
         boolean screen = getBool(extra,"includeScreenWall",false);
+        int screenLanding=0;
         if(hangingGate && courts==1)
             throw new IllegalArgumentException("分院垂花门需要二进或三进院落");
         boolean alongX = gateSide.getAxis() == Direction.Axis.X;
@@ -147,16 +148,14 @@ public final class CourtyardCompoundBuilder {
             int offset = boundary + size/2;
             BlockPos center = alongX ? new BlockPos(offset,0,0) : new BlockPos(0,0,offset);
             boolean last = index == courts-1;
-            var base = resolveLayout(alongX?size:w,alongX?d:size,gateSide,pathWidth,roofMargin,includeGallery && !(courts==3 && index==1)?galleryWidth:0);
-            var parts = new java.util.ArrayList<>(base.parts());
-            if (previousGate != null) parts.set(3,relative(previousGate,center));
+            int axis = reverse ? boundary : boundary+size-1;
+            Layout layout=resolveSectionLayout(alongX?size:w,alongX?d:size,gateSide,pathWidth,roofMargin,
+                    includeGallery?galleryWidth:0,previousGate==null?null:relative(previousGate,center),
+                    last?null:axis-offset);
             if (!last) {
-                // One shared through-house straddles the partition, in compound coordinates.
-                int axis = reverse ? boundary : boundary+size-1;
-                int span = alongX ? parts.get(3).depth() : parts.get(3).width();
-                BlockPos corner = alongX ? new BlockPos(axis-3,0,-span/2) : new BlockPos(-span/2,0,axis-3);
-                previousGate = new Part("gate_house",corner,alongX?7:span,alongX?span:7);
-                parts.set(0,relative(previousGate,center));
+                Part shared=layout.parts().get(0);
+                int span=alongX?shared.depth():shared.width();
+                previousGate=new Part(shared.role(),shared.corner().add(center),shared.width(),shared.depth());
                 int cross = alongX ? d : w;
                 for (int c=-cross/2;c<cross-cross/2;c++) {
                     if(c == -cross/2 || c == cross-cross/2-1 || (c>=-span/2 && c<span-span/2)) continue;
@@ -165,7 +164,6 @@ public final class CourtyardCompoundBuilder {
                     blocks.add(new PlannedBlock(foot.up(wallHeight+1),roofBlock));
                 }
             }
-            Layout layout = new Layout(List.copyOf(parts),base.scalePercent());
             scale = Math.min(scale,layout.scalePercent());
             int sectionWidth = alongX?size:w, sectionDepth = alongX?d:size;
             BlockPos sectionOrigin = origin.add(center);
@@ -376,7 +374,7 @@ public final class CourtyardCompoundBuilder {
                 sectionBlocks=mergedBlocks;
             }
             if (finish || raised || (!last && hangingGate) || (index==0 && screen)) {
-                var entranceDetails = new CourtyardEntranceDetails(sectionBlocks);
+                var entranceDetails = new CourtyardEntranceDetails(blocks,sectionBlocks);
                 if (raised) {
                     if (last) entranceDetails.steps(sectionOrigin.add(doorPoint(mainCorner,mainW,mainD,gateSide)),
                             gateSide,roomOptions.get("main_hall"));
@@ -389,7 +387,7 @@ public final class CourtyardCompoundBuilder {
                     entranceDetails.hangingGate(sectionOrigin.add(doorPoint(mainCorner,mainW,mainD,gateSide)),
                             gateSide,roomOptions.get("gate_house"));
                 if (index==0 && screen)
-                    entranceDetails.screen(sectionOrigin,gateSide,doorPoint(gateCorner,gateW,gateD,inDir),
+                    screenLanding=entranceDetails.screen(sectionOrigin,gateSide,doorPoint(gateCorner,gateW,gateD,inDir),
                             floorBlock,foundationBlock,wallBlock,roofBlock);
                 if (finish) {
                     if (last) entranceDetails.perimeter(sectionOrigin,main,gateSide,roomOptions.get("main_hall"));
@@ -423,6 +421,7 @@ public final class CourtyardCompoundBuilder {
         String desc = String.format("中式院落 courtyard_compound（围合%d×%d格，入口%s，底面中心锚点；专用木构正房/厢房/贯通门楼，共用院坪；parts=%d, childScale=%d%%）",
                 w, d, gateSide.name(), components, scale);
         desc+=" 各进进深="+java.util.Arrays.toString(depths);
+        if (screen) desc+=" 门楼内侧至影壁净距 "+screenLanding+" 格，影壁两侧各留 2 格绕行，净高 3 格。";
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
         com.formacraft.FormacraftMod.LOGGER.info("[ChineseCourtyard] {}",desc);
         desc+=" 正房檐口基准高 "+mainEave+" 格，附属建筑最高檐口基准高 "+secondaryEave+" 格。";
@@ -515,6 +514,11 @@ public final class CourtyardCompoundBuilder {
     }
 
     public static Layout resolveLayout(int width,int depth,Direction facing,int pathWidth,int overhang,int galleryWidth) {
+        return resolveSectionLayout(width,depth,facing,pathWidth,overhang,galleryWidth,null,null);
+    }
+
+    static Layout resolveSectionLayout(int width,int depth,Direction facing,int pathWidth,int overhang,
+                                       int galleryWidth,Part incoming,Integer partitionAxis) {
         Direction gateSide = facing == null ? Direction.SOUTH : facing;
         Direction leftSide = gateSide.getOpposite().rotateYCounterclockwise();
         Direction rightSide = leftSide.getOpposite();
@@ -541,6 +545,19 @@ public final class CourtyardCompoundBuilder {
                     new Part("right_wing", placeCornerOnSide(rightSide,width,depth,inset,wingW,wingD),wingW,wingD),
                     new Part("gate_house", placeCornerOnSide(gateSide,width,depth,inset,gateW,gateD),gateW,gateD));
             if (layoutFits(parts,width,depth,pathWidth,overhang)) {
+                // GEOMETRY: test the gallery against the actual partition houses, not
+                // the provisional rooms they replace. Keep the original roof/path guard.
+                if (incoming!=null || partitionAxis!=null) {
+                    var actual=new java.util.ArrayList<>(parts);
+                    if (incoming!=null) actual.set(3,incoming);
+                    if (partitionAxis!=null) {
+                        int span=eastWest?actual.get(3).depth():actual.get(3).width();
+                        BlockPos corner=eastWest ? new BlockPos(partitionAxis-3,0,-span/2)
+                                : new BlockPos(-span/2,0,partitionAxis-3);
+                        actual.set(0,new Part("gate_house",corner,eastWest?7:span,eastWest?span:7));
+                    }
+                    parts=List.copyOf(actual);
+                }
                 if(galleryWidth!=0) {
                     try { ChineseCourtyardGalleryGenerator.resolve(parts,overhang,galleryWidth); }
                     catch(IllegalArgumentException ex) { continue; }

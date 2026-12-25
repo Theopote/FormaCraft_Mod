@@ -36,10 +36,6 @@ public final class ChineseHallRoofGenerator {
         generate(blocks,width,depth,baseY,form,rise,new Shape(1,0,0),tile,stairs,wall);
     }
 
-    private static int elevation(int distance, int run, int rise, int curve) {
-        return (int)Math.floor(rise * Math.pow(distance / (double)run, 1 + curve / 100.0) + 1e-9);
-    }
-
     public static void generate(List<PlannedBlock> blocks, int width, int depth, int baseY,
                                 String form, int rise, Shape shape, BlockState tile, BlockState stairs, BlockState wall) {
         surface(blocks,width,depth,baseY,form,rise,shape,tile,stairs,wall,0,null,null,null);
@@ -107,6 +103,20 @@ public final class ChineseHallRoofGenerator {
                 : List.of(new BlockPos(start,y,depth/2),new BlockPos(last,y,depth/2));
     }
 
+    /** Follow the actual ridge axis, optionally reserving its ends for separate ornaments. */
+    public static List<BlockPos> hallRidgeCourse(List<BlockPos> ends,boolean reserveEnds) {
+        if (ends.isEmpty()) return List.of();
+        var a=ends.get(0);
+        var b=ends.get(1);
+        int dx=Integer.compare(b.getX(),a.getX()),dz=Integer.compare(b.getZ(),a.getZ());
+        int length=Math.abs(b.getX()-a.getX())+Math.abs(b.getZ()-a.getZ());
+        var course=new ArrayList<BlockPos>();
+        int margin=reserveEnds?1:0;
+        for (int i=margin;i<=length-margin;i++)
+            course.add(new BlockPos(a.getX()+i*dx,a.getY(),a.getZ()+i*dz));
+        return course;
+    }
+
     /** Distance from the end of the ridge axis, before height rounding. */
     public static int hallRidgeStart(String form,int width,int depth,int e) {
         return switch (normalize(form)) {
@@ -132,29 +142,17 @@ public final class ChineseHallRoofGenerator {
         if(run<=0) throw new IllegalArgumentException("屋面坡长不足");
         // Use the same setback as the ridge-end ornaments.
         int hip = hipRun(e,depth,run);
+        int[] profile=HallRoofProfile.sample(run,rise,shape.curve());
         // A shallow upper tier has only its own rise available for the corner sweep.
         int lift = Math.min(shape.cornerLift(),rise);
         int span = fourSides ? Math.min(e+2, Math.min((xMax-xMin)/2, (zMax-zMin)/2)) : 0;
-        double[] taper = new double[span];
-        for (int i=0;i<span;i++) {
-            double t = 1.0 - (double)i/span;
-            taper[i] = t*t*(3-2*t);
-        }
-        // Rounding the smooth curve independently can skip a whole course
-        // (span 4, lift 3). Keep the authored tip and limit inward loss on both axes.
-        int[][] sweep = new int[span][span];
-        for (int i=0;i<span;i++) for (int k=0;k<span;k++) {
-            int value=(int)Math.round(lift*taper[i]*taper[k]);
-            if (i>0) value=Math.max(value,sweep[i-1][k]-1);
-            if (k>0) value=Math.max(value,sweep[i][k-1]-1);
-            sweep[i][k]=value;
-        }
+        int[][] sweep=HallWingSweep.sample(span,lift);
         int[][] heights = new int[xMax-xMin+1][zMax-zMin+1];
         for (int x=xMin;x<=xMax;x++) for (int z=zMin;z<=zMax;z++) {
             int dx=Math.min(x-xMin,xMax-x),dz=Math.min(z+e,depth-1+e-z);
             int distance=dx;
             if (form.equals("wu_dian") || form.equals("xie_shan") && dz<hip) distance=Math.min(dx,dz);
-            int h=elevation(Math.min(distance,run),run,rise,shape.curve());
+            int h=profile[Math.min(distance,run)];
             if (dx<span && dz<span)
                 h+=sweep[dx][dz];
             heights[x-xMin][z-zMin]=Math.min(h,rise);
@@ -166,6 +164,10 @@ public final class ChineseHallRoofGenerator {
             if(xi>0) bottom=Math.min(bottom,heights[xi-1][zi]);
             if(xi+1<heights.length) bottom=Math.min(bottom,heights[xi+1][zi]);
             boolean gableEdge=form.equals("xie_shan")&&dz==hip;
+            // Share the actual outer course with the bargeboard. A lifted wing
+            // can sit above the nominal profile at the foot of a compact gable.
+            int out=gableEdge ? (z<depth/2 ? -1 : 1) : 0;
+            int wallBase=gableEdge ? Math.max(profile[hip-1],heights[xi][zi+out]) : 0;
             if(zi>0&&(!gableEdge||Math.min(z-1+e,depth+e-z)>=hip))
                 bottom=Math.min(bottom,heights[xi][zi-1]);
             if(zi+1<heights[0].length&&(!gableEdge||Math.min(z+1+e,depth-2+e-z)>=hip))
@@ -191,8 +193,7 @@ public final class ChineseHallRoofGenerator {
             // Suspended gables carry the board under the outermost tile. On a hip-and-gable
             // roof move one cell out from the wall, stopping above the lower hip surface.
             if (boards!=null && (gableEdge || form.equals("xuan_shan") && e>0 && dz==0)) {
-                int out = gableEdge ? (z<depth/2 ? -1 : 1) : 0;
-                int floor = gableEdge ? heights[xi][zi+out]+1 : 0;
+                int floor = gableEdge ? wallBase+1 : 0;
                 int towardEave = x<width/2 ? -1 : 1;
                 int previous = xi+2*towardEave;
                 int start = bottom-1;
@@ -202,7 +203,6 @@ public final class ChineseHallRoofGenerator {
                     boards.add(new BlockPos(x,baseY+y,z+out));
             }
             boolean gable=form.equals("xie_shan")?dz==hip:!form.equals("wu_dian")&&(z==0||z==depth-1);
-            int wallBase=form.equals("xie_shan")?elevation(hip-1,run,rise,shape.curve()):0;
             boolean edged = gableTrim!=null && (gableEdge || form.equals("xuan_shan"));
             if(gable&&x>=0&&x<width)
                 for(int y=wallBase;y<bottom;y++)

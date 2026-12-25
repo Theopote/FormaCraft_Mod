@@ -5,7 +5,21 @@ from .ornament_contract import (get_ornament_contract, ornament_targets,
                                 collect_ornament_hits, has_unresolved_ornament_scope)
 
 _ROLES = {'wall_block': '墙体|外墙', 'floor_block': '地板|楼板', 'roof_block': '屋顶|屋面',
-          'pillar_block': '柱子|柱材', 'paint_block': '彩画', 'foundation_block': '台基',
+          'beam_centre_block': '(?:额枋)?枋心', 'beam_shoulder_block': '(?:额枋)?找头',
+          'beam_band_block': '(?:额枋)?箍头',
+          'pillar_block': '柱子|柱材', 'paint_block': '(?<!额枋)彩画', 'beam_paint_block': '额枋彩画', 'foundation_block': '台基', 'plinth_body_block': '台身',
+          'plinth_base_block': '台基基座|台基底座', 'plinth_edge_block': '台基压顶|台基收边',
+          'stair_block': '入口踏步|台阶踏步', 'stair_side_block': '入口踏步侧面|踏步侧面|台阶侧面',
+          'porch_rail_block': '外廊栏板|外廊栏杆', 'porch_post_block': '外廊望柱',
+          'stair_rail_block': '踏道栏板|台阶栏板|踏步栏板', 'stair_post_block': '踏道望柱|台阶望柱|踏步望柱',
+          'threshold_block': '门槛', 'door_lintel_block': '门楣', 'transom_block': '横披窗',
+          'door_panel_block': '隔扇裙板',
+          'rafter_block': '(?<!飞)(?:椽子|椽身|檐椽)', 'flying_rafter_block': '飞椽(?:子)?',
+          'ridge_block': '屋脊', 'ridge_slab_block': '正脊半砖',
+          'fascia_block': '封檐板',
+          'caisson_block': '(?:明间)?藻井(?:边框)?',
+          'ceiling_block': '(?:室内)?天花(?:板)?', 'aisle_block': '明间铺地|明间地面',
+          'window_mullion_block': '窗间竖框|窗竖框', 'window_panel_block': '窗下裙板|窗裙板',
           'trim_block': '梁材|梁枋', 'window_block': '窗材', 'bracket_block': '斗拱'}
 
 

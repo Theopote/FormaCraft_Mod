@@ -46,6 +46,44 @@ class ChineseRoofFormsTest {
             }
     }
 
+    @Test void raisedWingsSupportTheGableWithoutBuriedWallOrBrokenRidges() {
+        for (int width:new int[]{7,15}) for (int e=1;e<=3;e++) for (int curve:new int[]{0,100}) {
+            var cells=new ArrayList<PlannedBlock>();
+            ChineseHallRoofGenerator.hall(cells,width,7,0,"xie_shan",8,
+                    new ChineseHallRoofGenerator.Shape(e,curve,3),Blocks.DEEPSLATE_TILES.getDefaultState(),
+                    Blocks.DEEPSLATE_BRICK_STAIRS.getDefaultState(),Blocks.RED_TERRACOTTA.getDefaultState(),
+                    null,null,Blocks.GOLD_BLOCK.getDefaultState());
+            var heights=new HashMap<BlockPos,Integer>();
+            var ridges=new HashSet<BlockPos>();
+            for (var cell:cells) {
+                var pos=cell.getPos();
+                if (cell.getTargetState().isOf(Blocks.GOLD_BLOCK)) ridges.add(pos);
+                if (!cell.getTargetState().isOf(Blocks.RED_TERRACOTTA))
+                    heights.merge(new BlockPos(pos.getX(),0,pos.getZ()),pos.getY(),Math::max);
+            }
+            for (var cell:cells) if (cell.getTargetState().isOf(Blocks.RED_TERRACOTTA)) {
+                var pos=cell.getPos();
+                int outside=pos.getX()+(pos.getX()<width/2?-1:1);
+                assertTrue(pos.getY()>=heights.get(new BlockPos(outside,0,pos.getZ())));
+            }
+            var ends=ChineseHallRoofGenerator.hallRidgeEnds("xie_shan",width,7,e,8);
+            assertTrue(ridges.containsAll(ends));
+            for (int x:new int[]{-e,width-1+e}) for (int z:new int[]{-e,6+e})
+                assertTrue(ridges.contains(new BlockPos(x,3,z)));
+            var queue=new ArrayDeque<BlockPos>();
+            queue.add(ends.get(0));
+            ridges.remove(ends.get(0));
+            while (!queue.isEmpty()) {
+                var current=queue.remove();
+                for (var direction:net.minecraft.util.math.Direction.values()) {
+                    var next=current.offset(direction);
+                    if (ridges.remove(next)) queue.add(next);
+                }
+            }
+            assertTrue(ridges.isEmpty());
+        }
+    }
+
     @Test void wingSweepNeverSkipsACourseAlongEitherEave() {
         for(String form:List.of("wu_dian","xie_shan"))
             for(int e=1;e<=3;e++) for(int lift=1;lift<=3;lift++) for(int rise:new int[]{2,8}) {
@@ -66,6 +104,21 @@ class ChineseRoofFormsTest {
                     }
                 }
             }
+    }
+
+    @Test void diagonalWingSweepKeepsEveryCourseOnShallowSlopes() {
+        for (String form:List.of("wu_dian","xie_shan")) {
+            var map=roof(form,25,15,3,new ChineseHallRoofGenerator.Shape(1,100,3));
+            for (int sx:new int[]{1,-1}) for (int sz:new int[]{1,-1}) {
+                for (int step=0;step<=3;step++) {
+                    int x=(sx>0?-1:25)+sx*step;
+                    int z=(sz>0?-1:15)+sz*step;
+                    int top=3;
+                    while (top>=0 && !map.containsKey(new BlockPos(x,top,z))) top--;
+                    assertEquals(3-step,top,form+" diagonal step "+step);
+                }
+            }
+        }
     }
 
     @Test void lowerSkirtRetainsEveryWingCourseWithoutFillingTheCentre() {

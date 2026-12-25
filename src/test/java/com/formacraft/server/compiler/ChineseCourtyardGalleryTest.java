@@ -292,6 +292,36 @@ class ChineseCourtyardGalleryTest {
         assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",48,"courtyardCount",3)));
     }
 
+    @Test void screenInterruptsTheSightlineButBothDetoursRejoinTheHangingGateRoute() {
+        for (var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for (boolean gallery:List.of(false,true)) {
+                boolean x=facing.getAxis()==Direction.Axis.X;
+                var params=Map.<String,Object>of("width",x?96:48,"depth",x?48:96,"facing",facing.name(),
+                        "includeGallery",gallery,"courtyardCount",2,"includePaths",true,
+                        "includeScreenWall",true,"includeHangingGate",true);
+                var generated=CourtyardCompoundBuilder.generate(params,ORIGIN,null,null);
+                assertTrue(generated.getDescription().contains("门楼内侧至影壁净距"));
+                var grid=new HashMap<BlockPos,BlockState>();
+                generated.getBlocks().forEach(b->grid.put(b.getPos(),b.getTargetState()));
+                int front=facing==Direction.SOUTH||facing==Direction.EAST?47:48;
+                BlockPos screen=null;
+                for (int i=1;i<92;i++) {
+                    var p=ORIGIN.offset(facing,front-i);
+                    if (walkable(grid,p)) continue;
+                    assertNull(screen,"only the screen may interrupt the axis");
+                    assertFalse(air(grid,p.up(2)));
+                    screen=p;
+                }
+                assertNotNull(screen);
+                var across=facing.rotateYClockwise();
+                for (int sign:new int[]{-1,1}) {
+                    for (int k=0;k<=3;k++) for (int run:new int[]{-1,1})
+                        assertTrue(walkable(grid,screen.offset(facing,run).offset(across,sign*k)));
+                    assertTrue(walkable(grid,screen.offset(across,sign*3)));
+                }
+            }
+    }
+
     @Test void screenHasTwoPavedBypassesAndHangingPostsStayOutsideTheOpening() {
         for (var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
             for (boolean gallery:List.of(false,true)) {
@@ -379,6 +409,32 @@ class ChineseCourtyardGalleryTest {
             assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",64,"roomDefaults",invalid)));
         assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",64,
                 "rooms",Map.of("gate_house",Map.of("plinthHeight",1)))));
+    }
+
+    @Test void rearCourtApronDoesNotRepaintTheEnclosureOrPartitionFootings() {
+        for (var front:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
+            boolean x=front.getAxis()==Direction.Axis.X;
+            int w=x?96:48, d=x?48:96;
+            int partition=(front==Direction.SOUTH || front==Direction.EAST)?0:-1;
+            var params=new HashMap<String,Object>(Map.of("width",w,"depth",d,"facing",front.name(),
+                    "courtyardCount",2,"includeGallery",true,"paveCourtyard",true));
+            var room=new HashMap<String,Object>(Map.of("plinthHeight",2,"plinth_edge_block","minecraft:bricks"));
+            params.put("rooms",Map.of("main_hall",room));
+            var before=states(params);
+            room.put("apron_block","minecraft:granite");
+            var after=states(params);
+            int changed=0;
+            for (int i=-w/2;i<w/2;i++) for (int j=-d/2;j<d/2;j++) {
+                var pos=ORIGIN.add(i,0,j);
+                if (i==-w/2 || i==w/2-1 || j==-d/2 || j==d/2-1 || (x?i:j)==partition)
+                    assertEquals(before.get(pos),after.get(pos),pos.toString());
+                if (!Objects.equals(before.get(pos),after.get(pos))) {
+                    assertTrue(after.get(pos).isOf(Blocks.GRANITE));
+                    changed++;
+                }
+            }
+            assertTrue(changed>0,"free apron cells should still be finished");
+        }
     }
 
     @Test void perimeterTrimFollowsRotatedHallAndRespectsCirculation() {

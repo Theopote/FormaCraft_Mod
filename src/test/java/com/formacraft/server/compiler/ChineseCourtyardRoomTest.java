@@ -152,11 +152,15 @@ class ChineseCourtyardRoomTest {
     }
 
     private static Map<BlockPos,BlockState> facade(int width,Direction front,Map<String,Object> params) {
+        return facade(width,9,front,params);
+    }
+
+    private static Map<BlockPos,BlockState> facade(int width,int depth,Direction front,Map<String,Object> params) {
         var stone=Blocks.STONE.getDefaultState();
         var options=ChineseCourtyardRoomGenerator.options(params,stone,stone,stone,stone);
         var cells=new HashMap<BlockPos,BlockState>();
         boolean alongX=front.getAxis()==Direction.Axis.X;
-        ChineseCourtyardRoomGenerator.generate(alongX?9:width,alongX?width:9,front,"main_hall",ANCHOR,options)
+        ChineseCourtyardRoomGenerator.generate(alongX?depth:width,alongX?width:depth,front,"main_hall",ANCHOR,options)
                 .forEach(b->cells.put(b.getPos(),b.getTargetState()));
         return cells;
     }
@@ -348,6 +352,43 @@ class ChineseCourtyardRoomTest {
         assertThrows(IllegalArgumentException.class,()->facade(19,Direction.SOUTH,Map.of("includeBargeboards","false")));
     }
 
+    @Test void evenXieshanRidgeRowsAndAllFourHipsRotateTogether() {
+        for (int depth:new int[]{8,10,14}) for (int e:new int[]{1,3}) {
+            int width=18, inset=depth==8?1:2;
+            var params=Map.<String,Object>of("roofType","xie_shan","roofOverhang",e,
+                    "roofRise",12,"roofCurve",100,"roofCornerLift",3,"ridge_block","minecraft:gold_block",
+                    "includeBargeboards",true,"includeGableTrim",true,"bracket_stair_block","minecraft:oak_stairs");
+            Set<BlockPos> reference=null;
+            for (var front:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
+                var ridge=new HashSet<BlockPos>();
+                boolean swap=front.getAxis()==Direction.Axis.X;
+                facade(width,depth,front,params).forEach((pos,state)->{
+                    if (!state.isOf(Blocks.GOLD_BLOCK)) return;
+                    var p=pos.subtract(ANCHOR);
+                    ridge.add(swap ? new BlockPos(p.getZ(),p.getY(),p.getX()) : p);
+                });
+                if (reference==null) reference=Set.copyOf(ridge);
+                else assertEquals(reference,ridge,front.toString());
+                for (int x=inset;x<width-inset;x++)
+                    for (int z:new int[]{depth/2-1,depth/2}) assertTrue(ridge.contains(new BlockPos(x,19,z)));
+                for (int x:new int[]{-e,width-1+e}) for (int z:new int[]{-e,depth-1+e})
+                    assertTrue(ridge.contains(new BlockPos(x,10,z)));
+                assertRidgeConnected(ridge,new BlockPos(inset,19,depth/2),front+" depth="+depth+" e="+e);
+            }
+        }
+    }
+
+    private static void assertRidgeConnected(Set<BlockPos> ridge,BlockPos start,String context) {
+        var remaining=new HashSet<>(ridge);
+        var queue=new ArrayDeque<BlockPos>();
+        queue.add(start);
+        while (!queue.isEmpty()) {
+            var pos=queue.remove();
+            if (remaining.remove(pos)) for (var dir:Direction.values()) queue.add(pos.offset(dir));
+        }
+        assertTrue(remaining.isEmpty(),context);
+    }
+
     @Test void xieshanRidgeFinishConnectsAllCornersWithoutChangingTheShell() {
         for (int width:new int[]{7,8,19,20}) for (int e=0;e<=3;e++)
             for (int rise:new int[]{3,12}) for (int curve:new int[]{0,100}) {
@@ -368,13 +409,7 @@ class ChineseCourtyardRoomTest {
                 for (int x=inset;x<width-inset;x++) assertTrue(ridge.contains(ANCHOR.add(x,7+rise,4)));
                 for (int x:new int[]{-e,width-1+e}) for (int z:new int[]{-e,8+e})
                     assertTrue(ridge.contains(ANCHOR.add(x,7+(e==0?0:3),z)));
-                var queue=new ArrayDeque<BlockPos>();
-                queue.add(ANCHOR.add(inset,7+rise,4));
-                while (!queue.isEmpty()) {
-                    var pos=queue.remove();
-                    if (ridge.remove(pos)) for (var dir:Direction.values()) queue.add(pos.offset(dir));
-                }
-                assertTrue(ridge.isEmpty(),params+" width="+width);
+                assertRidgeConnected(ridge,ANCHOR.add(inset,7+rise,4),params+" width="+width);
             }
         assertThrows(IllegalArgumentException.class,()->facade(19,Direction.SOUTH,Map.of("ridge_block","minecraft:oak_stairs")));
     }

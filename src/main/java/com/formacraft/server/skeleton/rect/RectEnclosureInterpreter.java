@@ -119,7 +119,9 @@ public final class RectEnclosureInterpreter implements SkeletonInterpreter<RectE
         int gateHalf = gateW / 2;
 
         List<PlannedBlock> blocks = new ArrayList<>(Math.max(2000, (w + d) * h * t));
-        int gateClearH = (gateW == 0) ? 0 : Math.min(h, openArcadeGate ? 4 : 2); // how tall the opening is carved
+        // Keep a lintel course when height permits, but never close the second
+        // walking cell with a coping band on low enclosures.
+        int gateClearH = gateW==0 ? 0 : Math.max(2,Math.min(h-1,openArcadeGate ? 4 : 2));
 
         // perimeter bands at thickness t
         for (int layer = 0; layer < t; layer++) {
@@ -147,33 +149,15 @@ public final class RectEnclosureInterpreter implements SkeletonInterpreter<RectE
         int capZMin = -halfD - oh;
         int capZMax = positiveZ + oh;
 
-        for (int x = capXMin; x <= capXMax; x++) {
-            BlockPos p1 = origin.add(x, h, capZMin);
-            if (BuildConstraintContext.allow(p1)) blocks.add(new PlannedBlock(p1, cap));
-            BlockPos p2 = origin.add(x, h, capZMax);
-            if (BuildConstraintContext.allow(p2)) blocks.add(new PlannedBlock(p2, cap));
-        }
-        for (int z = capZMin; z <= capZMax; z++) {
-            BlockPos p1 = origin.add(capXMin, h, z);
-            if (BuildConstraintContext.allow(p1)) blocks.add(new PlannedBlock(p1, cap));
-            BlockPos p2 = origin.add(capXMax, h, z);
-            if (BuildConstraintContext.allow(p2)) blocks.add(new PlannedBlock(p2, cap));
-        }
-
-        // extra coping band below the cap (v2+) - follows the same overhang footprint
-        if (capLayers >= 2) {
-            int y2 = h - 1;
-            for (int x = capXMin; x <= capXMax; x++) {
-                BlockPos p1 = origin.add(x, y2, capZMin);
-                if (BuildConstraintContext.allow(p1)) blocks.add(new PlannedBlock(p1, cap2));
-                BlockPos p2 = origin.add(x, y2, capZMax);
-                if (BuildConstraintContext.allow(p2)) blocks.add(new PlannedBlock(p2, cap2));
+        for (int y=h; y>=h-(capLayers>=2?1:0); y--) {
+            BlockState finish=y==h?cap:cap2;
+            for (int x=capXMin;x<=capXMax;x++) {
+                coping(blocks,origin,plan,x,y,capZMin,gateClearH,finish);
+                coping(blocks,origin,plan,x,y,capZMax,gateClearH,finish);
             }
-            for (int z = capZMin; z <= capZMax; z++) {
-                BlockPos p1 = origin.add(capXMin, y2, z);
-                if (BuildConstraintContext.allow(p1)) blocks.add(new PlannedBlock(p1, cap2));
-                BlockPos p2 = origin.add(capXMax, y2, z);
-                if (BuildConstraintContext.allow(p2)) blocks.add(new PlannedBlock(p2, cap2));
+            for (int z=capZMin+1;z<capZMax;z++) {
+                coping(blocks,origin,plan,capXMin,y,z,gateClearH,finish);
+                coping(blocks,origin,plan,capXMax,y,z,gateClearH,finish);
             }
         }
 
@@ -322,15 +306,26 @@ public final class RectEnclosureInterpreter implements SkeletonInterpreter<RectE
         }
     }
 
+    private void coping(List<PlannedBlock> blocks,BlockPos origin,RectEnclosurePlan plan,
+                        int x,int y,int z,int clearHeight,BlockState finish) {
+        if (y<=clearHeight && isGateOpening(x,z,plan,plan.gateWidth/2)) return;
+        var pos=origin.add(x,y,z);
+        if (BuildConstraintContext.allow(pos)) blocks.add(new PlannedBlock(pos,finish));
+    }
+
     private void placeWallColumn(List<PlannedBlock> blocks, BlockPos origin, ServerWorld world, int x, int z, int h, int gateClearH,
                                  RectEnclosurePlan plan, int gateHalf) {
         if (gateHalf >= 0 && plan.gateWidth > 0 && isGateOpening(x, z, plan, gateHalf)) {
             // v1: carve opening; if openArcadeGate, keep pillars on the edges of the opening.
-            boolean edge = isGateEdgeColumn(x, z, plan, gateHalf);
-            for (int y = 1; y <= gateClearH; y++) {
+            boolean edge = gateHalf>0 && isGateEdgeColumn(x, z, plan, gateHalf);
+            for (int y = 1; y <= h; y++) {
                 BlockPos p = origin.add(x, y, z);
                 if (!BuildConstraintContext.allow(p)) continue;
-                if (openArcadeGate && edge) {
+                if (y>gateClearH) {
+                    // The projected coping may lie outside the wall or span only
+                    // its outer layer. Close the header across the full thickness.
+                    blocks.add(new PlannedBlock(p,wall));
+                } else if (openArcadeGate && edge) {
                     blocks.add(new PlannedBlock(p, gatePillar));
                 } else {
                     blocks.add(new PlannedBlock(p, Blocks.AIR.getDefaultState()));

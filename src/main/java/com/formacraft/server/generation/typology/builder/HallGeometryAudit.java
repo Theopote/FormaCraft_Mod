@@ -16,14 +16,17 @@ public final class HallGeometryAudit {
     private HallGeometryAudit() {}
 
     record Layout(BlockPos origin, Direction facing, int porch, int floor, int[] xs, int[] zs,
-                  boolean entrance, boolean steps, Map<BlockPos,Integer> columnTops, BlockState window, int peak) {
+                  boolean entrance, boolean steps, boolean stairRails, Map<BlockPos,Integer> columnTops, BlockState window, BlockState mullion, int peak) {
         BlockPos at(int x,int y,int z) {
             return TailiangTimberHallBuilder.rotate(origin.add(x+porch,y,z+porch),origin,facing);
         }
     }
 
     /** Cell counts after the final write. A negative reachable count means no entrance was requested. */
-    public record Result(int solid,int clear,int reachable,List<BuildQualityIssue> issues) {
+    public record Result(int solid,int clear,int reachable,List<BuildQualityIssue> issues,int heightHalves) {
+        public Result(int solid,int clear,int reachable,List<BuildQualityIssue> issues) {
+            this(solid,clear,reachable,issues,0);
+        }
         public Result { issues=List.copyOf(issues); }
         public String summary() {
             StringBuilder s=new StringBuilder("；成品检查：实体").append(solid).append("格，室内净空")
@@ -71,8 +74,8 @@ public final class HallGeometryAudit {
         BlockPos shift=cell.getPos().subtract(ref.anchor());
         var tops=new HashMap<BlockPos,Integer>();
         l.columnTops.forEach((p,h)->tops.put(p.add(shift),h));
-        var moved=new Layout(l.origin.add(shift),l.facing,l.porch,l.floor,l.xs,l.zs,l.entrance,l.steps,
-                tops,l.window,l.peak);
+        var moved=new Layout(l.origin.add(shift),l.facing,l.porch,l.floor,l.xs,l.zs,l.entrance,l.steps,l.stairRails,
+                tops,l.window,l.mullion,l.peak);
         int margin=Math.max(l.porch,ref.overhang());
         var a=moved.at(-margin,0,-margin);
         var b=moved.at(l.xs[l.xs.length-1]+margin,0,l.zs[l.zs.length-1]+
@@ -159,16 +162,25 @@ public final class HallGeometryAudit {
         var expectedBase=new LinkedHashSet<BlockPos>();
         for(int x=-l.porch;x<=w+l.porch;x++) for(int z=-l.porch;z<=d+l.porch;z++)
             expectedBase.add(l.at(x,0,z));
-        if(l.entrance && l.steps) for(int x=left;x<=right;x++) for(int k=1;k<=feet;k++)
+        int flank=l.stairRails?1:0;
+        if(l.entrance && l.steps) for(int x=left-flank;x<=right+flank;x++) for(int k=1;k<=feet;k++)
             expectedBase.add(l.at(x,0,d+l.porch+k));
         var anchors=new ArrayDeque<BlockPos>();
         BlockPos highest=null;
-        for(var pos:cells.keySet()) {
+        int heightHalves=0;
+        for(var cell:cells.entrySet()) {
+            var pos=cell.getKey();
             if(pos.getY()==l.origin.getY()) {
                 if(expectedBase.remove(pos)) anchors.add(pos);
                 else flag(Problem.FOOTPRINT,pos);
             }
-            if(highest==null || pos.getY()>highest.getY()) highest=pos;
+            if(highest==null || pos.getY()>=highest.getY()) {
+                var state=cell.getValue();
+                boolean half=state.contains(net.minecraft.state.property.Properties.SLAB_TYPE)
+                        && state.get(net.minecraft.state.property.Properties.SLAB_TYPE)==net.minecraft.block.enums.SlabType.BOTTOM;
+                heightHalves=Math.max(heightHalves,HallElevation.top(pos.getY()-l.origin.getY(),half));
+                if(highest==null || pos.getY()>highest.getY()) highest=pos;
+            }
         }
         for(var missing:expectedBase) flag(Problem.FOOTPRINT,missing);
         var detached=new LinkedHashSet<>(cells.keySet());
@@ -194,13 +206,17 @@ public final class HallGeometryAudit {
             else walk.add(p);
         }
         if(l.window!=null) {
+            var divX=HallWindowGrid.divisions(l.xs);
+            var divZ=HallWindowGrid.divisions(l.zs);
             for(int x=1;x<w;x++) if(!colX[x]) {
-                window(cells,l.at(x,feet+2,0),l.window);
-                if(!l.entrance || x<left || x>right) window(cells,l.at(x,feet+2,d),l.window);
+                var expected=l.mullion!=null && divX[x]?l.mullion:l.window;
+                window(cells,l.at(x,feet+2,0),expected);
+                if(!l.entrance || x<left || x>right) window(cells,l.at(x,feet+2,d),expected);
             }
             for(int z=1;z<d;z++) if(!colZ[z]) {
-                window(cells,l.at(0,feet+2,z),l.window);
-                window(cells,l.at(w,feet+2,z),l.window);
+                var expected=l.mullion!=null && divZ[z]?l.mullion:l.window;
+                window(cells,l.at(0,feet+2,z),expected);
+                window(cells,l.at(w,feet+2,z),expected);
             }
         }
         int clear=walk.size(), reachable=-1;
@@ -235,7 +251,7 @@ public final class HallGeometryAudit {
                 "HALL_"+problem.name(),problem.guidance,"hall_final",positions.size(),
                 positions.stream().limit(BuildQualityIssue.MAX_SAMPLES)
                         .map(p->new BuildQualityIssue.Position(p.getX(),p.getY(),p.getZ())).toList())));
-        return new Result(cells.size(),clear,reachable,issues);
+        return new Result(cells.size(),clear,reachable,issues,heightHalves);
     }
 
     private void window(Map<BlockPos,BlockState> cells,BlockPos p,BlockState expected) {

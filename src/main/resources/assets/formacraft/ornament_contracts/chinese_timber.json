@@ -9,14 +9,59 @@
   "unresolved_scope_pattern": "左栋|右栋|第.+?栋|两座|两栋|建筑群|东侧建筑|西侧建筑",
   "toggles": [
     {
+      "property": "includeCaisson",
+      "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?(?:明间)?藻井",
+      "positive": "(?:设置|增加)(?:明间)?藻井"
+    },
+    {
+      "property": "includeCeiling",
+      "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?(?:室内)?天花(?:板)?",
+      "positive": "(?:设置|增加)(?:室内)?天花(?:板)?"
+    },
+    {
+      "property": "includeBeamPainting",
+      "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?额枋彩画",
+      "positive": "(?:设置|增加)额枋彩画"
+    },
+    {
       "property": "includePainting",
       "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?(?:彩画)",
       "positive": "(?:设置|增加)(?:彩画)"
     },
     {
+      "property": "includeRaisedRidge",
+      "negative": "(?:不要|无需|不必|不设|取消|不)(?:设置|增加)?加高正脊",
+      "positive": "(?:设置|增加)加高正脊|(?:^|[，。；,;])加高正脊(?=$|[，。；,;])"
+    },
+    {
+      "property": "includeCrossArms",
+      "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?(?:二跳)?横拱",
+      "positive": "(?:设置|增加)(?:二跳)?横拱"
+    },
+    {
       "property": "includeBrackets",
       "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?(?:斗拱)",
       "positive": "(?:设置|增加)(?:斗拱)"
+    },
+    {
+      "property": "includeFoldedScreens",
+      "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?收拢隔扇",
+      "positive": "(?:设置|增加)收拢隔扇"
+    },
+    {
+      "property": "includePorchRailings",
+      "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?外廊(?:栏杆|栏板)",
+      "positive": "(?:设置|增加)外廊(?:栏杆|栏板)"
+    },
+    {
+      "property": "includePorchPosts",
+      "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?外廊望柱",
+      "positive": "(?:设置|增加)外廊望柱"
+    },
+    {
+      "property": "includeStairRailings",
+      "negative": "(?:不要|不设|取消)(?:设置|增加|采用)?(?:踏道|台阶|踏步)(?:栏杆|栏板)",
+      "positive": "(?:设置|增加)(?:踏道|台阶|踏步)(?:栏杆|栏板)"
     },
     {
       "property": "includeSubEaves",

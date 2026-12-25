@@ -223,7 +223,7 @@ class ChineseHallAuditTest {
         var tops=new HashMap<BlockPos,Integer>();
         for(int x:new int[]{3,8,16,21}) for(int z:new int[]{4,7,11}) tops.put(ORIGIN.add(x,3,z),6);
         var layout=new HallGeometryAudit.Layout(ORIGIN,Direction.SOUTH,0,2,new int[]{0,3,8,16,21,24},
-                new int[]{0,4,7,11,14},true,true,tops,Blocks.IRON_BARS.getDefaultState(),18);
+                new int[]{0,4,7,11,14},true,true,false,tops,Blocks.IRON_BARS.getDefaultState(),null,18);
         var stone=Blocks.STONE.getDefaultState();
         var air=Blocks.AIR.getDefaultState();
         var gate=ORIGIN.add(12,3,14);
