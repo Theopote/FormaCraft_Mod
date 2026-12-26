@@ -41,30 +41,7 @@ public final class TailiangTimberHallBuilder {
 
     /** Explicit overall dimensions win; bay counts subdivide the span between end columns. */
     public static int[] bayAxis(int cells, int bays) {
-        if (cells - 1 < 2 * bays) throw new IllegalArgumentException(
-                "木构尺寸 " + cells + " 格不足以布置 " + bays + " 个开间，请增大尺寸或减少开间数。");
-        int[] axis = new int[bays + 1];
-        for (int i=0;i<=bays;i++) axis[i]=(int)Math.round((cells-1)*i/(double)bays);
-        return axis;
-    }
-
-    private static int[] facadeAxis(int width, int bays, String spans) {
-        if (spans.isBlank()) return bayAxis(width,bays);
-        String[] parts = spans.replace('，', ',').split(",", -1);
-        if (parts.length != bays) throw new IllegalArgumentException("baySpansX 数量应为 " + bays);
-        int[] axis = new int[bays+1];
-        for (int i=0;i<bays;i++) {
-            int span;
-            try {
-                span = Integer.parseInt(parts[i].trim());
-            } catch (NumberFormatException ex) {
-                throw new IllegalArgumentException("baySpansX 第 " + (i+1) + " 间必须为整数", ex);
-            }
-            if (span<3 || span>=width) throw new IllegalArgumentException("baySpansX 每间至少 3 格且小于面阔");
-            axis[i+1] = axis[i]+span;
-        }
-        if (axis[bays]!=width-1) throw new IllegalArgumentException("baySpansX 总和应为 " + (width-1));
-        return axis;
+        return HallBayGrid.bayAxis(cells,bays);
     }
 
     public static Envelope envelope(Map<String, Object> params) {
@@ -141,7 +118,7 @@ public final class TailiangTimberHallBuilder {
         final BlockPos placedOrigin = origin;
         int ox = subDepth;
         int oz = subDepth;
-        int[] xAxis = facadeAxis(w, baysX, p.strVal("baySpansX", "")), zAxis = bayAxis(d, baysZ);
+        int[] xAxis = HallBayGrid.facadeAxis(w, baysX, p.strVal("baySpansX", "")), zAxis = bayAxis(d, baysZ);
         var mainColumns = columnPositions(ox, oz, xAxis, zAxis);
         int doorBay = Math.min(baysX - 1, baysX / 2);
         int doorMin = ox + xAxis[doorBay] + 1, doorMax = ox + xAxis[doorBay + 1] - 1;
@@ -186,14 +163,22 @@ public final class TailiangTimberHallBuilder {
         wall = explicitMaterial(p,"wall_block",wall);
         trim = explicitMaterial(p,"trim_block",trim);
         BlockState coping = solidDetailMaterial(p,"plinth_edge_block",trim);
-        bracket = explicitMaterial(p,"bracket_block",bracket);
-        lattice = explicitMaterial(p,"window_block",lattice);
-        paint = explicitMaterial(p,"paint_block",paint);
-        if (!p.boolVal("includePainting",true)) paint = null;
-        roofTile = explicitMaterial(p,"roof_block",roofTile);
-        boolean explicitRoof = p.raw().containsKey("roof_block");
-        roofStairs = explicitMaterial(p,"roof_stairs_block",explicitRoof?roofTile:roofStairs);
-        roofSlab = explicitMaterial(p,"roof_slab_block",explicitRoof?roofTile:roofSlab);
+        boolean omitRoof = com.formacraft.common.style.ExplicitDesignPolicy.none(
+                p.raw(), "roof_type", "roofType");
+        boolean bracketsEnabled = !omitRoof && p.boolVal("includeBrackets",true);
+        if (bracketsEnabled) bracket = explicitMaterial(p,"bracket_block",bracket);
+        boolean windows=p.boolVal("includeWindows",true);
+        if (windows) lattice = explicitMaterial(p,"window_block",lattice);
+        boolean beamPainting = p.boolVal("includeBeamPainting",false);
+        if (!p.boolVal("includePainting",true) || (!bracketsEnabled && !beamPainting)) paint = null;
+        else if (bracketsEnabled || !p.raw().containsKey("beam_paint_block"))
+            paint = explicitMaterial(p,"paint_block",paint);
+        if (!omitRoof) {
+            roofTile = explicitMaterial(p,"roof_block",roofTile);
+            boolean explicitRoof = p.raw().containsKey("roof_block");
+            roofStairs = explicitMaterial(p,"roof_stairs_block",explicitRoof?roofTile:roofStairs);
+            roofSlab = explicitMaterial(p,"roof_slab_block",explicitRoof?roofTile:roofSlab);
+        }
 
         int clearH = envelope.height();
         int roofOverhang = p.intVal("roofOverhang", 1, 0, 3);
@@ -253,7 +238,6 @@ public final class TailiangTimberHallBuilder {
         }
 
         fillWallsBetweenColumns(blocks, origin, entrance, ox, oz, xAxis, zAxis, yCol0, yWallTop, wall);
-        boolean windows=p.boolVal("includeWindows",true);
         BlockState mullion=windows?solidDetailMaterial(p,"window_mullion_block",null):null;
         BlockState panel=windows?solidDetailMaterial(p,"window_panel_block",null):null;
         if (windows)
@@ -262,7 +246,7 @@ public final class TailiangTimberHallBuilder {
         if (p.boolVal("includeEntrance", true))
             carveMainEntrance(blocks, origin, entrance, ox, oz, xAxis, d, yCol0);
         // GEOMETRY: only infill spans receive colour. Keep all column seats in timber.
-        BlockState beamPaint=paint!=null && p.boolVal("includeBeamPainting",false)
+        BlockState beamPaint=paint!=null && beamPainting
                 ? solidDetailMaterial(p,p.raw().containsKey("beam_paint_block") ? "beam_paint_block" : "paint_block",paint)
                 : null;
         if (beamPaint==null) {
@@ -282,8 +266,6 @@ public final class TailiangTimberHallBuilder {
         }
         // Plan roof_type/roofType=none skips Chinese hall roof surfaces (capability-supported omit).
         // Keep timber frame, walls, and sub-eave colonnade — those are not removable roof tiles.
-        boolean omitRoof = com.formacraft.common.style.ExplicitDesignPolicy.none(
-                p.raw(), "roof_type", "roofType");
         boolean facadeDetails = p.boolVal("includeFacadeDetails", true);
         // Leave the one-block projection's top course for rafters, independent of
         // the detail switches. Never lower the fascia into the three-cell doorway.
@@ -352,6 +334,7 @@ public final class TailiangTimberHallBuilder {
         int lowerCandidates=0, lowerLift=0, upperLift=0, blockedBySkirt=0;
         int minRoofGap=Integer.MAX_VALUE;
         String roofProfile="";
+        String coverageWarning="";
 
         if (omitRoof) {
             // No roof tile / hip surface emission.
@@ -388,6 +371,8 @@ public final class TailiangTimberHallBuilder {
                     roofShape,roofTile,roofStairs,wall,gableTrim,boards,ridge);
             if (rafters || flying)
                 sampleRafters(roofDetails,upperRoof,upperW,upperD,upperInset,canLift,rafters,tip,roofOverhang,beamSource,beamFallback);
+            coverageWarning=checkRoofTier(roofBlocks,w,d,bodyTop,roofOverhang,false,upperInset,"下檐")
+                    +checkRoofTier(upperRoof,upperW,upperD,upperBaseY,roofOverhang,"ying_shan".equals(roofForm),0,"上檐");
             var underside=new java.util.HashMap<BlockPos,Integer>();
             for(var cell:upperRoof) {
                 var pos=cell.getPos().add(upperInset,0,upperInset);
@@ -416,6 +401,7 @@ public final class TailiangTimberHallBuilder {
         } else {
             ChineseHallRoofGenerator.hall(
                     roofBlocks, w, d, bodyTop, roofForm, roofRise, roofShape, roofTile, roofStairs, wall, gableTrim, boards,ridge);
+            coverageWarning=checkRoofTier(roofBlocks,w,d,bodyTop,roofOverhang,"ying_shan".equals(roofForm),0,"单檐");
             if (rafters || flying)
                 sampleRafters(roofDetails,roofBlocks,w,d,0,canLift,rafters,tip,roofOverhang,beamSource,beamFallback);
         }
@@ -451,7 +437,7 @@ public final class TailiangTimberHallBuilder {
         int crossArmPairs=0;
         int bracketStart=blocks.size();
         int frontArm=0,sideArm=0;
-        if (!omitRoof && p.boolVal("includeBrackets", true)) {
+        if (bracketsEnabled) {
             int reach = subEaves ? Math.min(roofOverhang, subDepth-1) : roofOverhang;
             addPuzuoAtColumns(blocks, origin, entrance, ox, oz, ox+w-1, oz+d-1,
                     mainColumns, yCol1, roofBottom, trim, bracket, paint);
@@ -493,6 +479,7 @@ public final class TailiangTimberHallBuilder {
             frontArm=Math.max(frontArm,HallElevation.projection(local.getZ()-origin.getZ(),outerD,0));
             sideArm=Math.max(sideArm,HallElevation.projection(local.getX()-origin.getX(),outerW,0));
         }
+        int roofStart=blocks.size();
         if (subEaves) {
             if (!omitRoof) {
                 int innerRoofY = bodyTop;
@@ -508,6 +495,8 @@ public final class TailiangTimberHallBuilder {
         for (PlannedBlock pb : roofBlocks) {
             put(blocks, origin, entrance, ox + pb.getPos().getX(), pb.getPos().getY(), oz + pb.getPos().getZ(), pb.getTargetState());
         }
+
+        var roofCells=HallGeometryAudit.roofCells(blocks.subList(roofStart,blocks.size()),origin);
 
         // Frames stay below the roof plane; no roof blocks are carved or replaced here.
         var columnTops=new java.util.HashMap<BlockPos,Integer>();
@@ -592,18 +581,20 @@ public final class TailiangTimberHallBuilder {
             addTerraceSteps(blocks, origin, entrance, doorMin, doorMax, outerD, platformH, clearMargin, stone, p, stairRails);
 
         String ref = p.strVal("reference_landmark", "");
+        String roofSummary=omitRoof ? "屋顶禁用" : String.format(
+                "屋顶%s，升高%d格，出檐%d格，曲率%d，翘角%d格；重檐%s，副檐%s",
+                roofForm,roofRise,roofOverhang,roofCurve,roofCornerLift,doubleEave,subEaves);
         String desc = String.format(
                 "木构大殿 tailiang_timber_hall（主体%d×%d格，外台基%d×%d格；开间%d×%d，堂高%d格，台基高%d格，入口%s，锚点%s；"
-                        +"屋顶%s，升高%d格，出檐%d格，曲率%d，翘角%d格；重檐%s，副檐%s，内柱%s，梁架%d层，斗拱%s，彩画%s；"
+                        +"%s，内柱%s，梁架%d层，斗拱%s，彩画%s；"
                         +"墙=%s，柱=%s，地面=%s，台基=%s，梁枋=%s，屋面=%s，坡面=%s，副檐材=%s，窗=%s，斗拱材=%s，斗拱彩画材=%s；参考=%s）",
                 w,d,outerW,outerD,baysX,baysZ,bodyH,platformH,entrance.name(),
                 "corner".equalsIgnoreCase(p.strVal("anchorMode","center"))?"corner":"center",
-                roofForm,roofRise,roofOverhang,roofCurve,roofCornerLift,
-                doubleEave,subEaves,interiorColumns,timberFrame?frameLevels:0,p.boolVal("includeBrackets",true),
-                paint!=null&&p.boolVal("includeBrackets",true),
+                roofSummary,interiorColumns,timberFrame?frameLevels:0,bracketsEnabled,
+                paint!=null&&bracketsEnabled,
                 materialId(wall),materialId(pillar),materialId(floor),materialId(stone),materialId(trim),
-                materialId(roofTile),materialId(roofStairs),materialId(roofSlab),materialId(lattice),materialId(bracket),
-                paint==null||!p.boolVal("includeBrackets",true)?"禁用":materialId(paint),ref.isBlank()?"-":ref
+                omitRoof?"禁用":materialId(roofTile),omitRoof?"禁用":materialId(roofStairs),omitRoof?"禁用":materialId(roofSlab),windows?materialId(lattice):"禁用",!bracketsEnabled?"禁用":materialId(bracket),
+                paint==null||!bracketsEnabled?"禁用":materialId(paint),ref.isBlank()?"-":ref
         );
         // Report the executed grid without treating aesthetic proportions as build errors.
         int widestBay=0;
@@ -611,12 +602,12 @@ public final class TailiangTimberHallBuilder {
         int shaft=yCol1-yCol0;
         desc+="；台基/梁下柱身/最大开间="+platformH+"/"+shaft+"/"+widestBay;
         if (!omitRoof) {
-            desc+="；台基:屋身:屋顶举高="+platformH+":"+bodyH+":"+roofRise;
+            desc+="；设计参数（格）台基:屋身:屋顶举高="+platformH+":"+bodyH+":"+roofRise;
             desc+=doubleEave?roofProfile:"；屋面举高/水平进深="+roofRise+"/"+roofRun;
             if (roofRise>platformH+bodyH) desc+="；屋顶举高超过台基与屋身之和，请核对立面比例";
         }
         if(doubleEave && !omitRoof) desc+="；上檐内收"+upperInset+"格，檐口高差"+(upperBaseY-bodyTop)+"格";
-        if (doubleEave && canLift && roofCornerLift>bodyTop+roofRise-upperBaseY)
+        if (!omitRoof && doubleEave && canLift && roofCornerLift>bodyTop+roofRise-upperBaseY)
             desc += "；上檐起翘受层高限制，实际为" + (bodyTop+roofRise-upperBaseY) + "格";
         desc += "；立面窗框/檐枋细化=" + facadeDetails;
         desc += "；面阔柱轴=" + java.util.Arrays.toString(xAxis) + "，副阶栏杆=" + porchRails + "，山面收边=" + (gableTrim!=null);
@@ -647,27 +638,39 @@ public final class TailiangTimberHallBuilder {
         if (caps) desc += "；正脊端饰实际新增" + placedCaps + "格";
         var auditLayout=new HallGeometryAudit.Layout(origin,entrance,subDepth,
                 platformH,xAxis,zAxis,p.boolVal("includeEntrance",true),p.boolVal("includeEntranceSteps",true),stairRails,columnTops,
-                windows?lattice:null,mullion,
-                omitRoof ? -1 : bodyTop+roofRise+(placedCaps+placedCourse>0?1:0));
+                windows?lattice:null,mullion,windowHead(yCol0,yWallTop)-yCol0-2,
+                omitRoof ? -1 : bodyTop+roofRise+(placedCaps+placedCourse>0?1:0),roofCells);
         var audit=HallGeometryAudit.inspect(blocks,auditLayout);
         HallGeometryAudit.attach(blocks,auditLayout,roofOverhang);
         // NONBINDING_HINT: measure the finished silhouette without altering authored dimensions.
         desc+="；成品总高（台基底起）"+HallElevation.blocks(audit.heightHalves())+"格";
         if (!omitRoof) {
-            int roofHeight=audit.heightHalves()-2*bodyTop;
+            var elevation=HallElevation.profile(platformH,bodyTop,audit.heightHalves());
+            int roofHeight=elevation.roof();
+            desc+="；成品分段（格）台基含铺地:地面至檐口:屋顶含脊饰="+elevation.split();
             desc+="；檐口基准至最高点"+HallElevation.blocks(roofHeight)+"格（含瓦及脊饰）";
             desc+="；屋面挑出最外柱线（前后/两侧）="+frontProjection+"/"+sideProjection+"格";
-            if (p.boolVal("includeBrackets",true))
+            if (bracketsEnabled)
                 desc+="；斗拱最大挑出最外柱线（前后/两侧）="+frontArm+"/"+sideArm+"格";
             if (roofRise<=bodyTop && roofHeight>2*bodyTop)
                 desc+="；计入瓦及脊饰后屋顶高度超过台基与屋身之和，请核对立面比例";
         }
-        desc+=audit.summary();
+        desc+=coverageWarning+audit.summary();
         for (var issue:audit.issues())
             com.formacraft.FormacraftMod.LOGGER.warn("[ChineseHall] {} {} count={} positions={}",
                     issue.code(),issue.message(),issue.affectedCount(),issue.positions());
         com.formacraft.FormacraftMod.LOGGER.info("[ChineseHall] {}",desc);
         return new AuditedHall(new GeneratedStructure(null,anchor,desc,blocks),audit);
+    }
+
+    private static String checkRoofTier(List<PlannedBlock> cells,int width,int depth,int baseY,
+                                        int overhang,boolean flushGable,int inset,String tier) {
+        var coverage=new HallRoofCoverage(width,depth,overhang,flushGable,inset);
+        for(var cell:cells) {
+            var pos=cell.getPos();
+            coverage.write(pos.getX(),pos.getY()-baseY,pos.getZ(),!cell.getTargetState().isAir());
+        }
+        return coverage.inspect().warning(tier);
     }
 
     public static boolean wantsDoubleEave(TypologyParams p) {

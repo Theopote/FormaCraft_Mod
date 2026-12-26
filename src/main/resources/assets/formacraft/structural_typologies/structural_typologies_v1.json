@@ -300,28 +300,24 @@
       },
       "paramSchema": {
         "baysX": {
-          "min": 5,
-          "ideal": 7,
+          "min": 1,
           "max": 9,
           "desc": "面阔开间数"
         },
         "baysZ": {
-          "min": 3,
-          "ideal": 4,
+          "min": 1,
           "max": 5,
           "desc": "进深开间数"
         },
         "width": {
           "min": 15,
-          "ideal": 21,
-          "max": 30,
-          "desc": "面阔（blocks）"
+          "max": 35,
+          "desc": "主体面阔，奇数且至少为 3×baysX+1"
         },
         "depth": {
-          "min": 10,
-          "ideal": 15,
-          "max": 22,
-          "desc": "进深（blocks）"
+          "min": 11,
+          "max": 25,
+          "desc": "主体进深，奇数且至少为 3×baysZ+1"
         },
         "hallHeight": {
           "min": 5,
@@ -336,7 +332,7 @@
         },
         "roofType": {
           "type": "string",
-          "desc": "屋顶形式：ying_shan/yingshan（硬山）、xuan_shan/xuanshan（悬山）、xie_shan/xieshan（歇山）、wu_dian/wudian（庑殿）；未知形式拒绝生成"
+          "desc": "屋顶形式：ying_shan/yingshan（硬山）、xuan_shan/xuanshan（悬山）、xie_shan/xieshan（歇山）、wu_dian/wudian（庑殿）；未知形式拒绝生成；none 省略屋顶"
         },
         "roofRise": {
           "min": 3,
@@ -351,7 +347,7 @@
         "roofCurve": {
           "min": 0,
           "max": 100,
-          "desc": "坡面曲率，默认0直坡；数值越高下部越缓、上部越陡，为视觉近似"
+          "desc": "屋面曲率，0 为直坡，数值越高下部越缓、上部越陡"
         },
         "roofCornerLift": {
           "min": 0,
@@ -381,12 +377,12 @@
         "includeFlyingRafters": {
           "type": "boolean",
           "default": false,
-          "desc": "最外一排椽头采用檐枋同材质上半砖，缺少半砖时使用原檐枋材质。仅在檐下空位生成"
+          "desc": "檐下空位的最外排椽头，可指定 flying_rafter_block"
         },
         "includeRidgeCaps": {
           "type": "boolean",
           "default": false,
-          "desc": "在正脊两端各增一块屋面半砖，使用 roof_slab_block。无独立正脊时省略，最高占用增加一格"
+          "desc": "正脊两端使用 roof_slab_block，配合加高正脊时半砖端饰叠成双层；单峰省略"
         },
         "includeBargeboards": {
           "type": "boolean",
@@ -446,6 +442,194 @@
         "roof_slab_block": {
           "type": "string",
           "desc": "单独覆盖副檐材料"
+        },
+        "bayWidth": {
+          "min": 2,
+          "max": 4,
+          "desc": "未指定尺寸时的开间宽度参考"
+        },
+        "platformHeight": {
+          "min": 1,
+          "max": 4,
+          "desc": "台基高度"
+        },
+        "subEavesDepth": {
+          "min": 2,
+          "max": 5,
+          "desc": "副阶外扩深度"
+        },
+        "frameLevels": {
+          "min": 1,
+          "max": 4,
+          "desc": "梁架层数，不超过 hallHeight 减 3"
+        },
+        "doubleEaves": {
+          "type": "boolean",
+          "desc": "重檐，与副阶互斥"
+        },
+        "includeInteriorColumns": {
+          "type": "boolean",
+          "desc": "内柱，未指定时依据主体尺寸"
+        },
+        "includeTimberFrame": {
+          "type": "boolean",
+          "desc": "室内梁架"
+        },
+        "includeEntrance": {
+          "type": "boolean",
+          "desc": "入口"
+        },
+        "includeEntranceSteps": {
+          "type": "boolean",
+          "desc": "入口踏道，需入口"
+        },
+        "includeStairRailings": {
+          "type": "boolean",
+          "desc": "踏道栏杆，需踏道"
+        },
+        "includePorchPosts": {
+          "type": "boolean",
+          "desc": "副阶栏杆望柱，需副阶栏杆"
+        },
+        "includeWindows": {
+          "type": "boolean",
+          "desc": "窗"
+        },
+        "includeFoldedScreens": {
+          "type": "boolean",
+          "desc": "折叠隔扇，需入口及立面细节"
+        },
+        "includeBrackets": {
+          "type": "boolean",
+          "desc": "斗拱"
+        },
+        "includeCrossArms": {
+          "type": "boolean",
+          "desc": "二跳横拱，需斗拱、足够出檐及柱间净距"
+        },
+        "includeRaisedRidge": {
+          "type": "boolean",
+          "desc": "正脊加高半格，需水平正脊和半砖"
+        },
+        "includeCeiling": {
+          "type": "boolean",
+          "desc": "室内天花，需屋顶"
+        },
+        "includeCaisson": {
+          "type": "boolean",
+          "desc": "单层藻井，需屋顶和天花，不得与梁架相交"
+        },
+        "includeBeamPainting": {
+          "type": "boolean",
+          "desc": "额枋分段彩画，受 includePainting 总开关控制"
+        },
+        "aisle_block": {
+          "type": "string",
+          "desc": "明间铺地，需入口"
+        },
+        "beam_band_block": {
+          "type": "string",
+          "desc": "箍头"
+        },
+        "beam_centre_block": {
+          "type": "string",
+          "desc": "枋心"
+        },
+        "beam_paint_block": {
+          "type": "string",
+          "desc": "额枋彩画底色"
+        },
+        "beam_shoulder_block": {
+          "type": "string",
+          "desc": "找头"
+        },
+        "caisson_block": {
+          "type": "string",
+          "desc": "藻井边框"
+        },
+        "ceiling_block": {
+          "type": "string",
+          "desc": "天花"
+        },
+        "door_lintel_block": {
+          "type": "string",
+          "desc": "门楣"
+        },
+        "door_panel_block": {
+          "type": "string",
+          "desc": "隔扇裙板"
+        },
+        "fascia_block": {
+          "type": "string",
+          "desc": "封檐板"
+        },
+        "flying_rafter_block": {
+          "type": "string",
+          "desc": "飞椽，半砖或完整方块"
+        },
+        "plinth_base_block": {
+          "type": "string",
+          "desc": "台基底座"
+        },
+        "plinth_body_block": {
+          "type": "string",
+          "desc": "台身"
+        },
+        "plinth_edge_block": {
+          "type": "string",
+          "desc": "台基收边"
+        },
+        "porch_post_block": {
+          "type": "string",
+          "desc": "副阶望柱"
+        },
+        "porch_rail_block": {
+          "type": "string",
+          "desc": "副阶栏杆"
+        },
+        "rafter_block": {
+          "type": "string",
+          "desc": "椽身"
+        },
+        "ridge_block": {
+          "type": "string",
+          "desc": "屋脊完整方块"
+        },
+        "ridge_slab_block": {
+          "type": "string",
+          "desc": "加高正脊半砖"
+        },
+        "stair_block": {
+          "type": "string",
+          "desc": "踏步楼梯"
+        },
+        "stair_post_block": {
+          "type": "string",
+          "desc": "踏道望柱"
+        },
+        "stair_rail_block": {
+          "type": "string",
+          "desc": "踏道栏杆"
+        },
+        "stair_side_block": {
+          "type": "string",
+          "desc": "踏步侧面"
+        },
+        "threshold_block": {
+          "type": "string",
+          "desc": "门槛"
+        },
+        "transom_block": {
+          "type": "string",
+          "desc": "横披窗"
+        },
+        "window_mullion_block": {
+          "type": "string",
+          "desc": "窗竖框"
+        },
+        "window_panel_block": {
+          "type": "string",
+          "desc": "窗下裙板"
         }
       },
       "referenceLandmarks": [
@@ -464,7 +648,7 @@
         "tang_timber_hall",
         "tang_study_hall"
       ],
-      "llmPlanGuidance": "Use structural_typology=tailiang_timber_hall with layout.skeleton_type=GRID_BAY. proportion_hints.typology=tailiang_timber_hall. Params: baysX, baysZ, width, depth, hallHeight, includeSubEaves=true. MASS_MAIN low and wide; FOUNDATION stone platform; ROOF wudian large overhang; DECOR dougong/bracket_sets. Set reference_landmark=foguang_temple_hall when user names Foguang. FORBID pagoda/tower proportions and western dome."
+      "llmPlanGuidance": "Timber hall proportions and roof forms are optional references. Preserve the requested layout, materials, omissions and roof form. Only use the native executor when explicitly selected."
     },
     {
       "id": "radial_terrace_hall",

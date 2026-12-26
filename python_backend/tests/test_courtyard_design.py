@@ -57,6 +57,26 @@ class CourtyardDesignTest(unittest.TestCase):
         self.assertNotIn("courtyard_layout_fit", ordinary)
         self.assertFalse(ordinary["has_entrance_component"].passed)
 
+    def test_opening_uses_only_facing_eaves_and_counts_shared_gate_once(self):
+        from app.services.courtyard_feasibility import check_courtyard
+        for facing in ("NORTH","SOUTH","EAST","WEST"):
+            w,d = (96,56) if facing in ("EAST","WEST") else (56,96)
+            for gallery in (False,True):
+                source = plan(width=w,depth=d,facing=facing,includeGallery=gallery,
+                              rooms={"main_hall":{"roofOverhang":3},"left_wing":{"roofOverhang":0}})
+                original = deepcopy(source)
+                hints = {}
+                check_courtyard(source["components"][0],hints,[])
+                report = hints["courtyard_feasibility"]
+                self.assertEqual(original,source)
+                self.assertEqual([9,9,11],report["axial_ridge_y"])
+                first,last = report["sections"]
+                self.assertEqual([(16,17),(16,15)] if gallery else [(31,31),(31,27)],
+                                 [(s["open_width"],s["open_depth"]) for s in (first,last)])
+                self.assertEqual("gallery" if gallery else "room_eaves",first["opening_boundary"])
+                self.assertEqual(3.2 if gallery else 5.17,first["width_to_eave_height"])
+                self.assertEqual(3.0 if gallery else 4.15,last["depth_to_eave_height"])
+
     def test_authored_depths_and_clear_proportions(self):
         for facing in ("NORTH", "SOUTH", "EAST", "WEST"):
             w, d = (88, 48) if facing in ("EAST", "WEST") else (48, 88)

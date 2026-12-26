@@ -54,9 +54,10 @@ public final class TypologyParamResolver {
             }
         }
 
-        // A courtyard's component dimensions describe its full enclosure. Apply them
-        // after soft presets and before any axis explicitly supplied in params.
-        if ("courtyard_compound".equals(typologyId) && component != null && component.dimensions() != null) {
+        // Local axes describe the courtyard enclosure or hall body before porch and rotation.
+        // Explicit params win per axis. Overall height is not hallHeight.
+        if (("courtyard_compound".equals(typologyId) || "tailiang_timber_hall".equals(typologyId))
+                && component != null && component.dimensions() != null) {
             var size = component.dimensions();
             if (size.width() > 0) {
                 merged.put("width", size.width());

@@ -4,6 +4,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HallInteriorLayoutTest {
+    @Test void ceilingPreservesThreeClearCoursesAndFollowsHigherBeams() {
+        for(int floor=1;floor<=4;floor++) for(int height=5;height<=12;height++)
+            for(int levels=1;levels<=Math.min(4,height-3);levels++) {
+                int base=floor+height-levels;
+                int y=HallInteriorLayout.ceilingLevel(floor,base);
+                assertTrue(y>=floor+4 && y<floor+height);
+                if(base>=floor+4) assertEquals(base,y);
+                HallInteriorLayout.emit(2,2,15,11,8,10,floor,base,null,
+                        (x,panel,z)->assertEquals(y,panel));
+            }
+    }
+
     @Test void centreTracksTheBayAndRoomAcrossParityAndPorchOffsets() {
         for (int offset=0;offset<=4;offset++) for (int width=3;width<=24;width++)
             for (int depth=11;depth<=25;depth++) {

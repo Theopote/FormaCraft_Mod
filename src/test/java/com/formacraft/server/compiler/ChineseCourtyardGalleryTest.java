@@ -24,6 +24,35 @@ class ChineseCourtyardGalleryTest {
         return !air(states,p)&&air(states,p.up())&&air(states,p.up(2));
     }
 
+    @Test void branchShouldersJoinBothBeamsWithoutBlockingTheWalkway() {
+        for (int h:new int[]{2,3}) {
+            var ring=new ChineseCourtyardGalleryGenerator.Ring(-9,9,-8,8,h);
+            var doors=List.of(new BlockPos(-16,0,1),new BlockPos(16,0,-1),
+                    new BlockPos(1,0,-15),new BlockPos(-1,0,15));
+            var grid=new HashMap<BlockPos,BlockState>();
+            ChineseCourtyardGalleryGenerator.generate(ring,doors,List.of(),ORIGIN,3,
+                    Blocks.STONE.getDefaultState(),Blocks.ACACIA_LOG.getDefaultState(),
+                    Blocks.BIRCH_LOG.getDefaultState(),Blocks.BRICKS.getDefaultState())
+                    .forEach(b->grid.put(b.getPos(),b.getTargetState()));
+            for (int side:new int[]{-1,1}) for (int lane:new int[]{-1,1}) {
+                var front=ORIGIN.add(-side+lane*h,0,side*(8+h));
+                var flank=ORIGIN.add(side*(9+h),0,-side+lane*h);
+                for (var pos:List.of(front,flank)) {
+                    assertTrue(walkable(grid,pos));
+                    assertTrue(air(grid,pos.up(3)));
+                    assertTrue(grid.get(pos.up(5)).isOf(Blocks.BRICKS));
+                    var beam=grid.get(pos.up(4));
+                    assertTrue(beam.isOf(Blocks.BIRCH_LOG));
+                    var axis=pos.equals(front)?Direction.Axis.X:Direction.Axis.Z;
+                    assertEquals(axis,beam.get(net.minecraft.state.property.Properties.AXIS));
+                    assertTrue(grid.get(pos.up(4).add(pos.equals(front)?lane:0,0,pos.equals(front)?0:lane)).isOf(Blocks.BIRCH_LOG));
+                    assertTrue(grid.get(pos.up(4).add(pos.equals(front)?0:side,0,pos.equals(front)?side:0))
+                            .isOf(Blocks.BIRCH_LOG));
+                }
+            }
+        }
+    }
+
     @Test void galleryRidgeClosesAtCornersAndBranchesOnlyAtDoorAxes() {
         for(int half:new int[]{2,3}) {
             var ring=new ChineseCourtyardGalleryGenerator.Ring(-9,9,-7,7,half);
@@ -163,6 +192,19 @@ class ChineseCourtyardGalleryTest {
         }
     }
 
+    @Test void measuredCourtSequenceTracksFacingRoofsAndGalleryEdges() {
+        for (var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for (boolean gallery:List.of(false,true)) {
+                boolean x=facing.getAxis()==Direction.Axis.X;
+                var params=Map.<String,Object>of("width",x?96:56,"depth",x?56:96,"facing",facing.name(),
+                        "courtyardCount",2,"includeGallery",gallery,"rooms",Map.of(
+                                "main_hall",Map.of("roofOverhang",3),"left_wing",Map.of("roofOverhang",0)));
+                var desc=CourtyardCompoundBuilder.generate(params,ORIGIN,null,null).getDescription();
+                assertTrue(desc.contains(gallery?"[16×17, 16×15]":"[31×31, 31×27]"),desc);
+                assertTrue(desc.contains("中轴脊高（格）=[9, 9, 11]"),desc);
+            }
+    }
+
     @Test void rotatingCourtPreservesFacadeHierarchyAndGalleryScale() {
         for (int[] size : List.of(new int[]{48,64}, new int[]{64,48}, new int[]{48,144}, new int[]{61,55})) {
             var reference = CourtyardCompoundBuilder.resolveLayout(size[0],size[1],Direction.SOUTH,3,2,3);
@@ -229,6 +271,29 @@ class ChineseCourtyardGalleryTest {
                         assertEquals(before.get(pos),after.get(pos),part.role()+" "+facing+" "+pos);
                     }
             }
+        }
+    }
+
+    @Test void partitionCopingReachesGatePostsAndMeetsTheOuterWallBelow() {
+        for (var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+            boolean x=facing.getAxis()==Direction.Axis.X;
+            var grid=states(Map.of("width",x?96:48,"depth",x?48:96,"courtyardCount",2,
+                    "facing",facing.name(),"includeGallery",true,"includePaths",true));
+            var middle=ORIGIN.offset(facing,facing==Direction.SOUTH||facing==Direction.EAST?0:1);
+            var across=x?Direction.SOUTH:Direction.EAST;
+            var gate=CourtyardCompoundBuilder.resolveLayout(48,48,facing,3,1,3).parts().get(3);
+            int span=x?gate.depth():gate.width();
+            for (int sign:new int[]{-1,1}) {
+                int post=sign<0?-span/2:span-span/2-1;
+                int end=sign<0?-24:23;
+                for (int i=post;i!=end;i+=sign) {
+                    var p=middle.offset(across,i);
+                    for (int y=1;y<=4;y++) assertFalse(air(grid,p.up(y)),facing+" gap at "+p+" y="+y);
+                }
+                assertFalse(air(grid,middle.offset(across,end).up(3)));
+            }
+            for (int run=-3;run<=3;run++) for (int lane:new int[]{-1,0})
+                assertTrue(walkable(grid,middle.offset(facing,run).offset(across,lane)));
         }
     }
 

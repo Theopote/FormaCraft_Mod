@@ -117,30 +117,44 @@ class ChineseBuildingCoordinateTest {
     }
 
     @Test void hallLandingUsesActualFoundationEnvelopeAcrossFacings() {
-        for(String facing:List.of("SOUTH","NORTH","EAST","WEST")) for(boolean sub:List.of(false,true)) {
-            var params=Map.<String,Object>of("width",25,"depth",15,"facing",facing,"includeSubEaves",sub);
-            var component=new com.formacraft.common.llm.dto.Component("STRUCTURE",null,
-                    new com.formacraft.common.llm.dto.Vec3i(0,0,0),
-                    new com.formacraft.common.llm.dto.Dimensions(90,90,90),
-                    List.of("typology:tailiang_timber_hall"),params);
-            var plan=com.formacraft.common.llm.dto.LlmPlanTestFixtures.builder().allowCompilerSatellites(true)
-                    .mode(com.formacraft.common.llm.dto.LlmPlan.Mode.build).components(List.of(component)).build();
-            var anchor=new BlockPos(80,64,-120);
-            var sites=com.formacraft.server.terrain.BuildingLandingPlanner.sites(plan,anchor);
-            assertEquals(1,sites.size());
-            var bounds=sites.getFirst().body();
-            var generated=TailiangTimberHallBuilder.generate(params,anchor,null,null);
-            var states=new HashMap<BlockPos,BlockState>();
-            generated.getBlocks().forEach(b->states.put(b.getPos(),b.getTargetState()));
-            long foundation=states.entrySet().stream().filter(e->e.getKey().getY()==64 && !e.getValue().isAir()
-                    && e.getKey().getX()>=bounds.minX() && e.getKey().getX()<=bounds.maxX()
-                    && e.getKey().getZ()>=bounds.minZ() && e.getKey().getZ()<=bounds.maxZ()).count();
-            assertEquals((long)bounds.width()*bounds.depth(),foundation);
-            for(int x=bounds.minX();x<=bounds.maxX();x++) for(int z=bounds.minZ();z<=bounds.maxZ();z++)
-                assertFalse(states.get(new BlockPos(x,64,z)).isAir());
-            assertEquals(anchor.getX(),(bounds.minX()+bounds.maxX())/2);
-            assertEquals(anchor.getZ(),(bounds.minZ()+bounds.maxZ())/2);
+        for(String facing:List.of("SOUTH","NORTH","EAST","WEST")) {
+            for(boolean sub:List.of(false,true)) {
+                checkHallFoundation(Map.of("width",25,"depth",15,"facing",facing,"includeSubEaves",sub),
+                        new com.formacraft.common.llm.dto.Dimensions(90,90,90));
+            }
+            checkHallFoundation(Map.of("facing",facing,"includeSubEaves",false),
+                    new com.formacraft.common.llm.dto.Dimensions(31,19,42));
         }
+    }
+
+    private void checkHallFoundation(Map<String,Object> params, com.formacraft.common.llm.dto.Dimensions size) {
+        var component=new com.formacraft.common.llm.dto.Component("STRUCTURE",null,
+                new com.formacraft.common.llm.dto.Vec3i(0,0,0),
+                size,
+                List.of("typology:tailiang_timber_hall"),params);
+        var plan=com.formacraft.common.llm.dto.LlmPlanTestFixtures.builder().allowCompilerSatellites(true)
+                .mode(com.formacraft.common.llm.dto.LlmPlan.Mode.build).components(List.of(component)).build();
+        var anchor=new BlockPos(80,64,-120);
+        var sites=com.formacraft.server.terrain.BuildingLandingPlanner.sites(plan,anchor);
+        assertEquals(1,sites.size());
+        var bounds=sites.getFirst().body();
+        var merged=com.formacraft.common.typology.TypologyParamResolver.merge("tailiang_timber_hall",component);
+        if (!params.containsKey("width")) {
+            boolean rotated=List.of("EAST","WEST").contains(params.get("facing"));
+            assertEquals(rotated ? 19 : 31,bounds.width());
+            assertEquals(rotated ? 31 : 19,bounds.depth());
+        }
+        var generated=TailiangTimberHallBuilder.generate(merged,anchor,null,null);
+        var states=new HashMap<BlockPos,BlockState>();
+        generated.getBlocks().forEach(b->states.put(b.getPos(),b.getTargetState()));
+        long foundation=states.entrySet().stream().filter(e->e.getKey().getY()==64 && !e.getValue().isAir()
+                && e.getKey().getX()>=bounds.minX() && e.getKey().getX()<=bounds.maxX()
+                && e.getKey().getZ()>=bounds.minZ() && e.getKey().getZ()<=bounds.maxZ()).count();
+        assertEquals((long)bounds.width()*bounds.depth(),foundation);
+        for(int x=bounds.minX();x<=bounds.maxX();x++) for(int z=bounds.minZ();z<=bounds.maxZ();z++)
+            assertFalse(states.get(new BlockPos(x,64,z)).isAir());
+        assertEquals(anchor.getX(),(bounds.minX()+bounds.maxX())/2);
+        assertEquals(anchor.getZ(),(bounds.minZ()+bounds.maxZ())/2);
     }
 
     @Test void siblingClearanceCannotDeleteEarlierWallsButOwnDoorCarvingSurvives() {

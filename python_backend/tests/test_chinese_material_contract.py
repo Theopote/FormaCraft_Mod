@@ -9,6 +9,38 @@ class ChineseMaterialContractTest(unittest.TestCase):
         return {'components': [{'component_type': 'STRUCTURE',
                                 'params': {'typology_id': 'tailiang_timber_hall', 'component_id': 'hall'}}]}
 
+    def test_explicit_hall_prompt_and_parameter_round_trip(self):
+        from app.models.request import BuildRequest, PlayerInfo, Vec3i, WorldContext
+        from app.services.prompt_assembly import resolve_llm_plan_prompts
+        from app.services.typology_registry import get_typology
+        def system(text):
+            req=BuildRequest(player=PlayerInfo(name="p",pos=Vec3i(x=0,y=64,z=0),facing="SOUTH"),
+                             world=WorldContext(dimension="minecraft:overworld"),userMessage=text,requestText="")
+            return resolve_llm_plan_prompts(req,default_system="SYSTEM")[0]
+        prompt=system("typology:tailiang_timber_hall")
+        schema=get_typology("tailiang_timber_hall").param_schema
+        for key in ("includeCaisson","includeRaisedRidge","includeBeamPainting","includeCrossArms",
+                    "rafter_block","ridge_slab_block","beam_band_block","fascia_block","aisle_block"):
+            self.assertIn(key,schema)
+            self.assertIn(key,prompt)
+        for text in ("不要使用 typology:tailiang_timber_hall","自由设计木构大殿","typology:unknown_cloud"):
+            self.assertNotIn("includeRaisedRidge",system(text))
+        source=self.hall()
+        source["components"][0]["params"].update(includeCeiling=False,roofOverhang=1,roofType="xie_shan")
+        text="设置明间藻井，增加二跳横拱，加高正脊，正脊半砖用minecraft:brick_slab"
+        for _ in range(2):
+            source=apply_building_contract(source,text,finalize=True)
+            params=source["components"][0]["params"]
+            self.assertFalse(params["includeCeiling"])
+            self.assertEqual("minecraft:brick_slab",params["ridge_slab_block"])
+            self.assertTrue(params["includeRaisedRidge"])
+            notes=source["proportion_hints"]["chinese_material_contract"]["execution_notes"]
+            self.assertEqual({"includeCaisson":"blocked","includeCrossArms":"inactive"},
+                             {note["property"]:note["status"] for note in notes})
+        params.update(includeCeiling=True,roofOverhang=3)
+        apply_chinese_material_contract(source,"")
+        self.assertNotIn("execution_notes",source["proportion_hints"]["chinese_material_contract"])
+
     def test_raised_ridge_and_materials_preserve_cap_choice(self):
         plan=self.hall()
         params=plan['components'][0]['params']

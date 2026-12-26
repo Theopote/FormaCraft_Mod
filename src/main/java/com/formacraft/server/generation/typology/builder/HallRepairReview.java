@@ -10,6 +10,8 @@ import java.util.*;
 public final class HallRepairReview {
     private HallRepairReview() {}
     private static final Map<String,String> ACTIONS=Map.of(
+            "HALL_ROOF","补回原屋面缺失方块",
+            "HALL_STEPS","恢复原入口踏步、栏杆与净空",
             "HALL_GATE","移除侵入原门洞的方块",
             "HALL_WINDOW","恢复原窗格",
             "HALL_SUPPORT","补回原柱身与柱头",
@@ -76,7 +78,9 @@ public final class HallRepairReview {
             int previous=edits.size();
             for(var p:current.get().positions()) {
                 var pos=new BlockPos(p.x(),p.y(),p.z());
-                var target=scene.ref().expected().get(pos.subtract(scene.shift()));
+                var target=issue.code().equals("HALL_ROOF")
+                        ? scene.layout().roofCells().get(pos.subtract(scene.layout().origin()))
+                        : scene.ref().expected().get(pos.subtract(scene.shift()));
                 boolean remove=issue.code().equals("HALL_GATE") || issue.code().equals("HALL_OBSTRUCTION");
                 if(remove!=(target==null) || edits.size()>=LIMIT || !edits.add(pos)) continue;
                 copy.add(new PlannedBlock(pos,remove?Blocks.AIR.getDefaultState():target));

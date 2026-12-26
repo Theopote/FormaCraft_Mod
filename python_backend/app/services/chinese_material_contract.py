@@ -23,6 +23,27 @@ _ROLES = {'wall_block': '墙体|外墙', 'floor_block': '地板|楼板', 'roof_b
           'trim_block': '梁材|梁枋', 'window_block': '窗材', 'bracket_block': '斗拱'}
 
 
+def _execution_notes(params: dict) -> list[dict]:
+    """Report deterministic executor constraints without changing design choices."""
+    notes = []
+    no_roof = any(str(params.get(key, "")).strip().lower() == "none" for key in ("roofType", "roof_type"))
+    if params.get("includeCaisson") is True and (no_roof or params.get("includeCeiling") is False):
+        notes.append({"property":"includeCaisson", "status":"blocked",
+                      "message":"藻井需要屋顶和天花，当前组合会被生成器拒绝。"})
+    if no_roof:
+        for key in ("includeCeiling", "includeRaisedRidge"):
+            if params.get(key) is True:
+                notes.append({"property":key, "status":"inactive", "message":"无屋顶时该构件不生成。"})
+    if params.get("includeCrossArms") is True and (
+            no_roof or params.get("includeBrackets") is False or str(params.get("roofOverhang", 1)) in ("0","1")):
+        notes.append({"property":"includeCrossArms", "status":"inactive",
+                      "message":"二跳横拱需要屋顶、斗拱和至少两格出檐，实际落位还受柱间距限制。"})
+    if params.get("includeBeamPainting") is True and params.get("includePainting") is False:
+        notes.append({"property":"includeBeamPainting", "status":"inactive",
+                      "message":"已关闭彩画总开关，额枋彩画不生成。"})
+    return notes
+
+
 def apply_chinese_material_contract(plan: dict, text: str) -> None:
     definition = get_ornament_contract('chinese_timber')
     targets = ornament_targets(plan, definition)
@@ -65,3 +86,7 @@ def apply_chinese_material_contract(plan: dict, text: str) -> None:
     plan.setdefault('proportion_hints', {})['chinese_material_contract']={
         'schema': 'formacraft.chinese_material.v1', 'requirements': report,
         'verification_level': 'plan_parameters_only', 'material_validation': 'runtime_block_registry'}
+    notes = [dict(note, component_id=(target.get('params') or {}).get('component_id'))
+             for target in targets for note in _execution_notes(target.get('params') or {})]
+    if notes:
+        plan['proportion_hints']['chinese_material_contract']['execution_notes'] = notes

@@ -2,7 +2,7 @@
 import json
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-_ALLOWED = {"HALL_GATE", "HALL_WINDOW", "HALL_SUPPORT", "HALL_FLOOR", "HALL_OBSTRUCTION"}
+_ALLOWED = {"HALL_ROOF", "HALL_STEPS", "HALL_GATE", "HALL_WINDOW", "HALL_SUPPORT", "HALL_FLOOR", "HALL_OBSTRUCTION"}
 
 
 class _Strict(BaseModel):
@@ -25,10 +25,10 @@ class Choice(_Strict):
 
 
 class HallDiagnostic(_Strict):
-    issues: list[Issue] = Field(min_length=1, max_length=9)
+    issues: list[Issue] = Field(min_length=1, max_length=11)
     clear: int = Field(ge=0)
     reachable: int = Field(ge=-1)
-    choices: list[Choice] = Field(min_length=1, max_length=5)
+    choices: list[Choice] = Field(min_length=1, max_length=len(_ALLOWED))
 
     @model_validator(mode="after")
     def check_scope(self):

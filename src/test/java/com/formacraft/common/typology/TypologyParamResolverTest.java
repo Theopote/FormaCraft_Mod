@@ -7,6 +7,25 @@ import static org.junit.jupiter.api.Assertions.*;
 class TypologyParamResolverTest {
 
     @Test
+    void hallDimensionsFillOnlyMissingLocalAxes() {
+        for (String axis : java.util.List.of("width", "depth")) {
+            var component = new com.formacraft.common.llm.dto.Component(
+                    "STRUCTURE", null, new com.formacraft.common.llm.dto.Vec3i(0, 0, 0),
+                    new com.formacraft.common.llm.dto.Dimensions(31, 19, 42),
+                    java.util.List.of("typology:tailiang_timber_hall"),
+                    java.util.Map.of(axis, 27, "includeSubEaves", false));
+            var merged = TypologyParamResolver.merge("tailiang_timber_hall", component);
+            assertEquals(axis.equals("width") ? 27 : 31, merged.get("width"));
+            assertEquals(axis.equals("depth") ? 27 : 19, merged.get("depth"));
+            assertNotEquals(42, merged.get("hallHeight"));
+            assertEquals(false, merged.get("includeSubEaves"));
+            var sources = (java.util.Map<?, ?>) merged.get(TypologyParamResolver.PARAM_SOURCES_KEY);
+            assertEquals(TypologyParamResolver.SOURCE_LLM_INFERRED,
+                    sources.get(axis.equals("width") ? "depth" : "width"));
+        }
+    }
+
+    @Test
     void mergeAppliesRegistryDefaultsWithoutLandmark() {
         var component = new com.formacraft.common.llm.dto.Component(
                 "STRUCTURE",

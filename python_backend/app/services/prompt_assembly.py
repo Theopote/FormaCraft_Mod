@@ -221,6 +221,20 @@ def format_library_context(req: BuildRequest | None) -> str:
     return "LIBRARY / MEMORY CONTEXT (prefer these when relevant):\n" + "\n\n".join(parts)
 
 
+def _hall_param_guidance(schema: dict) -> str:
+    """Explicit executor contract only. No inferred route or injected plan defaults."""
+    fields = []
+    for name, spec in schema.items():
+        bounds = f"[{spec['min']}–{spec['max']}]" if "min" in spec and "max" in spec else ""
+        fields.append(f"{name}{bounds} {spec.get('desc', '')}")
+    return (
+        "\n已明确选择 typology:tailiang_timber_hall。使用 STRUCTURE.params，"
+        "typology_id=tailiang_timber_hall。以下为可选参数，按设计需要选用，保留明确关闭项。"
+        "include 开关与 doubleEaves 使用布尔值，材质填写方块 ID，指定材质不自动开启装饰。"
+        "无屋顶时省略屋顶附属构件。\n" + "；".join(fields) + "\n"
+    )
+
+
 def resolve_llm_plan_prompts(
     req: BuildRequest,
     *,
@@ -243,6 +257,12 @@ def resolve_llm_plan_prompts(
         else:
             user_message = request_text.strip()
 
+    from .building_research_agent import resolve_explicit_structural_typology
+    if resolve_explicit_structural_typology(user_message) == "tailiang_timber_hall":
+        from .typology_registry import get_typology
+        hall = get_typology("tailiang_timber_hall")
+        if hall:
+            default_system += _hall_param_guidance(hall.param_schema)
     from .courtyard_design import courtyard_guidance
     default_system += courtyard_guidance(user_message)
     chunks: list[str] = []

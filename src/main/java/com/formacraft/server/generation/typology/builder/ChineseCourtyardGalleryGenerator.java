@@ -81,10 +81,18 @@ public final class ChineseCourtyardGalleryGenerator {
                     || ((x==ring.minX()+h || x==ring.maxX()-h) && postAt(z,ring.minZ()+h,ring.maxZ()-h)));
             if(connectors.contains(p)||Math.abs(p.getX())<=axial||Math.abs(p.getZ())<=axial) column=false;
             if(column) for(int y=1;y<=3;y++) out.add(new PlannedBlock(placed.up(y),pillar));
-            if(edge) {
+            // At a branch shoulder all four face neighbours have floor, but one
+            // diagonal is open. Carry the ring beam through the turn without
+            // turning this passage into a new post position.
+            boolean shoulder=!edge && connectors.contains(p) && (
+                    !cells.contains(p.north().east()) || !cells.contains(p.north().west())
+                    || !cells.contains(p.south().east()) || !cells.contains(p.south().west()));
+            if(edge || shoulder) {
                 var state=beam;
+                boolean alongX=shoulder ? z==ring.minZ()-h || z==ring.maxZ()+h
+                        : !cells.contains(p.north()) || !cells.contains(p.south());
                 if(state.contains(Properties.AXIS)) state=state.with(Properties.AXIS,
-                        !cells.contains(p.north())||!cells.contains(p.south())?net.minecraft.util.math.Direction.Axis.X:net.minecraft.util.math.Direction.Axis.Z);
+                        alongX?net.minecraft.util.math.Direction.Axis.X:net.minecraft.util.math.Direction.Axis.Z);
                 out.add(new PlannedBlock(placed.up(4),state));
             }
             out.add(new PlannedBlock(placed.up(5),roof));

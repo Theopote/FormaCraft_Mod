@@ -35,6 +35,7 @@ class ChineseHallSpaceTest {
             p.put("doubleEaves",false);
             var plain=TailiangTimberHallBuilder.generate(p,ORIGIN,null,null).getDescription();
             assertTrue(plain.contains("成品总高（台基底起）18格"),plain);
+            assertTrue(plain.contains("台基含铺地:地面至檐口:屋顶含脊饰=3:6:9"),plain);
             assertTrue(plain.contains("屋面挑出最外柱线（前后/两侧）=1/1格"),plain);
             assertTrue(plain.contains("斗拱最大挑出最外柱线（前后/两侧）=1/1格"),plain);
             p.put("includeBrackets",false);
@@ -44,13 +45,18 @@ class ChineseHallSpaceTest {
             p.put("includeRaisedRidge",true);
             var raised=TailiangTimberHallBuilder.generate(p,ORIGIN,null,null).getDescription();
             assertTrue(raised.contains("成品总高（台基底起）18.5格"),raised);
+            assertTrue(raised.contains("台基含铺地:地面至檐口:屋顶含脊饰=3:6:9.5"),raised);
             assertTrue(raised.contains("檐口基准至最高点9.5格"),raised);
             assertTrue(raised.contains("请核对立面比例"),raised);
             p.put("includeRidgeCaps",true);
             var capped=TailiangTimberHallBuilder.generate(p,ORIGIN,null,null).getDescription();
             assertTrue(capped.contains("成品总高（台基底起）19格"),capped);
+            assertTrue(capped.contains("台基含铺地:地面至檐口:屋顶含脊饰=3:6:10"),capped);
             p.put("roofType","none");
             var open=TailiangTimberHallBuilder.generate(p,ORIGIN,null,null).getDescription();
+            assertFalse(open.contains("成品分段"));
+            assertFalse(open.contains("升高"));
+            assertFalse(open.contains("出檐"));
             assertFalse(open.contains("屋面挑出最外柱线"));
             assertFalse(open.contains("檐口基准至最高点"));
         }
@@ -970,12 +976,60 @@ class ChineseHallSpaceTest {
         }
     }
 
+    @Test void disabledWindowsIgnoreInactiveLatticeWithoutSuppressingEntrance() {
+        var params=new HashMap<String,Object>(Map.of("includeWindows",false,"includeFoldedScreens",true));
+        var baseline=generate(params);
+        params.put("window_block","minecraft:air");
+        assertEquals(baseline,generate(params));
+        params.put("includeWindows",true);
+        assertThrows(IllegalArgumentException.class,()->generate(params));
+    }
+
+    @Test void inactiveHallMaterialsCannotAbortGeneration() {
+        for (String alias:List.of("roof_type","roofType")) {
+            var params=new HashMap<String,Object>(Map.of(alias,"none","includeBeamPainting",false));
+            var baseline=generate(params);
+            for (String key:List.of("roof_block","roof_stairs_block","roof_slab_block","bracket_block","paint_block"))
+                params.put(key,"minecraft:air");
+            assertEquals(baseline,generate(params));
+        }
+        for (String key:List.of("roof_block","roof_stairs_block","roof_slab_block","bracket_block","paint_block"))
+            assertThrows(IllegalArgumentException.class,()->generate(Map.of("roofType","wu_dian",key,"minecraft:air")));
+        assertThrows(IllegalArgumentException.class,()->generate(Map.of("roofType","none",
+                "includeBeamPainting",true,"paint_block","minecraft:air")));
+    }
+
+    @Test void beamPaintingCanUseItsOwnMaterialWithoutBrackets() {
+        var params=new HashMap<String,Object>(Map.of("roofType","xie_shan","includeBrackets",false,
+                "includeBeamPainting",true,"beam_paint_block","minecraft:blue_concrete"));
+        var baseline=generate(params);
+        assertTrue(baseline.values().stream().anyMatch(state->state.isOf(Blocks.BLUE_CONCRETE)));
+        params.put("bracket_block","minecraft:air");
+        params.put("paint_block","minecraft:air");
+        assertEquals(baseline,generate(params));
+        params.put("includePainting",false);
+        params.put("beam_paint_block","minecraft:air");
+        assertTrue(generate(params).values().stream().noneMatch(state->state.isOf(Blocks.BLUE_CONCRETE)));
+    }
+
     @Test void roofOmissionDoesNotCreatePhantomPorchBearingSurfaces() {
         var params=new HashMap<String,Object>(Map.of("roof_type","none","includeSubEaves",true,
                 "includeEntranceSteps",false,"includeFacadeDetails",false));
         var on=generate(params);
         params.put("includeBrackets",false);
         assertTrue(on.equals(generate(params)),"without eaves there are no supported arms");
+    }
+
+    @Test void mirroredDepthGridAlignsSideWindowsAndInnerPostsAcrossRotations() {
+        for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
+            var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner","facing",facing.name(),
+                    "baysX",7,"baysZ",4,"includeSubEaves",false,"includeInteriorColumns",true,
+                    "includeWindows",true,"window_block","minecraft:glass"));
+            for(int z:new int[]{4,10}) for(int x:new int[]{0,3,21,24})
+                assertTrue(states.get(at(facing,x,4,z)).isOf(Blocks.DARK_OAK_LOG));
+            for(int z:new int[]{3,11}) for(int x:new int[]{0,24})
+                assertTrue(states.get(at(facing,x,5,z)).isOf(Blocks.GLASS));
+        }
     }
 
     @Test void sideGablesFollowBayAxisAcrossEntranceRotations() {

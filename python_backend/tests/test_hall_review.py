@@ -15,6 +15,16 @@ class HallReviewTests(unittest.TestCase):
                          clear=287, reachable=0, choices=[dict(code="HALL_GATE", action="恢复门洞",
                                                                changed=14, remaining=0, reachable=287)])
 
+    def test_full_hall_diagnostic_includes_stairs_but_requires_local_evidence(self):
+        codes = ["HALL_ROOF", "HALL_STEPS", "HALL_WINDOW", "HALL_GATE", "HALL_SUPPORT", "HALL_FLOOR",
+                 "HALL_OBSTRUCTION", "HALL_ACCESS", "HALL_FOOTPRINT", "HALL_HEIGHT", "HALL_DISCONNECTED"]
+        self.base["issues"] = [dict(self.base["issues"][0], code=code) for code in codes]
+        self.base["choices"] = [dict(self.base["choices"][0], code=code) for code in codes[:7]]
+        self.assertEqual(7, len(HallDiagnostic(**self.base).choices))
+        self.base["issues"].pop(1)
+        with self.assertRaises(ValidationError):
+            HallDiagnostic(**self.base)
+
     def ask(self, reply):
         client = MagicMock()
         call = client.with_options.return_value.chat.completions.create
@@ -29,6 +39,16 @@ class HallReviewTests(unittest.TestCase):
     def test_choose_or_decline(self):
         for code in ["HALL_GATE", "NONE"]:
             self.assertEqual({"code":code}, self.ask({"code":code}))
+
+    def test_roof_choice_requires_a_local_trial(self):
+        reply = {"code": "HALL_ROOF"}
+        self.base["issues"].append(dict(code="HALL_ROOF", count=1, guidance="屋面缺失", offsets=[[12, 13, 3]]))
+        with self.assertRaises(ValueError):
+            self.ask(reply)
+        self.base["choices"].append(dict(code="HALL_ROOF", action="补回原瓦", changed=1, remaining=0, reachable=0))
+        self.assertEqual(reply, self.ask(reply))
+        with self.assertRaises(ValueError):
+            self.ask(dict(reply, block="minecraft:stone"))
 
     def test_bad_model_output(self):
         for bad in [{"code":"HALL_WINDOW"}, {"code":"HALL_GATE","block":"stone"}, None, [], {"code":123}]:

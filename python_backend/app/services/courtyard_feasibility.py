@@ -156,7 +156,7 @@ def _check(comp, report):
     unknown = set(rooms).difference(_NAMES)
     if unknown:
         return "未知分房：" + "、".join(sorted(map(str, unknown)))
-    eave, bays = 0, {}
+    eave, bays, overhangs = 0, {}, {}
     rises, plinths = {}, {}
     for role, name in _NAMES.items():
         if not isinstance(rooms.get(role, {}), dict):
@@ -174,6 +174,7 @@ def _check(comp, report):
             return f"{name}翘角高度须在 0～3 格内"
         if lift and (not overhang or form in {"ying_shan", "yingshan", "硬山", "xuan_shan", "xuanshan", "悬山"}):
             return f"{name}翘角需要有出檐的歇山或庑殿屋顶"
+        overhangs[role] = overhang
         eave = max(eave,overhang,int(bool(options.get("apron_block") or options.get("plinth_edge_block"))))
         height = _integer((rooms.get(role,{}) if role=="gate_house" else options).get("plinthHeight",0))
         if role=="gate_house" and height:
@@ -219,6 +220,7 @@ def _check(comp, report):
         return eave_y(role) + rise
 
     shared_span = None
+    skyline = []
     for i, size in enumerate(sizes):
         label = f"第{i+1}进（面阔 {front} 格、进深 {size} 格）"
         result = _layout(front,size,positive,eave,path,clear,i>0,i<count-1)
@@ -251,13 +253,28 @@ def _check(comp, report):
                 main = max(main, min(secondary_y+1, main_eave+8))
             peaks["main_hall"] = main
             report["main_ridge_advantage"] = main-secondary_y
-        # Conservative central rectangle before screens, paths and planting.
-        reserve = eave + (clear + 2 if clear else 0)
-        open_width = sides[0][1] - sides[0][0] - 1 - 2*reserve
-        open_depth = hi - lo - 1 - 2*reserve
+        # Measure the sky opening separately from the conservative collision envelope.
+        rear = "main_hall" if i == count-1 else "gate_house"
+        if clear:
+            width_reserve = depth_reserve = 2 * (eave + clear + 2)
+            # The gallery roof begins at course 5 on all four edges.
+            side_height = axial_height = 5
+        else:
+            width_reserve = overhangs["left_wing"] + overhangs["right_wing"]
+            depth_reserve = overhangs["gate_house"] + overhangs[rear]
+            side_height = (eave_y("left_wing") + eave_y("right_wing")) / 2
+            axial_height = (eave_y("gate_house") + eave_y(rear)) / 2
+        open_width = sides[0][1] - sides[0][0] - 1 - width_reserve
+        open_depth = hi - lo - 1 - depth_reserve
+        if i == 0:
+            skyline.append(peaks["gate_house"])
+        skyline.append(peaks["main_hall" if i == count-1 else "partition_gate"])
         report["sections"].append({"scale_percent":scale,"spans":spans,"ridge_y":peaks,
                                    "eave_y":{r:eave_y("gate_house" if r=="partition_gate" else r) for r in peaks},
                                    "open_width":open_width, "open_depth":open_depth,
+                                   "opening_boundary":"gallery" if clear else "room_eaves",
+                                   "width_to_eave_height":round(open_width/side_height, 2),
+                                   "depth_to_eave_height":round(open_depth/axial_height, 2),
                                    "width_depth_ratio":round(open_width/open_depth, 2) if open_depth > 0 else None})
         for role, span in spans.items():
             if role in bays:
@@ -265,6 +282,7 @@ def _check(comp, report):
                 if span < minimum:
                     return label+f"{_NAMES[role]}面阔仅 {span} 格，{bays[role]} 开间至少需 {minimum} 格，差 {minimum-span} 格；请调整开间或占地"
 
+    report["axial_ridge_y"] = skyline
     _hierarchy_notes(report)
 
 

@@ -132,6 +132,8 @@ public final class CourtyardCompoundBuilder {
         List<PlannedBlock> blocks = new java.util.ArrayList<>();
         int components = 0, scale = 100;
         int secondaryY=0,mainY=0;
+        var openings=new java.util.ArrayList<String>();
+        var axialRidges=new java.util.ArrayList<Integer>();
         var hallOptions = roomOptions.get("main_hall");
         int secondaryEave = 6 + Math.max(roomOptions.get("left_wing").plinthHeight(),
                                          roomOptions.get("right_wing").plinthHeight());
@@ -183,6 +185,23 @@ public final class CourtyardCompoundBuilder {
                 mainY=adjusted.ridgeY(depth,mainBeamY);
             }
             var galleryRing=includeGallery?ChineseCourtyardGalleryGenerator.resolve(layout.parts(),roofMargin,galleryWidth):null;
+            // Measure the actual facing eaves. The collision margin may include a
+            // deeper roof in another court or a ground-level apron.
+            int openWidth,openDepth;
+            if (galleryRing!=null) {
+                int xGap=galleryRing.maxX()-galleryRing.minX()-2*galleryRing.halfWidth()-1;
+                int zGap=galleryRing.maxZ()-galleryRing.minZ()-2*galleryRing.halfWidth()-1;
+                openWidth=alongX?zGap:xGap;
+                openDepth=alongX?xGap:zGap;
+            } else {
+                openWidth=between(left,right,!alongX)-roomOptions.get(left.role()).overhang()
+                        -roomOptions.get(right.role()).overhang();
+                openDepth=between(main,gate,alongX)-roomOptions.get(main.role()).overhang()
+                        -roomOptions.get(gate.role()).overhang();
+            }
+            openings.add(openWidth+"×"+openDepth);
+            if (index==0) axialRidges.add(roomOptions.get(gate.role()).ridgeY(alongX?gate.width():gate.depth(),5));
+            axialRidges.add(last?mainY:roomOptions.get(main.role()).ridgeY(alongX?main.width():main.depth(),5));
             BlockState galleryFloor=ChineseCourtyardRoomGenerator.material(gallery,"floor_block",floorBlock);
             BlockState galleryPillar=ChineseCourtyardRoomGenerator.material(gallery,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState());
             BlockState galleryBeam=ChineseCourtyardRoomGenerator.material(gallery,"beam_block",Blocks.DARK_OAK_LOG.getDefaultState());
@@ -421,6 +440,8 @@ public final class CourtyardCompoundBuilder {
         String desc = String.format("中式院落 courtyard_compound（围合%d×%d格，入口%s，底面中心锚点；专用木构正房/厢房/贯通门楼，共用院坪；parts=%d, childScale=%d%%）",
                 w, d, gateSide.name(), components, scale);
         desc+=" 各进进深="+java.util.Arrays.toString(depths);
+        desc+=" 各进露天院心宽×深（"+(includeGallery?"廊顶内缘":"相对檐口")+"，格）="+openings
+                +"；入口至正房中轴脊高（格）="+axialRidges;
         if (screen) desc+=" 门楼内侧至影壁净距 "+screenLanding+" 格，影壁两侧各留 2 格绕行，净高 3 格。";
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
         com.formacraft.FormacraftMod.LOGGER.info("[ChineseCourtyard] {}",desc);
@@ -459,6 +480,11 @@ public final class CourtyardCompoundBuilder {
             }
         }
         return sizes;
+    }
+
+    private static int between(Part a, Part b, boolean alongX) {
+        return alongX ? Math.max(a.minX(),b.minX())-Math.min(a.maxX(),b.maxX())-1
+                : Math.max(a.minZ(),b.minZ())-Math.min(a.maxZ(),b.maxZ())-1;
     }
 
     private static Part relative(Part part,BlockPos center) {
