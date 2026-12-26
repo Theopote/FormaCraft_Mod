@@ -155,13 +155,21 @@ public final class TailiangTimberHallBuilder {
             roofSlab = PaletteResolver.pick(world, paletteId, "FLOOR_SLAB", origin, 0xF00007L, roofSlab);
         }
 
-        stone = explicitMaterial(p,"foundation_block",stone);
-        BlockState floor = explicitMaterial(p,"floor_block",stone);
+        stone = structuralMaterial(p,"foundation_block",stone);
+        BlockState floor = structuralMaterial(p,"floor_block",stone);
         BlockState plinthBase = solidDetailMaterial(p,"plinth_base_block",stone);
         BlockState plinthBody = solidDetailMaterial(p,"plinth_body_block",stone);
-        pillar = along(explicitMaterial(p,"pillar_block",pillar),Direction.Axis.Y);
+        pillar = along(structuralMaterial(p,"pillar_block",pillar),Direction.Axis.Y);
         wall = explicitMaterial(p,"wall_block",wall);
-        trim = explicitMaterial(p,"trim_block",trim);
+        // DECOR_DETAIL may be a pane or a trapdoor. This slot also carries beams and capitals.
+        String frameNote="";
+        if (!p.raw().containsKey("trim_block") && !fullCell(trim)) {
+            BlockState frame=PaletteResolver.pick(world,paletteId,"FRAME",origin,0xF00004L,pillar);
+            BlockState replacement=fullCell(frame)?frame:pillar;
+            frameNote="；梁枋选材："+materialId(trim)+"不能填满梁位，采用"+materialId(replacement);
+            trim=replacement;
+        }
+        trim = structuralMaterial(p,"trim_block",trim);
         BlockState coping = solidDetailMaterial(p,"plinth_edge_block",trim);
         boolean omitRoof = com.formacraft.common.style.ExplicitDesignPolicy.none(
                 p.raw(), "roof_type", "roofType");
@@ -602,6 +610,8 @@ public final class TailiangTimberHallBuilder {
                 omitRoof?"禁用":materialId(roofTile),omitRoof?"禁用":materialId(roofStairs),omitRoof?"禁用":materialId(roofSlab),windows?materialId(lattice):"禁用",!bracketsEnabled?"禁用":materialId(bracket),
                 paint==null||!bracketsEnabled?"禁用":materialId(paint),ref.isBlank()?"-":ref
         );
+        desc+=frameNote;
+        if (!fullCell(wall)) desc+="；墙材"+materialId(wall)+"未填满整格，请核对墙面与山墙封闭效果";
         // Report the executed grid without treating aesthetic proportions as build errors.
         int widestBay=0;
         for (int i=1;i<xAxis.length;i++) widestBay=Math.max(widestBay,xAxis[i]-xAxis[i-1]);
@@ -1068,10 +1078,18 @@ public final class TailiangTimberHallBuilder {
         return requireSolidDetail(key,explicitMaterial(p,key,fallback));
     }
 
+    private static boolean fullCell(BlockState state) {
+        return state.getFluidState().isEmpty() && net.minecraft.block.Block.isShapeFullCube(
+                state.getCollisionShape(net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN));
+    }
+
+    private static BlockState structuralMaterial(TypologyParams p,String key,BlockState fallback) {
+        return requireSolidDetail(key,explicitMaterial(p,key,fallback));
+    }
+
     private static BlockState requireSolidDetail(String key,BlockState state) {
-        if (!net.minecraft.block.Block.isShapeFullCube(state.getCollisionShape(
-                net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN)))
-            throw new IllegalArgumentException("E_MATERIAL_INVALID: "+key+" 需要完整碰撞体方块");
+        if (!fullCell(state))
+            throw new IllegalArgumentException("E_MATERIAL_INVALID: "+key+"="+materialId(state)+" 需要完整碰撞体方块");
         return state;
     }
 

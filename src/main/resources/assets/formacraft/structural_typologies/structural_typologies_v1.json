@@ -405,19 +405,19 @@
         },
         "floor_block": {
           "type": "string",
-          "desc": "覆盖台基地面，边缘梁枋保留trim_block"
+          "desc": "覆盖台基地面，边缘梁枋保留trim_block；需完整碰撞体方块"
         },
         "foundation_block": {
           "type": "string",
-          "desc": "覆盖台基内部基础"
+          "desc": "覆盖台基内部基础；需完整碰撞体方块"
         },
         "pillar_block": {
           "type": "string",
-          "desc": "覆盖柱与内部木梁材料"
+          "desc": "覆盖柱与内部木梁材料；需完整碰撞体方块"
         },
         "trim_block": {
           "type": "string",
-          "desc": "覆盖柱帽、梁枋与联系梁"
+          "desc": "覆盖柱帽、梁枋与联系梁；需完整碰撞体方块"
         },
         "bracket_block": {
           "type": "string",

@@ -1270,6 +1270,30 @@ class ChineseHallSpaceTest {
                 assertEquals(entry.getValue(),plain.get(entry.getKey()),"paint opt-out keeps roof");
         }
     }
+    @Test void incompleteStructuralMaterialsReportTheRequestedSlotAndBlock() {
+        for(String key:List.of("foundation_block","floor_block","pillar_block","trim_block"))
+            for(String id:List.of("minecraft:oak_stairs","minecraft:oak_slab","minecraft:glass_pane",
+                    "minecraft:iron_bars","minecraft:oak_trapdoor","minecraft:torch")) {
+                var error=assertThrows(IllegalArgumentException.class,()->generate(Map.of(key,id)));
+                assertTrue(error.getMessage().contains("E_MATERIAL_INVALID: "+key+"="+id),error.getMessage());
+            }
+    }
+
+    @Test void paletteDecorationCannotReplaceAFullBeamOrOverrideAnExplicitFinish() {
+        var params=new HashMap<String,Object>(Map.of("paletteId","PALETTE_STONE_FORTRESS_A","width",25,
+                "depth",15,"anchorMode","corner","includeSubEaves",false,"includeBrackets",false,
+                "roofType","none","wall_block","minecraft:glass_pane"));
+        var hall=TailiangTimberHallBuilder.generate(params,ORIGIN,null,null);
+        assertTrue(hall.getDescription().contains("梁枋选材"));
+        assertTrue(hall.getDescription().contains("墙材minecraft:glass_pane"));
+        var beam=generate(params).get(ORIGIN.add(1,8,0));
+        assertTrue(beam.isOf(Blocks.STONE_BRICKS)||beam.isOf(Blocks.POLISHED_DEEPSLATE));
+        params.put("trim_block","minecraft:glass");
+        assertTrue(generate(params).get(ORIGIN.add(1,8,0)).isOf(Blocks.GLASS));
+        params.put("trim_block","minecraft:iron_bars");
+        assertThrows(IllegalArgumentException.class,()->generate(params));
+    }
+
     @Test void explicitInvalidMaterialFailsInsteadOfFallbackOrAir() {
         for(String id:List.of("minecraft:unknown_block","minecraft:air","minecraft:water","not a block",""))
             assertThrows(IllegalArgumentException.class,()->generate(Map.of("wall_block",id)));
