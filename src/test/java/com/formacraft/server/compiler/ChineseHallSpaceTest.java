@@ -313,6 +313,28 @@ class ChineseHallSpaceTest {
         }
     }
 
+    @Test void timberGrainFollowsTheFacadeAndDepthWhileSeatsRemainVertical() {
+        for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
+            var params=new HashMap<String,Object>(Map.of("width",25,"depth",15,"anchorMode","corner",
+                    "facing",facing.name(),"trim_block","minecraft:oak_log","includeBrackets",false,
+                    "roofType","none","includeSubEaves",false,"pillar_block","minecraft:bricks"));
+            var across=facing.getAxis()==Direction.Axis.X?Direction.Axis.Z:Direction.Axis.X;
+            for(boolean painted:List.of(false,true)) {
+                params.put("includeBeamPainting",painted);
+                params.put("beam_paint_block","minecraft:birch_log");
+                var states=generate(params);
+                var beam=states.get(at(facing,1,8,0));
+                assertTrue(beam.isOf(painted?Blocks.BIRCH_LOG:Blocks.OAK_LOG));
+                assertEquals(across,beam.get(Properties.AXIS));
+                assertEquals(facing.getAxis(),states.get(at(facing,0,8,1)).get(Properties.AXIS));
+                assertEquals(Direction.Axis.Y,states.get(at(facing,3,8,0)).get(Properties.AXIS));
+                assertEquals(across,states.get(at(facing,1,4,0)).get(Properties.AXIS));
+                assertEquals(facing.getAxis(),states.get(at(facing,0,4,1)).get(Properties.AXIS));
+                assertEquals(facing.getAxis(),states.get(at(facing,3,6,1)).get(Properties.AXIS));
+            }
+        }
+    }
+
     @Test void independentSlopeFinishAndUphillStairsFollowTheRotatedEaves() {
         for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
             var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"anchorMode","corner",

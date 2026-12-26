@@ -6,7 +6,9 @@ final class HallArchitrave {
 
     enum Part { SEAT, BAND, SHOULDER, CENTRE }
 
-    interface Writer { void place(int x,int z,Part part); }
+    enum Grain { ACROSS, DEPTH, VERTICAL }
+
+    interface Writer { void place(int x,int z,Part part,Grain grain); }
 
     static Part part(int[] axes,int coordinate) {
         int index=java.util.Arrays.binarySearch(axes,coordinate);
@@ -25,13 +27,13 @@ final class HallArchitrave {
         int farX=xs[xs.length-1], farZ=zs[zs.length-1];
         for (int x=0;x<=farX;x++) {
             Part span=part(xs,x);
-            writer.place(x,0,span);
-            writer.place(x,farZ,span);
+            writer.place(x,0,span,span==Part.SEAT?Grain.VERTICAL:Grain.ACROSS);
+            writer.place(x,farZ,span,span==Part.SEAT?Grain.VERTICAL:Grain.ACROSS);
         }
         for (int z=1;z<farZ;z++) {
             Part span=part(zs,z);
-            writer.place(0,z,span);
-            writer.place(farX,z,span);
+            writer.place(0,z,span,span==Part.SEAT?Grain.VERTICAL:Grain.DEPTH);
+            writer.place(farX,z,span,span==Part.SEAT?Grain.VERTICAL:Grain.DEPTH);
         }
     }
 }

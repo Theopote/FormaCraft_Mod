@@ -159,7 +159,7 @@ public final class TailiangTimberHallBuilder {
         BlockState floor = explicitMaterial(p,"floor_block",stone);
         BlockState plinthBase = solidDetailMaterial(p,"plinth_base_block",stone);
         BlockState plinthBody = solidDetailMaterial(p,"plinth_body_block",stone);
-        pillar = explicitMaterial(p,"pillar_block",pillar);
+        pillar = along(explicitMaterial(p,"pillar_block",pillar),Direction.Axis.Y);
         wall = explicitMaterial(p,"wall_block",wall);
         trim = explicitMaterial(p,"trim_block",trim);
         BlockState coping = solidDetailMaterial(p,"plinth_edge_block",trim);
@@ -198,10 +198,10 @@ public final class TailiangTimberHallBuilder {
         fillRect(blocks, origin, entrance, 0, platformH, 0, outerW - 1, platformH, outerD - 1, floor);
         if (plinthBody!=stone)
             for (int level=1;level<platformH;level++)
-                ringRect(blocks, origin, entrance, 0, level, 0, outerW - 1, level, outerD - 1, plinthBody);
+                ringRect(blocks,origin,entrance,0,0,outerW-1,outerD-1,level,plinthBody,plinthBody);
         if (plinthBase!=stone)
-            ringRect(blocks, origin, entrance, 0, 0, 0, outerW - 1, 0, outerD - 1, plinthBase);
-        ringRect(blocks, origin, entrance, 0, platformH, 0, outerW - 1, platformH, outerD - 1, coping);
+            ringRect(blocks,origin,entrance,0,0,outerW-1,outerD-1,0,plinthBase,plinthBase);
+        ringRect(blocks,origin,entrance,0,0,outerW-1,outerD-1,platformH,coping,coping);
 
         int yCol0 = platformH + 1;
         int yCol1 = yCol0 + bodyH - 2;
@@ -252,21 +252,24 @@ public final class TailiangTimberHallBuilder {
         BlockState beamPaint=paint!=null && beamPainting
                 ? solidDetailMaterial(p,p.raw().containsKey("beam_paint_block") ? "beam_paint_block" : "paint_block",paint)
                 : null;
-        if (beamPaint==null) {
-            ringRect(blocks, origin, entrance, ox, yCol1, oz, ox+w-1, yCol1, oz+d-1, trim);
-        } else {
-            BlockState seat=trim;
-            BlockState centre=solidDetailMaterial(p,"beam_centre_block",beamPaint);
-            BlockState shoulder=solidDetailMaterial(p,"beam_shoulder_block",beamPaint);
-            BlockState band=solidDetailMaterial(p,"beam_band_block",beamPaint);
-            HallArchitrave.emit(xAxis,zAxis,(x,z,part)->put(blocks,placedOrigin,entrance,
-                    ox+x,yCol1,oz+z,switch (part) {
-                        case SEAT -> seat;
-                        case CENTRE -> centre;
-                        case SHOULDER -> shoulder;
-                        case BAND -> band;
-                    }));
-        }
+        BlockState seat=trim;
+        BlockState centre=beamPaint==null?trim:solidDetailMaterial(p,"beam_centre_block",beamPaint);
+        BlockState shoulder=beamPaint==null?trim:solidDetailMaterial(p,"beam_shoulder_block",beamPaint);
+        BlockState band=beamPaint==null?trim:solidDetailMaterial(p,"beam_band_block",beamPaint);
+        HallArchitrave.emit(xAxis,zAxis,(x,z,part,grain)->{
+            BlockState state=switch (part) {
+                case SEAT -> seat;
+                case CENTRE -> centre;
+                case SHOULDER -> shoulder;
+                case BAND -> band;
+            };
+            var axis=switch(grain) {
+                case ACROSS -> Direction.Axis.X;
+                case DEPTH -> Direction.Axis.Z;
+                case VERTICAL -> Direction.Axis.Y;
+            };
+            put(blocks,placedOrigin,entrance,ox+x,yCol1,oz+z,along(state,axis));
+        });
         // Plan roof_type/roofType=none skips Chinese hall roof surfaces (capability-supported omit).
         // Keep timber frame, walls, and sub-eave colonnade — those are not removable roof tiles.
         boolean facadeDetails = p.boolVal("includeFacadeDetails", true);
@@ -291,7 +294,7 @@ public final class TailiangTimberHallBuilder {
                         stairRails && !subEaves,(part,x,y,z)->{
                     BlockState state=switch (part) {
                         case THRESHOLD -> threshold;
-                        case LINTEL -> lintel;
+                        case LINTEL -> lintel==null?null:along(lintel,Direction.Axis.X);
                         case TRANSOM -> transom==null?null:latticeAlongWall(transom,true);
                         case PANEL -> skirt;
                         case LATTICE -> screen;
@@ -717,8 +720,22 @@ public final class TailiangTimberHallBuilder {
 
     private static void addSubEavesBeams(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
                                          int ix0, int iz0, int ix1, int iz1, int ox1, int oz1, int y, BlockState beam) {
-        ringRect(blocks, origin, entrance, ix0 - 1, y, iz0 - 1, ix1 + 1, y, iz1 + 1, beam);
-        ringRect(blocks, origin, entrance, 0, y, 0, ox1, y, oz1, beam);
+        var across=along(beam,Direction.Axis.X);
+        var depth=along(beam,Direction.Axis.Z);
+        ringRect(blocks,origin,entrance,ix0-1,iz0-1,ix1+1,iz1+1,y,across,depth);
+        ringRect(blocks,origin,entrance,0,0,ox1,oz1,y,across,depth);
+    }
+
+    private static void ringRect(List<PlannedBlock> blocks,BlockPos origin,Direction entrance,
+                                 int x0,int z0,int x1,int z1,int y,BlockState across,BlockState depth) {
+        for(int x=x0;x<=x1;x++) {
+            put(blocks,origin,entrance,x,y,z0,across);
+            put(blocks,origin,entrance,x,y,z1,across);
+        }
+        for(int z=z0+1;z<z1;z++) {
+            put(blocks,origin,entrance,x0,y,z,depth);
+            put(blocks,origin,entrance,x1,y,z,depth);
+        }
     }
 
     private static BlockState explicitMaterial(TypologyParams params,String key,BlockState fallback) {
@@ -738,7 +755,12 @@ public final class TailiangTimberHallBuilder {
     }
 
     private static BlockState timberAxis(BlockState timber, Direction.Axis axis, BlockState fallback) {
-        return timber.contains(Properties.AXIS) ? timber.with(Properties.AXIS, axis) : fallback;
+        return along(timber.contains(Properties.AXIS)?timber:fallback,axis);
+    }
+
+    // Set local grain before put() rotates both the cell and its state.
+    private static BlockState along(BlockState state,Direction.Axis axis) {
+        return state.contains(Properties.AXIS)?state.with(Properties.AXIS,axis):state;
     }
 
     private static void addInteriorFrame(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
@@ -863,12 +885,12 @@ public final class TailiangTimberHallBuilder {
                 ? moulding.with(Properties.SLAB_TYPE, net.minecraft.block.enums.SlabType.TOP) : moulding;
         int x1 = x0 + xs[xs.length - 1], z1 = z0 + zs[zs.length - 1];
         for (int x = x0; x <= x1; x++) {
-            put(blocks, origin, entrance, x, fasciaY, z0 - 1, fascia);
-            put(blocks, origin, entrance, x, fasciaY, z1 + 1, fascia);
+            put(blocks, origin, entrance, x, fasciaY, z0 - 1, along(fascia,Direction.Axis.X));
+            put(blocks, origin, entrance, x, fasciaY, z1 + 1, along(fascia,Direction.Axis.X));
         }
         for (int z = z0; z <= z1; z++) {
-            put(blocks, origin, entrance, x0 - 1, fasciaY, z, fascia);
-            put(blocks, origin, entrance, x1 + 1, fasciaY, z, fascia);
+            put(blocks, origin, entrance, x0 - 1, fasciaY, z, along(fascia,Direction.Axis.Z));
+            put(blocks, origin, entrance, x1 + 1, fasciaY, z, along(fascia,Direction.Axis.Z));
         }
         int bottom = y0 + 1, top = windowHead(y0,yTop);
         // The continuous eave beam doubles as the header in a low hall.
@@ -876,23 +898,23 @@ public final class TailiangTimberHallBuilder {
         int entry = (xs.length - 1) / 2;
         if (doorway && y0+3 < fasciaY)
             for (int x=x0+xs[entry]+1;x<x0+xs[entry+1];x++)
-                put(blocks, origin, entrance, x, y0+3, z1 + 1, moulding);
+                put(blocks, origin, entrance, x, y0+3, z1 + 1, along(moulding,Direction.Axis.X));
         if (!windows) return;
         for (int i = 0; i < xs.length - 1; i++) {
             for (int x = x0 + xs[i] + 1; x < x0 + xs[i + 1]; x++) {
-                put(blocks, origin, entrance, x, bottom, z0 - 1, sill);
-                if (separateHeader) put(blocks, origin, entrance, x, top, z0 - 1, moulding);
+                put(blocks, origin, entrance, x, bottom, z0 - 1, along(sill,Direction.Axis.X));
+                if (separateHeader) put(blocks, origin, entrance, x, top, z0 - 1, along(moulding,Direction.Axis.X));
                 // The entrance bay gets a lintel, never a sill across the walking path.
                 if (doorway && i == entry) continue;
-                put(blocks, origin, entrance, x, bottom, z1 + 1, sill);
-                if (separateHeader) put(blocks, origin, entrance, x, top, z1 + 1, moulding);
+                put(blocks, origin, entrance, x, bottom, z1 + 1, along(sill,Direction.Axis.X));
+                if (separateHeader) put(blocks, origin, entrance, x, top, z1 + 1, along(moulding,Direction.Axis.X));
             }
         }
         for (int i = 0; i < zs.length - 1; i++) {
             for (int z = z0 + zs[i] + 1; z < z0 + zs[i + 1]; z++) {
                 for (int x : new int[]{x0 - 1, x1 + 1}) {
-                    put(blocks, origin, entrance, x, bottom, z, sill);
-                    if (separateHeader) put(blocks, origin, entrance, x, top, z, moulding);
+                    put(blocks, origin, entrance, x, bottom, z, along(sill,Direction.Axis.Z));
+                    if (separateHeader) put(blocks, origin, entrance, x, top, z, along(moulding,Direction.Axis.Z));
                 }
             }
         }
@@ -918,21 +940,22 @@ public final class TailiangTimberHallBuilder {
         var divZ=HallWindowGrid.divisions(zs);
         int bottom=y0+1, top=windowHead(y0,yTop);
         BlockState across=latticeAlongWall(infill,true), along=latticeAlongWall(infill,false);
+        BlockState frontFrame=along(frame,Direction.Axis.X), sideFrame=along(frame,Direction.Axis.Z);
         int entry=doorway ? (xs.length-1)/2 : -1;
         for (int i=0;i<xs.length-1;i++) {
             int start=xs[i]+1, end=xs[i+1]-1;
             for(int x=start;x<=end;x++) for(int y=panel==null?bottom:y0;y<=top;y++) {
-                BlockState state=y==y0 ? panel : y==bottom || y==top ? frame :
+                BlockState state=y==y0 ? panel : y==bottom || y==top ? frontFrame :
                         mullion!=null && divX[x] ? mullion : across;
                 put(blocks,origin,entrance,x0+x,y,z0,state);
                 if(i!=entry) put(blocks,origin,entrance,x0+x,y,z0+zs[zs.length-1],state);
-                else if(y==y0+3) put(blocks,origin,entrance,x0+x,y,z0+zs[zs.length-1],frame);
+                else if(y==y0+3) put(blocks,origin,entrance,x0+x,y,z0+zs[zs.length-1],frontFrame);
             }
         }
         for (int i=0;i<zs.length-1;i++) {
             int start=zs[i]+1,end=zs[i+1]-1;
             for(int z=start;z<=end;z++) for(int y=panel==null?bottom:y0;y<=top;y++) {
-                BlockState state=y==y0 ? panel : y==bottom || y==top ? frame :
+                BlockState state=y==y0 ? panel : y==bottom || y==top ? sideFrame :
                         mullion!=null && divZ[z] ? mullion : along;
                 put(blocks,origin,entrance,x0,y,z0+z,state);
                 put(blocks,origin,entrance,x0+xs[xs.length-1],y,z0+z,state);
@@ -1129,18 +1152,6 @@ public final class TailiangTimberHallBuilder {
                     put(blocks, origin, entrance, x, y, z, s);
                 }
             }
-        }
-    }
-
-    private static void ringRect(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
-                                 int x0, int y, int z0, int x1, int y1, int z1, BlockState s) {
-        for (int x = x0; x <= x1; x++) {
-            put(blocks, origin, entrance, x, y, z0, s);
-            put(blocks, origin, entrance, x, y, z1, s);
-        }
-        for (int z = z0; z <= z1; z++) {
-            put(blocks, origin, entrance, x0, y, z, s);
-            put(blocks, origin, entrance, x1, y, z, s);
         }
     }
 
