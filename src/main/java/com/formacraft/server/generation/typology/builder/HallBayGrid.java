@@ -20,6 +20,17 @@ final class HallBayGrid {
         return axis;
     }
 
+    // Keep the gallery's existing bay count, rounding opposing columns as a pair.
+    static java.util.Set<Integer> galleryPosts(int start,int end) {
+        int span=end-start;
+        if(span<=0) return java.util.Set.of(start);
+        if(span==1) return java.util.Set.of(start,end);
+        int bays=Math.max(1,Math.round(span/4f));
+        var posts=new java.util.HashSet<Integer>();
+        for(int offset:bayAxis(span+1,bays)) posts.add(start+offset);
+        return posts;
+    }
+
     static int[] facadeAxis(int width, int bays, String spans) {
         if (spans.isBlank()) return bayAxis(width,bays);
         String[] parts = spans.replace('，', ',').split(",", -1);

@@ -202,10 +202,6 @@ public final class CourtyardCompoundBuilder {
             openings.add(openWidth+"×"+openDepth);
             if (index==0) axialRidges.add(roomOptions.get(gate.role()).ridgeY(alongX?gate.width():gate.depth(),5));
             axialRidges.add(last?mainY:roomOptions.get(main.role()).ridgeY(alongX?main.width():main.depth(),5));
-            BlockState galleryFloor=ChineseCourtyardRoomGenerator.material(gallery,"floor_block",floorBlock);
-            BlockState galleryPillar=ChineseCourtyardRoomGenerator.material(gallery,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState());
-            BlockState galleryBeam=ChineseCourtyardRoomGenerator.material(gallery,"beam_block",Blocks.DARK_OAK_LOG.getDefaultState());
-            BlockState galleryRoof=ChineseCourtyardRoomGenerator.material(gallery,"roof_block",roofBlock);
             int mainW = main.width(), mainD = main.depth();
             int wingW = left.width(), wingD = left.depth();
             int gateW = gate.width(), gateD = gate.depth();
@@ -359,6 +355,10 @@ public final class CourtyardCompoundBuilder {
 
             List<PlannedBlock> sectionBlocks = new CompoundInterpreter(dispatcher, true).interpret(compound, sectionOrigin, world);
             if(includeGallery) {
+                BlockState galleryFloor=ChineseCourtyardRoomGenerator.material(gallery,"floor_block",floorBlock);
+                BlockState galleryPillar=ChineseCourtyardRoomGenerator.material(gallery,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState());
+                BlockState galleryBeam=ChineseCourtyardRoomGenerator.material(gallery,"beam_block",Blocks.DARK_OAK_LOG.getDefaultState());
+                BlockState galleryRoof=ChineseCourtyardRoomGenerator.material(gallery,"roof_block",roofBlock);
                 var doors=List.of(doorPoint(mainCorner,mainW,mainD,gateSide),doorPoint(leftCorner,wingW,wingD,rightSide),
                         doorPoint(rightCorner,wingW,wingD,leftSide),doorPoint(gateCorner,gateW,gateD,inDir));
                 // A two-block plinth puts the landing under the gallery edge beam.

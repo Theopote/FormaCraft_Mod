@@ -61,6 +61,10 @@ public final class ChineseCourtyardGalleryGenerator {
             }
         }
         var out=new ArrayList<PlannedBlock>();
+        var outerX=HallBayGrid.galleryPosts(ring.minX()-h,ring.maxX()+h);
+        var outerZ=HallBayGrid.galleryPosts(ring.minZ()-h,ring.maxZ()+h);
+        var innerX=HallBayGrid.galleryPosts(ring.minX()+h,ring.maxX()-h);
+        var innerZ=HallBayGrid.galleryPosts(ring.minZ()+h,ring.maxZ()-h);
         int axial=Math.max(1,pathWidth/2)+1;
         for(BlockPos p:cells) {
             BlockPos placed=origin.add(p);
@@ -75,10 +79,10 @@ public final class ChineseCourtyardGalleryGenerator {
                     && (z==ring.minZ()+h || z==ring.maxZ()-h);
             edge |= innerCorner;
             boolean column=edge && (
-                    ((z==ring.minZ()-h || z==ring.maxZ()+h) && postAt(x,ring.minX()-h,ring.maxX()+h))
-                    || ((x==ring.minX()-h || x==ring.maxX()+h) && postAt(z,ring.minZ()-h,ring.maxZ()+h))
-                    || ((z==ring.minZ()+h || z==ring.maxZ()-h) && postAt(x,ring.minX()+h,ring.maxX()-h))
-                    || ((x==ring.minX()+h || x==ring.maxX()-h) && postAt(z,ring.minZ()+h,ring.maxZ()-h)));
+                    ((z==ring.minZ()-h || z==ring.maxZ()+h) && outerX.contains(x))
+                    || ((x==ring.minX()-h || x==ring.maxX()+h) && outerZ.contains(z))
+                    || ((z==ring.minZ()+h || z==ring.maxZ()-h) && innerX.contains(x))
+                    || ((x==ring.minX()+h || x==ring.maxX()-h) && innerZ.contains(z)));
             if(connectors.contains(p)||Math.abs(p.getX())<=axial||Math.abs(p.getZ())<=axial) column=false;
             if(column) for(int y=1;y<=3;y++) out.add(new PlannedBlock(placed.up(y),pillar));
             // At a branch shoulder all four face neighbours have floor, but one
@@ -99,15 +103,6 @@ public final class ChineseCourtyardGalleryGenerator {
             if(centerline.contains(p)) out.add(new PlannedBlock(placed.up(6),roof));
         }
         return out;
-    }
-
-    private static boolean postAt(int position,int start,int end) {
-        if(position<start || position>end) return false;
-        int span=end-start;
-        if(span<=0) return position==start;
-        int bays=Math.max(1,Math.round(span/4f));
-        int bay=Math.round((position-start)*((float)bays/span));
-        return position-start==Math.round(bay*((float)span/bays));
     }
 
     private static boolean inRoom(BlockPos p,List<CourtyardCompoundBuilder.Part> parts) {

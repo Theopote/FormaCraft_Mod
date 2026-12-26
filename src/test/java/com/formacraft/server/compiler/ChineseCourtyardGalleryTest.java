@@ -228,6 +228,29 @@ class ChineseCourtyardGalleryTest {
         }
     }
 
+    @Test void pairedPostsKeepTheDoorApproachClearOnHalfCellTies() {
+        var ring=new ChineseCourtyardGalleryGenerator.Ring(-5,5,-9,9,2);
+        var posts=new HashSet<BlockPos>();
+        ChineseCourtyardGalleryGenerator.generate(ring,List.of(new BlockPos(0,0,14)),List.of(),ORIGIN,3,
+                Blocks.STONE.getDefaultState(),Blocks.ACACIA_LOG.getDefaultState(),
+                Blocks.BIRCH_LOG.getDefaultState(),Blocks.BRICKS.getDefaultState())
+                .forEach(b->{
+                    if(b.getTargetState().isOf(Blocks.ACACIA_LOG) && b.getPos().getY()==ORIGIN.getY()+1)
+                        posts.add(b.getPos().subtract(ORIGIN));
+                });
+        for(int x=-7;x<=7;x++) for(int z:new int[]{-11,11})
+            assertEquals(Math.abs(x)==7 || Math.abs(x)==3,posts.contains(new BlockPos(x,1,z)));
+    }
+
+    @Test void inactiveGalleryMaterialsCannotAbortTheCompound() {
+        var p=new HashMap<String,Object>(Map.of("width",48,"depth",64,"includeGallery",false));
+        var plain=states(p);
+        p.put("gallery",Map.of("roof_block","minecraft:air","beam_block","minecraft:unknown_block"));
+        assertEquals(plain,states(p));
+        p.put("includeGallery",true);
+        assertThrows(IllegalArgumentException.class,()->states(p));
+    }
+
     @Test void postsNeverFillAnEntireEdgeOnFourBlockGrid() {
         for(int h : List.of(2,3)) {
             var ring=new ChineseCourtyardGalleryGenerator.Ring(-16+h,16-h,-20+h,20-h,h);
