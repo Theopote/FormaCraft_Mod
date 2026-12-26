@@ -131,7 +131,8 @@ public final class CourtyardCompoundBuilder {
         boolean reverse = gateSide == Direction.SOUTH || gateSide == Direction.EAST;
         List<PlannedBlock> blocks = new java.util.ArrayList<>();
         int components = 0, scale = 100;
-        int secondaryY=0,mainY=0;
+        int mainY=0;
+        var proportions=new CourtyardProportions();
         var openings=new java.util.ArrayList<String>();
         var axialRidges=new java.util.ArrayList<Integer>();
         var hallOptions = roomOptions.get("main_hall");
@@ -171,19 +172,6 @@ public final class CourtyardCompoundBuilder {
             BlockPos sectionOrigin = origin.add(center);
             Part main = layout.parts().get(0), left = layout.parts().get(1);
             Part right = layout.parts().get(2), gate = layout.parts().get(3);
-            // Compare actual roof levels across all courts. Count each shared gate once.
-            for(Part part:layout.parts()) {
-                if(part.role().equals("main_hall") || (index>0 && part==gate)) continue;
-                boolean wing=part==left || part==right;
-                int depth=alongX!=wing ? part.width() : part.depth();
-                secondaryY=Math.max(secondaryY,roomOptions.get(part.role()).ridgeY(depth,5));
-            }
-            if(last) {
-                int depth=alongX?main.width():main.depth();
-                var adjusted=roomOptions.get("main_hall").withMainRidgeAbove(depth,secondaryY,mainBeamY);
-                roomOptions.put("main_hall",adjusted);
-                mainY=adjusted.ridgeY(depth,mainBeamY);
-            }
             var galleryRing=includeGallery?ChineseCourtyardGalleryGenerator.resolve(layout.parts(),roofMargin,galleryWidth):null;
             // Measure the actual facing eaves. The collision margin may include a
             // deeper roof in another court or a ground-level apron.
@@ -200,8 +188,26 @@ public final class CourtyardCompoundBuilder {
                         -roomOptions.get(gate.role()).overhang();
             }
             openings.add(openWidth+"×"+openDepth);
-            if (index==0) axialRidges.add(roomOptions.get(gate.role()).ridgeY(alongX?gate.width():gate.depth(),5));
-            axialRidges.add(last?mainY:roomOptions.get(main.role()).ridgeY(alongX?main.width():main.depth(),5));
+            proportions.begin(openWidth,openDepth,layout.scalePercent());
+            if(index==0) {
+                int gateY=roomOptions.get(gate.role()).ridgeY(alongX?gate.width():gate.depth(),5);
+                proportions.room("入口门楼",false,alongX,gate.width(),gate.depth(),gateY);
+                axialRidges.add(gateY);
+            }
+            for(var wing:List.of(left,right)) {
+                int depth=alongX?wing.depth():wing.width();
+                int ridge=roomOptions.get(wing.role()).ridgeY(depth,5);
+                proportions.room(wing==left?"左厢":"右厢",false,!alongX,wing.width(),wing.depth(),ridge);
+            }
+            int axialDepth=alongX?main.width():main.depth();
+            if(last) {
+                var adjusted=hallOptions.withMainRidgeAbove(axialDepth,proportions.highestSecondary(),mainBeamY);
+                roomOptions.put("main_hall",adjusted);
+                mainY=adjusted.ridgeY(axialDepth,mainBeamY);
+            }
+            int axialY=last?mainY:roomOptions.get(main.role()).ridgeY(axialDepth,5);
+            axialRidges.add(axialY);
+            proportions.room(last?"正房":"过厅门楼",last,alongX,main.width(),main.depth(),axialY);
             int mainW = main.width(), mainD = main.depth();
             int wingW = left.width(), wingD = left.depth();
             int gateW = gate.width(), gateD = gate.depth();
@@ -448,11 +454,13 @@ public final class CourtyardCompoundBuilder {
                 +"；入口至正房中轴脊高（格）="+axialRidges;
         if (screen) desc+=" 门楼内侧至影壁净距 "+screenLanding+" 格，影壁两侧各留 2 格绕行，净高 3 格。";
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
-        com.formacraft.FormacraftMod.LOGGER.info("[ChineseCourtyard] {}",desc);
+        int secondaryY=proportions.highestSecondary();
+        desc+=proportions.summary(mainY);
         desc+=" 正房檐口基准高 "+mainEave+" 格，附属建筑最高檐口基准高 "+secondaryEave+" 格。";
         if(mainEave<=secondaryEave) desc+=" 正房檐口未高于附属建筑，请核对台基和指定屋高。";
         desc+=" 正房脊高 "+mainY+" 格，厢房及门楼最高脊高 "+secondaryY+" 格。";
         if(mainY<=secondaryY) desc+=" 正房未高于附属建筑，请核对屋高和台基设计。";
+        com.formacraft.FormacraftMod.LOGGER.info("[ChineseCourtyard] {}",desc);
         if (scale < 100) com.formacraft.FormacraftMod.LOGGER.info("courtyard layout resized derived children: w={} d={} scale={} facing={}",
                 w, d, scale, gateSide);
         return new GeneratedStructure(null, origin, desc, blocks);
