@@ -133,6 +133,7 @@ public final class CourtyardCompoundBuilder {
         int components = 0, scale = 100;
         int mainY=0;
         var proportions=new CourtyardProportions();
+        var routes=new CourtyardCirculation(w,d);
         var openings=new java.util.ArrayList<String>();
         var axialRidges=new java.util.ArrayList<Integer>();
         var hallOptions = roomOptions.get("main_hall");
@@ -230,6 +231,14 @@ public final class CourtyardCompoundBuilder {
             inheritGenesAndLayout(spec, gateHouse, gateSide.getOpposite(), layoutPlan);
             inheritGenesAndLayout(spec, leftWing, rightSide, layoutPlan);  // left wing sits on leftSide, door faces rightSide
             inheritGenesAndLayout(spec, rightWing, leftSide, layoutPlan); // right wing sits on rightSide, door faces leftSide
+
+            // Keep targets relative to the compound so a common landing shift does not move them twice.
+            String section="第"+(index+1)+"进·";
+            if(index==0) routeTarget(routes,"入口门楼",center,gate,inDir,0,false);
+            routeTarget(routes,section+"左厢",center,left,rightSide,roomOptions.get(left.role()).plinthHeight(),true);
+            routeTarget(routes,section+"右厢",center,right,leftSide,roomOptions.get(right.role()).plinthHeight(),true);
+            routeTarget(routes,section+(last?"正房":"过厅门楼"),center,main,last?gateSide:inDir,
+                    roomOptions.get(main.role()).plinthHeight(),last);
 
             // enclosure plan
             // Style-driven wall expression (extra explicitly overrides)
@@ -454,6 +463,7 @@ public final class CourtyardCompoundBuilder {
                 +"；入口至正房中轴脊高（格）="+axialRidges;
         if (screen) desc+=" 门楼内侧至影壁净距 "+screenLanding+" 格，影壁两侧各留 2 格绕行，净高 3 格。";
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
+        desc+=routeSummary(routes,blocks,origin,insideGatePoint(gateSide,w,d));
         int secondaryY=proportions.highestSecondary();
         desc+=proportions.summary(mainY);
         desc+=" 正房檐口基准高 "+mainEave+" 格，附属建筑最高檐口基准高 "+secondaryEave+" 格。";
@@ -703,6 +713,38 @@ public final class CourtyardCompoundBuilder {
             default -> { x = -(bw / 2); z = depth - halfD - inset - bd; }
         }
         return new BlockPos(x, 0, z);
+    }
+
+    private static void routeTarget(CourtyardCirculation routes,String label,BlockPos center,Part room,
+                                    Direction front,int height,boolean inside) {
+        BlockPos p=center.add(doorPoint(room.corner(),room.width(),room.depth(),front));
+        if(inside) p=p.offset(front.getOpposite());
+        BlockPos other=front.getAxis()==Direction.Axis.X?p.north():p.west();
+        routes.destination(label,new CourtyardCirculation.Point(p.getX(),height,p.getZ()),
+                new CourtyardCirculation.Point(other.getX(),height,other.getZ()));
+    }
+
+    private static String routeSummary(CourtyardCirculation routes,List<PlannedBlock> blocks,
+                                       BlockPos origin,BlockPos start) {
+        var solidFloors=new java.util.HashMap<BlockState,Boolean>();
+        for(var cell:blocks) {
+            BlockPos pos=cell.getPos();
+            int y=pos.getY()-origin.getY();
+            if(y<0 || y>4) continue;
+            var p=new CourtyardCirculation.Point(pos.getX()-origin.getX(),y,pos.getZ()-origin.getZ());
+            BlockState state=cell.getTargetState();
+            if(state.getBlock() instanceof net.minecraft.block.StairsBlock
+                    && state.get(net.minecraft.state.property.Properties.BLOCK_HALF)==net.minecraft.block.enums.BlockHalf.BOTTOM) {
+                var uphill=state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING);
+                routes.write(p,false,true,uphill.getOffsetX(),uphill.getOffsetZ());
+            } else {
+                boolean floor=y<=2 && !state.isAir() && solidFloors.computeIfAbsent(state,
+                        st->net.minecraft.block.Block.isShapeFullCube(st.getCollisionShape(
+                                net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN)));
+                routes.write(p,state.isAir(),floor,0,0);
+            }
+        }
+        return routes.summary(new CourtyardCirculation.Point(start.getX(),0,start.getZ()));
     }
 
     private static BlockPos insideGatePoint(Direction gateSide, int width, int depth) {

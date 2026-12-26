@@ -391,6 +391,7 @@ class ChineseCourtyardGalleryTest {
                         "includeGallery",gallery,"courtyardCount",2,"includePaths",true,
                         "includeScreenWall",true,"includeHangingGate",true);
                 var generated=CourtyardCompoundBuilder.generate(params,ORIGIN,null,null);
+                assertTrue(generated.getDescription().contains("已铺通 7/7"),generated.getDescription());
                 assertTrue(generated.getDescription().contains("门楼内侧至影壁净距"));
                 var grid=new HashMap<BlockPos,BlockState>();
                 generated.getBlocks().forEach(b->grid.put(b.getPos(),b.getTargetState()));
