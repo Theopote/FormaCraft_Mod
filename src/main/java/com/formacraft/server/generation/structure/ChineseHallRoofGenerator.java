@@ -147,6 +147,10 @@ public final class ChineseHallRoofGenerator {
         int lift = Math.min(shape.cornerLift(),rise);
         int span = fourSides ? Math.min(e+2, Math.min((xMax-xMin)/2, (zMax-zMin)/2)) : 0;
         int[][] sweep=HallWingSweep.sample(span,lift);
+        // A slope override can be a full block. Only stair geometry needs an uphill direction.
+        boolean stairSlope=stairs.getBlock() instanceof net.minecraft.block.StairsBlock;
+        if (stairSlope) stairs=stairs.with(Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.BOTTOM)
+                .with(Properties.STAIR_SHAPE,net.minecraft.block.enums.StairShape.STRAIGHT);
         int[][] heights = new int[xMax-xMin+1][zMax-zMin+1];
         for (int x=xMin;x<=xMax;x++) for (int z=zMin;z<=zMax;z++) {
             int dx=Math.min(x-xMin,xMax-x),dz=Math.min(z+e,depth-1+e-z);
@@ -182,7 +186,7 @@ public final class ChineseHallRoofGenerator {
             boolean diagonal=endSlope && (dx==dz || dx==dz+1);
             boolean verge=gableEdge && dx>=hip-1 || form.equals("xuan_shan") && dz==0;
             BlockState surface=h==rise||lifted||diagonal||verge?tile
-                    : stairs.contains(Properties.HORIZONTAL_FACING)?stairs.with(Properties.HORIZONTAL_FACING,facing):tile;
+                    : stairSlope?stairs.with(Properties.HORIZONTAL_FACING,facing):stairs;
             // Use plan distances, not rounded elevations: raised corners can reach ridge height.
             // Carry the finish down each riser to join steep steps by faces.
             boolean crest=form.equals("wu_dian") ? Math.min(dx,dz)==run

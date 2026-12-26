@@ -301,6 +301,40 @@ class ChineseHallSpaceTest {
             }
     }
 
+    @Test void individualRidgeCapsRestOnTilesAsLowerSlabs() {
+        var states=generate(Map.of("width",25,"depth",15,"anchorMode","corner",
+                "roofType","xuan_shan","roofRise",8,"roofOverhang",1,"includeSubEaves",false,
+                "includeRidgeCaps",true,"roof_slab_block","minecraft:brick_slab"));
+        for(int x:new int[]{-1,25}) {
+            var cap=ORIGIN.add(x,18,7);
+            assertFalse(states.get(cap.down()).isAir());
+            assertTrue(states.get(cap).isOf(Blocks.BRICK_SLAB));
+            assertEquals(net.minecraft.block.enums.SlabType.BOTTOM,states.get(cap).get(Properties.SLAB_TYPE));
+        }
+    }
+
+    @Test void independentSlopeFinishAndUphillStairsFollowTheRotatedEaves() {
+        for(var facing:List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
+            var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"anchorMode","corner",
+                    "facing",facing.name(),"roofType","xuan_shan","includeSubEaves",false,
+                    "roofOverhang",1,"roofRise",8,"roof_block","minecraft:bricks",
+                    "roof_stairs_block","minecraft:quartz_block"));
+            var solid=generate(p);
+            assertTrue(solid.get(at(facing,12,17,7)).isOf(Blocks.BRICKS));
+            p.put("roof_stairs_block","minecraft:quartz_stairs");
+            var stepped=generate(p);
+            for(int z:new int[]{-1,15}) {
+                var pos=at(facing,12,9,z);
+                assertTrue(solid.get(pos).isOf(Blocks.QUARTZ_BLOCK));
+                var stair=stepped.get(pos);
+                assertTrue(stair.isOf(Blocks.QUARTZ_STAIRS));
+                assertEquals(z<0?facing:facing.getOpposite(),stair.get(Properties.HORIZONTAL_FACING));
+                assertEquals(net.minecraft.block.enums.BlockHalf.BOTTOM,stair.get(Properties.BLOCK_HALF));
+                assertEquals(net.minecraft.block.enums.StairShape.STRAIGHT,stair.get(Properties.STAIR_SHAPE));
+            }
+        }
+    }
+
     @Test void raisedRidgeFollowsUpperTierAndReservesOnlyEnabledCaps() {
         for (boolean two:List.of(false,true)) for (boolean caps:List.of(false,true)) {
             var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType","xie_shan",

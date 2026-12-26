@@ -178,6 +178,9 @@ public final class TailiangTimberHallBuilder {
             boolean explicitRoof = p.raw().containsKey("roof_block");
             roofStairs = explicitMaterial(p,"roof_stairs_block",explicitRoof?roofTile:roofStairs);
             roofSlab = explicitMaterial(p,"roof_slab_block",explicitRoof?roofTile:roofSlab);
+            // Seat porch slabs and individual ridge caps on the course below.
+            if (roofSlab.contains(Properties.SLAB_TYPE))
+                roofSlab=roofSlab.with(Properties.SLAB_TYPE,net.minecraft.block.enums.SlabType.BOTTOM);
         }
 
         int clearH = envelope.height();

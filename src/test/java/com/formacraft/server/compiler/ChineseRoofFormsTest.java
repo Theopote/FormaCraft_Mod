@@ -23,6 +23,20 @@ class ChineseRoofFormsTest {
         blocks.forEach(b->states.put(b.getPos(),b.getTargetState()));
         return states;
     }
+    @Test void slopeResetsInvertedCornerStairsBeforeRotation() {
+        var cells=new ArrayList<PlannedBlock>();
+        var stairs=Blocks.QUARTZ_STAIRS.getDefaultState()
+                .with(net.minecraft.state.property.Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.TOP)
+                .with(net.minecraft.state.property.Properties.STAIR_SHAPE,net.minecraft.block.enums.StairShape.OUTER_LEFT);
+        ChineseHallRoofGenerator.hall(cells,25,15,0,"xuan_shan",8,
+                new ChineseHallRoofGenerator.Shape(1,0,0),Blocks.BRICKS.getDefaultState(),
+                stairs,Blocks.STONE.getDefaultState());
+        var eave=cells.stream().filter(cell->cell.getPos().equals(new BlockPos(12,0,-1)))
+                .findFirst().orElseThrow().getTargetState();
+        assertEquals(Blocks.QUARTZ_STAIRS.getDefaultState().with(
+                net.minecraft.state.property.Properties.HORIZONTAL_FACING,net.minecraft.util.math.Direction.SOUTH),eave);
+    }
+
     @Test void compactGablesKeepRidgeEndsOnTheActualRoofAcrossEaveWidths() {
         for (int width:new int[]{7,8,9,15}) for (int depth:new int[]{7,8,9,15})
             for (int e=0;e<=3;e++) {
