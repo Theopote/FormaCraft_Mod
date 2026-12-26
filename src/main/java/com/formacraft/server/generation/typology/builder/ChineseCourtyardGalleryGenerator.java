@@ -10,6 +10,7 @@ import java.util.*;
 /** An open timber ring with covered connectors, not a historic corridor reconstruction. */
 public final class ChineseCourtyardGalleryGenerator {
     private ChineseCourtyardGalleryGenerator() {}
+    static final int BEAM_Y=4;
     public record Ring(int minX,int maxX,int minZ,int maxZ,int halfWidth) {}
 
     public static Ring resolve(List<CourtyardCompoundBuilder.Part> parts,int roofMargin,int clearWidth) {
@@ -97,7 +98,7 @@ public final class ChineseCourtyardGalleryGenerator {
                         : !cells.contains(p.north()) || !cells.contains(p.south());
                 if(state.contains(Properties.AXIS)) state=state.with(Properties.AXIS,
                         alongX?net.minecraft.util.math.Direction.Axis.X:net.minecraft.util.math.Direction.Axis.Z);
-                out.add(new PlannedBlock(placed.up(4),state));
+                out.add(new PlannedBlock(placed.up(BEAM_Y),state));
             }
             out.add(new PlannedBlock(placed.up(5),roof));
             if(centerline.contains(p)) out.add(new PlannedBlock(placed.up(6),roof));

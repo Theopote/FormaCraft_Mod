@@ -42,19 +42,17 @@ final class CourtyardEntranceDetails {
         // Both door jambs rotate with the room, but the opening always spans world offsets -1 and 0.
         Direction across=front.getAxis()==Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
         var stair=room.stair().with(Properties.HORIZONTAL_FACING,front.getOpposite());
-        for (int lane=-1;lane<=0;lane++) {
-            for (int run=1;run<=height+2;run++) {
-                var p=door.offset(across,lane).offset(front,run);
-                int level=Math.min(height,height+2-run);
-                for(int y=1;y<=level+2;y++) if(!free(p.up(y)))
-                    throw new IllegalArgumentException("台阶与回廊或相邻构件冲突，请降低台基或增大院落");
-                if(free(p)) put(p,room.foundation());
-                for(int y=1;y<level;y++) put(p.up(y),room.foundation());
-                if(level>0) put(p.up(level),run==1 ? room.floor() : stair);
-                for(int y=level+1;y<=level+2;y++) if(!occupied.containsKey(p.up(y)))
-                    put(p.up(y),net.minecraft.block.Blocks.AIR.getDefaultState());
-            }
-        }
+        CourtyardStairLayout.visit(height,cell->{
+            var p=door.offset(across,cell.lane()).offset(front,cell.run());
+            int level=cell.level();
+            for(int y=1;y<=cell.clearanceTop();y++) if(!free(p.up(y)))
+                throw new IllegalArgumentException("台阶与回廊或相邻构件冲突，请降低台基或增大院落");
+            if(free(p)) put(p,room.foundation());
+            for(int y=1;y<level;y++) put(p.up(y),room.foundation());
+            if(level>0) put(p.up(level),cell.run()==1 ? room.floor() : stair);
+            for(int y=level+1;y<=cell.clearanceTop();y++) if(!occupied.containsKey(p.up(y)))
+                put(p.up(y),net.minecraft.block.Blocks.AIR.getDefaultState());
+        });
     }
 
     /** Finish only unclaimed perimeter cells after both stairs and circulation have been placed. */

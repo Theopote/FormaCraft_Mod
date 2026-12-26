@@ -81,8 +81,8 @@ public final class CourtyardCompoundBuilder {
         // overall palette (use spec materials as defaults)
         BlockState wallBlock = sharedMaterial(mats.getWall(), Blocks.RED_TERRACOTTA.getDefaultState());
         BlockState roofBlock = sharedMaterial(mats.getRoof(), Blocks.DEEPSLATE_TILES.getDefaultState());
-        BlockState floorBlock = sharedMaterial(mats.getFloor(), Blocks.POLISHED_ANDESITE.getDefaultState());
-        BlockState foundationBlock = sharedMaterial(mats.getFoundation(), Blocks.STONE_BRICKS.getDefaultState());
+        BlockState floorBlock = sharedSurface(mats.getFloor(),"floor", Blocks.POLISHED_ANDESITE.getDefaultState());
+        BlockState foundationBlock = sharedSurface(mats.getFoundation(),"foundation", Blocks.STONE_BRICKS.getDefaultState());
         Map<String,Object> defaults=objectMap(extra==null?null:extra.get("roomDefaults"),"roomDefaults");
         Map<String,Object> rooms=objectMap(extra==null?null:extra.get("rooms"),"rooms");
         Set<String> roles=Set.of("main_hall","left_wing","right_wing","gate_house");
@@ -355,27 +355,31 @@ public final class CourtyardCompoundBuilder {
 
             List<PlannedBlock> sectionBlocks = new CompoundInterpreter(dispatcher, true).interpret(compound, sectionOrigin, world);
             if(includeGallery) {
-                BlockState galleryFloor=ChineseCourtyardRoomGenerator.material(gallery,"floor_block",floorBlock);
+                BlockState galleryFloor=ChineseCourtyardRoomGenerator.fullBlock(gallery,"floor_block",floorBlock,"gallery.");
                 BlockState galleryPillar=ChineseCourtyardRoomGenerator.material(gallery,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState());
                 BlockState galleryBeam=ChineseCourtyardRoomGenerator.material(gallery,"beam_block",Blocks.DARK_OAK_LOG.getDefaultState());
                 BlockState galleryRoof=ChineseCourtyardRoomGenerator.material(gallery,"roof_block",roofBlock);
                 var doors=List.of(doorPoint(mainCorner,mainW,mainD,gateSide),doorPoint(leftCorner,wingW,wingD,rightSide),
                         doorPoint(rightCorner,wingW,wingD,leftSide),doorPoint(gateCorner,gateW,gateD,inDir));
-                // A two-block plinth puts the landing under the gallery edge beam.
+                // Reserve headroom above both the landing and the first tread.
                 // Leave only the opening clear. The gallery roof and room header stay intact.
                 var omitBeam = new java.util.HashSet<BlockPos>();
                 for (int i=0;i<doors.size();i++) {
                     var part=layout.parts().get(i);
-                    if (roomOptions.get(part.role()).plinthHeight()!=2) continue;
+                    int height=roomOptions.get(part.role()).plinthHeight();
                     Direction front=switch(i) {
                         case 0 -> gateSide;
                         case 1 -> rightSide;
                         case 2 -> leftSide;
                         default -> inDir;
                     };
-                    var beam=sectionOrigin.add(doors.get(i)).offset(front).up(4);
-                    omitBeam.add(beam);
-                    omitBeam.add(front.getAxis()==Direction.Axis.X ? beam.north() : beam.west());
+                    var door=sectionOrigin.add(doors.get(i));
+                    Direction across=front.getAxis()==Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
+                    int beamY=ChineseCourtyardGalleryGenerator.BEAM_Y;
+                    CourtyardStairLayout.visit(height,cell->{
+                        if(cell.needsClearance(beamY))
+                            omitBeam.add(door.offset(across,cell.lane()).offset(front,cell.run()).up(beamY));
+                    });
                 }
                 var galleryBlocks=ChineseCourtyardGalleryGenerator.generate(galleryRing,doors,layout.parts(),sectionOrigin,pathWidth,
                         galleryFloor,galleryPillar,galleryBeam,galleryRoof);
@@ -731,6 +735,10 @@ public final class CourtyardCompoundBuilder {
         } catch (Exception e) {
             return def;
         }
+    }
+
+    private static BlockState sharedSurface(String id,String key,BlockState fallback) {
+        return ChineseCourtyardRoomGenerator.fullBlock(id==null?Map.of():Map.of(key,id),key,fallback,"materials.");
     }
 
     private static BlockState sharedMaterial(String id,BlockState fallback) {

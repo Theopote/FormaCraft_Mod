@@ -460,8 +460,8 @@ class ChineseCourtyardGalleryTest {
         for(var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
             for(boolean gallery:List.of(false,true)) {
                 var plan=states(Map.of("width",49,"depth",64,"facing",facing.name(),"includeGallery",gallery,
-                        "roomDefaults",Map.of("plinthHeight",1,"stair_block","minecraft:andesite_stairs"),
-                        "rooms",Map.of("main_hall",Map.of("plinthHeight",2),"right_wing",Map.of("plinthHeight",0))));
+                        "roomDefaults",Map.of("plinthHeight",1,"floor_block","minecraft:birch_planks","stair_block","minecraft:andesite_stairs"),
+                        "rooms",Map.of("main_hall",Map.of("plinthHeight",2,"threshold_block","minecraft:quartz_block"),"right_wing",Map.of("plinthHeight",0))));
                 var layout=CourtyardCompoundBuilder.resolveLayout(49,64,facing,3,1,gallery?3:0);
                 for(var part:layout.parts()) {
                     int height=switch(part.role()) {
@@ -476,7 +476,10 @@ class ChineseCourtyardGalleryTest {
                     for(int lane=-1;lane<=0;lane++) {
                         var axis=door.offset(across,lane);
                         assertTrue(walkable(plan,axis.up(height)),part.role()+" "+facing);
+                        assertTrue(plan.get(axis.up(height)).isOf(part.role().equals("main_hall")
+                                ?Blocks.QUARTZ_BLOCK:Blocks.BIRCH_PLANKS));
                         if(height==0) continue;
+                        assertTrue(plan.get(axis.offset(front).up(height)).isOf(Blocks.BIRCH_PLANKS));
                         assertTrue(walkable(plan,axis.offset(front).up(height)));
                         if(gallery) assertFalse(air(plan,axis.offset(front).up(5)),"roof above landing");
                         for(int step=0;step<height;step++) {
@@ -562,6 +565,19 @@ class ChineseCourtyardGalleryTest {
                         Direction.SOUTH : Direction.EAST,2);
                 assertTrue(plan.get(flank).isOf(Blocks.GRANITE));
             }
+    }
+
+    @Test void partialFloorAndFoundationCannotChangeLandingHeight() {
+        for(String id:List.of("minecraft:oak_slab","minecraft:oak_fence","minecraft:oak_stairs")) {
+            for(String key:List.of("floor_block","foundation_block")) {
+                var error=assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",64,
+                        "rooms",Map.of("left_wing",Map.of("plinthHeight",2,key,id)))));
+                assertTrue(error.getMessage().contains(key+"="+id),error.getMessage());
+            }
+            var error=assertThrows(IllegalArgumentException.class,()->states(Map.of("width",48,"depth",64,
+                    "includeGallery",true,"gallery",Map.of("floor_block",id))));
+            assertTrue(error.getMessage().contains("gallery.floor_block="+id),error.getMessage());
+        }
     }
 
     @Test void partialBlocksCannotObstructThreshold() {

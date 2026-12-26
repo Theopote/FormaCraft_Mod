@@ -63,13 +63,15 @@ public final class ChineseCourtyardRoomGenerator {
         var bracket=material(params,"bracket_stair_block",null);
         if (bracket!=null && !(bracket.getBlock() instanceof net.minecraft.block.StairsBlock))
             throw new IllegalArgumentException("bracket_stair_block 必须为楼梯方块");
+        BlockState roomFloor=fullBlock(params,"floor_block",floor,"room.");
+        BlockState roomFoundation=fullBlock(params,"foundation_block",foundation,"room.");
         return new Options(form,rise,e,curve,lift,material(params,"wall_block",wall),material(params,"roof_block",roof),
-                material(params,"floor_block",floor),material(params,"foundation_block",foundation),
+                roomFloor,roomFoundation,
                 material(params,"pillar_block",Blocks.DARK_OAK_LOG.getDefaultState()),
                 material(params,"beam_block",Blocks.DARK_OAK_LOG.getDefaultState()),
                 material(params,"window_block",Blocks.OAK_FENCE.getDefaultState()),integer(params,"plinthHeight",0,0,2),stair,
                 solidDetail(params,"pillar_base_block",null),solidDetail(params,"door_frame_block",null),
-                solidDetail(params,"threshold_block",floor),solidDetail(params,"plinth_edge_block",null),
+                solidDetail(params,"threshold_block",roomFloor),solidDetail(params,"plinth_edge_block",null),
                 solidDetail(params,"apron_block",null),bays,
                 solidDetail(params,"panel_block",null),bracket,
                 solidDetail(params,"trim_block",Blocks.DARK_OAK_PLANKS.getDefaultState()),
@@ -82,13 +84,19 @@ public final class ChineseCourtyardRoomGenerator {
         throw new IllegalArgumentException(key+" 必须为布尔值");
     }
 
-    private static BlockState solidDetail(Map<String,Object> params,String key,BlockState fallback) {
-        if (!params.containsKey(key)) return fallback;
-        var state=material(params,key,fallback);
+    // Paths, thresholds and the two stair lanes all use integer top elevations.
+    static BlockState fullBlock(Map<String,Object> params,String key,BlockState fallback,String scope) {
+        BlockState state=material(params,key,fallback);
         if (!net.minecraft.block.Block.isShapeFullCube(state.getCollisionShape(
                 net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN)))
-            throw new IllegalArgumentException(key+" 需要完整碰撞体方块");
+            throw new IllegalArgumentException("E_MATERIAL_INVALID: "+scope+key+"="+Registries.BLOCK.getId(state.getBlock())
+                    +" 需要完整碰撞体方块");
         return state;
+    }
+
+    private static BlockState solidDetail(Map<String,Object> params,String key,BlockState fallback) {
+        if (!params.containsKey(key)) return fallback;
+        return fullBlock(params,key,fallback,"room.");
     }
 
     private static int integer(Map<String,Object> params,String key,int fallback,int min,int max) {
