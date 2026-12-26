@@ -221,6 +221,32 @@ class ChineseCourtyardRoomTest {
             }
     }
 
+    @Test void beamRingHasOneSolidPerCellAndVerticalCornerJoints() {
+        var stone=Blocks.STONE.getDefaultState();
+        var options=ChineseCourtyardRoomGenerator.options(Map.of("beam_block","minecraft:birch_log",
+                "pillar_block","minecraft:acacia_log","roofOverhang",0),stone,stone,stone,stone);
+        for(var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for(int depth:new int[]{9,10}) {
+                boolean x=front.getAxis()==Direction.Axis.X;
+                int w=x?depth:19,d=x?19:depth;
+                var ring=new HashMap<BlockPos,BlockState>();
+                for(var block:ChineseCourtyardRoomGenerator.generate(w,d,front,"main_hall",ANCHOR,options)) {
+                    var p=block.getPos().subtract(ANCHOR);
+                    if(p.getY()!=6 || block.getTargetState().isAir()) continue;
+                    assertNull(ring.put(p,block.getTargetState()),p.toString());
+                }
+                assertEquals(2*(w+d)-4,ring.size());
+                ring.forEach((p,state)->{
+                    boolean endX=p.getX()==0 || p.getX()==w-1;
+                    boolean endZ=p.getZ()==0 || p.getZ()==d-1;
+                    assertTrue(endX || endZ);
+                    assertTrue(state.isOf(Blocks.BIRCH_LOG));
+                    assertEquals(endX && endZ ? Direction.Axis.Y : endX ? Direction.Axis.Z : Direction.Axis.X,
+                            state.get(net.minecraft.state.property.Properties.AXIS));
+                });
+            }
+    }
+
     @Test void pairedBracesMeetPostsAndBeamsOnAllFourWalls() {
         for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
             var cells=facade(19,front,Map.of("roofOverhang",0,"bracket_stair_block","minecraft:oak_stairs",
@@ -258,6 +284,27 @@ class ChineseCourtyardRoomTest {
                     var contact=tip.up();
                     while (cells.get(contact)!=null && cells.get(contact).isOf(Blocks.DARK_OAK_LOG)) contact=contact.up();
                     assertTrue(cells.get(contact)!=null && cells.get(contact).isOf(Blocks.BRICKS),form+" "+contact);
+                }
+            }
+    }
+
+    @Test void evenSideWallsMirrorPostsBracesAndHipSupports() {
+        for(var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for(int depth:new int[]{8,10,12}) for(String form:List.of("wu_dian","xie_shan")) {
+                var cells=facade(19,depth,front,Map.of("roofType",form,"roofOverhang",2,
+                        "pillar_block","minecraft:acacia_log","bracket_stair_block","minecraft:oak_stairs",
+                        "window_block","minecraft:glass"));
+                var across=front.getAxis()==Direction.Axis.X?Direction.SOUTH:Direction.EAST;
+                var start=ANCHOR.add(front==Direction.EAST?depth-1:0,0,front==Direction.SOUTH?depth-1:0);
+                for(var out:List.of(across,across.getOpposite())) {
+                    var end=start.offset(across,out==across?18:0);
+                    for(int row:new int[]{depth/2-1,depth/2}) {
+                        var post=end.offset(front,-row);
+                        assertTrue(cells.get(post.up(2)).isOf(Blocks.ACACIA_LOG));
+                        assertTrue(cells.get(post.up(6).offset(out,2)).isOf(Blocks.OAK_STAIRS));
+                    }
+                    for(int row:new int[]{depth/2-2,depth/2+1})
+                        assertTrue(cells.get(end.offset(front,-row).up(5)).isOf(Blocks.OAK_STAIRS));
                 }
             }
     }
@@ -419,15 +466,40 @@ class ChineseCourtyardRoomTest {
         for (int x=3;x<=5;x++) assertFalse(cells.get(ANCHOR.add(x,5,8)).isOf(Blocks.OAK_STAIRS));
     }
 
+    @Test void wideDoorLightsAlignWithTransomAndKeepThePanelBelow() {
+        for(var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+            var cells=facade(20,front,Map.of("facadeBays",1,"window_block","minecraft:glass",
+                    "door_frame_block","minecraft:acacia_log","panel_block","minecraft:birch_planks"));
+            var across=front.getAxis()==Direction.Axis.X?Direction.SOUTH:Direction.EAST;
+            var start=ANCHOR.add(front==Direction.EAST?8:0,0,front==Direction.SOUTH?8:0);
+            for(int x:new int[]{4,15}) {
+                var p=start.offset(across,x);
+                assertTrue(cells.get(p.up()).isOf(Blocks.BIRCH_PLANKS));
+                for(int y:new int[]{2,3,5}) assertTrue(cells.get(p.up(y)).isOf(Blocks.ACACIA_LOG));
+                for(int side:new int[]{-1,1}) assertTrue(cells.get(p.offset(across,side).up(2)).isOf(Blocks.GLASS));
+            }
+            for(int x:new int[]{9,10}) {
+                var p=start.offset(across,x);
+                for(int y=1;y<=3;y++) assertTrue(air(cells,p.up(y)));
+                assertTrue(cells.get(p.up(5)).isOf(Blocks.GLASS));
+            }
+        }
+    }
+
     @Test void fiveBayPanelsAndInvertedBracketsStayBelowTheBeam() {
         var cells=facade(19,Direction.SOUTH,Map.of("facadeBays",5,"panel_block","minecraft:birch_planks",
                 "window_block","minecraft:glass","bracket_stair_block","minecraft:oak_stairs"));
         var row=ANCHOR.add(0,0,8);
         for(int x:new int[]{0,3,6,12,15,18}) assertTrue(cells.get(row.add(x,3,0)).isOf(Blocks.DARK_OAK_LOG));
-        for(int x:new int[]{1,2,4,5,7,10,11,13,14,16,17}) {
+        for(int x:new int[]{1,2,4,5,7,10,13,14,16,17}) {
             assertTrue(cells.get(row.add(x,1,0)).isOf(Blocks.BIRCH_PLANKS));
             assertTrue(cells.get(row.add(x,2,0)).isOf(Blocks.GLASS));
         }
+        assertTrue(cells.get(row.add(11,2,0)).isOf(Blocks.STONE));
+        var framed=facade(19,Direction.SOUTH,Map.of("facadeBays",5,"door_frame_block","minecraft:acacia_log",
+                "window_block","minecraft:glass"));
+        for(int x:new int[]{7,10}) assertTrue(framed.get(row.add(x,2,0)).isOf(Blocks.ACACIA_LOG));
+        assertTrue(framed.get(row.add(11,2,0)).isOf(Blocks.STONE));
         for(int x:new int[]{1,2}) {
             var brace=cells.get(row.add(x,5,0));
             assertTrue(brace.isOf(Blocks.OAK_STAIRS));

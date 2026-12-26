@@ -45,11 +45,13 @@ class CourtyardTrialsTest(unittest.TestCase):
                              gallery={"clearWidth": 5}, design_sources={"gallery.clearWidth": "USER_EXPLICIT"})
             before = deepcopy(source)
             out = apply_building_contract(source, "", finalize=True)
-            option, = out["proportion_hints"]["courtyard_feasibility"]["alternatives"]
-            self.assertEqual("gallery+" + axis, option["strategy"])
+            options = out["proportion_hints"]["courtyard_feasibility"]["alternatives"]
+            by_strategy = {item["strategy"]: item for item in options}
+            self.assertEqual(0, by_strategy["gallery+eaves"]["added_area"])
+            option = by_strategy["gallery+" + axis]
             self.assertEqual(["gallery.clearWidth"], option["explicit_changes"])
-            self.assertEqual(432, option["added_area"])
-            self.assertEqual([33, 28, 33], option["section_depths"])
+            self.assertEqual(288, option["added_area"])
+            self.assertEqual([32, 27, 32], option["section_depths"])
             self.assertEqual(before, source)
             self.assertEqual(5, out["components"][0]["params"]["gallery"]["clearWidth"])
 
@@ -78,9 +80,10 @@ class CourtyardTrialsTest(unittest.TestCase):
     def test_stale_options_disappear_and_parameter_errors_are_not_tuned(self):
         source = request(48, 85, courtyardCount=3, includeGallery=True)
         out = apply_building_contract(source, "", finalize=True)
-        option, = out["proportion_hints"]["courtyard_feasibility"]["alternatives"]
-        self.assertEqual(94, option["changes"][0]["after"])
-        out["components"][0]["dimensions"]["depth"] = 94
+        options = out["proportion_hints"]["courtyard_feasibility"]["alternatives"]
+        option = next(item for item in options if item["strategy"] == "depth")
+        self.assertEqual(91, option["changes"][0]["after"])
+        out["components"][0]["dimensions"]["depth"] = 91
         fixed = apply_building_contract(out, "", finalize=True)
         self.assertNotIn("capability_gap", fixed)
         self.assertNotIn("alternatives", fixed["proportion_hints"]["courtyard_feasibility"])

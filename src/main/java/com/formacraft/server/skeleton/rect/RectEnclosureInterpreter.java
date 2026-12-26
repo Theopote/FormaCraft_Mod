@@ -57,7 +57,7 @@ public final class RectEnclosureInterpreter implements SkeletonInterpreter<RectE
 
     /**
      * Style-aware constructor (v2):
-     * - capLayers>=2 adds an extra coping band below the cap line using cap2.
+     * - capLayers includes the top course and up to two lower cap2 courses.
      */
     public RectEnclosureInterpreter(BlockState wall, BlockState cap, BlockState cap2, int capLayers, BlockState gatePillar, boolean openArcadeGate) {
         this.wall = wall;
@@ -72,7 +72,7 @@ public final class RectEnclosureInterpreter implements SkeletonInterpreter<RectE
 
     /**
      * Style-aware constructor (v3):
-     * - capLayers>=2 adds an extra coping band below the cap line using cap2.
+     * - capLayers includes the top course and up to two lower cap2 courses.
      * - capOverhang>0 expands cap/cap2 outward by N blocks (currently clamped to 0..1 by caller).
      */
     public RectEnclosureInterpreter(BlockState wall, BlockState cap, BlockState cap2, int capLayers, int capOverhang,
@@ -135,29 +135,29 @@ public final class RectEnclosureInterpreter implements SkeletonInterpreter<RectE
                 placeWallColumn(blocks, origin, world, x, zMin, h, gateClearH, plan, gateHalf); // north
                 placeWallColumn(blocks, origin, world, x, zMax, h, gateClearH, plan, gateHalf); // south
             }
-            // west/east edges (x fixed)
-            for (int z = zMin; z <= zMax; z++) {
+            // North and south already own all four corner columns.
+            for (int z = zMin+1; z < zMax; z++) {
                 placeWallColumn(blocks, origin, world, xMin, z, h, gateClearH, plan, gateHalf); // west
                 placeWallColumn(blocks, origin, world, xMax, z, h, gateClearH, plan, gateHalf); // east
             }
         }
 
-        // cap line (supports outward overhang)
-        int oh = Math.max(0, capOverhang);
-        int capXMin = -halfW - oh;
-        int capXMax = positiveX + oh;
-        int capZMin = -halfD - oh;
-        int capZMax = positiveZ + oh;
-
-        for (int y=h; y>=h-(capLayers>=2?1:0); y--) {
-            BlockState finish=y==h?cap:cap2;
-            for (int x=capXMin;x<=capXMax;x++) {
-                coping(blocks,origin,plan,x,y,capZMin,gateClearH,finish);
-                coping(blocks,origin,plan,x,y,capZMax,gateClearH,finish);
-            }
-            for (int z=capZMin+1;z<capZMax;z++) {
-                coping(blocks,origin,plan,capXMin,y,z,gateClearH,finish);
-                coping(blocks,origin,plan,capXMax,y,z,gateClearH,finish);
+        // Project the coping from the wall face without moving its bearing course.
+        // Preserve the footing at y=0 even on a two-block wall.
+        int bottom=Math.max(1,h-capLayers+1);
+        for (int projection=0;projection<=capOverhang;projection++) {
+            int x0=-halfW-projection, x1=positiveX+projection;
+            int z0=-halfD-projection, z1=positiveZ+projection;
+            for (int y=h;y>=bottom;y--) {
+                BlockState finish=y==h?cap:cap2;
+                for (int x=x0;x<=x1;x++) {
+                    coping(blocks,origin,plan,x,y,z0,gateClearH,finish);
+                    coping(blocks,origin,plan,x,y,z1,gateClearH,finish);
+                }
+                for (int z=z0+1;z<z1;z++) {
+                    coping(blocks,origin,plan,x0,y,z,gateClearH,finish);
+                    coping(blocks,origin,plan,x1,y,z,gateClearH,finish);
+                }
             }
         }
 

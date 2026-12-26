@@ -138,22 +138,6 @@ public final class ChineseCourtyardRoomGenerator {
                 "main_hall".equals(role)?mainBeamY:5);
     }
 
-    // Axis distances include both end posts. Keep at least two free cells between the central posts.
-    private static int[] facadeAxes(int width,boolean main,int requested) {
-        int bays=requested==0 ? (width<8 ? 1 : main && width>=19 ? 5 : 3) : requested;
-        int span=width-1;
-        if (bays==1) return new int[]{0,span};
-        if (width<(bays==3 ? 8 : 13))
-            throw new IllegalArgumentException("面阔 "+width+" 格不足以容纳 "+bays+" 开间与双格门洞");
-        if (bays==3) {
-            int side=Math.min((span-3)/2,Math.round(span*.30f));
-            return new int[]{0,side,span-side,span};
-        }
-        int inner=Math.min((span-3)/2,Math.round(span*.36f));
-        int outer=Math.max(2,Math.round(inner*.45f));
-        return new int[]{0,outer,inner,span-inner,span-outer,span};
-    }
-
     private static List<PlannedBlock> generateRoom(int width,int depth,Direction facing,boolean gate,BlockPos corner,
                                                     Options options,int beamY) {
         int roofY = beamY + 1;
@@ -161,7 +145,7 @@ public final class ChineseCourtyardRoomGenerator {
         if (width < 7 || depth < 7) throw new IllegalArgumentException("院落木构单体宽深至少为7格");
         boolean swapped = facing.getAxis() == Direction.Axis.X;
         int w = swapped ? depth : width, d = swapped ? width : depth;
-        int[] axes = facadeAxes(w,beamY>=6,options.facadeBays());
+        int[] axes = HallBayGrid.courtyardFacadeAxes(w,beamY>=6,options.facadeBays());
         BlockState wood = options.pillar();
         BlockState beamX = options.beam().contains(Properties.AXIS)?options.beam().with(Properties.AXIS, Direction.Axis.X):options.beam();
         BlockState beamZ = options.beam().contains(Properties.AXIS)?options.beam().with(Properties.AXIS, Direction.Axis.Z):options.beam();
@@ -172,16 +156,20 @@ public final class ChineseCourtyardRoomGenerator {
             add(local,x,0,z,(x==0||x==w-1||z==0||z==d-1)?foundation:floor);
             for (int y=1;y<=roofY+rise;y++) add(local,x,y,z,Blocks.AIR.getDefaultState());
             if (x==0||x==w-1||z==0||z==d-1)
-                for (int y=1;y<=beamY;y++) add(local,x,y,z,wall);
+                for (int y=1;y<beamY;y++) add(local,x,y,z,wall);
         }
         // Matching front and rear axes; long side columns and beams share those walls.
         for (int x:axes) for (int z:new int[]{0,d-1})
-            addColumn(local,x,z,beamY,wood,options.pillarBase());
-        for (int z:new int[]{0,d/2,d-1}) for (int x:new int[]{0,w-1})
-            addColumn(local,x,z,beamY,wood,options.pillarBase());
-        for (int x=0;x<w;x++) for (int z:new int[]{0,d-1}) add(local,x,beamY,z,beamX);
-        for (int z=0;z<d;z++) for (int x:new int[]{0,w-1}) add(local,x,beamY,z,beamZ);
+            addColumn(local,x,z,beamY-1,wood,options.pillarBase());
+        int[] sidePosts=HallBayGrid.courtyardSidePosts(d);
+        // Corner posts already belong to the front and rear grids.
+        for (int i=1;i<sidePosts.length-1;i++) for (int x:new int[]{0,w-1})
+            addColumn(local,x,sidePosts[i],beamY-1,wood,options.pillarBase());
+        addBeamRing(local,w,d,beamY,beamX,beamZ);
         BlockState lattice = options.window();
+        boolean framed=options.frame()!=null;
+        BlockState bar=framed?options.frame():options.beam();
+        if(bar.contains(Properties.AXIS)) bar=bar.with(Properties.AXIS,Direction.Axis.Y);
         int doorEnd=(facing==Direction.NORTH||facing==Direction.EAST)?w-w/2:w/2;
         for (int bay=0;bay<axes.length-1;bay++) {
             int left=axes[bay], right=axes[bay+1];
@@ -189,18 +177,19 @@ public final class ChineseCourtyardRoomGenerator {
             for (int z:new int[]{0,d-1}) {
                 boolean opening=central && (gate || z==d-1);
                 for(int x=left+1;x<right;x++) {
-                    if(opening && (x==doorEnd-1 || x==doorEnd)) continue;
-                    // Leave equal wall margins on broad window bays. Fixed panels flank the doorway.
-                    if (!opening && right-left>=5 && (x==left+1 || x==right-1)) continue;
+                    if(!HallBayGrid.courtyardInfill(x,left,right,doorEnd,opening,framed)) continue;
                     if (options.panel()!=null) add(local,x,1,z,options.panel());
-                    for(int y=2;y<=3;y++) add(local,x,y,z,lattice);
+                    boolean divider=HallBayGrid.courtyardWindowBar(x,left,right,doorEnd,opening,framed);
+                    for(int y=2;y<=3;y++) add(local,x,y,z,divider?bar:lattice);
                 }
                 // A transom over the main entrance ties the lintel to the bay posts.
                 // Leave the upper corners to the brackets, which are placed last.
                 if (opening && !gate && beamY>=6) {
                     for (int x=left+1;x<right;x++) {
                         add(local,x,4,z,beamX);
-                        add(local,x,5,z,lattice);
+                        boolean jamb=right-left>6 && (x==doorEnd-2 || x==doorEnd+1);
+                        boolean divider=HallBayGrid.courtyardWindowBar(x,left,right,doorEnd,true,framed);
+                        add(local,x,5,z,jamb || divider?bar:lattice);
                     }
                 }
                 if (options.bracket()!=null && right-left>=3) {
@@ -213,8 +202,8 @@ public final class ChineseCourtyardRoomGenerator {
         }
         if (options.bracket()!=null) {
             for (int x:new int[]{0,w-1}) {
-                addBracePair(local,options.bracket(),0,d/2,x,beamY-1,false);
-                addBracePair(local,options.bracket(),d/2,d-1,x,beamY-1,false);
+                for(int i=1;i<sidePosts.length;i++)
+                    addBracePair(local,options.bracket(),sidePosts[i-1],sidePosts[i],x,beamY-1,false);
             }
         }
         // Mirror around the actual wall span (d-1), including even depths.
@@ -247,32 +236,30 @@ public final class ChineseCourtyardRoomGenerator {
         local.addAll(roofBlocks);
         if (options.bracket()!=null && options.overhang()>0) {
             int e=options.overhang();
-            // Keep each edge in room coordinates.
-            int[][] ends=new int[2][w], sides=new int[2][d];
+            var edge=new CourtyardWingEdge(w,d,e);
             for (var block:roofBlocks) {
                 if (block.getTargetState().isAir()) continue;
                 var p=block.getPos();
-                int x=p.getX(), z=p.getZ();
-                if (x>=0 && x<w && (z==-e || z==d-1+e))
-                    recordBottom(ends[z<0?0:1],x,p.getY());
-                if (z>=0 && z<d && (x==-e || x==w-1+e))
-                    recordBottom(sides[x<0?0:1],z,p.getY());
+                edge.sample(p.getX(),p.getY(),p.getZ());
+            }
+            if(options.lift()>0 && (options.roofType().equals("wu_dian") || options.roofType().equals("xie_shan"))) {
+                var joint=beamX.contains(Properties.AXIS)?beamX.with(Properties.AXIS,Direction.Axis.Y):beamX;
+                edge.corners(beamY,(x,y,z,axis)->add(local,x,y,z,
+                        axis==Direction.Axis.X?beamX:axis==Direction.Axis.Z?beamZ:joint));
             }
             for (int side=0;side<2;side++) {
                 for (int x:axes)
                     supportEave(local,new BlockPos(x,beamY,side==0?0:d-1),
-                            side==0?Direction.NORTH:Direction.SOUTH,ends[side][x],options,beamZ,false);
+                            side==0?Direction.NORTH:Direction.SOUTH,edge.end(side,x),options,beamZ,false);
                 if (options.roofType().equals("ying_shan")) continue;
                 boolean suspended=options.roofType().equals("xuan_shan");
-                int[] stations=new int[]{0,d/2,d-1};
-                if (suspended) {
-                    int quarter=Math.round((d-1)*0.25f);
-                    stations=d%2==0 ? new int[]{0,quarter,d/2-1,d/2,d-1-quarter,d-1}
-                                    : new int[]{0,quarter,d/2,d-1-quarter,d-1};
-                }
+                // Suspended gables also carry purlins above the two side windows.
+                int[] stations=!suspended ? sidePosts : d%2==0
+                        ? new int[]{0,inset,sidePosts[1],sidePosts[2],d-1-inset,d-1}
+                        : new int[]{0,inset,sidePosts[1],d-1-inset,d-1};
                 for (int z:stations)
                     supportEave(local,new BlockPos(side==0?0:w-1,beamY,z),
-                            side==0?Direction.WEST:Direction.EAST,sides[side][z],options,beamX,suspended);
+                            side==0?Direction.WEST:Direction.EAST,edge.side(side,z),options,beamX,suspended);
             }
         }
         if (boards!=null && !boards.isEmpty()) {
@@ -304,8 +291,19 @@ public final class ChineseCourtyardRoomGenerator {
         return out;
     }
 
-    private static void recordBottom(int[] edge,int index,int y) {
-        if (edge[index]==0 || y<edge[index]) edge[index]=y;
+    // The corner joint sits over a vertical post and receives beams from both axes.
+    private static void addBeamRing(List<PlannedBlock> blocks,int width,int depth,int y,
+                                    BlockState across,BlockState along) {
+        var corner=across.contains(Properties.AXIS)?across.with(Properties.AXIS,Direction.Axis.Y):across;
+        for(int x=0;x<width;x++) {
+            var state=x==0 || x==width-1 ? corner : across;
+            add(blocks,x,y,0,state);
+            add(blocks,x,y,depth-1,state);
+        }
+        for(int z=1;z<depth-1;z++) {
+            add(blocks,0,y,z,along);
+            add(blocks,width-1,y,z,along);
+        }
     }
 
     private static void supportEave(List<PlannedBlock> blocks,BlockPos post,Direction out,int bottom,

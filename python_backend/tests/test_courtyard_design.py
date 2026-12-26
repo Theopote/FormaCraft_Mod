@@ -69,13 +69,13 @@ class CourtyardDesignTest(unittest.TestCase):
                 check_courtyard(source["components"][0],hints,[])
                 report = hints["courtyard_feasibility"]
                 self.assertEqual(original,source)
-                self.assertEqual([9,9,11],report["axial_ridge_y"])
+                self.assertEqual([9,9,12],report["axial_ridge_y"])
                 first,last = report["sections"]
-                self.assertEqual([(16,17),(16,15)] if gallery else [(31,31),(31,27)],
+                self.assertEqual([(19,20),(19,16)] if gallery else [(29,30),(29,26)],
                                  [(s["open_width"],s["open_depth"]) for s in (first,last)])
                 self.assertEqual("gallery" if gallery else "room_eaves",first["opening_boundary"])
-                self.assertEqual(3.2 if gallery else 5.17,first["width_to_eave_height"])
-                self.assertEqual(3.0 if gallery else 4.15,last["depth_to_eave_height"])
+                self.assertEqual(3.8 if gallery else 4.83,first["width_to_eave_height"])
+                self.assertEqual(3.2 if gallery else 4.0,last["depth_to_eave_height"])
 
     def test_authored_depths_and_clear_proportions(self):
         for facing in ("NORTH", "SOUTH", "EAST", "WEST"):
@@ -195,9 +195,41 @@ class CourtyardDesignTest(unittest.TestCase):
         self.assertEqual(1, params["rooms"]["left_wing"]["plinthHeight"])
         self.assertNotIn("right_wing", params["rooms"])
 
+    def test_beam_hierarchy_across_all_plinth_levels(self):
+        from itertools import product
+        from app.services.courtyard_feasibility import courtyard_beam_heights
+
+        for main, left, right, automatic in product(range(3), range(3), range(3), (False, True)):
+            levels = {"main_hall": main, "left_wing": left, "right_wing": right}
+            beams = courtyard_beam_heights(levels, automatic_main=automatic)
+            self.assertEqual((left + 5, right + 5), (beams["left_wing"], beams["right_wing"]))
+            # Java computes a local beam height before adding the main plinth.
+            local = max(6, 6 + max(left, right) - main) if automatic else 6
+            self.assertEqual(main + local, beams["main_hall"])
+
+    def test_raised_wings_use_the_generated_main_beam_height(self):
+        for clause in ("厢房台基两格", "左厢房台基两格", "右厢房台基两格"):
+            out = apply_building_contract(plan(), "正房高于厢房，" + clause, finalize=True)
+            self.assertNotIn("capability_gap", out)
+            hints = out["proportion_hints"]
+            beams = hints["courtyard_layout"]["beam_heights"]
+            self.assertEqual(8, beams["main_hall"])
+            self.assertEqual(7, max(beams["left_wing"], beams["right_wing"]))
+            self.assertEqual(1, hints["courtyard_feasibility"]["main_eave_advantage"])
+            self.assertNotIn("roofRise", out["components"][0]["params"]["rooms"].get("main_hall", {}))
+
+    def test_fixed_main_rise_keeps_height_conflict_and_original_parameters(self):
+        for source in (plan(roomDefaults={"roofRise": 4}), plan(rooms={"main_hall": {"roofRise": 3}})):
+            original = deepcopy(source["components"][0]["params"])
+            out = apply_building_contract(source, "正房高于厢房，厢房台基两格", finalize=True)
+            self.assertIn("capability_gap", out)
+            self.assertEqual(6, out["proportion_hints"]["courtyard_layout"]["beam_heights"]["main_hall"])
+            for key in ("rooms", "roomDefaults"):
+                self.assertEqual(original.get(key), out["components"][0]["params"].get(key))
+
     def test_invalid_controls_leave_all_scoped_changes_unapplied(self):
         for clause in ("正房四开间", "正房三开间，正房五开间", "门楼台基1格", "四进院落",
-                       "一进院落，带垂花门", "带回廊，不设回廊", "正房高于厢房，厢房台基两格"):
+                       "一进院落，带垂花门", "带回廊，不设回廊"):
             out = apply_building_contract(plan(), "正房歇山顶，" + clause, finalize=True)
             self.assertIn("capability_gap", out, clause)
             self.assertNotIn("rooms", out["components"][0]["params"])
@@ -250,17 +282,17 @@ class CourtyardDesignTest(unittest.TestCase):
             sizes = [33,32] if facing in ("SOUTH","EAST") else [32,33]
             params = dict(width=width,depth=depth,facing=facing,includeGallery=True,
                           courtyardCount=2,courtDepths=sizes)
-            for order,expected in ((sizes,"estimated_fit"),(sizes[::-1],"conflict")):
+            for order in (sizes, sizes[::-1]):
                 hints = {}
                 comp = {"params":dict(params,courtDepths=order)}
                 before = deepcopy(comp)
                 check_courtyard(comp,hints,[])
                 report = hints["courtyard_feasibility"]
-                self.assertEqual(expected,report["status"],report)
+                self.assertEqual("estimated_fit", report["status"], report)
                 self.assertEqual(before,comp)
-                if expected == "estimated_fit":
-                    self.assertEqual(order,report["section_depths"])
-                    self.assertTrue(all(s["open_depth"]>=3 for s in report["sections"]))
+                self.assertEqual(order,report["section_depths"])
+                self.assertEqual([100, 100], [s["scale_percent"] for s in report["sections"]])
+                self.assertTrue(all(s["open_depth"]>=3 for s in report["sections"]))
 
     def test_three_courts_cannot_silently_shrink_three_bay_wings(self):
         original = plan()
@@ -278,6 +310,49 @@ class CourtyardDesignTest(unittest.TestCase):
         fixed = apply_building_contract(out, "五开间三进院落，带回廊", finalize=True)
         self.assertNotIn("capability_gap", fixed)
         self.assertEqual([33, 30, 33], fixed["proportion_hints"]["courtyard_feasibility"]["section_depths"])
+
+    def test_proportion_notes_are_advisory_and_gate_is_counted_once(self):
+        from app.services.courtyard_feasibility import check_courtyard
+        for facing in ("NORTH", "WEST"):
+            w, d = (48, 96) if facing == "NORTH" else (96, 48)
+            comp = plan(width=w, depth=d, facing=facing, rooms={"gate_house": {"roofRise": 8}})["components"][0]
+            before = deepcopy(comp)
+            hints, diagnostics = {}, []
+            check_courtyard(comp, hints, diagnostics)
+            report = hints["courtyard_feasibility"]
+            self.assertEqual(before, comp)
+            self.assertEqual([], diagnostics)
+            self.assertEqual("estimated_fit", report["status"])
+            first, last = report["sections"]
+            self.assertEqual(2, len(first["proportion_notes"]))
+            self.assertIn("分院门楼举高8格", " ".join(first["proportion_notes"]))
+            self.assertEqual(1, len(last["proportion_notes"]))
+            self.assertIn("第2进正房举高8格", last["proportion_notes"][0])
+
+    def test_narrow_gallery_reports_clear_opening_without_rejecting(self):
+        from app.services.courtyard_feasibility import check_courtyard
+        comp = plan(width=33, depth=48, courtyardCount=1, includeGallery=True)["components"][0]
+        hints = {}
+        check_courtyard(comp, hints, [])
+        report = hints["courtyard_feasibility"]
+        self.assertEqual("estimated_fit", report["status"])
+        self.assertEqual(["第1进净宽3格，小于对应廊檐平均高度5格"], report["sections"][0]["proportion_notes"])
+
+    def test_compact_middle_courts_match_java_wing_and_crossing_shift(self):
+        from app.services.courtyard_feasibility import check_courtyard
+        for facing in ("NORTH", "SOUTH", "EAST", "WEST"):
+            for front in (32, 41, 48, 63, 80, 96):
+                middle = 18 if front == 32 else 16
+                width, depth = front, 64 + middle
+                if facing in ("EAST", "WEST"):
+                    width, depth = depth, width
+                params = dict(width=width, depth=depth, facing=facing, courtyardCount=3,
+                              courtDepths=[32, middle, 32], roomDefaults={"roofOverhang": 2})
+                hints = {}
+                check_courtyard({"params": params}, hints, [])
+                report = hints["courtyard_feasibility"]
+                self.assertEqual("estimated_fit", report["status"], report)
+                self.assertEqual([100]*3, [section["scale_percent"] for section in report["sections"]])
 
     def test_shared_java_courtyard_examples(self):
         import json

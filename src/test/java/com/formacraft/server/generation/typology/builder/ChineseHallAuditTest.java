@@ -19,6 +19,46 @@ class ChineseHallAuditTest {
     private static final Map<String,Object> PARAMS=Map.of("anchorMode","corner","width",25,"depth",15,
             "baysX",5,"baySpansX","3,5,8,5,3","includeSubEaves",false,"roofRise",9,"roofType","wu_dian");
 
+    @Test void courtyardCarriersSurviveClippingAndDeduplicateBeforePreviewLimit() {
+        var routes=new CourtyardCirculation(9,9);
+        routes.destination("正房",new CourtyardCirculation.Point(3,0,0),new CourtyardCirculation.Point(4,0,0));
+        var cells=new ArrayList<PlannedBlock>();
+        for(int x=-4;x<=4;x++) for(int z=-4;z<=4;z++)
+            cells.add(new PlannedBlock(ORIGIN.add(x,0,z),Blocks.STONE.getDefaultState()));
+        CourtyardPreview.attach(routes,cells,ORIGIN,new BlockPos(-3,0,0));
+        assertEquals(9,cells.stream().filter(c->c.getSource()!=null
+                && c.getSource().previewData() instanceof CourtyardPreview.Reference).count());
+        assertTrue(HallGeometryAudit.preview(cells).summary().startsWith("已查1座院落"));
+        cells.removeIf(c->c.getPos().getZ()!=ORIGIN.getZ());
+        var copies=new ArrayList<PlannedBlock>();
+        for(int i=0;i<9;i++) {
+            copies.addAll(com.formacraft.server.preview.PreviewStructureShifter.shift(
+                    new GeneratedStructure(null,ORIGIN,"",cells),16*i,0,0).getBlocks());
+            if(i==7) assertTrue(HallGeometryAudit.preview(copies).summary().startsWith("已查8座院落"));
+        }
+        assertTrue(HallGeometryAudit.preview(copies).summary().startsWith("仅前8座院落"));
+    }
+
+    @Test void courtyardMarkerFollowsPreviewShiftAndDisappearsWhenCleared() {
+        var routes=new CourtyardCirculation(7,1);
+        routes.destination("正房",new CourtyardCirculation.Point(2,0,0),new CourtyardCirculation.Point(3,0,0));
+        var cells=new ArrayList<PlannedBlock>();
+        for(int x=-3;x<=3;x++) cells.add(new PlannedBlock(ORIGIN.add(x,0,0),Blocks.STONE.getDefaultState()));
+        CourtyardPreview.attach(routes,cells,ORIGIN,new BlockPos(-3,0,0));
+        var shifted=com.formacraft.server.preview.PreviewStructureShifter.shift(
+                new GeneratedStructure(null,ORIGIN,"",cells),-8,5,12);
+        var preview=new ArrayList<>(shifted.getBlocks());
+        var obstruction=ORIGIN.add(-9,7,12);
+        preview.add(new PlannedBlock(obstruction,Blocks.OAK_LOG.getDefaultState()));
+        var feedback=HallGeometryAudit.preview(preview);
+        assertTrue(feedback.summary().contains("受阻 1"));
+        assertTrue(feedback.notes().getFirst().priority());
+        assertEquals(List.of(obstruction),feedback.notes().getFirst().points());
+        preview.add(new PlannedBlock(obstruction,Blocks.AIR.getDefaultState()));
+        assertTrue(HallGeometryAudit.preview(preview).notes().isEmpty());
+        assertTrue(HallGeometryAudit.preview(preview).summary().contains("已铺通 1/1"));
+    }
+
     @Test void outlineTracksCarvedAndReclosedDoorway() {
         var hall=TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null);
         var cells=new ArrayList<>(hall.getBlocks());

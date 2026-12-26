@@ -145,10 +145,24 @@ public final class HallGeometryAudit {
         if(blocks==null || blocks.isEmpty()) return HallFeedback.EMPTY;
         var notes=new ArrayList<HallFeedback.Note>();
         int halls=0, clear=0, reachable=0, checked=0;
+        int courts=0,paved=0,total=0,blocked=0;
+        var seenCourts=new HashSet<CourtyardPreview.Instance>();
         boolean limited=false;
         for(var cell:blocks) {
-            if(cell==null || cell.getSource()==null || !(cell.getSource().previewData() instanceof Reference ref)) continue;
-            if(halls==8) { limited=true; break; }
+            if(cell==null || cell.getSource()==null) continue;
+            var data=cell.getSource().previewData();
+            if(!(data instanceof Reference) && !(data instanceof CourtyardPreview.Reference)) continue;
+            var instance=data instanceof CourtyardPreview.Reference court?court.at(cell.getPos()):null;
+            if(instance!=null && !seenCourts.add(instance)) continue;
+            if(halls+courts==8) { limited=true; break; }
+            if(instance!=null) {
+                var result=CourtyardPreview.review(blocks,instance,notes,++courts);
+                paved+=result.paved();
+                total+=result.total();
+                blocked+=result.blocked().size();
+                continue;
+            }
+            var ref=(Reference)data;
             var scene=scene(blocks,cell,ref);
             var audit=inspect(scene.cells(),scene.layout());
             halls++;
@@ -162,11 +176,17 @@ public final class HallGeometryAudit {
                 notes.add(new HallFeedback.Note(priority,"厅堂"+halls+" · "+issue.message()+" ×"+issue.affectedCount(),points));
             }
         }
-        if(halls==0) return HallFeedback.EMPTY;
+        if(halls+courts==0) return HallFeedback.EMPTY;
         notes.sort(Comparator.comparing(HallFeedback.Note::priority).reversed());
-        String summary=(limited?"仅前":"已查")+halls+"栋厅堂 · "+
-                (checked==0?"未设入口":"可达 "+reachable+"/"+clear+" 格"+(checked<halls?"（有入口）":""))+
-                (notes.isEmpty()?" · 未发现异常":" · "+notes.size()+"项提示");
+        String summary=halls==0?"":halls+"栋厅堂 · "+
+                (checked==0?"未设入口":"可达 "+reachable+"/"+clear+" 格"+(checked<halls?"（有入口）":""));
+        if(courts>0) {
+            int site=total-paved-blocked;
+            summary+=(halls==0?"":"；")+courts+"座院落 · 已铺通 "+paved+"/"+total
+                    +(site==0?"":" · 依赖场地 "+site)+(blocked==0?"":" · 受阻 "+blocked);
+        }
+        summary=(limited?"仅前":"已查")+summary+
+                (notes.isEmpty()?(courts==0?" · 未发现异常":""):" · "+notes.size()+"项提示");
         if(notes.size()>HallFeedback.MAX_NOTES) summary+="（显示前"+HallFeedback.MAX_NOTES+"项）";
         return new HallFeedback(summary,notes.stream().limit(HallFeedback.MAX_NOTES).toList());
     }

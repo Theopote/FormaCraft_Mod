@@ -200,11 +200,12 @@ class ChineseCourtyardGalleryTest {
                         "courtyardCount",2,"includeGallery",gallery,"rooms",Map.of(
                                 "main_hall",Map.of("roofOverhang",3),"left_wing",Map.of("roofOverhang",0)));
                 var desc=CourtyardCompoundBuilder.generate(params,ORIGIN,null,null).getDescription();
-                assertTrue(desc.contains(gallery?"[16×17, 16×15]":"[31×31, 31×27]"),desc);
-                assertTrue(desc.contains(gallery?"第1进 院心宽深比=0.94":"第1进 院心宽深比=1.00"),desc);
-                assertTrue(desc.contains(gallery?"第2进 院心宽深比=1.07":"第2进 院心宽深比=1.15"),desc);
+                String sequence=gallery?"[19×20, 19×16]":"[29×30, 29×26]";
+                assertTrue(desc.contains(sequence),desc);
+                assertTrue(desc.contains("第1进 院心宽深比="+(gallery?"0.95":"0.97")),desc);
+                assertTrue(desc.contains("第2进 院心宽深比="+(gallery?"1.19":"1.12")),desc);
                 assertEquals(1,desc.split("，过厅门楼",-1).length-1,desc);
-                assertTrue(desc.contains("中轴脊高（格）=[9, 9, 11]"),desc);
+                assertTrue(desc.contains("中轴脊高（格）=[9, 9, 12]"),desc);
             }
     }
 

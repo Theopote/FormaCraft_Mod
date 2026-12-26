@@ -37,17 +37,73 @@ final class CourtyardCirculation {
         else floors.remove(p);
     }
 
-    private boolean canStand(Point p,boolean allowGround) {
-        if(p.x < -width/2 || p.x>=width-width/2 || p.z < -depth/2 || p.z>=depth-depth/2
-                || p.y<0 || p.y>2) return false;
-        boolean site=allowGround && p.y==0 && !solids.contains(p) && !clearedGround.contains(p);
-        return (site || floors.containsKey(p)) && !solids.contains(p.move(0,1,0))
-                && !solids.contains(p.move(0,2,0));
+    record Marker(Point position,String advice,List<String> rooms) {}
+    record Inspection(String summary,int paved,int total,List<String> blocked,List<Marker> markers) {}
+    record Layout(int width,int depth,Map<String,List<Point>> targets) {
+        CourtyardCirculation fresh() {
+            var routes=new CourtyardCirculation(width,depth);
+            routes.destinations.putAll(targets);
+            return routes;
+        }
     }
 
-    private Set<Point> flood(Point start,boolean allowGround) {
+    Layout layout() {
+        return new Layout(width,depth,Collections.unmodifiableMap(new LinkedHashMap<>(destinations)));
+    }
+
+    private enum Fault { FLOOR, FOOT, HEAD, STAIR }
+    private record Trial(Point pos,Fault fault,Surface slope) {
+        String advice() {
+            return switch(fault) {
+                case FLOOR -> "落脚面缺失或不完整，核对铺地";
+                case FOOT -> "脚部受阻，核对门槛与栏杆";
+                case HEAD -> "头部净空不足，核对过梁与廊顶";
+                case STAIR -> "踏步朝向不通，核对上行方向"+(slope.dx>0?"东":slope.dx<0?"西":slope.dz>0?"南":"北");
+            };
+        }
+        String hint() {
+            return "("+pos.x+","+pos.y+","+pos.z+") "+advice();
+        }
+    }
+
+    boolean inBounds(int x,int z) {
+        return x>=-width/2 && x<width-width/2 && z>=-depth/2 && z<depth-depth/2;
+    }
+
+    private boolean inBounds(Point p) {
+        return inBounds(p.x,p.z) && p.y>=0 && p.y<=2;
+    }
+
+    private Surface surface(Point p,Trial trial) {
+        if(trial!=null && trial.pos.equals(p)) return trial.slope;
+        return floors.get(p);
+    }
+
+    private boolean occupied(Point p,Trial trial) {
+        if(trial!=null && trial.pos.equals(p)) return trial.slope!=null;
+        return solids.contains(p);
+    }
+
+    private boolean canStand(Point p,boolean allowGround,Trial trial,Set<Trial> candidates) {
+        if(!inBounds(p)) return false;
+        boolean site=allowGround && p.y==0 && !occupied(p,trial) && !clearedGround.contains(p);
+        boolean supported=site || surface(p,trial)!=null;
+        if(!supported && (candidates==null || p.y!=0)) return false;
+        var foot=p.move(0,1,0);
+        var head=p.move(0,2,0);
+        boolean low=occupied(foot,trial),high=occupied(head,trial);
+        if(candidates!=null && candidates.size()<MAX_TRIALS) {
+            if(!supported && !low && !high) candidates.add(new Trial(p,Fault.FLOOR,FLAT));
+            if(supported && low!=high) candidates.add(new Trial(low?foot:head,low?Fault.FOOT:Fault.HEAD,null));
+        }
+        return supported && !low && !high;
+    }
+
+    private static final int MAX_TRIALS=16;
+
+    private Set<Point> flood(Point start,boolean allowGround,Trial trial,Set<Trial> candidates) {
         Set<Point> seen=new HashSet<>();
-        if(!canStand(start,allowGround)) return seen;
+        if(!canStand(start,allowGround,trial,candidates)) return seen;
         var queue=new ArrayDeque<Point>();
         queue.add(start);
         seen.add(start);
@@ -55,11 +111,22 @@ final class CourtyardCirculation {
             Point p=queue.remove();
             for(int[] step:MOVES) for(int dy=-1;dy<=1;dy++) {
                 Point next=p.move(step[0],dy,step[1]);
-                if(seen.contains(next) || !canStand(next,allowGround)) continue;
+                if(seen.contains(next) || !inBounds(next)) continue;
+                // Do not spend the trial budget on a high ledge with no connecting stair.
                 if(dy!=0) {
-                    // Only use the low face of a stair. No jumping onto ledges or diagonal cuts.
-                    Surface high=floors.get(dy>0?next:p);
-                    if(high.dx!=dy*step[0] || high.dz!=dy*step[1]) continue;
+                    Surface upper=surface(dy>0?next:p,trial);
+                    if(upper==null || upper.equals(FLAT)) continue;
+                }
+                if(!canStand(next,allowGround,trial,candidates)) continue;
+                if(dy!=0) {
+                    Point upper=dy>0?next:p;
+                    Surface high=surface(upper,trial);
+                    int dx=dy*step[0],dz=dy*step[1];
+                    if(high.dx!=dx || high.dz!=dz) {
+                        if(candidates!=null && candidates.size()<MAX_TRIALS && !high.equals(FLAT))
+                            candidates.add(new Trial(upper,Fault.STAIR,new Surface(dx,dz)));
+                        continue;
+                    }
                 }
                 seen.add(next);
                 queue.add(next);
@@ -68,19 +135,48 @@ final class CourtyardCirculation {
         return seen;
     }
 
-    String summary(Point start) {
-        var paved=flood(start,false);
+    private String diagnose(Point start,List<String> blocked,Set<Trial> candidates,List<Marker> markers,
+                            java.util.function.Function<Point,String> material) {
+        if(blocked.isEmpty()) return "";
+        var remaining=new LinkedHashSet<>(blocked);
+        List<String> notes=new ArrayList<>();
+        for(var trial:candidates) {
+            var reachable=flood(start,true,trial,null);
+            var restored=remaining.stream().filter(name->destinations.get(name).stream()
+                    .anyMatch(reachable::contains)).toList();
+            if(restored.isEmpty()) continue;
+            markers.add(new Marker(trial.pos,trial.advice(),restored));
+            String id=material.apply(trial.pos);
+            notes.add(String.join("、",restored)+" "+trial.hint()+(id.isBlank()?"":"（当前方块 "+id+"）"));
+            remaining.removeAll(restored);
+            if(remaining.isEmpty()) break;
+        }
+        return notes.isEmpty()?"":"；单点试算（假设现场地面可用，院落底面中心相对坐标 X,Y,Z）："+String.join("；",notes);
+    }
+
+    String summary(Point start) { return summary(start,p->""); }
+
+    String summary(Point start,java.util.function.Function<Point,String> material) {
+        return inspect(start,material).summary();
+    }
+
+    Inspection inspect(Point start,java.util.function.Function<Point,String> material) {
+        var markers=new ArrayList<Marker>();
+        var paved=flood(start,false,null,null);
+        var candidates=new LinkedHashSet<Trial>();
         Set<Point> possible=null;
         List<String> site=new ArrayList<>(), blocked=new ArrayList<>();
         for(var entry:destinations.entrySet()) {
             if(entry.getValue().stream().anyMatch(paved::contains)) continue;
-            if(possible==null) possible=flood(start,true);
+            if(possible==null) possible=flood(start,true,null,candidates);
             if(entry.getValue().stream().anyMatch(possible::contains)) site.add(entry.getKey());
             else blocked.add(entry.getKey());
         }
         int total=destinations.size();
-        return " 大门内侧起已铺通 "+(total-site.size()-blocked.size())+"/"+total
+        int reached=total-site.size()-blocked.size();
+        String summary=" 大门内侧起已铺通 "+reached+"/"+total
                 +(site.isEmpty()?"":"；需现场地面连通："+String.join("、",site))
-                +(blocked.isEmpty()?"":"；路线受阻："+String.join("、",blocked));
+                +(blocked.isEmpty()?"":"；路线受阻："+String.join("、",blocked))+diagnose(start,blocked,candidates,markers,material);
+        return new Inspection(summary,reached,total,List.copyOf(blocked),List.copyOf(markers));
     }
 }

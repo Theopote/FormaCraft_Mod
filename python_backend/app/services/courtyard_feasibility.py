@@ -5,6 +5,15 @@ from math import floor
 _NAMES = {"main_hall": "正房", "left_wing": "左厢房", "right_wing": "右厢房", "gate_house": "门楼"}
 
 
+def courtyard_beam_heights(plinths, *, automatic_main):
+    """Absolute beam levels above court ground, matching CourtyardCompoundBuilder."""
+    beams = {role: int(plinths[role]) + 5 for role in ("left_wing", "right_wing")}
+    main = int(plinths["main_hall"]) + 6
+    if automatic_main:
+        main = max(main, max(beams.values()) + 1)
+    return {"main_hall": main, **beams}
+
+
 def _integer(value):
     if type(value) is int or (isinstance(value, float) and value.is_integer()):
         return int(value)
@@ -17,18 +26,16 @@ def _on(value):
     return str(value).strip().lower() in {"true", "1", "yes", "y", "on"}
 
 
-def _gallery_fits(sides, eave, clear):
-    # Inner edges of the two wings and two axial buildings, before projecting the eaves.
-    half = (clear + 2) // 2
-    for lo, hi in sides:
-        low = lo + eave + half + 1
-        high = hi - eave - half - 1
-        if high-low < 2*half+3 or low+half > -2 or high-half < 2:
+def _gallery_fits(sides, offsets, clear, extents):
+    # Inner gallery edges must enclose three cells and both central cells on even axes.
+    for (lo, hi), (a, b), extent in zip(sides, offsets, extents):
+        low, high = lo + a + clear + 2, hi - b - clear - 2
+        if high-low < 4 or low > -2 or high < 1 + extent % 2:
             return False
     return True
 
 
-def _layout(front, length, positive, eave, path, clear, incoming=False, outgoing=False):
+def _layout(front, length, positive, eave, path, clear, incoming, outgoing, margins, wings):
     """Entrance-relative inclusive rectangles. Java Math.round rounds a tie upward."""
     x0, z0 = -(front//2), -(length//2)
     x1, z1 = x0+front-1, z0+length-1
@@ -44,63 +51,76 @@ def _layout(front, length, positive, eave, path, clear, incoming=False, outgoing
         hd = min(hall, size(length, .22))
         wd = min(wing, size(front, .22))
         gd = min(gate, size(length, .16))
-        near, far = ((hall, hd), (gate, gd)) if positive else ((gate, gd), (hall, hd))
         left, right = x0+inset, x1-inset
-        low, high = z0+inset, z1-inset
-        sides = [(left+wd-1, right-wd+1), (low+near[1]-1, high-far[1]+1)]
-        # Shared through-houses extend three cells from the partition axis.
-        lo, hi = sides[1]
-        if incoming:
-            if positive:
-                hi = z1-2
-            else:
-                lo = z0+2
+        rear = "gate_house" if outgoing else "main_hall"
+        gate_span = incoming or gate
+        entry = (gate_span, z1-2, z1+4) if positive else (gate_span, z0-4, z0+2)
+        if not incoming:
+            start = z1-inset-gd+1 if positive else z0+inset
+            entry = (gate, start, start+gd-1)
         if outgoing:
-            if positive:
-                lo = z0+3
-            else:
-                hi = z1-3
-        sides[1] = (lo, hi)
-        if clear and not _gallery_fits(sides, eave, clear):
+            axis = z0 if positive else z1
+            back = (gate_span, axis-3, axis+3)
+        else:
+            start = z0+inset if positive else z1-inset-hd+1
+            back = (hall, start, start+hd-1)
+        near, far = (back, entry) if positive else (entry, back)
+        axial = (rear, "gate_house") if positive else ("gate_house", rear)
+        sides = [(left+wd-1, right-wd+1), (near[2], far[1])]
+        offsets = [(margins[a][0], margins[b][0]) for a, b in (wings, axial)]
+        if clear and not _gallery_fits(sides, offsets, clear, (front, length)):
             continue
-        boxes = [(left, left+wd-1, -(wing//2), (wing-1)//2),
-                 (right-wd+1, right, -(wing//2), (wing-1)//2),
-                 (-(near[0]//2), (near[0]-1)//2, low, low+near[1]-1),
-                 (-(far[0]//2), (far[0]-1)//2, high-far[1]+1, high)]
-        expanded = [(a-eave,b+eave,c-eave,d+eave) for a,b,c,d in boxes]
-        if any(a<=x0 or b>=x1 or c<=z0 or d>=z1 or
-               (a<=radius and b>=-radius and c<=radius and d>=-radius)
-               for a,b,c,d in expanded):
+
+        # Only a shared gate can cross its own partition.
+        axial_boxes = []
+        for (span, start, end), role in zip((near, far), axial):
+            face, side = margins[role]
+            axial_boxes.append((-(span//2)-side, (span-1)//2+side, start-face, end+face))
+        low_shared, high_shared = (outgoing, incoming) if positive else (incoming, outgoing)
+        if ((not low_shared and axial_boxes[0][2] <= z0) or
+                (not high_shared and axial_boxes[1][3] >= z1)):
             continue
-        if any(a<=f and b>=e and c<=h and d>=g
-               for (a,b,c,d),(e,f,g,h) in combinations(expanded,2)):
-            continue
-        return percent, hall, wing, gate, sides, (hd, wd, gd)
+        shifts = (0, -1) if incoming and outgoing and not clear and length % 2 == 0 else (0,)
+        for shift in shifts:
+            boxes = axial_boxes.copy()
+            for a, role in zip((left, right-wd+1), wings):
+                face, side = margins[role]
+                boxes.append((a-face, a+wd-1+face, shift-wing//2-side, shift+(wing-1)//2+side))
+            if any(c <= z0 or d >= z1 for _, _, c, d in boxes[2:]):
+                continue
+            if any(a<=x0 or b>=x1 or (a<=radius and b>=-radius and
+                   c<=shift+radius and d>=shift-radius) for a,b,c,d in boxes):
+                continue
+            if any(a<=f and b>=e and c<=h and d>=g
+                   for (a,b,c,d),(e,f,g,h) in combinations(boxes,2)):
+                continue
+            return percent, hall, wing, gate_span, sides, (hd, wd, gd), offsets
     return None
 
 
-def _screen_clearance(sides, positive, eave, clear, report):
+def _screen_clearance(sides, positive, offsets, clear, path, report):
     """Necessary plan bounds only. Java checks individual posts and stair blocks."""
     gate = sides[1][1] if positive else -sides[1][0]
     # CourtyardEntranceDetails.screen leaves two rows before the gate, and
     # keeps the wall at least two cells from the centre of the courtyard.
     limit = gate - 3
-    info = {"gate_distance": gate, "min_offset": 2, "bypass_width_each": 2}
+    minimum = max(1, path//2)+1
+    info = {"gate_distance": gate, "min_offset": minimum, "bypass_width_each": 2}
     report["screen_clearance"] = info
-    if limit < 2:
-        return f"首进门楼内侧距院心仅 {gate} 格，影壁至少需要 5 格，请增加首进进深"
+    if limit < minimum:
+        return f"首进门楼内侧距院心仅 {gate} 格，影壁至少需要 {minimum+3} 格，请增加首进进深"
     if clear:
         # The four-course screen needs a free fifth course above its cap.
         # The gallery occupies the entire ring at that level, including the eaves.
         half = (clear + 2) // 2
-        reserve = eave + 2 * half + 2
+        reserve = 2 * half + 2
         left, right = sides[0]
-        lateral = min(-left, right) - reserve
-        limit = min(limit, gate - reserve)
+        lateral = min(-left-offsets[0][0], right-offsets[0][1]) - reserve
+        limit = min(limit, gate - reserve - offsets[1][int(positive)])
         info.update(open_half_width=lateral, max_offset=limit)
         if lateral < 2:
             return "首进回廊内侧不足以容纳居中的 5 格宽影壁，请增加院落面阔或调整廊宽"
-        if limit < 2:
+        if limit < minimum:
             return "首进回廊屋面与影壁顶部净空冲突，请增加首进进深或调整廊宽"
     info["max_offset"] = limit
 
@@ -157,7 +177,8 @@ def _check(comp, report):
     if unknown:
         return "未知分房：" + "、".join(sorted(map(str, unknown)))
     eave, bays, overhangs = 0, {}, {}
-    rises, plinths = {}, {}
+    rises, plinths, margins = {}, {}, {}
+    wings = ("left_wing", "right_wing") if positive != along_x else ("right_wing", "left_wing")
     for role, name in _NAMES.items():
         if not isinstance(rooms.get(role, {}), dict):
             return f"{name}配置须为对象"
@@ -175,7 +196,10 @@ def _check(comp, report):
         if lift and (not overhang or form in {"ying_shan", "yingshan", "硬山", "xuan_shan", "xuanshan", "悬山"}):
             return f"{name}翘角需要有出檐的歇山或庑殿屋顶"
         overhangs[role] = overhang
-        eave = max(eave,overhang,int(bool(options.get("apron_block") or options.get("plinth_edge_block"))))
+        trim = int(bool(options.get("apron_block") or options.get("plinth_edge_block")))
+        face = max(overhang, trim)
+        margins[role] = (face, trim if form in {"ying_shan", "yingshan", "硬山"} else face)
+        eave = max(eave, face)
         height = _integer((rooms.get(role,{}) if role=="gate_house" else options).get("plinthHeight",0))
         if role=="gate_house" and height:
             return "贯通门楼须与院路齐平"
@@ -206,10 +230,9 @@ def _check(comp, report):
             return f"courtDepths 总和必须等于入口轴向长度 {length} 格"
     report.update(width=width, depth=depth, gallery_clear_width=clear, frontage=front, axial_length=length, section_depths=sizes, roof_margin=eave, sections=[])
     secondary_y = 0
-    secondary_eave = 6 + max(plinths["left_wing"], plinths["right_wing"])
-    main_eave = 7 + plinths["main_hall"]
-    if "main_hall" not in rises:
-        main_eave = max(main_eave, secondary_eave + 1)
+    beams = courtyard_beam_heights(plinths, automatic_main="main_hall" not in rises)
+    secondary_eave = 1 + max(beams["left_wing"], beams["right_wing"])
+    main_eave = 1 + beams["main_hall"]
     report["main_eave_advantage"] = main_eave - secondary_eave
 
     def eave_y(role):
@@ -223,17 +246,18 @@ def _check(comp, report):
     skyline = []
     for i, size in enumerate(sizes):
         label = f"第{i+1}进（面阔 {front} 格、进深 {size} 格）"
-        result = _layout(front,size,positive,eave,path,clear,i>0,i<count-1)
+        result = _layout(front,size,positive,eave,path,clear,shared_span,i<count-1,margins,wings)
         if result is None:
-            if clear and _layout(front,size,positive,eave,path,0):
+            if clear and _layout(front,size,positive,eave,path,0,shared_span,i<count-1,margins,wings):
                 return label+f"容不下净宽 {clear} 格的回廊，请增加占地或调整出檐、廊宽"
             return label+"无法分开屋檐及中央通道，请增加占地或减少出檐"
-        scale, hall, wing, gate, sides, (hd, wd, gd) = result
+        scale, hall, wing, gate, sides, (hd, wd, gd), offsets = result
         lo, hi = sides[1]
         if i == 0:
             shared_span = gate
             if _on(params.get("includeScreenWall", False)):
-                conflict = _screen_clearance(sides, positive, eave, clear, report)
+                screen_path = path if _on(params.get("includePaths", True)) else 0
+                conflict = _screen_clearance(sides, positive, offsets, clear, screen_path, report)
                 if conflict:
                     return conflict
         spans = {"left_wing":wing,"right_wing":wing}
@@ -256,7 +280,7 @@ def _check(comp, report):
         # Measure the sky opening separately from the conservative collision envelope.
         rear = "main_hall" if i == count-1 else "gate_house"
         if clear:
-            width_reserve = depth_reserve = 2 * (eave + clear + 2)
+            width_reserve, depth_reserve = (sum(pair) + 2*(clear+2) for pair in offsets)
             # The gallery roof begins at course 5 on all four edges.
             side_height = axial_height = 5
         else:
@@ -276,6 +300,22 @@ def _check(comp, report):
                                    "width_to_eave_height":round(open_width/side_height, 2),
                                    "depth_to_eave_height":round(open_depth/axial_height, 2),
                                    "width_depth_ratio":round(open_width/open_depth, 2) if open_depth > 0 else None})
+        # Advisory only. Compare actual dimensions before rounding display ratios.
+        section = report["sections"][-1]
+        review = []
+        edge = "廊檐" if clear else "房檐"
+        for axis, extent, height in (("净宽", open_width, side_height), ("净深", open_depth, axial_height)):
+            if extent < height:
+                review.append(f"第{i+1}进{axis}{extent}格，小于对应{edge}平均高度{height:g}格")
+        runs = {"main_hall": hd, "left_wing": wd, "right_wing": wd, "gate_house": gd, "partition_gate": 7}
+        for role, peak in peaks.items():
+            height = section["eave_y"][role]
+            rise = peak - height
+            if rise >= height and 2 * rise > runs[role]:
+                name = "分院门楼" if role == "partition_gate" else _NAMES[role]
+                review.append(f"第{i+1}进{name}举高{rise}格，檐高{height}格，进深{runs[role]}格，请核对屋顶比例")
+        if review:
+            section["proportion_notes"] = review
         for role, span in spans.items():
             if role in bays:
                 minimum = {1:7,3:8,5:13}[bays[role]]

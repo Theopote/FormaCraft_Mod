@@ -26,8 +26,20 @@ class EnclosureGateClearanceTest {
                         var plan=new RectEnclosurePlan(20,21,h,thickness,side,width);
                         var generator=new RectEnclosureInterpreter(stone,cap,band,layers,overhang,stone,arcade);
                         var cells=new HashMap<BlockPos,BlockState>();
-                        for (var block:generator.interpret(plan,origin,null))
+                        var writes=generator.interpret(plan,origin,null);
+                        for (var block:writes)
                             cells.put(block.getPos(),block.getTargetState());
+                        for(int x:new int[]{-10,9}) for(int z:new int[]{-10,10}) {
+                            var corner=origin.add(x,0,z);
+                            assertEquals(1L,writes.stream().filter(b->b.getPos().equals(corner)).count());
+                            assertEquals(stone,cells.get(corner));
+                            for(int projection=0;projection<=overhang;projection++) {
+                                var top=corner.add(Integer.signum(x)*projection,h,Integer.signum(z)*projection);
+                                assertEquals(cap,cells.get(top));
+                                for(int row=1;row<Math.min(h,layers);row++)
+                                    assertEquals(band,cells.get(top.up(-row)));
+                            }
+                        }
                         var gate=origin.offset(side,side==Direction.EAST?9:10);
                         int clear=width==0?0:Math.max(2,Math.min(h-1,arcade?4:2));
                         for (int i=0;i<thickness;i++) {
@@ -36,7 +48,11 @@ class EnclosureGateClearanceTest {
                                 assertEquals(y<=clear,cells.get(base.up(y)).isAir());
                         }
                         var edge=gate.offset(side,overhang);
-                        if (h>clear) assertEquals(cap,cells.get(edge.up(h)));
+                        for(int row=0;row<layers && h-row>clear;row++) {
+                            var finish=row==0?cap:band;
+                            assertEquals(finish,cells.get(gate.up(h-row)));
+                            assertEquals(finish,cells.get(edge.up(h-row)));
+                        }
                         if (overhang>0) for (int y=1;y<=clear;y++)
                             assertFalse(cells.containsKey(edge.up(y)));
                         var offAxis=edge.offset(side.rotateYClockwise(),3);

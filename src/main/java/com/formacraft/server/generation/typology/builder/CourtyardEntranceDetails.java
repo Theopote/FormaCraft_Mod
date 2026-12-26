@@ -36,7 +36,7 @@ final class CourtyardEntranceDetails {
         blocks.add(new PlannedBlock(p,state));
     }
 
-    void steps(BlockPos door, Direction front, ChineseCourtyardRoomGenerator.Options room) {
+    void steps(BlockPos door, Direction front, ChineseCourtyardRoomGenerator.Options room, BlockState courtyardFloor) {
         int height=room.plinthHeight();
         if (height==0) return;
         // Both door jambs rotate with the room, but the opening always spans world offsets -1 and 0.
@@ -47,7 +47,8 @@ final class CourtyardEntranceDetails {
             int level=cell.level();
             for(int y=1;y<=cell.clearanceTop();y++) if(!free(p.up(y)))
                 throw new IllegalArgumentException("台阶与回廊或相邻构件冲突，请降低台基或增大院落");
-            if(free(p)) put(p,room.foundation());
+            // The last row is exposed paving. Keep any road or gallery already laid there.
+            if(free(p)) put(p,level==0 ? courtyardFloor : room.foundation());
             for(int y=1;y<level;y++) put(p.up(y),room.foundation());
             if(level>0) put(p.up(level),cell.run()==1 ? room.floor() : stair);
             for(int y=level+1;y<=cell.clearanceTop();y++) if(!occupied.containsKey(p.up(y)))
@@ -124,12 +125,16 @@ final class CourtyardEntranceDetails {
         }
     }
 
-    int screen(BlockPos center, Direction front, BlockPos localGateDoor, BlockState floor,
+    int screen(BlockPos center, Direction front, BlockPos localGateDoor, int pathWidth, BlockState floor,
                 BlockState foundation, BlockState wall, BlockState cap) {
         var across = front.rotateYClockwise();
         int distance = localGateDoor.getX()*front.getOffsetX()+localGateDoor.getZ()*front.getOffsetZ();
         // Leave a two-cell landing on the gate side and keep the court cross-axis open.
-        for (int offset=distance-3;offset>=2;offset--) {
+        // PathRoadInterpreter paves both endpoints of [-width/2, width/2].
+        int firstClearRow=Math.max(1,pathWidth/2)+1;
+        if(distance-3<firstClearRow)
+            throw new IllegalArgumentException("影壁与门楼之间须留两格，且不能占用横向院路，请增大首进进深或关闭影壁");
+        for (int offset=distance-3;offset>=firstClearRow;offset--) {
             var base = center.offset(front,offset);
             if (!fits(base,front,across)) continue;
             for (int run=-2;run<=2;run++) for (int i=-4;i<=4;i++) {

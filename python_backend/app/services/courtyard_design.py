@@ -180,13 +180,14 @@ def bind_layout(comp: dict, hints: dict, text: str, diagnostics: list) -> None:
         diagnostics.append({"code": "E_COURTYARD_PARAMETER", "message": "分院垂花门需要二进或三进院落"})
     report = {"verification_level": "plan_parameters_only", "requirements": evidence}
     if higher:
-        # Java places the main beam at floor+6 and side beams at floor+5.
+        from .courtyard_feasibility import courtyard_beam_heights
         try:
             levels = {role: float(rooms.get(role, {}).get("plinthHeight", defaults.get("plinthHeight", 0)))
                       for role in ("main_hall", "left_wing", "right_wing")}
             if any(h not in (0, 1, 2) for h in levels.values()):
                 raise ValueError
-            beams = {role: int(h) + (6 if role == "main_hall" else 5) for role, h in levels.items()}
+            automatic = "roofRise" not in rooms.get("main_hall", {}) and "roofRise" not in defaults
+            beams = courtyard_beam_heights(levels, automatic_main=automatic)
             report["beam_heights"] = beams
             if beams["main_hall"] <= max(beams["left_wing"], beams["right_wing"]):
                 diagnostics.append({"code": "E_COURTYARD_HEIGHT", "message": "正房檐梁未高于两厢，请核对台基高度"})

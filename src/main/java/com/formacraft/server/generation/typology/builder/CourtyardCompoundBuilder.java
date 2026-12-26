@@ -88,19 +88,23 @@ public final class CourtyardCompoundBuilder {
         Set<String> roles=Set.of("main_hall","left_wing","right_wing","gate_house");
         for(String role:rooms.keySet()) if(!roles.contains(role)) throw new IllegalArgumentException("未知院落分房："+role);
         Map<String,ChineseCourtyardRoomGenerator.Options> roomOptions=new LinkedHashMap<>();
+        Map<String,RoofMargin> margins=new LinkedHashMap<>();
         int roofMargin=0;
         for(String role:roles) {
             Map<String,Object> mergedRoom=new LinkedHashMap<>(defaults);
             if (role.equals("gate_house")) mergedRoom.remove("plinthHeight");
             mergedRoom.putAll(objectMap(rooms.get(role),"rooms."+role));
             var options=ChineseCourtyardRoomGenerator.options(mergedRoom,wallBlock,roofBlock,floorBlock,foundationBlock);
-            roomOptions.put(role,options);roofMargin=Math.max(roofMargin,options.overhang());
+            roomOptions.put(role,options);
+            var margin=RoofMargin.of(options.overhang(),"ying_shan".equals(options.roofType()),
+                    options.apron()!=null || options.plinthEdge()!=null);
+            margins.put(role,margin);
+            roofMargin=Math.max(roofMargin,margin.front());
         }
         if (roomOptions.get("gate_house").plinthHeight()!=0)
             throw new IllegalArgumentException("贯通门楼须与院路齐平");
         boolean raised=roomOptions.values().stream().anyMatch(o->o.plinthHeight()>0);
         boolean finish=roomOptions.values().stream().anyMatch(o->o.apron()!=null || o.plinthEdge()!=null);
-        if (finish) roofMargin=Math.max(1,roofMargin);
         boolean paved=getBool(extra,"paveCourtyard",false);
 
         // courtyard parameters
@@ -155,27 +159,20 @@ public final class CourtyardCompoundBuilder {
             int axis = reverse ? boundary : boundary+size-1;
             Layout layout=resolveSectionLayout(alongX?size:w,alongX?d:size,gateSide,pathWidth,roofMargin,
                     includeGallery?galleryWidth:0,previousGate==null?null:relative(previousGate,center),
-                    last?null:axis-offset);
+                    last?null:axis-offset,margins);
             if (!last) {
                 Part shared=layout.parts().get(0);
-                int span=alongX?shared.depth():shared.width();
                 previousGate=new Part(shared.role(),shared.corner().add(center),shared.width(),shared.depth());
-                int cross = alongX ? d : w;
-                for (int c=-cross/2;c<cross-cross/2;c++) {
-                    if(c == -cross/2 || c == cross-cross/2-1 || (c>=-span/2 && c<span-span/2)) continue;
-                    BlockPos foot = origin.add(alongX?axis:c,0,alongX?c:axis);
-                    for(int y=0;y<=wallHeight;y++) blocks.add(new PlannedBlock(foot.up(y),y==0?foundationBlock:wallBlock));
-                    blocks.add(new PlannedBlock(foot.up(wallHeight+1),roofBlock));
-                }
+                CourtyardPartition.append(blocks,origin,previousGate,gateSide,alongX?d:w,wallHeight,
+                        foundationBlock,wallBlock,roofBlock);
             }
             scale = Math.min(scale,layout.scalePercent());
             int sectionWidth = alongX?size:w, sectionDepth = alongX?d:size;
             BlockPos sectionOrigin = origin.add(center);
             Part main = layout.parts().get(0), left = layout.parts().get(1);
             Part right = layout.parts().get(2), gate = layout.parts().get(3);
-            var galleryRing=includeGallery?ChineseCourtyardGalleryGenerator.resolve(layout.parts(),roofMargin,galleryWidth):null;
-            // Measure the actual facing eaves. The collision margin may include a
-            // deeper roof in another court or a ground-level apron.
+            var galleryRing=includeGallery?ChineseCourtyardGalleryGenerator.resolve(layout.parts(),roofMargin,galleryWidth,margins,sectionWidth,sectionDepth):null;
+            // Measure the actual facing eaves. The setback may also include a ground-level apron.
             int openWidth,openDepth;
             if (galleryRing!=null) {
                 int xGap=galleryRing.maxX()-galleryRing.minX()-2*galleryRing.halfWidth()-1;
@@ -190,15 +187,19 @@ public final class CourtyardCompoundBuilder {
             }
             openings.add(openWidth+"×"+openDepth);
             proportions.begin(openWidth,openDepth,layout.scalePercent());
+            double sideHeight=includeGallery?5:6+(roomOptions.get(left.role()).plinthHeight()
+                    +roomOptions.get(right.role()).plinthHeight())/2.0;
+            double axialHeight=includeGallery?5:(6+(last?mainEave:6))/2.0;
+            proportions.opening(openWidth,openDepth,sideHeight,axialHeight,includeGallery);
             if(index==0) {
                 int gateY=roomOptions.get(gate.role()).ridgeY(alongX?gate.width():gate.depth(),5);
-                proportions.room("入口门楼",false,alongX,gate.width(),gate.depth(),gateY);
+                proportions.room("入口门楼",false,alongX,gate.width(),gate.depth(),gateY,6);
                 axialRidges.add(gateY);
             }
             for(var wing:List.of(left,right)) {
                 int depth=alongX?wing.depth():wing.width();
                 int ridge=roomOptions.get(wing.role()).ridgeY(depth,5);
-                proportions.room(wing==left?"左厢":"右厢",false,!alongX,wing.width(),wing.depth(),ridge);
+                proportions.room(wing==left?"左厢":"右厢",false,!alongX,wing.width(),wing.depth(),ridge,6+roomOptions.get(wing.role()).plinthHeight());
             }
             int axialDepth=alongX?main.width():main.depth();
             if(last) {
@@ -208,7 +209,7 @@ public final class CourtyardCompoundBuilder {
             }
             int axialY=last?mainY:roomOptions.get(main.role()).ridgeY(axialDepth,5);
             axialRidges.add(axialY);
-            proportions.room(last?"正房":"过厅门楼",last,alongX,main.width(),main.depth(),axialY);
+            proportions.room(last?"正房":"过厅门楼",last,alongX,main.width(),main.depth(),axialY,last?mainEave:6);
             int mainW = main.width(), mainD = main.depth();
             int wingW = left.width(), wingD = left.depth();
             int gateW = gate.width(), gateD = gate.depth();
@@ -282,11 +283,11 @@ public final class CourtyardCompoundBuilder {
                     .add(new GeneratorBackedPlan(rightWing), BlockTransform.translate(rightCorner.getX(), 0, rightCorner.getZ()));
             if(index==0) compound.add(new GeneratorBackedPlan(gateHouse), BlockTransform.translate(gateCorner.getX(), 0, gateCorner.getZ()));
 
+            BlockPos pathCenter = crossing(left,alongX);
             // simple courtyard paths (v1): gate -> center -> main hall; center -> wings
             if (includePaths) {
                 // start just inside the gate opening
                 BlockPos start = insideGatePoint(gateSide, sectionWidth, sectionDepth);
-                BlockPos pathCenter = new BlockPos(0, 0, 0);
 
                 // door points derived from child corners + entrance-facing directions
                 BlockPos mainDoor = doorPoint(mainCorner, mainW, mainD, gateSide);
@@ -355,9 +356,11 @@ public final class CourtyardCompoundBuilder {
                     boolean cyber = ornamentProfile != null && (ornamentProfile.toLowerCase(java.util.Locale.ROOT).contains("cyber") || ornamentProfile.toLowerCase(java.util.Locale.ROOT).contains("sign"));
                     BlockState lamp = neon ? Blocks.SEA_LANTERN.getDefaultState() : Blocks.LANTERN.getDefaultState();
                     BlockState post = cyber ? Blocks.IRON_BARS.getDefaultState() : Blocks.COBBLESTONE_WALL.getDefaultState();
+                    boolean runsX=pp.points.getFirst().getX()!=pp.points.getLast().getX();
                     return new PathRoadInterpreter(floorBlock, border, true, paletteId, lamp, post, ornamentProfile, true, 2)
                             .interpret(pp,o,wld).stream().filter(block -> {
                                 BlockPos local=block.getPos().subtract(o);
+                                if(borderCrossesRoad(local,pathCenter,runsX,pp.width)) return false;
                                 // Rooms own their thresholds and clear their own door lanes.
                                 // A wider road must not carve jambs, plinths or a shared gate.
                                 for(var part:layout.parts()) if(local.getX()>=part.minX()&&local.getX()<=part.maxX()
@@ -415,18 +418,18 @@ public final class CourtyardCompoundBuilder {
                 var entranceDetails = new CourtyardEntranceDetails(blocks,sectionBlocks);
                 if (raised) {
                     if (last) entranceDetails.steps(sectionOrigin.add(doorPoint(mainCorner,mainW,mainD,gateSide)),
-                            gateSide,roomOptions.get("main_hall"));
+                            gateSide,roomOptions.get("main_hall"),floorBlock);
                     entranceDetails.steps(sectionOrigin.add(doorPoint(leftCorner,wingW,wingD,rightSide)),
-                            rightSide,roomOptions.get("left_wing"));
+                            rightSide,roomOptions.get("left_wing"),floorBlock);
                     entranceDetails.steps(sectionOrigin.add(doorPoint(rightCorner,wingW,wingD,leftSide)),
-                            leftSide,roomOptions.get("right_wing"));
+                            leftSide,roomOptions.get("right_wing"),floorBlock);
                 }
                 if (!last && hangingGate)
                     entranceDetails.hangingGate(sectionOrigin.add(doorPoint(mainCorner,mainW,mainD,gateSide)),
                             gateSide,roomOptions.get("gate_house"));
                 if (index==0 && screen)
                     screenLanding=entranceDetails.screen(sectionOrigin,gateSide,doorPoint(gateCorner,gateW,gateD,inDir),
-                            floorBlock,foundationBlock,wallBlock,roofBlock);
+                            includePaths ? pathWidth : 0,floorBlock,foundationBlock,wallBlock,roofBlock);
                 if (finish) {
                     if (last) entranceDetails.perimeter(sectionOrigin,main,gateSide,roomOptions.get("main_hall"));
                     entranceDetails.perimeter(sectionOrigin,left,rightSide,roomOptions.get("left_wing"));
@@ -452,7 +455,7 @@ public final class CourtyardCompoundBuilder {
                             : com.formacraft.common.llm.dto.GlobalConstraints.TerrainStrategy.ADAPTIVE,
                     false, foundationBlock);
             if (landing.problem() != null) throw new IllegalArgumentException(landing.problem());
-            blocks = landing.blocks();
+            blocks = new java.util.ArrayList<>(landing.blocks());
             origin = origin.up(landing.dy());
         }
 
@@ -463,7 +466,7 @@ public final class CourtyardCompoundBuilder {
                 +"；入口至正房中轴脊高（格）="+axialRidges;
         if (screen) desc+=" 门楼内侧至影壁净距 "+screenLanding+" 格，影壁两侧各留 2 格绕行，净高 3 格。";
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
-        desc+=routeSummary(routes,blocks,origin,insideGatePoint(gateSide,w,d));
+        desc+=CourtyardPreview.attach(routes,blocks,origin,insideGatePoint(gateSide,w,d));
         int secondaryY=proportions.highestSecondary();
         desc+=proportions.summary(mainY);
         desc+=" 正房檐口基准高 "+mainEave+" 格，附属建筑最高檐口基准高 "+secondaryEave+" 格。";
@@ -567,6 +570,25 @@ public final class CourtyardCompoundBuilder {
 
     static Layout resolveSectionLayout(int width,int depth,Direction facing,int pathWidth,int overhang,
                                        int galleryWidth,Part incoming,Integer partitionAxis) {
+        return resolveSectionLayout(width,depth,facing,pathWidth,overhang,galleryWidth,incoming,partitionAxis,Map.of());
+    }
+
+    record RoofMargin(int front,int side) {
+        static RoofMargin of(int eaves,boolean flushGable,boolean perimeter) {
+            int trim=perimeter?1:0;
+            return new RoofMargin(Math.max(trim,eaves),flushGable?trim:Math.max(trim,eaves));
+        }
+
+        Part envelope(Part room,boolean axisX) {
+            boolean facesX=axisX!=room.role().endsWith("_wing");
+            int dx=facesX?front:side, dz=facesX?side:front;
+            return new Part(room.role(),new BlockPos(room.minX()-dx,0,room.minZ()-dz),
+                    room.width()+2*dx,room.depth()+2*dz);
+        }
+    }
+
+    static Layout resolveSectionLayout(int width,int depth,Direction facing,int pathWidth,int overhang,
+                                       int galleryWidth,Part incoming,Integer partitionAxis,Map<String,RoofMargin> margins) {
         Direction gateSide = facing == null ? Direction.SOUTH : facing;
         Direction leftSide = gateSide.getOpposite().rotateYCounterclockwise();
         Direction rightSide = leftSide.getOpposite();
@@ -587,27 +609,32 @@ public final class CourtyardCompoundBuilder {
             int mainW = eastWest ? hallDepth : hallSpan, mainD = eastWest ? hallSpan : hallDepth;
             int wingW = eastWest ? wingSpan : wingDepth, wingD = eastWest ? wingDepth : wingSpan;
             int gateW = eastWest ? gateDepth : gateSpan, gateD = eastWest ? gateSpan : gateDepth;
-            var parts = List.of(
-                    new Part("main_hall", placeCornerOnSide(gateSide.getOpposite(),width,depth,inset,mainW,mainD),mainW,mainD),
-                    new Part("left_wing", placeCornerOnSide(leftSide,width,depth,inset,wingW,wingD),wingW,wingD),
-                    new Part("right_wing", placeCornerOnSide(rightSide,width,depth,inset,wingW,wingD),wingW,wingD),
-                    new Part("gate_house", placeCornerOnSide(gateSide,width,depth,inset,gateW,gateD),gateW,gateD));
-            if (layoutFits(parts,width,depth,pathWidth,overhang)) {
-                // GEOMETRY: test the gallery against the actual partition houses, not
-                // the provisional rooms they replace. Keep the original roof/path guard.
-                if (incoming!=null || partitionAxis!=null) {
-                    var actual=new java.util.ArrayList<>(parts);
-                    if (incoming!=null) actual.set(3,incoming);
-                    if (partitionAxis!=null) {
-                        int span=eastWest?actual.get(3).depth():actual.get(3).width();
-                        BlockPos corner=eastWest ? new BlockPos(partitionAxis-3,0,-span/2)
-                                : new BlockPos(-span/2,0,partitionAxis-3);
-                        actual.set(0,new Part("gate_house",corner,eastWest?7:span,eastWest?span:7));
-                    }
-                    parts=List.copyOf(actual);
-                }
+            // Resolve both shared houses before testing any envelope or gallery clearance.
+            Part gate=incoming!=null ? incoming : new Part("gate_house",
+                    placeCornerOnSide(gateSide,width,depth,inset,gateW,gateD),gateW,gateD);
+            Part rear;
+            if(partitionAxis==null) {
+                rear=new Part("main_hall",placeCornerOnSide(gateSide.getOpposite(),width,depth,inset,mainW,mainD),
+                        mainW,mainD);
+            } else {
+                int span=eastWest?gate.depth():gate.width();
+                BlockPos corner=eastWest ? new BlockPos(partitionAxis-3,0,-span/2)
+                        : new BlockPos(-span/2,0,partitionAxis-3);
+                rear=new Part("gate_house",corner,eastWest?7:span,eastWest?span:7);
+            }
+            // Shared gates sit on opposite sides of the section boundary. Try the
+            // other central row before shrinking an even, unroofed middle court.
+            boolean alternate=incoming!=null && partitionAxis!=null && galleryWidth==0 && length%2==0;
+            BlockPos left=placeCornerOnSide(leftSide,width,depth,inset,wingW,wingD);
+            BlockPos right=placeCornerOnSide(rightSide,width,depth,inset,wingW,wingD);
+            for(int shift=0;shift>=(alternate?-1:0);shift--) {
+                BlockPos delta=eastWest?new BlockPos(shift,0,0):new BlockPos(0,0,shift);
+                var parts=List.of(rear,new Part("left_wing",left.add(delta),wingW,wingD),
+                        new Part("right_wing",right.add(delta),wingW,wingD),gate);
+                if(!layoutFits(parts,width,depth,pathWidth,overhang,gateSide,incoming,partitionAxis!=null?rear:null,margins))
+                    continue;
                 if(galleryWidth!=0) {
-                    try { ChineseCourtyardGalleryGenerator.resolve(parts,overhang,galleryWidth); }
+                    try { ChineseCourtyardGalleryGenerator.resolve(parts,overhang,galleryWidth,margins,width,depth); }
                     catch(IllegalArgumentException ex) { continue; }
                 }
                 return new Layout(parts,scale);
@@ -617,17 +644,42 @@ public final class CourtyardCompoundBuilder {
                 + " 格无法同时容纳正房、两侧厢房、门楼及通道"+(galleryWidth!=0?"和实体回廊":"")+"，请增大占地或改用单体建筑。");
     }
 
-    private static boolean layoutFits(List<Part> parts, int width, int depth, int pathWidth,int e) {
+    // All three straight road arms meet here. Clip only the border row inside
+    // the perpendicular pavement, independently of palette and placement order.
+    static boolean borderCrossesRoad(BlockPos local,BlockPos center,boolean runsX,int width) {
+        if(local.getY()!=0) return false;
+        int dx=Math.abs(local.getX()-center.getX()), dz=Math.abs(local.getZ()-center.getZ());
+        int half=width/2;
+        return runsX ? dz==half+1 && dx<=half : dx==half+1 && dz<=half;
+    }
+
+    static BlockPos crossing(Part wing,boolean alongX) {
+        return alongX ? new BlockPos(wing.minX()+wing.width()/2,0,0)
+                : new BlockPos(0,0,wing.minZ()+wing.depth()/2);
+    }
+
+    private static boolean layoutFits(List<Part> parts, int width, int depth, int pathWidth,int e,
+                                      Direction gateSide,Part incoming,Part outgoing,Map<String,RoofMargin> margins) {
         int x0=-width/2,z0=-depth/2,x1=x0+width-1,z1=z0+depth-1;
         int radius=Math.max(1,pathWidth/2)+1;
+        BlockPos junction=crossing(parts.get(1),gateSide.getAxis()==Direction.Axis.X);
+        int cx=junction.getX(),cz=junction.getZ();
+        RoofMargin fallback=new RoofMargin(e,e);
+        Part[] envelopes=new Part[parts.size()];
         for (int i=0;i<parts.size();i++) {
-            Part a=parts.get(i);
-            if(a.minX()-e<=x0 || a.maxX()+e>=x1 || a.minZ()-e<=z0 || a.maxZ()+e>=z1) return false;
-            if(a.minX()-e<=radius && a.maxX()+e>=-radius && a.minZ()-e<=radius && a.maxZ()+e>=-radius) return false;
+            Part room=parts.get(i);
+            Part a=margins.getOrDefault(room.role(),fallback).envelope(room,gateSide.getAxis()==Direction.Axis.X);
+            envelopes[i]=a;
+            // Only the gate straddling this particular partition may cross that edge.
+            Direction shared=room==incoming?gateSide:room==outgoing?gateSide.getOpposite():null;
+            if((a.minX()<=x0 && shared!=Direction.WEST) || (a.maxX()>=x1 && shared!=Direction.EAST)
+                    || (a.minZ()<=z0 && shared!=Direction.NORTH) || (a.maxZ()>=z1 && shared!=Direction.SOUTH))
+                return false;
+            if(a.minX()<=cx+radius && a.maxX()>=cx-radius && a.minZ()<=cz+radius && a.maxZ()>=cz-radius) return false;
             for(int j=0;j<i;j++) {
-                Part b=parts.get(j);
-                if(a.minX()-e<=b.maxX()+e && b.minX()-e<=a.maxX()+e
-                        && a.minZ()-e<=b.maxZ()+e && b.minZ()-e<=a.maxZ()+e) return false;
+                Part b=envelopes[j];
+                if(a.minX()<=b.maxX() && b.minX()<=a.maxX()
+                        && a.minZ()<=b.maxZ() && b.minZ()<=a.maxZ()) return false;
             }
         }
         return true;
@@ -722,29 +774,6 @@ public final class CourtyardCompoundBuilder {
         BlockPos other=front.getAxis()==Direction.Axis.X?p.north():p.west();
         routes.destination(label,new CourtyardCirculation.Point(p.getX(),height,p.getZ()),
                 new CourtyardCirculation.Point(other.getX(),height,other.getZ()));
-    }
-
-    private static String routeSummary(CourtyardCirculation routes,List<PlannedBlock> blocks,
-                                       BlockPos origin,BlockPos start) {
-        var solidFloors=new java.util.HashMap<BlockState,Boolean>();
-        for(var cell:blocks) {
-            BlockPos pos=cell.getPos();
-            int y=pos.getY()-origin.getY();
-            if(y<0 || y>4) continue;
-            var p=new CourtyardCirculation.Point(pos.getX()-origin.getX(),y,pos.getZ()-origin.getZ());
-            BlockState state=cell.getTargetState();
-            if(state.getBlock() instanceof net.minecraft.block.StairsBlock
-                    && state.get(net.minecraft.state.property.Properties.BLOCK_HALF)==net.minecraft.block.enums.BlockHalf.BOTTOM) {
-                var uphill=state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING);
-                routes.write(p,false,true,uphill.getOffsetX(),uphill.getOffsetZ());
-            } else {
-                boolean floor=y<=2 && !state.isAir() && solidFloors.computeIfAbsent(state,
-                        st->net.minecraft.block.Block.isShapeFullCube(st.getCollisionShape(
-                                net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN)));
-                routes.write(p,state.isAir(),floor,0,0);
-            }
-        }
-        return routes.summary(new CourtyardCirculation.Point(start.getX(),0,start.getZ()));
     }
 
     private static BlockPos insideGatePoint(Direction gateSide, int width, int depth) {

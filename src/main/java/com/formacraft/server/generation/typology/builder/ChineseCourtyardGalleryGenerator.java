@@ -14,10 +14,18 @@ public final class ChineseCourtyardGalleryGenerator {
     public record Ring(int minX,int maxX,int minZ,int maxZ,int halfWidth) {}
 
     public static Ring resolve(List<CourtyardCompoundBuilder.Part> parts,int roofMargin,int clearWidth) {
+        return resolve(parts,roofMargin,clearWidth,Map.of(),1,1);
+    }
+
+    static Ring resolve(List<CourtyardCompoundBuilder.Part> parts,int fallback,int clearWidth,
+                        Map<String,CourtyardCompoundBuilder.RoofMargin> margins,int width,int depth) {
         if(clearWidth!=3&&clearWidth!=5) throw new IllegalArgumentException("回廊净宽支持3或5格");
         int half=(clearWidth+2)/2;
         int x0=Integer.MIN_VALUE,x1=Integer.MAX_VALUE,z0=Integer.MIN_VALUE,z1=Integer.MAX_VALUE;
         for(var p:parts) {
+            // Each facade faces into the court, including both sides of a shared gate.
+            var margin=margins.get(p.role());
+            int roofMargin=margin==null?fallback:margin.front();
             // The room centers identify the four enclosure sides, independent of entrance rotation.
             int cx=(p.minX()+p.maxX())/2,cz=(p.minZ()+p.maxZ())/2;
             if(Math.abs(cx)>Math.abs(cz)) {
@@ -29,10 +37,17 @@ public final class ChineseCourtyardGalleryGenerator {
             }
         }
         if(x0==Integer.MIN_VALUE||x1==Integer.MAX_VALUE||z0==Integer.MIN_VALUE||z1==Integer.MAX_VALUE
-                ||x1-x0<2*half+3||z1-z0<2*half+3
-                ||x0+half>-2||x1-half<2||z0+half>-2||z1-half<2)
+                || !clearCenter(x0+half,x1-half,width) || !clearCenter(z0+half,z1-half,depth))
             throw new IllegalArgumentException("院心空间不足以容纳实体回廊与露天庭院，请增大院落或缩小出檐/廊宽");
         return new Ring(x0,x1,z0,z1,half);
+    }
+
+    // An even enclosure spans [-n/2,n/2-1]. Its two central cells are -1 and 0.
+    // Allow a three-cell opening centered on either, keeping both inside the opening.
+    static boolean clearCenter(int lowEdge,int highEdge,int extent) {
+        if(highEdge-lowEdge<4) return false;
+        if((extent&1)==0) return lowEdge<=-2 && highEdge>=1;
+        return lowEdge<=-2 && highEdge>=2;
     }
 
     public static List<PlannedBlock> generate(Ring ring,List<BlockPos> doors,List<CourtyardCompoundBuilder.Part> parts,
