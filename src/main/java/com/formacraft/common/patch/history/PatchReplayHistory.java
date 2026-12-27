@@ -104,7 +104,7 @@ public final class PatchReplayHistory {
             var item = iterator.next();
             BlockPos pos = item.getKey();
             try {
-                if (!access.isInsideHeight(pos) || !access.isChunkReady(pos)) { blocked++; continue; }
+                if (!access.isInsideBuildBounds(pos) || !access.isChunkReady(pos)) { blocked++; continue; }
                 BlockSnapshot current = access.getSnapshot(pos);
                 BlockSnapshot unconfirmedBefore = entry.unconfirmed.remove(pos);
                 if (unconfirmedBefore != null && !unconfirmedBefore.equals(current)) {

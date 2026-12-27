@@ -18,7 +18,11 @@ public final class PlayerOutlineStorage {
 
     public static OutlineShape get(ServerPlayerEntity player) {
         if (player == null) return null;
-        return PER_PLAYER.get(player.getUuid());
+        return getById(player.getUuid());
+    }
+
+    public static OutlineShape getById(UUID id) {
+        return id == null ? null : PER_PLAYER.get(id);
     }
 
     public static void set(ServerPlayerEntity player, OutlineShape outline) {
@@ -31,7 +35,9 @@ public final class PlayerOutlineStorage {
         if (outline == null) {
             PER_PLAYER.remove(playerId);
         } else {
-            PER_PLAYER.put(playerId, outline);
+            PER_PLAYER.put(playerId, new OutlineShape(outline.shapeType(),
+                    outline.vertices() == null ? null : java.util.List.copyOf(outline.vertices()),
+                    outline.center(), outline.radius(), outline.minY(), outline.maxY()));
         }
     }
 

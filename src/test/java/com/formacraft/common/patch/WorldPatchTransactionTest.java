@@ -103,4 +103,15 @@ class WorldPatchTransactionTest {
         assertEquals(5, result.applied());
         assertEquals(Blocks.DIRT.getDefaultState(), access.getState(new BlockPos(0, 1, 0)));
     }
+
+    @Test
+    void overhangingRemovalOutsideBorderRejectsEntirePlan() {
+        var access = new FakeBlockMutationAccess();
+        access.border = p -> p.getX() <= -16;
+        var result = WorldPatchTransaction.execute(access, new BlockPos(-16, 1, 0), List.of(
+                new BlockPatch(BlockPatch.PLACE, 0, 0, 0, "minecraft:stone"),
+                new BlockPatch(BlockPatch.REMOVE, 1, 0, 0, "minecraft:air")));
+        assertEquals(BuildExecutionStatus.PREFLIGHT_REJECTED, result.status());
+        assertEquals(0, access.writes);
+    }
 }

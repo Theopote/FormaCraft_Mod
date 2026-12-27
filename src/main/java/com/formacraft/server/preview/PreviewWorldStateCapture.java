@@ -35,7 +35,7 @@ public final class PreviewWorldStateCapture {
         for (BlockPatch p : patches) {
             if (p == null) return Map.of();
             BlockPos pos = origin.add(p.dx(), p.dy(), p.dz()).toImmutable();
-            if (!access.isInsideHeight(pos) || !access.isChunkReady(pos)) {
+            if (!access.isInsideBuildBounds(pos) || !access.isChunkReady(pos)) {
                 return Map.of();
             }
             BlockState state = access.getState(pos);
@@ -63,7 +63,7 @@ public final class PreviewWorldStateCapture {
         BlockPos sample = null;
         for (var e : expected.entrySet()) {
             BlockPos pos = e.getKey();
-            if (!access.isInsideHeight(pos) || !access.isChunkReady(pos)) {
+            if (!access.isInsideBuildBounds(pos) || !access.isChunkReady(pos)) {
                 conflicts++;
                 if (sample == null) sample = pos;
                 continue;

@@ -38,8 +38,30 @@ public record PreviewTicket(
         Map<BlockPos, String> expectedStates,
         boolean requiresConfirmedPlan,
         UUID generationRequestId,
-        PreviewEditKind editKind
+        PreviewEditKind editKind,
+        Constraints constraints
 ) {
+    public record Constraints(com.formacraft.common.buildcontext.OutlineShape outline,
+                              List<com.formacraft.common.model.constraint.ProtectedZone> zones) {
+        static Constraints current(UUID playerId) {
+            return new Constraints(com.formacraft.server.state.PlayerOutlineStorage.getById(playerId),
+                    com.formacraft.server.state.PlayerProtectedZoneStorage.get(playerId));
+        }
+    }
+
+    public boolean constraintsCurrent() {
+        return constraints.equals(Constraints.current(playerId));
+    }
+
+    public PreviewTicket(UUID id, UUID playerId, Identifier dimension, BlockPos origin,
+                         List<BlockPatch> patches, long expiresAtMillis, BuildQualityGate.QualitySnapshot quality,
+                         String planId, String patchHash, String contextHash, Map<BlockPos, String> expectedStates,
+                         boolean requiresConfirmedPlan, UUID generationRequestId, PreviewEditKind editKind) {
+        this(id, playerId, dimension, origin, patches, expiresAtMillis, quality, planId, patchHash,
+                contextHash, expectedStates, requiresConfirmedPlan, generationRequestId, editKind,
+                Constraints.current(playerId));
+    }
+
     public PreviewTicket {
         patches = patches != null
                 ? List.copyOf(ConfirmedPlanIdentity.toFinalPatches(patches))

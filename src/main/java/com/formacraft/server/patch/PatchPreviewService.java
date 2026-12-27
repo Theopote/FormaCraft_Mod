@@ -283,6 +283,12 @@ public final class PatchPreviewService {
             return false;
         }
 
+        if (!pending.constraintsCurrent()) {
+            PreviewTicketStorage.cancel(ticketId, player.getUuid());
+            reject(player, true, "轮廓或保护区已变更，请重新预览。");
+            return false;
+        }
+
         Identifier currentDim = sw.getRegistryKey().getValue();
         if (pending.dimension() != null && !pending.dimension().equals(currentDim)) {
             ServerPlayNetworking.send(player, new FormaCraftNetworking.ResponseBuildErrorPayload(

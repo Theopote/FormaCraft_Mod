@@ -181,4 +181,24 @@ class PatchReplayHistoryTest {
         assertTrue(access.states.get(B).isAir());
     }
 
+
+    @Test void borderBlocksUndoAndRedoUntilReopened() {
+        Object world = new Object();
+        var history = new PatchReplayHistory(50);
+        var access = access(A, B);
+        history.record(world, transaction(A, B));
+        access.border = pos -> pos.equals(A);
+        var partial = history.undo(world, access);
+        assertEquals(1, partial.blocked());
+        assertEquals(1, partial.remaining());
+        assertEquals(1, access.writes);
+        access.border = pos -> true;
+        assertTrue(history.undo(world, access).complete());
+        access.border = pos -> false;
+        assertEquals(2, history.redo(world, access).blocked());
+        assertEquals(2, access.writes);
+        access.border = pos -> true;
+        assertTrue(history.redo(world, access).complete());
+        assertEquals(4, access.writes);
+    }
 }

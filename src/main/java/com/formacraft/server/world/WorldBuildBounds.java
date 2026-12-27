@@ -37,6 +37,10 @@ public final class WorldBuildBounds {
         return new int[]{Math.max(bottom, a), Math.min(top, b)};
     }
 
+    public static boolean isInsideBuildBounds(ServerWorld world, BlockPos pos) {
+        return isInsideWorldHeight(world, pos) && world.getWorldBorder().contains(pos);
+    }
+
     public static boolean isInsideWorldHeight(ServerWorld world, BlockPos pos) {
         if (world == null || pos == null) return false;
         int y = pos.getY();

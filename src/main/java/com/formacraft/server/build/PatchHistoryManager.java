@@ -312,7 +312,7 @@ public final class PatchHistoryManager {
     private static Map<BlockPos, BlockSnapshot> snapshot(BlockMutationAccess access, Set<BlockPos> positions) {
         Map<BlockPos, BlockSnapshot> map = new HashMap<>(positions.size());
         for (BlockPos pos : positions) {
-            if (access.isInsideHeight(pos) && access.isChunkReady(pos)) {
+            if (access.isInsideBuildBounds(pos) && access.isChunkReady(pos)) {
                 map.put(pos, access.getSnapshot(pos));
             }
         }

@@ -121,4 +121,23 @@ class TypologyPatchBridgeTest {
         assertEquals(1, result.applied());
         assertTrue(access.states.get(new BlockPos(0, 1, 0)).isAir());
     }
+
+    @Test
+    void nestedAnchorRestoredAfterFailureAndNullScope() {
+        var semantic = new SemanticComponent("STRUCTURE",
+                new Slot("__global__", new Vec3i(2, 1, -3), null, "default", null, null),
+                new Component("STRUCTURE", null, new Vec3i(0, 0, 0), null, List.of("typology:suspension_bridge"), null));
+        for (int x : new int[] {0, 15, -17}) {
+            TypologyPatchBridge.withPlanWorldAnchor(new BlockPos(x, 64, -x), () -> {
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                        TypologyPatchBridge.withPlanWorldAnchor(null, () -> {
+                            assertEquals(new BlockPos(2, 1, -3), TypologyPatchBridge.worldBuildOrigin(semantic));
+                            throw new IllegalStateException();
+                        }));
+                assertEquals(new BlockPos(x + 2, 65, -x - 3), TypologyPatchBridge.worldBuildOrigin(semantic));
+                return null;
+            });
+            assertEquals(new BlockPos(2, 1, -3), TypologyPatchBridge.worldBuildOrigin(semantic));
+        }
+    }
 }

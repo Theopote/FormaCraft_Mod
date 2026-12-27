@@ -10,6 +10,10 @@ public interface BlockMutationAccess {
     Logger LOGGER = LoggerFactory.getLogger("FormaCraft/BlockMutationAccess");
 
     boolean isInsideHeight(BlockPos pos);
+
+    default boolean isInsideBuildBounds(BlockPos pos) {
+        return pos != null && isInsideHeight(pos);
+    }
     boolean isChunkReady(BlockPos pos);
     BlockState getState(BlockPos pos);
     boolean setState(BlockPos pos, BlockState state);

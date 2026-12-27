@@ -82,4 +82,42 @@ class ChineseCourtyardPlanTest {
             }
         }
     }
+
+    @Test void relativeWritesRemainStableAcrossWorldTranslations() throws Exception {
+        for (String facing : java.util.List.of("NORTH", "EAST", "SOUTH", "WEST")) {
+            boolean alongX = facing.equals("EAST") || facing.equals("WEST");
+            for (int courts : new int[]{2, 3, 0}) {
+                var params = new HashMap<String,Object>();
+                if (courts == 0) {
+                    params.put("double_eaves", true);
+                    params.put("roofOverhang", 3);
+                } else {
+                    int span = courts == 2 ? 56 : 48;
+                    int length = courts == 2 ? 96 : 93;
+                    params.put("width", alongX ? length : span);
+                    params.put("depth", alongX ? span : length);
+                    params.put("courtyardCount", courts);
+                    params.put("includeGallery", true);
+                    params.put("includeScreenWall", courts == 2);
+                }
+                params.put("facing", facing);
+                java.util.List<com.formacraft.common.patch.BlockPatch> baseline = null;
+                for (var origin : java.util.List.of(BlockPos.ORIGIN, new BlockPos(127, 70, 95), new BlockPos(-17, 64, -33))) {
+                    var structure = courts == 0
+                            ? com.formacraft.server.generation.typology.builder.TailiangTimberHallBuilder.generate(params, origin, null, null)
+                            : CourtyardCompoundBuilder.generate(params, origin, null, null);
+                    var writes = TypologyPatchBridge.toBlockPatches(structure, origin);
+                    assertFalse(writes.isEmpty());
+                    if (baseline == null) baseline = writes;
+                    else {
+                        String context = facing + " courts=" + courts + " origin=" + origin;
+                        assertEquals(baseline.size(), writes.size(), context);
+                        for (int i = 0; i < writes.size(); i++) {
+                            assertEquals(baseline.get(i), writes.get(i), context + " write " + i);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

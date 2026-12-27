@@ -21,6 +21,13 @@ public final class FakeBlockMutationAccess implements BlockMutationAccess {
     public final Set<BlockPos> mutateThenReject = new HashSet<>();
     /** 拒绝后续写入且不改世界（用于模拟回滚 REJECTED / 残留）。 */
     public final Set<BlockPos> rejectRestore = new HashSet<>();
+    public Predicate<BlockPos> border = pos -> true;
+
+    @Override
+    public boolean isInsideBuildBounds(BlockPos pos) {
+        return isInsideHeight(pos) && border.test(pos);
+    }
+
     public Predicate<BlockPos> chunkReadyOverride = null;
     public int writes;
 

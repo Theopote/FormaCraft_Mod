@@ -43,7 +43,8 @@ class FlatRoofRepairHttpTest {
             assertEquals(9, edit.value());
             assertEquals(1, received.get().path("round").asInt());
             assertEquals("roof-a", received.get().at("/diagnostic/details/roof_sources/0").asText());
-            for (String invalid : List.of(prefix + "\"9\"}", prefix + "9.5}", prefix + "true}",
+            for (String invalid : List.of(prefix + "\"9\"}", prefix + "9.5}", prefix + "2147483648}", prefix + "null}",
+                    prefix.replace("\"dimensions.width\"", "false") + "9}", prefix + "true}",
                     prefix + "9,\"value\":10}", prefix + "9}{}", prefix.replace("\"roof-a\"", "4") + "9}")) {
                 response.set(invalid);
                 assertThrows(ExecutionException.class,

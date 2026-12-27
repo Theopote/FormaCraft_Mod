@@ -26,6 +26,11 @@ public final class ServerBlockMutationAccess {
             }
 
             @Override
+            public boolean isInsideBuildBounds(BlockPos pos) {
+                return WorldBuildBounds.isInsideBuildBounds(world, pos);
+            }
+
+            @Override
             public boolean isChunkReady(BlockPos pos) {
                 return WorldBuildBounds.isChunkReady(world, pos);
             }
@@ -37,6 +42,7 @@ public final class ServerBlockMutationAccess {
 
             @Override
             public boolean setState(BlockPos pos, BlockState state) {
+                if (!isInsideBuildBounds(pos) || !isChunkReady(pos)) return false;
                 return world.setBlockState(pos, state, 3);
             }
 
@@ -59,7 +65,7 @@ public final class ServerBlockMutationAccess {
 
             @Override
             public SnapshotWriteResult writeSnapshot(BlockPos pos, BlockSnapshot snapshot) {
-                if (snapshot == null) return SnapshotWriteResult.REJECTED;
+                if (snapshot == null || !isInsideBuildBounds(pos) || !isChunkReady(pos)) return SnapshotWriteResult.REJECTED;
                 try {
                     boolean accepted = world.setBlockState(pos, snapshot.state(), 3);
                     if (!accepted) return SnapshotWriteResult.REJECTED;

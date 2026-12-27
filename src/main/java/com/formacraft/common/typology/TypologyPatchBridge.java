@@ -26,6 +26,16 @@ public final class TypologyPatchBridge {
         }
     }
 
+    public static <T> T withPlanWorldAnchor(BlockPos anchor, java.util.function.Supplier<T> action) {
+        BlockPos previous = PLAN_WORLD_ANCHOR.get();
+        try {
+            setPlanWorldAnchor(anchor == null ? null : anchor.toImmutable());
+            return action.get();
+        } finally {
+            setPlanWorldAnchor(previous);
+        }
+    }
+
     public static void clearPlanWorldAnchor() {
         PLAN_WORLD_ANCHOR.remove();
     }

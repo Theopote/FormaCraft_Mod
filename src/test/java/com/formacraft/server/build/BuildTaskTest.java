@@ -355,4 +355,22 @@ class BuildTaskTest {
         assertFalse(result.isFullSuccess());
         assertEquals(chest, access.states.get(pos));
     }
+
+    @Test
+    void shrinkingBorderKeepsUnrecoverableChangesForRetry() {
+        var access = new FakeBlockMutationAccess();
+        var stone = Blocks.STONE.getDefaultState();
+        var first = new BlockPos(1, 1, 0);
+        var structure = new GeneratedStructure(null, BlockPos.ORIGIN, "border", List.of(
+                new PlannedBlock(first, stone), new PlannedBlock(new BlockPos(2, 1, 0), stone)));
+        var task = new BuildTask(structure, null, access);
+        task.tick(1);
+        access.border = p -> p.getX() < 1;
+        drainUntilFinished(task);
+        assertEquals(1, access.writes);
+        assertEquals(1, task.getAppliedChanges().size());
+        assertEquals(stone, access.states.get(first));
+        assertEquals(com.formacraft.common.patch.BuildExecutionStatus.ROLLBACK_INCOMPLETE, task.mutationStatus());
+        assertFalse(task.mutationOutcome().recordsHistory());
+    }
 }

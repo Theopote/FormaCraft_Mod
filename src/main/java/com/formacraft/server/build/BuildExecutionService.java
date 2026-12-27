@@ -288,6 +288,12 @@ public class BuildExecutionService {
                     worldActive, MAX_ACTIVE_TASKS_PER_WORLD);
             return EnqueueResult.rejected("queue_full");
         }
+        // Final absolute positions include terrain work, overhangs and explicit air.
+        for (var block : structure.getBlocks()) {
+            if (block == null || !com.formacraft.server.world.WorldBuildBounds.isInsideBuildBounds(world, block.getPos())) {
+                return EnqueueResult.rejected("outside_build_bounds");
+            }
+        }
         BuildTask task = new BuildTask(structure, world, fbdSourcePlanJson);
         activeTasks.add(task);
         FormacraftMod.LOGGER.info("Queued build task: {} blocks at {} (owner: {}, tx={})",

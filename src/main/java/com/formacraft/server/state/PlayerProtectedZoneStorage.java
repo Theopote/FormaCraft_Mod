@@ -5,7 +5,7 @@ import com.formacraft.common.model.request.FormaRequest;
 import net.minecraft.server.network.ServerPlayerEntity;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.function.Supplier;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PlayerProtectedZoneStorage {
     private PlayerProtectedZoneStorage() {}
 
-    private static final Map<UUID, List<ProtectedZone>> PER_PLAYER = new ConcurrentHashMap<>();
+    private static final Map<UUID, Supplier<List<ProtectedZone>>> PER_PLAYER = new ConcurrentHashMap<>();
 
     public static List<ProtectedZone> get(ServerPlayerEntity player) {
         if (player == null) return List.of();
@@ -26,9 +26,12 @@ public final class PlayerProtectedZoneStorage {
 
     public static List<ProtectedZone> get(UUID playerId) {
         if (playerId == null) return List.of();
-        List<ProtectedZone> zones = PER_PLAYER.get(playerId);
-        if (zones == null || zones.isEmpty()) return List.of();
-        return Collections.unmodifiableList(zones);
+        var latest = PER_PLAYER.get(playerId);
+        return latest == null ? List.of() : latest.get();
+    }
+
+    public static boolean hasSnapshot(UUID playerId) {
+        return playerId != null && PER_PLAYER.containsKey(playerId);
     }
 
     public static void set(ServerPlayerEntity player, List<ProtectedZone> zones) {
@@ -38,20 +41,22 @@ public final class PlayerProtectedZoneStorage {
 
     public static void set(UUID playerId, List<ProtectedZone> zones) {
         if (playerId == null) return;
+        // Keep only the latest input between reads. An explicit clear differs from no sync.
         if (zones == null || zones.isEmpty()) {
-            PER_PLAYER.remove(playerId);
+            PER_PLAYER.put(playerId, List::of);
             return;
         }
+        var snapshot = new ArrayList<>(zones);
+        PER_PLAYER.put(playerId, com.google.common.base.Suppliers.memoize(() -> normalize(snapshot)));
+    }
+
+    private static List<ProtectedZone> normalize(List<ProtectedZone> zones) {
         List<ProtectedZone> copy = new ArrayList<>(zones.size());
         for (ProtectedZone z : zones) {
             if (z == null || z.min() == null || z.max() == null) continue;
             copy.add(z.normalized());
         }
-        if (copy.isEmpty()) {
-            PER_PLAYER.remove(playerId);
-        } else {
-            PER_PLAYER.put(playerId, List.copyOf(copy));
-        }
+        return List.copyOf(copy);
     }
 
     /** 从 FormaRequest 同步禁区（建造请求链路已与客户端工具状态对齐）。 */

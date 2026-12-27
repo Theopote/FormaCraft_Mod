@@ -413,7 +413,18 @@ public class OrchestratorClient {
                     .orTimeout(50, TimeUnit.SECONDS).thenApply(response -> {
                 if (response.statusCode() != 200 || response.body().length() > 16_384)
                     throw new IllegalArgumentException("Plan repair unavailable or response too large");
-                try { return mapper.readValue(response.body(), responseType); }
+                try {
+                    if (!strict) return mapper.readValue(response.body(), responseType);
+                    // Validate the wire types before Jackson can coerce numeric ids into strings.
+                    var proposal = mapper.readTree(response.body());
+                    if (proposal == null || !proposal.path("component_id").isTextual()
+                            || !proposal.path("field").isTextual()
+                            || !proposal.path("value").isIntegralNumber()
+                            || !proposal.path("value").canConvertToInt()) {
+                        throw new IllegalArgumentException("Expected text component_id, text field and integer value");
+                    }
+                    return mapper.treeToValue(proposal, responseType);
+                }
                 catch (Exception e) { throw new IllegalArgumentException("Invalid plan repair proposal", e); }
             });
         } catch (Exception e) { return CompletableFuture.failedFuture(e); }

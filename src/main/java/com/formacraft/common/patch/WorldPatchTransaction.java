@@ -117,6 +117,10 @@ public final class WorldPatchTransaction {
         for (var e : before.entrySet()) {
             BlockPos pos = e.getKey();
             BlockSnapshot expected = e.getValue();
+            if (!access.isInsideBuildBounds(pos) || !access.isChunkReady(pos)) {
+                failed++;
+                continue;
+            }
             // Unchanged cells (e.g. skipped/rejected writes) need no restore.
             if (access.getSnapshot(pos).equals(expected)) {
                 full++;
@@ -150,7 +154,7 @@ public final class WorldPatchTransaction {
                 continue;
             }
             BlockPos pos = origin.add(p.dx(), p.dy(), p.dz());
-            if (!access.isInsideHeight(pos)) {
+            if (!access.isInsideBuildBounds(pos)) {
                 height++;
                 continue;
             }
@@ -167,7 +171,7 @@ public final class WorldPatchTransaction {
         }
         // Snapshot completeness: every affected cell must be readable now.
         for (BlockPos pos : affected) {
-            if (!access.isInsideHeight(pos) || !access.isChunkReady(pos)) {
+            if (!access.isInsideBuildBounds(pos) || !access.isChunkReady(pos)) {
                 return new PreflightStats(false, height, unloaded + 1, illegal);
             }
         }

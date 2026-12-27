@@ -117,7 +117,7 @@ public final class PatchExecutor {
             }
             BlockPos pos = origin.add(p.dx(), p.dy(), p.dz());
 
-            if (!access.isInsideHeight(pos)) {
+            if (!access.isInsideBuildBounds(pos)) {
                 skippedHeight++;
                 continue;
             }

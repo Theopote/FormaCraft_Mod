@@ -126,12 +126,16 @@ public final class FormaCraftServerNetworking {
         ServerPlayNetworking.registerGlobalReceiver(FormaCraftNetworking.OutlineSyncPayload.ID, (payload, context) -> context.server().execute(() -> {
             ServerPlayerEntity player = context.player();
             if (player == null) return;
+            if (context.server().getPlayerManager().getPlayer(player.getUuid()) != player
+                    || denyUnauthorizedBuild(player, context.server())) return;
             com.formacraft.server.state.PlayerOutlineStorage.set(player, payload.outline());
         }));
 
         ServerPlayNetworking.registerGlobalReceiver(FormaCraftNetworking.ProtectedZoneSyncPayload.ID, (payload, context) -> context.server().execute(() -> {
             ServerPlayerEntity player = context.player();
             if (player == null) return;
+            if (context.server().getPlayerManager().getPlayer(player.getUuid()) != player
+                    || denyUnauthorizedBuild(player, context.server())) return;
             com.formacraft.server.state.PlayerProtectedZoneStorage.set(player, payload.zones());
         }));
 
@@ -189,7 +193,8 @@ public final class FormaCraftServerNetworking {
                 if (rawPatches == null || rawPatches.isEmpty()) return;
 
                 List<ProtectedZone> zones = com.formacraft.server.state.PlayerProtectedZoneStorage.get(player);
-                if (zones.isEmpty() && payload.protectedZones() != null && !payload.protectedZones().isEmpty()) {
+                if (!com.formacraft.server.state.PlayerProtectedZoneStorage.hasSnapshot(player.getUuid())
+                        && payload.protectedZones() != null && !payload.protectedZones().isEmpty()) {
                     com.formacraft.server.state.PlayerProtectedZoneStorage.set(player, payload.protectedZones());
                     zones = com.formacraft.server.state.PlayerProtectedZoneStorage.get(player);
                 }

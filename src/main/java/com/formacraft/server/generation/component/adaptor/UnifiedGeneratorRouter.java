@@ -87,6 +87,12 @@ public final class UnifiedGeneratorRouter {
      */
     public static RoutedGenerationResult generateResult(
             SemanticComponent semantic, ServerWorld world, BlockPos globalAnchor) {
+        return com.formacraft.common.typology.TypologyPatchBridge.withPlanWorldAnchor(
+                globalAnchor, () -> generateAnchored(semantic, world, globalAnchor));
+    }
+
+    private static RoutedGenerationResult generateAnchored(
+            SemanticComponent semantic, ServerWorld world, BlockPos globalAnchor) {
         if (semantic == null || semantic.source() == null) {
             return RoutedGenerationResult.failure(
                     ComponentGenerationOutcome.Status.INVALID_INPUT, "null_semantic", "semantic_null");

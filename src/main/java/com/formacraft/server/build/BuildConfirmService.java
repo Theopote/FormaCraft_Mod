@@ -234,13 +234,13 @@ public final class BuildConfirmService {
                 : enqueuer.enqueue(world, snapshot.structure(), snapshot.fbdSourcePlanJson());
         if (!enqueued.accepted()) {
             FormacraftMod.LOGGER.warn(
-                    "Confirm refused (queue full): player={} dim={} origin={} blocks={} reason={}",
+                    "Confirm refused (enqueue rejected): player={} dim={} origin={} blocks={} reason={}",
                     player.getName().getString(),
                     currentDim,
                     snapshot.origin() != null ? snapshot.origin().toShortString() : "?",
                     snapshot.structure().size(),
                     enqueued.reason());
-            return new Result(Status.QUEUE_FULL, quality, snapshot.structure(), false);
+            return new Result("queue_full".equals(enqueued.reason()) ? Status.QUEUE_FULL : Status.CANNOT_BUILD, quality, snapshot.structure(), false);
         }
 
         UUID transactionId = enqueued.transactionId();

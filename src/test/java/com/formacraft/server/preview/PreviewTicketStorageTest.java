@@ -7,6 +7,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.UUID;
+import com.formacraft.server.state.PlayerProtectedZoneStorage;
+import com.formacraft.server.state.PlayerOutlineStorage;
+import com.formacraft.common.buildcontext.OutlineShape;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -132,5 +135,34 @@ class PreviewTicketStorageTest {
         assertNotNull(ticket.quality());
         assertTrue(ticket.quality().hasError());
         assertFalse(ticket.quality().hasFatal());
+    }
+
+    @Test
+    void constraintChangesArePlayerScopedAndDuplicateSyncIsHarmless() {
+        UUID id = UUID.randomUUID(), other = UUID.randomUUID();
+        var zone = new com.formacraft.common.model.constraint.ProtectedZone(BlockPos.ORIGIN, new BlockPos(1,2,3));
+        try {
+            PlayerProtectedZoneStorage.set(id, List.of(zone));
+            var ticket = PreviewTicketStorage.create(id, BlockPos.ORIGIN,
+                    List.of(new BlockPatch(BlockPatch.PLACE, 0, 0, 0, "minecraft:stone")));
+            PlayerProtectedZoneStorage.set(other, List.of(zone));
+            PlayerProtectedZoneStorage.set(id, List.of(zone));
+            assertTrue(ticket.constraintsCurrent());
+            for (int i = 1; i <= 100; i++) {
+                PlayerOutlineStorage.set(id, new OutlineShape("circle", List.of(), BlockPos.ORIGIN, i, 0, 10));
+            }
+            assertEquals(100, PlayerOutlineStorage.getById(id).radius());
+            assertFalse(ticket.constraintsCurrent());
+            PlayerOutlineStorage.clear(id);
+            assertTrue(ticket.constraintsCurrent());
+            PlayerProtectedZoneStorage.set(id, List.of());
+            assertTrue(PlayerProtectedZoneStorage.hasSnapshot(id));
+            assertFalse(ticket.constraintsCurrent());
+        } finally {
+            PlayerProtectedZoneStorage.clear(id);
+            PlayerProtectedZoneStorage.clear(other);
+            PlayerOutlineStorage.clear(id);
+            assertFalse(PlayerProtectedZoneStorage.hasSnapshot(id));
+        }
     }
 }

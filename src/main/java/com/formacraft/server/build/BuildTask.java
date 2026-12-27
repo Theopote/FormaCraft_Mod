@@ -273,7 +273,7 @@ public class BuildTask {
         }
         BlockPos pos = planned.getPos();
         try {
-            if (!access.isInsideHeight(pos)) {
+            if (!access.isInsideBuildBounds(pos)) {
                 skippedOutOfBounds++;
                 return 1;
             }
@@ -296,7 +296,7 @@ public class BuildTask {
         }
         BlockPos pos = planned.getPos();
         try {
-            if (!access.isInsideHeight(pos)) {
+            if (!access.isInsideBuildBounds(pos)) {
                 skippedOutOfBounds++;
                 return 1;
             }
@@ -468,6 +468,13 @@ public class BuildTask {
             return;
         }
         try {
+            if (!access.isInsideBuildBounds(pos) || !access.isChunkReady(pos)) {
+                recoveryFailed++;
+                rollbackConflicted.add(pos);
+                rollbackResiduals.add(new BlockChange(pos,
+                        txnBeforeByPos.getOrDefault(pos, change.getFrom()), change.getTo()));
+                return;
+            }
             BlockSnapshot current = access.getSnapshot(pos);
             // Already at this step's Before (or fully restored earlier).
             if (current.equals(change.getFrom())) {
