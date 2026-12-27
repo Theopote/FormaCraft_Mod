@@ -77,4 +77,51 @@ class PatchHistoryManagerTest {
                 Map.of(p, BlockSnapshot.of(Blocks.AIR.getDefaultState())),
                 Map.of(p, BlockSnapshot.of(Blocks.STONE.getDefaultState())));
     }
+
+    @Test void partialPatchRecoveryIsSeparateAndRejectsExternalChanges() {
+        var world = new Object();
+        var access = new com.formacraft.test.FakeBlockMutationAccess();
+        var pos = new BlockPos(0, 1, 0);
+        access.mutateThenReject.add(pos);
+        access.rejectRestore.add(pos);
+        var patch = new com.formacraft.common.patch.BlockPatch(com.formacraft.common.patch.BlockPatch.PLACE, 0, 0, 0, "minecraft:stone");
+        var result = PatchHistoryManager.applyTracked(world, playerA, pos, java.util.List.of(patch), access, false);
+        assertEquals(com.formacraft.common.patch.BuildExecutionStatus.ROLLBACK_INCOMPLETE, result.status());
+        assertFalse(PatchHistoryManager.canUndo(playerA));
+        assertFalse(PatchHistoryManager.recover(world, playerB, access).available());
+        assertTrue(PatchHistoryManager.recover(new Object(), playerA, access).wrongWorld());
+        access.rejectRestore.clear();
+        access.states.put(pos, Blocks.DIRT.getDefaultState());
+        assertEquals(1, PatchHistoryManager.recover(world, playerA, access).conflicts());
+        assertEquals(Blocks.DIRT.getDefaultState(), access.getState(pos));
+        access.states.put(pos, Blocks.STONE.getDefaultState());
+        assertTrue(PatchHistoryManager.recover(world, playerA, access).complete());
+        assertTrue(access.getState(pos).isAir());
+        assertFalse(PatchHistoryManager.recover(world, playerA, access).available());
+        assertFalse(PatchHistoryManager.canRedo(playerA));
+    }
+
+    @Test void stateOnlyChestCanRecoverWithoutMovingNormalHistory() {
+        var world = new Object();
+        var access = new com.formacraft.test.FakeBlockMutationAccess();
+        var pos = new BlockPos(0, 1, 0);
+        var previous = PatchHistoryManager.recordCompletedTransaction(playerA, world, txAt(pos.west()));
+        var tag = new net.minecraft.nbt.NbtCompound();
+        tag.putString("id", "minecraft:chest");
+        access.states.put(pos, Blocks.CHEST.getDefaultState());
+        access.blockEntityNbt.put(pos, tag.copy());
+        access.failNbtRestore.add(pos);
+        access.rejected.add(pos.east());
+        var patches = java.util.List.of(
+                new com.formacraft.common.patch.BlockPatch(com.formacraft.common.patch.BlockPatch.PLACE, 0, 0, 0, "minecraft:stone"),
+                new com.formacraft.common.patch.BlockPatch(com.formacraft.common.patch.BlockPatch.PLACE, 1, 0, 0, "minecraft:stone"));
+        var result = PatchHistoryManager.applyTracked(world, playerA, pos, patches, access, false);
+        assertEquals(1, result.recoveredStateOnly());
+        assertEquals(1, PatchHistoryManager.lastResidualCount(playerA));
+        assertEquals(previous, PatchHistoryManager.peekUndoTransactionId(playerA));
+        access.failNbtRestore.clear();
+        assertTrue(PatchHistoryManager.recover(world, playerA, access).complete());
+        assertEquals(tag, access.blockEntityNbt.get(pos));
+        assertEquals(previous, PatchHistoryManager.peekUndoTransactionId(playerA));
+    }
 }

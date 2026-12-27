@@ -75,8 +75,18 @@ public class PreviewStorage {
             long createdAtMs,
             long generation,
             String snapshotFingerprint,
-            boolean requireSnapshotIdentity
+            boolean requireSnapshotIdentity,
+            PreviewTicket.Constraints constraints
     ) {
+        public PreviewMeta(Identifier dimension, BlockPos origin, String structureDigest, long createdAtMs,
+                           long generation, String fingerprint, boolean required) {
+            this(dimension, origin, structureDigest, createdAtMs, generation, fingerprint, required, null);
+        }
+
+        boolean constraintsCurrent(UUID player) {
+            return constraints != null && constraints.equals(PreviewTicket.Constraints.current(player));
+        }
+
         public PreviewMeta(Identifier dimension, BlockPos origin, String structureDigest, long createdAtMs, long generation) {
             this(dimension, origin, structureDigest, createdAtMs, generation, "", false);
         }
@@ -195,7 +205,7 @@ public class PreviewStorage {
                 System.currentTimeMillis(),
                 nextGeneration(uuid),
                 fp,
-                requireSnapshotIdentity
+                requireSnapshotIdentity, PreviewTicket.Constraints.current(uuid)
         );
         metas.put(uuid, meta);
         return meta;
@@ -213,6 +223,7 @@ public class PreviewStorage {
         if (uuid == null || expectedSnapshot == null || hallChoices.containsKey(uuid)) return null;
         GeneratedStructure structure = lastStructures.get(uuid);
         PreviewMeta meta = metas.get(uuid);
+        if (meta != null && !meta.constraintsCurrent(uuid)) return null;
         if (structure == null || meta == null) return null;
         if (structure.getBlocks() == null || structure.getBlocks().isEmpty() || structure.getOrigin() == null) {
             return null;
@@ -397,7 +408,7 @@ public class PreviewStorage {
         String digest=digestStructure(candidate);
         if(digest.equals(meta.structureDigest()) || digest.startsWith("digest-error:")) return false;
         var updated=new PreviewMeta(meta.dimension(),meta.origin(),digest,meta.createdAtMs(),
-                nextGeneration(id),meta.snapshotFingerprint(),meta.requireSnapshotIdentity());
+                nextGeneration(id),meta.snapshotFingerprint(),meta.requireSnapshotIdentity(),meta.constraints());
         lastStructures.put(id,candidate);
         metas.put(id,updated);
         qualityReports.put(id,checked);
@@ -417,6 +428,8 @@ public class PreviewStorage {
      */
     public static boolean validatePreview(ServerPlayerEntity player) {
         if (player == null) return false;
+        var live = metas.get(player.getUuid());
+        if (live != null && !live.constraintsCurrent(player.getUuid())) return false;
         UUID uuid = player.getUuid();
         GeneratedStructure structure = lastStructures.get(uuid);
         if (structure == null) {
@@ -640,7 +653,7 @@ public class PreviewStorage {
                 System.currentTimeMillis(),
                 generation,
                 snapshotFingerprint == null ? "" : snapshotFingerprint,
-                requireSnapshotIdentity
+                requireSnapshotIdentity, PreviewTicket.Constraints.current(player.getUuid())
         );
     }
 

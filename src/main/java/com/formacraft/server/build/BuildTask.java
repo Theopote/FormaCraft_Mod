@@ -78,6 +78,14 @@ public class BuildTask {
     private int recoveredFull = 0;
     private int recoveredStateOnly = 0;
     private int recoveryFailed = 0;
+    private final java.util.Map<BlockPos, BlockSnapshot> expectedCells = new java.util.HashMap<>();
+    private BlockPos conflictPosition;
+
+    String completionMessage() {
+        String message = result().summaryZh();
+        return conflictPosition == null ? message : message + "，施工位置已改变或快照不完整（"
+                + conflictPosition.toShortString() + "），已停止后续写入，请重新预览。";
+    }
     private int recoveryConflicts = 0;
     /** When set, {@link #tick} drains rollback instead of forward placement. */
     private boolean rollbackActive = false;
@@ -119,6 +127,14 @@ public class BuildTask {
         this.world = world;
         this.access = java.util.Objects.requireNonNull(access, "access");
         this.fbdSourcePlanJson = fbdSourcePlanJson;
+        // Capture once per position before other queued tasks can run. Never load a chunk here.
+        for (var planned : structure.getBlocks()) {
+            if (planned == null || planned.getPos() == null || planned.getTargetState() == null) continue;
+            var pos = planned.getPos();
+            if (access.isInsideBuildBounds(pos) && access.isChunkReady(pos)) {
+                expectedCells.computeIfAbsent(pos.toImmutable(), access::getSnapshot);
+            }
+        }
     }
 
     public String fbdSourcePlanJson() {
@@ -217,13 +233,13 @@ public class BuildTask {
 
         int count = 0;
         count += drainDeferred(maxPerTick);
-        if (count >= maxPerTick) {
+        if (conflictPosition != null || count >= maxPerTick) {
             updateStatusAfterTick();
             return count;
         }
 
         var blocks = structure.getBlocks();
-        while (index < blocks.size() && count < maxPerTick) {
+        while (conflictPosition == null && index < blocks.size() && count < maxPerTick) {
             PlannedBlock planned = blocks.get(index++);
             count += processOne(planned);
         }
@@ -253,6 +269,7 @@ public class BuildTask {
                     continue;
                 }
                 count += processDeferred(item, remain);
+                if (conflictPosition != null) return count;
                 budget--;
             }
             while (!bucket.isEmpty()) remain.addLast(bucket.pollFirst());
@@ -349,6 +366,18 @@ public class BuildTask {
     private int applyPlanned(PlannedBlock planned) {
         BlockPos pos = planned.getPos();
         BlockSnapshot before = access.getSnapshot(pos);
+        var expected = expectedCells.get(pos);
+        // A previously unreadable chunk has no baseline. Only allow filling empty space there.
+        boolean conflict = expected == null
+                ? !before.state().isAir() && !before.state().equals(planned.getTargetState())
+                : !expected.equals(before) && !(expected.blockEntityNbt() == null && before.blockEntityNbt() == null
+                        && !expected.degraded() && !before.degraded() && matchesForwardTarget(expected, before));
+        if (conflict || before.degraded()) {
+            conflictPosition = pos.toImmutable();
+            failedWrites++;
+            com.formacraft.FormacraftMod.LOGGER.warn("Build {} stopped at changed or unreadable cell {}", transactionId, pos);
+            return 1;
+        }
         var toState = planned.getTargetState();
         if (before.state().equals(toState)) {
             skippedSameState++;
@@ -365,6 +394,7 @@ public class BuildTask {
                     "BuildTask post-write read failed at {}; change not recorded for undo", pos, e);
             return 1;
         }
+        expectedCells.put(pos.toImmutable(), after);
         if (!before.equals(after)) {
             BlockPos key = pos.toImmutable();
             txnBeforeByPos.putIfAbsent(key, before);
@@ -404,6 +434,10 @@ public class BuildTask {
                 || status == Status.FAILED || status == Status.COMPLETED) {
             return;
         }
+        if (conflictPosition != null) {
+            index = structure.getBlocks().size();
+            deferredByChunk.clear();
+        }
         boolean mainDone = index >= structure.getBlocks().size();
         if (!mainDone) {
             status = Status.RUNNING;
@@ -413,6 +447,7 @@ public class BuildTask {
             status = Status.WAITING_CHUNKS;
             return;
         }
+        expectedCells.clear();
         boolean permanentFail = failedUnloaded + failedWrites + skippedIllegal + skippedOutOfBounds > 0;
         if (permanentFail) {
             if (!appliedChanges.isEmpty()) {

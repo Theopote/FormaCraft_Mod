@@ -117,4 +117,22 @@ class BuildConfirmTransactionTest {
         assertFalse(snapshot.matchesMeta(metaOtherGen),
                 "identical layout at a new generation must not match the old snapshot");
     }
+
+    @Test void changedConstraintsBlockWholeBuildWithoutConsumingPreview() {
+        UUID player = UUID.randomUUID();
+        var structure = hut(BlockPos.ORIGIN);
+        try {
+            PreviewStorage.storeStructureAtomic(player, null, structure, "", false);
+            var snapshot = PreviewStorage.captureSnapshotByUuid(player);
+            assertNotNull(snapshot);
+            com.formacraft.server.state.PlayerProtectedZoneStorage.set(player, List.of(
+                    new com.formacraft.common.model.constraint.ProtectedZone(BlockPos.ORIGIN, BlockPos.ORIGIN)));
+            assertNull(PreviewStorage.confirmAndConsumeAtomic(player, null, snapshot));
+            com.formacraft.server.state.PlayerProtectedZoneStorage.clear(player);
+            assertSame(structure, PreviewStorage.confirmAndConsumeAtomic(player, null, snapshot));
+        } finally {
+            com.formacraft.server.state.PlayerProtectedZoneStorage.clear(player);
+            PreviewStorage.clear(player);
+        }
+    }
 }

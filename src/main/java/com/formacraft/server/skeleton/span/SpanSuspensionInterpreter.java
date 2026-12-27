@@ -42,7 +42,10 @@ public final class SpanSuspensionInterpreter implements SkeletonInterpreter<Span
                 || plan.cableY == null || plan.cableY.length < plan.deckCenters.size()) {
             return List.of();
         }
-        int span = Math.min(plan.deckCenters.size() - 1, 512);
+        int span = plan.deckCenters.size() - 1;
+        if (span > SpanSuspensionPlan.MAX_SPAN) {
+            throw new IllegalArgumentException("Suspension span exceeds " + SpanSuspensionPlan.MAX_SPAN);
+        }
         Direction right = facing.rotateYClockwise();
         int halfW = Math.max(0, Math.min(64, plan.deckHalfWidth));
         int z1 = Math.max(0, Math.min(span, plan.towerIndex1));

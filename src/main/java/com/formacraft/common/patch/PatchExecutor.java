@@ -82,6 +82,16 @@ public final class PatchExecutor {
     }
 
     public static ApplyResult applyToAccess(BlockMutationAccess access, BlockPos origin, List<BlockPatch> patches) {
+        return applyToAccess(access, origin, patches, null);
+    }
+
+    static boolean validOffset(BlockPatch p) {
+        return p != null && Math.abs((long) p.dx()) <= 512
+                && Math.abs((long) p.dz()) <= 512 && Math.abs((long) p.dy()) <= 384;
+    }
+
+    static ApplyResult applyToAccess(BlockMutationAccess access, BlockPos origin, List<BlockPatch> patches,
+                                     java.util.Map<BlockPos, BlockSnapshot> observedWrites) {
         if (access == null || origin == null || patches == null || patches.isEmpty()) {
             return new ApplyResult(0, 0, 0, 0);
         }
@@ -95,8 +105,6 @@ public final class PatchExecutor {
         int failedWrites = 0;
 
         // J-03: Hard offset & batch-size bounds prevent malformed/hallucinated patches from stalling the server.
-        final int maxOffsetXz = 512;
-        final int maxOffsetY = 384;
         final int maxBatchSize = 500_000;
         if (patches.size() > maxBatchSize) {
             LOG.warn("patch apply rejected oversized batch size={} (max={})", patches.size(), maxBatchSize);
@@ -105,13 +113,7 @@ public final class PatchExecutor {
 
         for (BlockPatch p : patches) {
             attempted++;
-            if (p == null) {
-                skippedIllegal++;
-                continue;
-            }
-            if (Math.abs((long) p.dx()) > maxOffsetXz
-                    || Math.abs((long) p.dz()) > maxOffsetXz
-                    || Math.abs((long) p.dy()) > maxOffsetY) {
+            if (!validOffset(p)) {
                 skippedIllegal++;
                 continue;
             }
@@ -132,11 +134,20 @@ public final class PatchExecutor {
             } else if (matchesTargetState(target, access.getState(pos))) {
                 sameState++;
             } else {
+                // A null observation denotes an attempted write whose outcome is unknown.
+                if (observedWrites != null) observedWrites.put(pos.toImmutable(), null);
                 var write = access.writeSnapshot(pos, BlockSnapshot.of(target));
                 if (write.changedWorldPossibly()) {
                     accepted++;
                 }
-                BlockState after = access.getState(pos);
+                BlockState after;
+                if (observedWrites == null) {
+                    after = access.getState(pos);
+                } else {
+                    var snapshot = access.getSnapshot(pos);
+                    observedWrites.put(pos.toImmutable(), snapshot);
+                    after = snapshot.state();
+                }
                 // R2-02: Connecting blocks (panes/fences/walls/stairs) legitimately return STATE_ONLY
                 // when neighbor updates rewrite connection flags right after setBlockState.
                 boolean writeOk = write.isFullSuccess()

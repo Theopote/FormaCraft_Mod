@@ -373,4 +373,43 @@ class BuildTaskTest {
         assertEquals(com.formacraft.common.patch.BuildExecutionStatus.ROLLBACK_INCOMPLETE, task.mutationStatus());
         assertFalse(task.mutationOutcome().recordsHistory());
     }
+
+    @Test void interleavedBuildCannotReplaceAnotherTasksWrite() {
+        var access = new FakeBlockMutationAccess();
+        var a = new BlockPos(0, 1, 0);
+        var b = a.east();
+        var c = b.east();
+        var stone = Blocks.STONE.getDefaultState();
+        var dirt = Blocks.DIRT.getDefaultState();
+        var first = new BuildTask(new GeneratedStructure(null, a, "first", List.of(
+                new PlannedBlock(a, stone), new PlannedBlock(b, stone), new PlannedBlock(c, stone))), null, access);
+        var second = new BuildTask(new GeneratedStructure(null, b, "second", List.of(
+                new PlannedBlock(b, dirt))), null, access);
+        first.tick(1);
+        drainUntilFinished(second);
+        drainUntilFinished(first);
+        assertEquals(dirt, access.states.get(b));
+        assertTrue(first.completionMessage().contains(b.toShortString()));
+        assertEquals(Blocks.AIR.getDefaultState(), access.getState(a));
+        assertEquals(Blocks.AIR.getDefaultState(), access.getState(c));
+        assertEquals(3, access.writes);
+    }
+
+    @Test void changedChestDataBlocksDeferredOverwrite() {
+        var access = new FakeBlockMutationAccess();
+        var pos = new BlockPos(1, 1, 1);
+        access.states.put(pos, Blocks.CHEST.getDefaultState());
+        var tag = new net.minecraft.nbt.NbtCompound();
+        tag.putString("id", "minecraft:chest");
+        access.blockEntityNbt.put(pos, tag);
+        var task = new BuildTask(new GeneratedStructure(null, pos, "chest",
+                List.of(new PlannedBlock(pos, Blocks.AIR.getDefaultState()))), null, access);
+        access.chunkReadyOverride = p -> false;
+        task.tick(1);
+        tag.putString("CustomName", "other");
+        access.chunkReadyOverride = p -> true;
+        drainUntilFinished(task);
+        assertEquals(0, access.writes);
+        assertEquals(com.formacraft.common.patch.BuildExecutionStatus.APPLY_FAILED, task.mutationStatus());
+    }
 }

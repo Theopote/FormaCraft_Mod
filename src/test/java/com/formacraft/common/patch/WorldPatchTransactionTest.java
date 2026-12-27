@@ -114,4 +114,28 @@ class WorldPatchTransactionTest {
         assertEquals(BuildExecutionStatus.PREFLIGHT_REJECTED, result.status());
         assertEquals(0, access.writes);
     }
+
+    @Test void interruptedApplyRestoresKnownCellsAndReportsUnknownOutcome() {
+        var access = new FakeBlockMutationAccess();
+        var pos = new BlockPos(0, 1, 0);
+        access.interruptSnapshot.add(pos.east());
+        var residuals = new java.util.HashMap<BlockPos, com.formacraft.common.world.BlockSnapshot>();
+        var result = WorldPatchTransaction.execute(access, pos, List.of(
+                new BlockPatch(BlockPatch.PLACE, 0, 0, 0, "minecraft:stone"),
+                new BlockPatch(BlockPatch.PLACE, 1, 0, 0, "minecraft:stone")), residuals);
+        assertTrue(access.getState(pos).isAir());
+        assertTrue(residuals.isEmpty());
+        assertEquals(BuildExecutionStatus.ROLLBACK_INCOMPLETE, result.status());
+        assertEquals(1, result.recoveryFailed());
+    }
+
+    @Test void longStructureDoesNotExtendPatchOffsetBudget() {
+        var access = new FakeBlockMutationAccess();
+        access.chunkReadyOverride = p -> true;
+        var result = WorldPatchTransaction.execute(access, BlockPos.ORIGIN, List.of(
+                new BlockPatch(BlockPatch.PLACE, 0, 1, 0, "minecraft:stone"),
+                new BlockPatch(BlockPatch.PLACE, 513, 1, 0, "minecraft:stone")));
+        assertEquals(BuildExecutionStatus.PREFLIGHT_REJECTED, result.status());
+        assertEquals(0, access.writes);
+    }
 }

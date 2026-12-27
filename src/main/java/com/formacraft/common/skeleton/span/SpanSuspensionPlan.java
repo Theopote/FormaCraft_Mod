@@ -12,6 +12,7 @@ import java.util.List;
  * plus tower indices and per-step cable Y for hangers.
  */
 public final class SpanSuspensionPlan extends SkeletonPlan {
+    public static final int MAX_SPAN = 2000;
     public final List<BlockPos> deckCenters; // size = span+1
     public final int deckHalfWidth;
     public final int towerIndex1;

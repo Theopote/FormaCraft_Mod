@@ -36,6 +36,13 @@ public final class PatchHistoryManager {
     private PatchHistoryManager() {}
 
     private static final int MAX_HISTORY = 50;
+    // Failed ordinary edits never enter the successful undo/redo ledger.
+    private static final Map<UUID, PatchReplayHistory> RECOVERY = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> LAST_RESIDUAL_COUNT = new ConcurrentHashMap<>();
+
+    public static int lastResidualCount(UUID playerId) {
+        return LAST_RESIDUAL_COUNT.getOrDefault(playerId, 0);
+    }
 
     private static final Map<UUID, PatchReplayHistory> PER_PLAYER = new ConcurrentHashMap<>();
     private static final Map<UUID, PatchExecutor.ApplyResult> LAST_APPLY_RESULT = new ConcurrentHashMap<>();
@@ -76,6 +83,8 @@ public final class PatchHistoryManager {
 
     public static void clear(UUID playerId) {
         if (playerId == null) return;
+        LAST_RESIDUAL_COUNT.remove(playerId);
+        RECOVERY.remove(playerId);
         PER_PLAYER.remove(playerId);
         LAST_APPLY_RESULT.remove(playerId);
         LAST_TX_RESULT.remove(playerId);
@@ -83,6 +92,8 @@ public final class PatchHistoryManager {
     }
 
     public static void clearAll() {
+        LAST_RESIDUAL_COUNT.clear();
+        RECOVERY.clear();
         PER_PLAYER.clear();
         LAST_APPLY_RESULT.clear();
         LAST_TX_RESULT.clear();
@@ -104,6 +115,11 @@ public final class PatchHistoryManager {
      */
     public static WorldPatchTransaction.Result applyWithHistory(
             ServerWorld world, UUID playerId, BlockPos origin, List<BlockPatch> patches) {
+        return applyWithHistory(world, playerId, origin, patches, false);
+    }
+
+    public static WorldPatchTransaction.Result applyWithHistory(
+            ServerWorld world, UUID playerId, BlockPos origin, List<BlockPatch> patches, boolean buildingEdit) {
         // Non-null contract: callers must never treat null as success.
         if (world == null || playerId == null
                 || origin == null || patches == null || patches.isEmpty()) {
@@ -111,10 +127,24 @@ public final class PatchHistoryManager {
         }
 
         BlockMutationAccess access = com.formacraft.server.world.ServerBlockMutationAccess.forWorld(world);
+        return applyTracked(world, playerId, origin, patches, access, buildingEdit);
+    }
+
+    static WorldPatchTransaction.Result applyTracked(Object world, UUID playerId, BlockPos origin,
+            List<BlockPatch> patches, BlockMutationAccess access, boolean buildingEdit) {
         Set<BlockPos> affected = collectAffected(origin, patches);
         Map<BlockPos, BlockSnapshot> beforeForHistory = snapshot(access, affected);
 
-        WorldPatchTransaction.Result txResult = WorldPatchTransaction.execute(access, origin, patches);
+        Map<BlockPos, BlockSnapshot> residuals = new HashMap<>();
+        WorldPatchTransaction.Result txResult = WorldPatchTransaction.execute(access, origin, patches, residuals);
+        LAST_RESIDUAL_COUNT.remove(playerId);
+        if (!buildingEdit && txResult.status() == BuildExecutionStatus.ROLLBACK_INCOMPLETE) {
+            var residual = PatchTransaction.fromSnapshots(origin, beforeForHistory, residuals);
+            if (!residual.before().isEmpty()) {
+                LAST_RESIDUAL_COUNT.put(playerId, residual.before().size());
+                RECOVERY.computeIfAbsent(playerId, id -> new PatchReplayHistory(MAX_HISTORY)).record(world, residual);
+            }
+        }
         LAST_TX_RESULT.put(playerId, txResult);
         if (txResult.apply() != null) {
             LAST_APPLY_RESULT.put(playerId, txResult.apply());
@@ -130,7 +160,7 @@ public final class PatchHistoryManager {
         if (tx.before().isEmpty()) return txResult;
 
         MutationHistoryCoordinator.recordPatch(playerId, stacks(playerId), world, tx);
-        updateMemoryFromPatch(world, origin, tx.patches());
+        if (world instanceof ServerWorld serverWorld) updateMemoryFromPatch(serverWorld, origin, tx.patches());
         return txResult;
     }
 
@@ -211,6 +241,18 @@ public final class PatchHistoryManager {
     public static int undo(ServerWorld world, UUID playerId) {
         var result = undoDetailed(world, playerId);
         return result.complete() ? result.changed() : result.available() && !result.wrongWorld() ? -2 : -1;
+    }
+
+    public static PatchReplayHistory.ReplayResult recover(ServerWorld world, UUID playerId) {
+        return recover(world, playerId, com.formacraft.server.world.ServerBlockMutationAccess.forWorld(world));
+    }
+
+    static PatchReplayHistory.ReplayResult recover(Object world, UUID playerId, BlockMutationAccess access) {
+        var pending = RECOVERY.get(playerId);
+        if (pending == null) return PatchReplayHistory.ReplayResult.empty();
+        var result = pending.undo(world, access);
+        if (result.complete() && !pending.canUndo()) RECOVERY.remove(playerId, pending);
+        return result;
     }
 
     public static int redo(ServerWorld world, UUID playerId) {

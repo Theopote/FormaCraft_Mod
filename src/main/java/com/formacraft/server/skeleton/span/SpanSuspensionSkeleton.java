@@ -32,7 +32,7 @@ public final class SpanSuspensionSkeleton implements Skeleton<SpanSuspensionPlan
 
     @Override
     public SpanSuspensionPlan generate(SkeletonParams params) {
-        int span = SkeletonParamParsers.boundedInt(params, "span", 180, 40, 2000);
+        int span = SkeletonParamParsers.boundedInt(params, "span", 180, 40, SpanSuspensionPlan.MAX_SPAN);
         int deckWidth = SkeletonParamParsers.boundedInt(params, "deckWidth", 9, 5, 63);
         if (deckWidth % 2 == 0) deckWidth += 1;
         int halfW = deckWidth / 2;

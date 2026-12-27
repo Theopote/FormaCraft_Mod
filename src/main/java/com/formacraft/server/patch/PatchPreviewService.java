@@ -465,7 +465,7 @@ public final class PatchPreviewService {
         }
 
         var applyResult = PatchHistoryManager.applyWithHistory(
-                sw, player.getUuid(), ticket.origin(), patches);
+                sw, player.getUuid(), ticket.origin(), patches, buildingEdit);
         // null is never success — applyWithHistory must return an explicit status.
         if (applyResult == null) {
             com.formacraft.server.edit.BuildingEditPendingRegistry.dropVerified(ticket.id());
@@ -489,6 +489,13 @@ public final class PatchPreviewService {
                 }
             }
             FormaCraftServerNetworking.sendPatchApplyResult(player, applyResult);
+            if (!buildingEdit && applyResult.status() == BuildExecutionStatus.ROLLBACK_INCOMPLETE) {
+                int known = PatchHistoryManager.lastResidualCount(player.getUuid());
+                String hint = known > 0
+                        ? "本次可重试恢复 " + known + " 处，请在当前会话使用 /formacraft_recover。"
+                        : "本次没有可确认的恢复位置，请检查施工区域。";
+                player.sendMessage(net.minecraft.text.Text.literal("局部修改未完全回滚。" + hint), false);
+            }
             return false;
         }
         // Building-aware Phase 1: bump revision only after successful Apply (never on preview cancel).

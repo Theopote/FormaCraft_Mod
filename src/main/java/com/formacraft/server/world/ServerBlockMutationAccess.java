@@ -67,10 +67,13 @@ public final class ServerBlockMutationAccess {
             public SnapshotWriteResult writeSnapshot(BlockPos pos, BlockSnapshot snapshot) {
                 if (snapshot == null || !isInsideBuildBounds(pos) || !isChunkReady(pos)) return SnapshotWriteResult.REJECTED;
                 try {
-                    boolean accepted = world.setBlockState(pos, snapshot.state(), 3);
-                    if (!accepted) return SnapshotWriteResult.REJECTED;
-
                     NbtCompound nbt = snapshot.blockEntityNbt();
+                    // A retry may only need entity data. Vanilla returns false for an unchanged state.
+                    boolean entityOnly = nbt != null && !nbt.isEmpty()
+                            && snapshot.state().equals(world.getBlockState(pos));
+                    if (!entityOnly && !world.setBlockState(pos, snapshot.state(), 3)) {
+                        return SnapshotWriteResult.REJECTED;
+                    }
                     boolean nbtOk = true;
                     if (nbt != null && !nbt.isEmpty()) {
                         nbtOk = false;
@@ -80,6 +83,7 @@ public final class ServerBlockMutationAccess {
                                 try (ErrorReporter.Logging logging =
                                              new ErrorReporter.Logging(existing.getReporterContext(), LOGGER)) {
                                     existing.read(NbtReadView.create(logging, world.getRegistryManager(), nbt));
+                                    existing.markDirty();
                                 }
                                 nbtOk = true;
                             } else {

@@ -60,7 +60,7 @@ public final class SuspensionBridgeBuilder {
 
     private static GeneratedStructure generateFromSpec(BuildingSpec spec, BlockPos origin, ServerWorld world) {
         int span = clamp(getIntExtra(spec, "span",
-                spec.getFootprint() != null ? spec.getFootprint().getDepth() : 180), 40, 2000);
+                spec.getFootprint() != null ? spec.getFootprint().getDepth() : 180), 40, SpanSuspensionPlan.MAX_SPAN);
         int deckWidth = clamp(getIntExtra(spec, "deckWidth",
                 spec.getFootprint() != null ? spec.getFootprint().getWidth() : 9), 5, 63);
         if (deckWidth % 2 == 0) deckWidth += 1;

@@ -165,6 +165,9 @@ def promote_scenario_hard_checks(result: EvalResult, scenario: Dict[str, Any]) -
     hard_names = scenario.get("hard_checks")
     if isinstance(hard_names, list):
         names.update(str(n) for n in hard_names if n)
+    for name in result.pending_geometry + result.not_applicable:
+        if name in names and not any(c.name == name for c in result.checks):
+            result.checks.append(Check(name, False, True, "场景要求此项，但没有成品证据"))
     for check in result.checks:
         if check.name in names:
             check.hard = True
@@ -191,6 +194,9 @@ class Check:
 class EvalResult:
     label: str
     checks: List[Check] = field(default_factory=list)
+    # These checks cannot be inferred from top-level tokens. Never count them as passes.
+    pending_geometry: List[str] = field(default_factory=list)
+    not_applicable: List[str] = field(default_factory=list)
 
     @property
     def hard_failures(self) -> List[Check]:
@@ -892,6 +898,16 @@ def _courtyard_layout_checks(component: Dict[str, Any]) -> List[Check]:
     return checks
 
 
+def _single_interpreter(comps: List[Dict[str, Any]]) -> Optional[str]:
+    """Only registered, unambiguous whole structures can hide their subcomponents."""
+    if len(comps) != 1 or str(comps[0].get("component_type", "")).upper() != "STRUCTURE":
+        return None
+    from app.services.typology_registry import list_typologies
+    matches = [item.id for item in list_typologies()
+               if item.interpreter_id and _has_typology_feature(comps[0], item.id)]
+    return matches[0] if len(matches) == 1 else None
+
+
 def evaluate_plan(plan: Dict[str, Any], label: str = "plan", prompt: Optional[str] = None) -> EvalResult:
     res = EvalResult(label=label)
     add = res.checks.append
@@ -955,8 +971,17 @@ def evaluate_plan(plan: Dict[str, Any], label: str = "plan", prompt: Optional[st
     native_court = (len(comps) == 1 and not slots
                     and str(comps[0].get("component_type", "")).upper() == "STRUCTURE"
                     and _has_typology_feature(comps[0], "courtyard_compound"))
+    interpreter = _single_interpreter(comps)
     if native_court:
         res.checks.extend(_courtyard_layout_checks(comps[0]))
+    if interpreter or native_court:
+        tokens = ["has_entrance", "has_windows", "has_roof", "has_entrance_component"]
+        res.not_applicable.append("component_richness")
+        if interpreter == "suspension_bridge":
+            res.not_applicable.extend(tokens)
+            res.pending_geometry.append("deck_connectivity")
+        else:
+            res.pending_geometry.extend(tokens)
     elif comps or slots:
         add(Check("has_entrance", _any_token(types, _ENTRANCE_TOKENS), hard=False,
                   detail=f"types={types}"))
@@ -1006,7 +1031,7 @@ def evaluate_plan(plan: Dict[str, Any], label: str = "plan", prompt: Optional[st
         for name, ok, detail in evaluate_proportions(plan, prompt):
             add(Check(name, ok, hard=False, detail=detail))
         for name, ok, detail in evaluate_enclosure(plan, prompt):
-            if native_court and name == "has_entrance_component":
+            if (interpreter or native_court) and name == "has_entrance_component":
                 continue
             add(Check(name, ok, hard=False, detail=detail))
     except Exception:
@@ -1192,6 +1217,10 @@ def _too_short_masses(comps: List[Dict[str, Any]]) -> List[str]:
 def _print_result(res: EvalResult) -> None:
     status = "PASS" if res.ok else "FAIL"
     print(f"\n=== {res.label}: {status} ===")
+    if res.pending_geometry:
+        print("  [待成品验证] " + ", ".join(res.pending_geometry))
+    if res.not_applicable:
+        print("  [不适用] " + ", ".join(res.not_applicable))
     for c in res.checks:
         mark = "OK" if c.passed else ("FAIL" if c.hard else "WARN")
         tier = "HARD" if c.hard else "soft"

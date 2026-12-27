@@ -294,7 +294,13 @@ public class BuildExecutionService {
                 return EnqueueResult.rejected("outside_build_bounds");
             }
         }
-        BuildTask task = new BuildTask(structure, world, fbdSourcePlanJson);
+        BuildTask task;
+        try {
+            task = new BuildTask(structure, world, fbdSourcePlanJson);
+        } catch (RuntimeException e) {
+            FormacraftMod.LOGGER.warn("Cannot capture build target snapshots", e);
+            return EnqueueResult.rejected("target_snapshot_failed");
+        }
         activeTasks.add(task);
         FormacraftMod.LOGGER.info("Queued build task: {} blocks at {} (owner: {}, tx={})",
                 structure.size(), structure.getOrigin(), structure.getOwner(), task.transactionId());
@@ -1068,7 +1074,7 @@ public class BuildExecutionService {
                 net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(
                         ownerEntity,
                         new com.formacraft.common.network.FormaCraftNetworking.ResponseBuildStatusPayload(
-                                applyResult.summaryZh()
+                                task.completionMessage()
                         )
                 );
             } catch (Throwable ignored) {}

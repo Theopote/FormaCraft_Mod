@@ -15,6 +15,7 @@ public final class FakeBlockMutationAccess implements BlockMutationAccess {
     public final Map<BlockPos, NbtCompound> blockEntityNbt = new HashMap<>();
     public final Set<BlockPos> rejected = new HashSet<>();
     public final Set<BlockPos> throwOnWrite = new HashSet<>();
+    public final Set<BlockPos> interruptSnapshot = new HashSet<>();
     /** 写入状态成功但拒绝写入/保留 NBT（模拟 STATE_ONLY）。 */
     public final Set<BlockPos> failNbtRestore = new HashSet<>();
     /** 写入会改世界但 setState 返回 false（模拟漏记边界）；仅生效一次，便于回滚再写。 */
@@ -80,6 +81,7 @@ public final class FakeBlockMutationAccess implements BlockMutationAccess {
 
     @Override
     public SnapshotWriteResult writeSnapshot(BlockPos p, BlockSnapshot snapshot) {
+        if (interruptSnapshot.contains(p)) throw new IllegalStateException("snapshot interrupted");
         if (snapshot == null) return SnapshotWriteResult.REJECTED;
         try {
             boolean ok = setState(p, snapshot.state());

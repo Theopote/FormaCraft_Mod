@@ -55,6 +55,18 @@ public class FormaCraftCommands {
         PortableBackupCommands.register(dispatcher);
 
         // Undo 命令
+        dispatcher.register(literal("formacraft_recover")
+                .requires(FormaCommandPermissions::mayBuild)
+                .executes(ctx -> {
+                    var player = ctx.getSource().getPlayer();
+                    if (player == null || !(player.getEntityWorld() instanceof ServerWorld world)) return 0;
+                    var result = com.formacraft.server.build.PatchHistoryManager.recover(world, player.getUuid());
+                    String message = result.available() ? result.summaryZh("恢复局部修改")
+                            : "当前会话没有可重试的局部修改。";
+                    player.sendMessage(Text.literal(message), false);
+                    return result.complete() ? 1 : 0;
+                }));
+
         dispatcher.register(literal("formacraft_undo")
                 .requires(FormaCommandPermissions::mayBuild)
                 .executes(ctx -> {

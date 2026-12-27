@@ -81,6 +81,13 @@ public final class WorldPatchTransaction {
     }
 
     public static Result execute(BlockMutationAccess access, BlockPos origin, List<BlockPatch> patches) {
+        return execute(access, origin, patches, new HashMap<>());
+    }
+
+    /** On incomplete rollback, retain only confirmed residuals for guarded recovery. */
+    public static Result execute(BlockMutationAccess access, BlockPos origin, List<BlockPatch> patches,
+                                 Map<BlockPos, BlockSnapshot> residuals) {
+        residuals.clear();
         if (access == null || origin == null || patches == null || patches.isEmpty()) {
             return Result.preflightRejected(emptyApply());
         }
@@ -95,14 +102,23 @@ public final class WorldPatchTransaction {
 
         Map<BlockPos, BlockSnapshot> before = new HashMap<>(affected.size());
         for (BlockPos pos : affected) {
-            before.put(pos, access.getSnapshot(pos));
+            var snapshot = access.getSnapshot(pos);
+            if (snapshot == null || snapshot.degraded()) return Result.preflightRejected(emptyApply());
+            before.put(pos, snapshot);
         }
         if (before.size() != affected.size()) {
             return Result.preflightRejected(new PatchExecutor.ApplyResult(
                     patches.size(), 0, 0, 0, 0, 0, 0, 0));
         }
 
-        PatchExecutor.ApplyResult apply = PatchExecutor.applyToAccess(access, origin, patches);
+        Map<BlockPos, BlockSnapshot> observed = new HashMap<>();
+        PatchExecutor.ApplyResult apply;
+        try {
+            apply = PatchExecutor.applyToAccess(access, origin, patches, observed);
+        } catch (RuntimeException interrupted) {
+            com.formacraft.FormacraftMod.LOGGER.warn("Patch interrupted, restoring confirmed writes", interrupted);
+            apply = new PatchExecutor.ApplyResult(patches.size(), 0, 0, 0, 0, 0, 0, 1);
+        }
         boolean applyOk = apply.failedWrites() == 0
                 && apply.skippedWorldHeight() == 0
                 && apply.skippedUnloaded() == 0
@@ -117,20 +133,45 @@ public final class WorldPatchTransaction {
         for (var e : before.entrySet()) {
             BlockPos pos = e.getKey();
             BlockSnapshot expected = e.getValue();
-            if (!access.isInsideBuildBounds(pos) || !access.isChunkReady(pos)) {
+            BlockSnapshot written = observed.get(pos);
+            if (written == null && observed.containsKey(pos)) {
                 failed++;
                 continue;
             }
-            // Unchanged cells (e.g. skipped/rejected writes) need no restore.
-            if (access.getSnapshot(pos).equals(expected)) {
+            if (written == null || expected.equals(written)) {
                 full++;
                 continue;
             }
-            SnapshotWriteResult wr = access.writeSnapshot(pos, expected);
-            switch (wr) {
-                case FULL -> full++;
-                case STATE_ONLY -> stateOnly++;
-                case REJECTED, ERROR -> failed++;
+            if (!written.degraded()) residuals.put(pos, written);
+            try {
+                if (!access.isInsideBuildBounds(pos) || !access.isChunkReady(pos)) {
+                    failed++;
+                    continue;
+                }
+                BlockSnapshot current = access.getSnapshot(pos);
+                if (current.equals(expected)) {
+                    residuals.remove(pos);
+                    full++;
+                    continue;
+                }
+                if (!current.equals(written) || written.degraded()) {
+                    failed++;
+                    continue;
+                }
+                SnapshotWriteResult wr = access.writeSnapshot(pos, expected);
+                BlockSnapshot restored = access.getSnapshot(pos);
+                if (wr == SnapshotWriteResult.FULL && restored.equals(expected)) {
+                    residuals.remove(pos);
+                    full++;
+                } else {
+                    if (restored.equals(expected)) residuals.remove(pos);
+                    else if (wr == SnapshotWriteResult.STATE_ONLY && !restored.degraded()
+                            && restored.state().equals(expected.state())) residuals.put(pos, restored);
+                    if (wr == SnapshotWriteResult.STATE_ONLY) stateOnly++;
+                    else failed++;
+                }
+            } catch (RuntimeException unavailable) {
+                failed++;
             }
         }
         BuildExecutionStatus status = (stateOnly == 0 && failed == 0)
@@ -149,7 +190,7 @@ public final class WorldPatchTransaction {
         int unloaded = 0;
         int illegal = 0;
         for (BlockPatch p : patches) {
-            if (p == null) {
+            if (!PatchExecutor.validOffset(p)) {
                 illegal++;
                 continue;
             }
