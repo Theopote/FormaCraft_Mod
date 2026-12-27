@@ -121,13 +121,15 @@ class ChineseHallSpaceTest {
     }
 
     @Test void squareHipHasNoPairedCapsAndZeroOverhangAddsNoRafters() {
-        var p=new HashMap<String,Object>(Map.of("width",25,"depth",25,"roofType","wu_dian",
-                "includeSubEaves",false,"roofOverhang",0));
-        var off=generate(p);
-        p.put("includeFlyingRafters",true);
-        p.put("includeRafters",true);
-        p.put("includeRidgeCaps",true);
-        assertTrue(off.equals(generate(p)));
+        for(int size:new int[]{24,25}) {
+            var p=new HashMap<String,Object>(Map.of("width",size,"depth",size,"roofType","wu_dian",
+                    "includeSubEaves",false,"roofOverhang",0));
+            var off=generate(p);
+            p.put("includeFlyingRafters",true);
+            p.put("includeRafters",true);
+            p.put("includeRidgeCaps",true);
+            assertEquals(off,generate(p));
+        }
     }
 
     @Test void oneBlockProjectionKeepsFlyingTipsAboveTheContinuousFascia() {

@@ -15,11 +15,13 @@ class HallHipRotationTest {
     @Test void turningTheHipRidgeAlsoTurnsItsShoulders() {
         var tile=Blocks.STONE.getDefaultState();
         var ridge=Blocks.BRICKS.getDefaultState();
-        for(int[] size:List.of(new int[]{19,9},new int[]{20,10},new int[]{14,9},new int[]{11,10}))
+        for(int[] size:List.of(new int[]{19,9},new int[]{20,10},new int[]{14,9},new int[]{11,10},
+                                new int[]{7,7},new int[]{8,8},new int[]{19,19},new int[]{20,20}))
             for(int e=0;e<=3;e++) for(int lift=0;lift<=(e==0?0:3);lift++)
                 for(int rise:new int[]{3,8,18}) for(int curve:new int[]{0,50,100}) {
                     var shape=new ChineseHallRoofGenerator.Shape(e,curve,lift);
                     int w=size[0],d=size[1];
+                    if(w==d) assertTrue(ChineseHallRoofGenerator.hallRidgeEnds("wu_dian",w,d,e,rise).isEmpty());
                     var wide=roof(w,d,rise,shape,tile,ridge);
                     var deep=roof(d,w,rise,shape,tile,ridge);
                     assertEquals(wide.size(),deep.size());

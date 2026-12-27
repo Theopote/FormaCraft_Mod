@@ -37,6 +37,50 @@ class ChineseRoofFormsTest {
                 net.minecraft.state.property.Properties.HORIZONTAL_FACING,net.minecraft.util.math.Direction.SOUTH),eave);
     }
 
+    @Test void gableFinishesStayOutsideTilesAndFollowBothRidgeEnds() {
+        var tile=Blocks.STONE.getDefaultState();
+        var ridge=Blocks.BRICKS.getDefaultState();
+        var trim=Blocks.BIRCH_PLANKS.getDefaultState();
+        for(String form:List.of("xie_shan","xuan_shan"))
+            for(int[] size:List.of(new int[]{7,8},new int[]{8,7},new int[]{19,10},new int[]{20,15}))
+                for(int e=0;e<=3;e++) for(int rise:new int[]{3,8,18}) for(int curve:new int[]{0,100}) {
+                    int w=size[0],d=size[1];
+                    var shape=new ChineseHallRoofGenerator.Shape(e,curve,e>0 && form.equals("xie_shan")?3:0);
+                    var blocks=new ArrayList<PlannedBlock>();
+                    var boards=new ArrayList<BlockPos>();
+                    ChineseHallRoofGenerator.hall(blocks,w,d,0,form,rise,shape,tile,tile,tile,trim,boards,ridge);
+                    var cells=new HashMap<BlockPos,BlockState>();
+                    for(var b:blocks) assertNull(cells.put(b.getPos(),b.getTargetState()));
+                    var plain=new ArrayList<PlannedBlock>();
+                    ChineseHallRoofGenerator.hall(plain,w,d,0,form,rise,shape,tile,tile,tile);
+                    assertEquals(plain.size(),cells.size());
+                    for(var block:plain) assertTrue(cells.containsKey(block.getPos()));
+                    var ends=ChineseHallRoofGenerator.hallRidgeEnds(form,w,d,e,rise);
+                    assertEquals(2,ends.size());
+                    for(var end:ends) assertEquals(ridge,cells.get(end));
+                    var unique=new HashSet<>(boards);
+                    assertEquals(boards.size(),unique.size());
+                    int start=ends.getFirst().getX();
+                    for(var p:boards) {
+                        assertFalse(cells.containsKey(p));
+                        int edge=form.equals("xie_shan")?start-1:start;
+                        assertTrue(p.getX()==edge || p.getX()==w-1-edge);
+                        assertTrue(unique.contains(new BlockPos(w-1-p.getX(),p.getY(),p.getZ())));
+                        assertTrue(unique.contains(new BlockPos(p.getX(),p.getY(),d-1-p.getZ())));
+                    }
+                    for(var entry:cells.entrySet()) {
+                        var p=entry.getKey();
+                        if(entry.getValue().equals(trim)) {
+                            int edge=form.equals("xie_shan")?start:0;
+                            assertTrue(p.getX()==edge || p.getX()==w-1-edge);
+                            assertNotNull(cells.get(new BlockPos(p.getX(),p.getY()+1,p.getZ())));
+                        }
+                        assertEquals(entry.getValue(),cells.get(new BlockPos(w-1-p.getX(),p.getY(),p.getZ())));
+                        assertEquals(entry.getValue(),cells.get(new BlockPos(p.getX(),p.getY(),d-1-p.getZ())));
+                    }
+                }
+    }
+
     @Test void compactGablesKeepRidgeEndsOnTheActualRoofAcrossEaveWidths() {
         for (int width:new int[]{7,8,9,15}) for (int depth:new int[]{7,8,9,15})
             for (int e=0;e<=3;e++) {

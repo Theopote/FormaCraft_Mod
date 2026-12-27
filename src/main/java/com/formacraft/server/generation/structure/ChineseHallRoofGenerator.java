@@ -91,9 +91,10 @@ public final class ChineseHallRoofGenerator {
 
     /** End positions in the local coordinates of the actual roof tier.
      * Only a four-sided hip can turn its ridge onto the depth axis.
-     * An odd square hip terminates at a single apex, without paired caps. */
+     * Square hips terminate at a point or a 2x2 crown, without paired caps. */
     public static List<BlockPos> hallRidgeEnds(String form,int width,int depth,int e,int y) {
         String type=normalize(form);
+        if(type.equals("wu_dian") && width==depth) return List.of();
         boolean alongDepth=type.equals("wu_dian") && depth>width;
         int start=hallRidgeStart(type,width,depth,e);
         int last=(alongDepth ? depth : width)-1-start;
@@ -130,7 +131,12 @@ public final class ChineseHallRoofGenerator {
     private static void surface(List<PlannedBlock> blocks,int width,int depth,int baseY,String form,int rise,
                                 Shape shape,BlockState tile,BlockState stairs,BlockState wall,int inset,BlockState gableTrim,List<BlockPos> boards,BlockState ridge) {
         form = normalize(form);
-        boolean fourSides = form.equals("wu_dian") || form.equals("xie_shan");
+        boolean hipRoof = form.equals("wu_dian");
+        boolean fourSides = hipRoof || form.equals("xie_shan");
+        // Keep the shoulder on the shorter slope. Equal spans need both mirror
+        // positions to connect the diagonal tiles without choosing a preferred axis.
+        boolean stepX = !hipRoof || width<=depth;
+        boolean stepZ = hipRoof && width>=depth;
         if (shape.cornerLift() > 0 && (!fourSides || shape.overhang() == 0))
             throw new IllegalArgumentException("翘角需要歇山或庑殿屋顶，且 roofOverhang 至少为 1");
         int e = shape.overhang(), xMin = -e, xMax = width - 1 + e;
@@ -183,10 +189,7 @@ public final class ChineseHallRoofGenerator {
             boolean lifted=dx<span && dz<span && sweep[dx][dz]>0;
             // Full tiles join the main ridge, gable verges and diagonal hips.
             // The shoulder cell belongs to both slopes at the xieshan junction.
-            // A deep hip turns its ridge by 90 degrees. Turn the connecting
-            // step as well, keeping the same two-cell band on the shorter slope.
-            boolean turnedHip=form.equals("wu_dian") && width>depth;
-            boolean diagonal=endSlope && (dx==dz || (turnedHip ? dz==dx+1 : dx==dz+1));
+            boolean diagonal=endSlope && (dx==dz || (stepX && dx==dz+1) || (stepZ && dz==dx+1));
             boolean verge=gableEdge && dx>=hip-1 || form.equals("xuan_shan") && dz==0;
             BlockState surface=h==rise||lifted||diagonal||verge?tile
                     : stairSlope?stairs.with(Properties.HORIZONTAL_FACING,facing):stairs;
