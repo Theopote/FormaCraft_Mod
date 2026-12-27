@@ -114,6 +114,8 @@ final class DeclaredInteriorOpeningCompiler {
     }
 
     static boolean validate(List<Component> parts,List<BlockPatch> patches,Map<String,Slot> slots) {
+        if (parts.stream().noneMatch(c -> c.params() != null && Boolean.TRUE.equals(c.params().get("compiler_internal_portal"))))
+            return true;
         var cells=new HashMap<BlockPos,net.minecraft.block.BlockState>();
         for(var p:patches) cells.put(new BlockPos(p.dx(),p.dy(),p.dz()),BlockPatchTargetResolver.resolve(p));
         for(var c:parts) {
@@ -128,7 +130,11 @@ final class DeclaredInteriorOpeningCompiler {
                     return false;
                 }
                 var floor = cells.get(pos.down(localY + 1));
-                if (floor == null || floor.isAir()) {fail("内部通道缺少连续地板："+id(c));return false;}
+                if (floor == null || com.formacraft.common.generation.component.util.PlannedOccupancy
+                        .supportTopEighths(floor, null) == 0) {
+                    fail("内部通道缺少连续地板："+id(c)+" "+pos.down(localY + 1));
+                    return false;
+                }
             }
         }
         return true;

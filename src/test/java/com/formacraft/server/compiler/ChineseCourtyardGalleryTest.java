@@ -589,4 +589,56 @@ class ChineseCourtyardGalleryTest {
         assertThrows(IllegalArgumentException.class,()->states(Map.of("width",64,"depth",64,
                 "roomDefaults",Map.of("threshold_block","minecraft:oak_fence"))));
     }
+
+    @Test void narrowCourtKeepsInnerSupportsOutsideTheActualRoad() {
+        for (var face : List.of(Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST)) {
+            boolean eastWest=face.getAxis()==Direction.Axis.X;
+            int width=eastWest?53:33, depth=eastWest?33:53;
+            var layout=CourtyardCompoundBuilder.resolveLayout(width,depth,face,3,1,3);
+            var ring=ChineseCourtyardGalleryGenerator.resolve(layout.parts(),1,3);
+            var result=states(Map.of("width",width,"depth",depth,"facing",face.name(),"includeGallery",true,
+                    "pathWidth",3,"gallery",Map.of("clearWidth",3,"pillar_block","minecraft:acacia_log")));
+            int lo=(eastWest?ring.minX():ring.minZ())+2;
+            int hi=(eastWest?ring.maxX():ring.maxZ())-2;
+            assertEquals(-2,(eastWest?ring.minZ():ring.minX())+2);
+            for (int across : new int[]{-2,2}) {
+                int posts=0;
+                for (int run=lo;run<=hi;run++) {
+                    var foot=eastWest?ORIGIN.add(run,0,across):ORIGIN.add(across,0,run);
+                    if (!air(result,foot.up()) && result.get(foot.up()).isOf(Blocks.ACACIA_LOG)) {
+                        posts++;
+                        assertTrue(Math.abs(run)>1);
+                        for (int y=2;y<=3;y++) assertTrue(result.get(foot.up(y)).isOf(Blocks.ACACIA_LOG));
+                        assertFalse(air(result,foot.up(4)));
+                    }
+                }
+                assertTrue(posts>=2,face+" missing inner row "+across);
+            }
+            for (int i=-1;i<=1;i++) for (int run=lo-2;run<=hi+2;run++)
+                assertTrue(walkable(result,eastWest?ORIGIN.add(run,0,i):ORIGIN.add(i,0,run)));
+        }
+    }
+
+    @Test void compactRingRestoresCornersButNeverPostsInAWiderCrossing() {
+        for (int half : new int[]{2,3}) {
+            int span=2*half;
+            var ring=new ChineseCourtyardGalleryGenerator.Ring(-span,span,-span,span,half);
+            for (int path : new int[]{2*half-1,2*half+1}) {
+                var posts=new HashSet<BlockPos>();
+                ChineseCourtyardGalleryGenerator.generate(ring,List.of(),List.of(),ORIGIN,path,
+                        Blocks.STONE.getDefaultState(),Blocks.ACACIA_LOG.getDefaultState(),
+                        Blocks.BIRCH_LOG.getDefaultState(),Blocks.BRICKS.getDefaultState())
+                        .forEach(b->{
+                            if(b.getTargetState().isOf(Blocks.ACACIA_LOG) && b.getPos().getY()==ORIGIN.getY()+1)
+                                posts.add(b.getPos().subtract(ORIGIN));
+                        });
+                for(int x:new int[]{-half,half}) for(int z:new int[]{-half,half})
+                    assertEquals(path/2<half,posts.contains(new BlockPos(x,1,z)));
+                for (var post:posts) {
+                    assertTrue(Math.abs(post.getX())>path/2 && Math.abs(post.getZ())>path/2);
+                    assertFalse(posts.contains(post.east()) || posts.contains(post.south()));
+                }
+            }
+        }
+    }
 }

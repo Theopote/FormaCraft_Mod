@@ -109,4 +109,21 @@ class ComponentFacadeRhythmPlannerTest {
             }
         }
     }
+
+    @Test
+    void automaticBaysShareOneMirrorLineAcrossWindowsEntranceAndPilasters() {
+        for (int width=5; width<=64; width++) {
+            var plan = ComponentFacadeRhythmPlanner.resolve(null,
+                    java.util.Map.of("rhythm_preset","CLASSICAL_PILASTER_BAY"),width);
+            assertTrue(plan.active());
+            assertSymmetric(plan.windowAxes(),width);
+            assertSymmetric(plan.pilasterAxes(),width);
+            assertSymmetric(plan.entranceBayWindowAxes(),width);
+            assertFalse(plan.windowAxes().intersects(plan.pilasterAxes()));
+            assertEquals(width%2==0 ? 2 : 3,plan.entranceBayWindowAxes().cardinality());
+            assertTrue(plan.isPilasterAxis(0) && plan.isPilasterAxis(width-1));
+            for (int spacing=2; spacing<=5; spacing++)
+                assertSymmetric(ComponentFacadeRhythmPlanner.computeRegularBilateralAxes(width,spacing),width);
+        }
+    }
 }

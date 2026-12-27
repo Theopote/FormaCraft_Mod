@@ -63,7 +63,28 @@ final class OpeningMaterialAudit {
             } else if (cell.role() == GeneratedSurfaceCapture.Role.WINDOW && material != null) {
                 expectations.put(pos, new Expectation(id, cell.role(), material, userExplicitGlass));
             } else {
-                expectations.remove(pos); // Later declared roles supersede earlier decisions.
+                // A roof or wall must not erase evidence that it refilled a window recess.
+                expectations.computeIfPresent(pos, (key, old) ->
+                        old.role() == GeneratedSurfaceCapture.Role.FACADE_OPENING
+                                && cell.role() != GeneratedSurfaceCapture.Role.WINDOW ? old : null);
+            }
+        }
+    }
+
+    /** Track only the final excavations of a window component in plan coordinates. */
+    static void captureReveals(Map<BlockPos, Expectation> expectations, Component component,
+                               List<BlockPatch> shiftedPatches) {
+        String id = component.params() == null ? component.componentType()
+                : String.valueOf(component.params().getOrDefault("component_id", component.componentType()));
+        var clearance = new Expectation(id, GeneratedSurfaceCapture.Role.FACADE_OPENING, "minecraft:air");
+        // A return pane can occupy a previously carved corner.
+        Set<BlockPos> seen = new HashSet<>();
+        for (int i = shiftedPatches.size() - 1; i >= 0; i--) {
+            var patch = shiftedPatches.get(i);
+            if (patch == null) continue;
+            var pos = new BlockPos(patch.dx(), patch.dy(), patch.dz());
+            if (seen.add(pos) && BlockPatch.REMOVE.equalsIgnoreCase(patch.action())) {
+                expectations.putIfAbsent(pos, clearance);
             }
         }
     }
@@ -77,6 +98,9 @@ final class OpeningMaterialAudit {
         for (var entry : expectations.entrySet()) {
             var expected = entry.getValue();
             var patch = finals.get(entry.getKey());
+            boolean reveal = expected.role() == GeneratedSurfaceCapture.Role.FACADE_OPENING;
+            // Compaction can omit air. Only positive evidence of a refill warrants a warning.
+            if (reveal && patch == null) continue;
             if (patch == null) {
                 unresolved++;
                 if (expected.hardConstraint()) {
@@ -93,7 +117,10 @@ final class OpeningMaterialAudit {
             } // No world read: unknown is not a verified opening.
             String actual = GeneratedSurfaceCapture.occupied(patch) ? blockId(patch.targetBlock()) : "minecraft:air";
             String reason = null;
-            if (expected.role() == GeneratedSurfaceCapture.Role.WINDOW) {
+            if (reveal) {
+                windows++;
+                if (GeneratedSurfaceCapture.occupied(patch)) reason = "window_reveal_blocked";
+            } else if (expected.role() == GeneratedSurfaceCapture.Role.WINDOW) {
                 windows++;
                 if (!Objects.equals(expected.blockId(), actual)) reason = "window_material_changed";
             } else {
@@ -103,7 +130,7 @@ final class OpeningMaterialAudit {
             if (reason != null) {
                 mismatch++;
                 Issue issue = new Issue(expected.componentId(), reason, entry.getKey(),
-                        expected.role() == GeneratedSurfaceCapture.Role.WINDOW ? expected.blockId() : "air_or_door",
+                        expected.role() == GeneratedSurfaceCapture.Role.DOOR_OPENING ? "air_or_door" : expected.blockId(),
                         actual);
                 if (first == null) first = issue;
                 if (expected.hardConstraint()) {
@@ -154,8 +181,9 @@ final class OpeningMaterialAudit {
                     + " expected=" + issue.expected() + " actual=" + issue.actual()
                     + " component=" + issue.componentId();
             AssemblyCompileDiagnostics.addSoftWarning(
-                    "E_OPENING_MATERIAL_MISMATCH",
-                    "门窗材质偏差（不阻断生成）：mismatchCells=" + result.mismatchCells() + "; " + detail,
+                    issue != null && "window_reveal_blocked".equals(issue.reason())
+                            ? "WINDOW_REVEAL_BLOCKED" : "E_OPENING_MATERIAL_MISMATCH",
+                    "门窗材质或净空偏差（不阻断生成）：mismatchCells=" + result.mismatchCells() + "; " + detail,
                     "FACADE_WINDOWS",
                     issue == null ? "" : issue.componentId());
         } else if (result.unresolvedCells() > 0 && result.hardFailCells() == 0) {

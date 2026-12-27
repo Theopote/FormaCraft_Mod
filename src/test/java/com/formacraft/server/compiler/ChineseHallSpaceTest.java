@@ -198,6 +198,19 @@ class ChineseHallSpaceTest {
                 assertTrue(desc.contains("下层瓦面占用24格"),desc);
             }
             assertEquals(rise==4,desc.contains("上檐椽位受限"),desc);
+            assertTrue(desc.contains("计入已落位椽子后最小净距"+(rise==4?"0":"0.5")+"格"),desc);
+            assertFalse(desc.contains("请核对檐间留空"),desc);
+            p.put("flying_rafter_block","minecraft:oak_planks");
+            var fullHall = TailiangTimberHallBuilder.generate(p,ORIGIN,null,null);
+            String full = fullHall.getDescription();
+            assertTrue(full.contains("计入已落位椽子后最小净距0格"),full);
+            var actual = new HashMap<BlockPos,BlockState>();
+            fullHall.getBlocks().forEach(c -> actual.put(c.getPos(),c.getTargetState()));
+            long contacts = actual.entrySet().stream().filter(e -> e.getValue().isOf(Blocks.OAK_PLANKS)
+                    && off.get(e.getKey()).isAir()
+                    && actual.get(e.getKey().down()).isOf(Blocks.DEEPSLATE_TILES)).count();
+            if (rise==4) assertEquals(4,contacts);
+            assertTrue(full.contains("上檐椽与下檐瓦面贴合"+contacts+"处，请核对檐间留空"),full);
             if (rise==4) assertTrue(desc.contains("下檐实际起翘1格，上檐实际起翘2格"),desc);
             var seat=ORIGIN.add(12,rise==4?10:12,2);
             if (rise==4) assertTrue(on.get(seat).isOf(Blocks.DEEPSLATE_TILES));
@@ -457,7 +470,7 @@ class ChineseHallSpaceTest {
             assertThrows(IllegalArgumentException.class,()->generate(Map.of("width",25,"baysX",5,"baySpansX",spans)));
     }
 
-    @Test void gableTrimOnlyReplacesWallImmediatelyBelowRoof() {
+    @Test void gableTrimOnlyReplacesWallInContinuousRunsEndingAtRoof() {
         for(String form:List.of("xuan_shan","xie_shan","wu_dian")) {
             var p=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType",form,"includeSubEaves",false));
             var off=generate(p);
@@ -467,8 +480,12 @@ class ChineseHallSpaceTest {
             for(var e:on.entrySet()) if(!e.getValue().equals(off.get(e.getKey()))) {
                 assertTrue(off.get(e.getKey()).isOf(Blocks.RED_TERRACOTTA));
                 assertTrue(e.getValue().isOf(Blocks.DARK_OAK_PLANKS));
-                var above=on.get(e.getKey().up());
+                var top=e.getKey();
+                while (on.get(top.up()).isOf(Blocks.DARK_OAK_PLANKS)
+                        && off.get(top.up()).isOf(Blocks.RED_TERRACOTTA)) top=top.up();
+                var above=on.get(top.up());
                 assertTrue(above.isOf(Blocks.DEEPSLATE_TILES)||above.isOf(Blocks.DEEPSLATE_BRICK_STAIRS));
+                assertEquals(off.get(top.up()),above);
                 changes++;
             }
             assertEquals(!form.equals("wu_dian"),changes>0);
@@ -999,9 +1016,12 @@ class ChineseHallSpaceTest {
                     for (int[] step:new int[][]{{1,1},{1,2},{2,2},{2,3},{3,3}}) {
                         var a=at(facing,x+sx*step[0],8,z+sz*step[1]);
                         var b=at(facing,x+sx*step[1],8,z+sz*step[0]);
-                        int bottom=8;
+                        // The fascia now turns at y=8. Identify the roof from the first tile course.
+                        int bottom=9;
                         while (bottom<=15 && off.get(a.up(bottom-8)).isAir()) bottom++;
                         assertTrue(bottom<=15);
+                        assertTrue(off.get(a.up(bottom-8)).isOf(Blocks.DEEPSLATE_TILES)
+                                || off.get(a.up(bottom-8)).getBlock() instanceof net.minecraft.block.StairsBlock);
                         int base=8;
                         while (base<bottom && on.get(a.up(base-8)).isAir()) base++;
                         assertTrue(base<bottom && base<=previousTop && previousBase<bottom);
@@ -1559,5 +1579,122 @@ class ChineseHallSpaceTest {
         assertFalse(frameOnly.get(at(Direction.SOUTH,1,6,4)).isAir());
         assertThrows(IllegalArgumentException.class,()->generate(Map.of("width",25,"depth",15,
                 "hallHeight",5,"frameLevels",4)));
+    }
+
+    @Test void doubleEaveRidgeFinishReachesLowerCornersWithoutPaintingTheInnerSkirtEdge() {
+        for (var form : List.of("wu_dian","xie_shan","xuan_shan")) {
+            for (var face : List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+                var params = new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType",form,
+                        "doubleEaves",true,"roofOverhang",2,"roofRise",12,"anchorMode","corner","facing",face.name()));
+                var plain = generate(params);
+                params.put("ridge_block","minecraft:bricks");
+                var finished = generate(params);
+                for (int sx : new int[]{-1,1}) for (int sz : new int[]{-1,1}) {
+                    int startX = sx>0 ? -2 : 26, startZ = sz>0 ? -2 : 16;
+                    for (int i=0;i<=4;i++) {
+                        var foot = at(face,startX+sx*i,9,startZ+sz*i);
+                        boolean ridge = false;
+                        for (int h=0;h<=12;h++) {
+                            var pos = foot.up(h);
+                            if (finished.getOrDefault(pos,Blocks.AIR.getDefaultState()).isOf(Blocks.BRICKS)) {
+                                assertTrue(plain.get(pos).isOf(Blocks.DEEPSLATE_TILES));
+                                ridge=true;
+                            }
+                        }
+                        assertTrue(ridge,form+" "+face+" missing hip at "+foot);
+                    }
+                }
+                // The highest lower course is an open ring, not a second main ridge.
+                var edge = at(face,12,9,2);
+                boolean foundSkirt = false;
+                for (int h=0; h<=12; h++) {
+                    var state = plain.get(edge.up(h));
+                    if (state!=null && state.isOf(Blocks.DEEPSLATE_TILES)) {
+                        assertEquals(state,finished.get(edge.up(h)));
+                        foundSkirt = true;
+                        break;
+                    }
+                }
+                assertTrue(foundSkirt);
+                for (var cell : finished.entrySet()) {
+                    if (!cell.getValue().equals(plain.get(cell.getKey()))) {
+                        assertTrue(cell.getValue().isOf(Blocks.BRICKS));
+                        assertFalse(plain.get(cell.getKey()).isAir());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void hipFasciaTurnsAtAllCornersEvenWithoutBracketArms() {
+        for (var form : List.of("wu_dian","xie_shan")) for (boolean two : List.of(false,true)) {
+            var params=new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType",form,
+                    "doubleEaves",two,"includeSubEaves",false,"roofOverhang",1,"includeBrackets",false,
+                    "anchorMode","corner","fascia_block","minecraft:bricks"));
+            var states=generate(params);
+            int y=two?7:8;
+            for (int x : new int[]{-1,25}) for (int z : new int[]{-1,15}) {
+                var corner=ORIGIN.add(x,y,z);
+                assertTrue(states.get(corner.add(x<0?1:-1,0,0)).isOf(Blocks.BRICKS));
+                assertTrue(states.get(corner.add(0,0,z<0?1:-1)).isOf(Blocks.BRICKS));
+                assertTrue(states.get(corner).isOf(Blocks.BRICKS),form+" corner "+corner);
+            }
+        }
+    }
+
+    @Test void timberBargeboardsAndGableEdgesFollowTheSlopeAfterRotation() {
+        for (String form : List.of("xie_shan","xuan_shan")) {
+            for (Direction face : List.of(Direction.SOUTH,Direction.WEST,Direction.NORTH,Direction.EAST)) {
+                var params = new HashMap<String,Object>(Map.of("width",25,"depth",15,"roofType",form,
+                        "anchorMode","corner","roofOverhang",2,"roofRise",15,"roofCurve",65,
+                        "includeSubEaves",false,"trim_block","minecraft:oak_log","facing",face.name()));
+                var plain = generate(params);
+                params.put("includeGableTrim",true);
+                params.put("includeBargeboards",true);
+                var finished = generate(params);
+                var changed = new HashSet<BlockPos>();
+                for (var cell : finished.entrySet()) {
+                    if (!cell.getValue().equals(plain.get(cell.getKey()))) changed.add(cell.getKey());
+                }
+                int boards=0,edges=0,risers=0;
+                for (var pos : changed) {
+                    BlockState state = finished.get(pos);
+                    assertTrue(state.isOf(Blocks.OAK_LOG));
+                    if (changed.contains(pos.up())) {
+                        assertEquals(Direction.Axis.Y,state.get(Properties.AXIS));
+                        risers++;
+                    } else {
+                        assertEquals(face.getAxis(),state.get(Properties.AXIS),form+" "+face+" "+pos);
+                        if (plain.get(pos).isAir()) boards++;
+                        else edges++;
+                    }
+                }
+                assertTrue(boards>0 && edges>0 && risers>0);
+            }
+        }
+    }
+
+    @Test void tierProportionsUseRealGableEdgesAndStayLocalAcrossRotations() {
+        for (String form : List.of("wu_dian","xie_shan","xuan_shan","ying_shan")) {
+            for (String facing : List.of("NORTH","EAST","SOUTH","WEST")) {
+                var params = new HashMap<String,Object>(Map.of("width",25,"depth",15,"baysX",3,
+                        "baySpansX","5,14,5","doubleEaves",true,"roofType",form,"roofOverhang",2,
+                        "roofRise",10,"facing",facing,"includeRaisedRidge",true));
+                String desc=TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getDescription();
+                boolean flush=form.equals("ying_shan");
+                assertTrue(desc.contains("瓦面面阔×进深（下檐/上檐）=29×19/"+(flush?"19":"23")+"×13格"),desc);
+                assertTrue(desc.contains("瓦边内收（前后/两侧）=3/"+(flush?5:3)+"格"),desc);
+                assertTrue(desc.contains("台基/梁下柱身/最大开间=2/5/14"),desc);
+                assertTrue(desc.contains("重檐成品分段（下檐口至上檐口/上檐口至脊顶）=5/6.5格"),desc);
+                assertFalse(desc.contains("计入已落位椽子后"));
+                params.put("roofOverhang",0);
+                desc=TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getDescription();
+                assertTrue(desc.contains("瓦面面阔×进深（下檐/上檐）=25×15/19×9格"),desc);
+                assertFalse(desc.contains("最小净距"),desc);
+                params.put("doubleEaves",false);
+                assertFalse(TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getDescription()
+                        .contains("瓦边内收"));
+            }
+        }
     }
 }

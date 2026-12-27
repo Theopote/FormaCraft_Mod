@@ -359,7 +359,7 @@ class ChineseHallAuditTest {
         var tops=new HashMap<BlockPos,Integer>();
         for(int x:new int[]{3,8,16,21}) for(int z:new int[]{4,7,10}) tops.put(ORIGIN.add(x,3,z),6);
         var layout=new HallGeometryAudit.Layout(ORIGIN,Direction.SOUTH,0,2,new int[]{0,3,8,16,21,24},
-                new int[]{0,4,7,10,14},true,true,false,tops,Blocks.IRON_BARS.getDefaultState(),null,1,18,Map.of());
+                new int[]{0,4,7,10,14},true,true,false,tops,Blocks.IRON_BARS.getDefaultState(),null,1,18,Map.of(),Map.of(),null,null);
         var stone=Blocks.STONE.getDefaultState();
         var air=Blocks.AIR.getDefaultState();
         var gate=ORIGIN.add(12,3,14);
@@ -386,5 +386,246 @@ class ChineseHallAuditTest {
         assertEquals(14,byCode.get("HALL_GATE").affectedCount());
         assertEquals(8,byCode.get("HALL_GATE").positions().size());
         assertEquals(new BuildQualityIssue.Position(-25,75,35),byCode.get("HALL_SUPPORT").positions().getFirst());
+    }
+
+    @Test void lostFrameCellsAreLocatedAfterRotationAndShiftWithoutRebuildingTheHall() {
+        for (var direction : List.of(Direction.SOUTH, Direction.NORTH, Direction.WEST, Direction.EAST)) {
+            var params = new HashMap<>(PARAMS);
+            params.put("facing",direction.name());
+            params.put("frameLevels",3);
+            var hall = TailiangTimberHallBuilder.generate(params,ORIGIN,null,null);
+            var moved = com.formacraft.server.preview.PreviewStructureShifter.shift(hall,-7,4,8);
+            var cells = new ArrayList<>(moved.getBlocks());
+            var pos = TailiangTimberHallBuilder.rotate(ORIGIN.add(8,6,3),ORIGIN,direction).add(-7,4,8);
+            var beam = cells.stream().filter(c -> c.getPos().equals(pos)).reduce((a,b)->b).orElseThrow();
+            assertTrue(beam.getTargetState().isOf(Blocks.DARK_OAK_LOG));
+            cells.add(new PlannedBlock(pos,Blocks.AIR.getDefaultState()));
+            var original = List.copyOf(cells);
+            assertTrue(HallGeometryAudit.preview(cells).notes().stream()
+                    .anyMatch(n -> n.priority() && n.points().contains(pos)));
+            var trial = HallRepairReview.prepare(cells).orElseThrow().trials().stream()
+                    .filter(t -> t.code().equals("HALL_FRAME")).findFirst().orElseThrow();
+            assertEquals(1,trial.changed());
+            assertEquals(0,trial.remaining());
+            assertEquals(pos,trial.first());
+            assertEquals(beam.getTargetState(),trial.edits().getFirst().getTargetState());
+            assertEquals(original,cells);
+            cells.add(beam);
+            assertTrue(HallGeometryAudit.preview(cells).notes().stream().noneMatch(n -> n.points().contains(pos)));
+        }
+    }
+
+    @Test void frameReviewRestoresColumnHeadArmShortPostAndPaintFromFinalStates() {
+        var params = new HashMap<>(PARAMS);
+        params.put("includeBrackets",true);
+        params.put("includeBeamPainting",true);
+        params.put("beam_paint_block","minecraft:birch_log");
+        params.put("roofOverhang",3);
+        params.put("frameLevels",3);
+        params.put("facing","SOUTH");
+        var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks());
+        var expected = new HashMap<BlockPos,BlockState>();
+        for (var p : List.of(ORIGIN.add(8,8,0), ORIGIN.add(8,7,-1), ORIGIN.add(8,6,2),
+                ORIGIN.add(1,8,0), ORIGIN.add(8,5,0))) {
+            var state = cells.stream().filter(c -> p.equals(c.getPos())).reduce((a,b)->b).orElseThrow().getTargetState();
+            assertFalse(state.isAir());
+            expected.put(p,state);
+            cells.add(new PlannedBlock(p,Blocks.AIR.getDefaultState()));
+        }
+        var review = HallRepairReview.prepare(cells).orElseThrow();
+        var trial = review.trials().stream().filter(t -> t.code().equals("HALL_FRAME")).findFirst().orElseThrow();
+        assertEquals(expected.size(),trial.changed());
+        assertEquals(0,trial.remaining());
+        for (var edit : trial.edits()) assertEquals(expected.get(edit.getPos()),edit.getTargetState());
+    }
+
+    @Test void clippedBeamIsReportedButCannotBeReinsertedByAdoption() {
+        var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null).getBlocks());
+        var pos = ORIGIN.add(8,6,3);
+        assertTrue(cells.removeIf(c -> c.getPos().equals(pos)));
+        var clipped = new GeneratedStructure(null,ORIGIN,"clipped",cells);
+        var trial = HallRepairReview.prepare(cells).orElseThrow().trials().stream()
+                .filter(t -> t.code().equals("HALL_FRAME")).findFirst().orElseThrow();
+        assertEquals(pos,trial.first());
+        assertTrue(HallRepairReview.candidate(clipped,trial).isEmpty());
+    }
+
+    @Test void disabledBracketsDoNotGeneratePhantomRepairs() {
+        var params = new HashMap<>(PARAMS);
+        params.put("includeBrackets",false);
+        params.put("includeTimberFrame",false);
+        var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks());
+        cells.add(new PlannedBlock(ORIGIN.add(8,6,3),Blocks.AIR.getDefaultState()));
+        cells.add(new PlannedBlock(ORIGIN.add(8,7,-1),Blocks.AIR.getDefaultState()));
+        assertTrue(HallRepairReview.prepare(cells).orElseThrow().before().issues().stream()
+                .noneMatch(i -> i.code().equals("HALL_FRAME")));
+    }
+
+    private static Map<String,Object> transferHall() {
+        return new HashMap<>(Map.of("width",25,"depth",25,"baysX",3,"baySpansX","5,14,5",
+                "frameLevels",3,"doubleEaves",true,"roofType","wu_dian","roofRise",12,
+                "anchorMode","corner","facing","SOUTH"));
+    }
+
+    @Test void absentOriginalSeatCannotHideBehindAnIntactRoofOrMiddlePost() {
+        var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(transferHall(),ORIGIN,null,null).getBlocks());
+        var ref = cells.stream().filter(c -> c.getSource()!=null)
+                .map(c -> c.getSource().previewData()).filter(HallGeometryAudit.Reference.class::isInstance)
+                .map(HallGeometryAudit.Reference.class::cast).findFirst().orElseThrow();
+        var l = ref.layout();
+        var frame = new HashMap<>(l.frameCells());
+        // Simulate a generator that never emitted the left front crown post at all.
+        for (int y=9;y<14;y++) {
+            var pos = ORIGIN.add(6,y,6);
+            assertNotNull(frame.remove(pos.subtract(ORIGIN)));
+            cells.removeIf(c -> c.getPos().equals(pos));
+            cells.add(new PlannedBlock(ORIGIN.add(12,y,6),Blocks.OAK_LOG.getDefaultState()));
+        }
+        var initial = new HallGeometryAudit.Layout(l.origin(),l.facing(),l.porch(),l.floor(),l.xs(),l.zs(),
+                l.entrance(),l.steps(),l.stairRails(),l.columnTops(),l.window(),l.mullion(),l.windowRows(),
+                l.peak(),l.roofCells(),frame,l.bearingRing(),l.singleEave());
+        var issues = HallGeometryAudit.inspect(cells,initial).issues();
+        assertTrue(issues.stream().noneMatch(i -> i.code().equals("HALL_FRAME")));
+        var issue = issues.stream().filter(i -> i.code().equals("HALL_BEARING")).findFirst().orElseThrow();
+        assertEquals(1,issue.affectedCount());
+        assertEquals(List.of(new BuildQualityIssue.Position(-27,85,34)), issue.positions());
+    }
+
+    @Test void halfSlabDoesNotBridgeAFullPostAndCannotTriggerAnInventedRepair() {
+        var params = transferHall();
+        for (var facing : List.of(Direction.SOUTH,Direction.NORTH,Direction.EAST,Direction.WEST)) {
+            params.put("facing",facing.name());
+            var hall = TailiangTimberHallBuilder.generate(params,ORIGIN,null,null);
+            var moved = com.formacraft.server.preview.PreviewStructureShifter.shift(hall,-7,4,8);
+            var cells = new ArrayList<>(moved.getBlocks());
+            var pos = TailiangTimberHallBuilder.rotate(ORIGIN.add(6,11,6),ORIGIN,facing).add(-7,4,8);
+            cells.add(new PlannedBlock(pos,Blocks.OAK_SLAB.getDefaultState()));
+            var review = HallRepairReview.prepare(cells).orElseThrow();
+            var issue = review.before().issues().stream().filter(i -> i.code().equals("HALL_BEARING"))
+                    .findFirst().orElseThrow();
+            assertEquals(1,issue.affectedCount());
+            assertTrue(review.trials().stream().noneMatch(t -> t.code().equals("HALL_BEARING")));
+            cells.add(new PlannedBlock(pos,Blocks.DARK_OAK_LOG.getDefaultState()));
+            assertTrue(HallRepairReview.prepare(cells).orElseThrow().before().issues().stream()
+                    .noneMatch(i -> i.code().equals("HALL_BEARING")));
+        }
+    }
+
+    @Test void ringCheckHonorsFrameOptOutAndOneToFourTransferLevels() {
+        var params = transferHall();
+        for (int levels=1;levels<=4;levels++) {
+            params.put("frameLevels",levels);
+            params.put("includeInteriorColumns",false);
+            var result = TailiangTimberHallBuilder.generateWithAudit(params,ORIGIN,null,null);
+            assertTrue(result.audit().issues().stream().noneMatch(i -> i.code().equals("HALL_BEARING")),
+                    result.audit().summary());
+        }
+        params.put("includeTimberFrame",false);
+        assertTrue(TailiangTimberHallBuilder.generateWithAudit(params,ORIGIN,null,null).audit().issues()
+                .stream().noneMatch(i -> i.code().equals("HALL_BEARING")));
+    }
+
+    @Test void intactUpperFrameCannotHangFromRoofWhenAllColumnFeetAreLost() {
+        var params = transferHall();
+        params.put("includeInteriorColumns",false);
+        var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks());
+        // Retain infill walls and roof. Replace just the load-bearing column feet.
+        var ref = cells.stream().filter(c -> c.getSource()!=null)
+                .map(c -> c.getSource().previewData()).filter(HallGeometryAudit.Reference.class::isInstance)
+                .map(HallGeometryAudit.Reference.class::cast).findFirst().orElseThrow();
+        var l = ref.layout();
+        for (int x : l.xs()) for (int z : l.zs()) {
+            if (x==0 || x==24 || z==0 || z==24)
+                cells.add(new PlannedBlock(l.at(x,3,z),Blocks.OAK_SLAB.getDefaultState()));
+        }
+        var issue = HallGeometryAudit.inspect(cells,l).issues().stream()
+                .filter(i -> i.code().equals("HALL_BEARING")).findFirst().orElseThrow();
+        assertEquals(4,issue.affectedCount());
+    }
+
+    @Test void singleEaveBearingsFollowRoofFormProjectionAndFrameDepth() {
+        for (var form : List.of("wu_dian","xie_shan","xuan_shan")) {
+            for (int levels : new int[]{1,3,4}) for (boolean porch : List.of(false,true)) {
+                var params = new HashMap<>(PARAMS);
+                params.put("roofType",form);
+                params.put("frameLevels",levels);
+                params.put("includeSubEaves",porch);
+                params.put("roofOverhang",levels==1 ? (form.equals("xuan_shan") ? 1 : 0) : 3);
+                params.put("subEavesDepth",2);
+                params.put("roofCornerLift",levels==1 || form.equals("xuan_shan") ? 0 : 2);
+                params.put("includeBrackets",true);
+                var result = TailiangTimberHallBuilder.generateWithAudit(params,ORIGIN,null,null);
+                assertTrue(result.audit().issues().stream().noneMatch(i -> i.code().equals("HALL_BEARING")),
+                        params+" "+result.audit().issues());
+            }
+        }
+    }
+
+    @Test void singleEaveCrownPostNeedsFullContactInAllDirections() {
+        for (var facing : List.of(Direction.NORTH,Direction.SOUTH,Direction.WEST,Direction.EAST)) {
+            for (var form : List.of("wu_dian","xie_shan","xuan_shan")) {
+                var params = new HashMap<>(PARAMS);
+                params.put("facing",facing.name());
+                params.put("roofType",form);
+                params.put("frameLevels",3);
+                var original = TailiangTimberHallBuilder.generate(params,ORIGIN,null,null);
+                var cells = new ArrayList<>(com.formacraft.server.preview.PreviewStructureShifter
+                        .shift(original,4,7,-2).getBlocks());
+                var pos = TailiangTimberHallBuilder.rotate(ORIGIN.add(8,9,4),ORIGIN,facing).add(4,7,-2);
+                var post = cells.stream().filter(c -> c.getPos().equals(pos)).reduce((a,b)->b).orElseThrow();
+                assertTrue(post.getTargetState().isOf(Blocks.DARK_OAK_LOG));
+                cells.add(new PlannedBlock(pos,Blocks.OAK_SLAB.getDefaultState()));
+                var review = HallRepairReview.prepare(cells).orElseThrow();
+                var issue = review.before().issues().stream().filter(i -> i.code().equals("HALL_BEARING"))
+                        .findFirst().orElseThrow();
+                assertEquals(List.of(new BuildQualityIssue.Position(pos.getX(),pos.getY(),pos.getZ())),issue.positions());
+                cells.add(post);
+                assertTrue(HallRepairReview.prepare(cells).orElseThrow().before().issues().stream()
+                        .noneMatch(i -> i.code().equals("HALL_BEARING")));
+            }
+        }
+    }
+
+    @Test void liftedCornerSeatMustTouchTheActualUnderside() {
+        for (String form : List.of("wu_dian","xie_shan")) for (boolean porch : List.of(false,true)) {
+            var params = new HashMap<>(PARAMS);
+            params.put("roofType",form);
+            params.put("roofOverhang",3);
+            params.put("roofCornerLift",2);
+            params.put("includeBrackets",true);
+            params.put("includeSubEaves",porch);
+            params.put("subEavesDepth",2);
+            var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks());
+            var ref = cells.stream().filter(c -> c.getSource()!=null)
+                    .map(c -> c.getSource().previewData()).filter(HallGeometryAudit.Reference.class::isInstance)
+                    .map(HallGeometryAudit.Reference.class::cast).findFirst().orElseThrow();
+            var l = ref.layout();
+            var corner = l.at(-3,0,-3);
+            int bottom = l.roofCells().keySet().stream().map(l.origin()::add)
+                    .filter(p -> p.getX()==corner.getX() && p.getZ()==corner.getZ())
+                    .mapToInt(BlockPos::getY).min().orElseThrow();
+            var pos = corner.up(bottom-corner.getY()-1);
+            cells.add(new PlannedBlock(pos,Blocks.OAK_SLAB.getDefaultState()));
+            var issue = HallGeometryAudit.inspect(cells,l).issues().stream()
+                    .filter(i -> i.code().equals("HALL_BEARING")).findFirst().orElseThrow();
+            assertEquals(List.of(new BuildQualityIssue.Position(pos.getX(),pos.getY(),pos.getZ())),issue.positions());
+        }
+    }
+
+    @Test void shiftedPorchPostCannotBorrowSupportFromTheAdjacentArchitrave() {
+        var params = new HashMap<>(PARAMS);
+        params.put("includeSubEaves",true);
+        params.put("subEavesDepth",2);
+        params.put("includeBrackets",true);
+        params.put("facing","SOUTH");
+        var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks());
+        // The central bay starts at x=8, offset two cells from the porch corner.
+        var post = ORIGIN.add(10,5,18);
+        var state = cells.stream().filter(c -> c.getPos().equals(post)).reduce((a,b)->b).orElseThrow();
+        assertTrue(state.getTargetState().isOf(Blocks.DARK_OAK_LOG));
+        cells.add(new PlannedBlock(post,Blocks.OAK_SLAB.getDefaultState()));
+        var issue = HallRepairReview.prepare(cells).orElseThrow().before().issues().stream()
+                .filter(i -> i.code().equals("HALL_BEARING")).findFirst().orElseThrow();
+        assertEquals(List.of(new BuildQualityIssue.Position(post.getX(),post.getY(),post.getZ())),issue.positions());
     }
 }

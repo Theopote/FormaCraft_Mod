@@ -81,7 +81,7 @@ public final class ChineseCourtyardGalleryGenerator {
         var outerZ=HallBayGrid.galleryPosts(ring.minZ()-h,ring.maxZ()+h);
         var innerX=HallBayGrid.galleryPosts(ring.minX()+h,ring.maxX()-h);
         var innerZ=HallBayGrid.galleryPosts(ring.minZ()+h,ring.maxZ()-h);
-        int axial=Math.max(1,pathWidth/2)+1;
+        int roadHalf=Math.max(1,pathWidth/2);
         for(BlockPos p:cells) {
             BlockPos placed=origin.add(p);
             out.add(new PlannedBlock(placed,floor));
@@ -91,15 +91,19 @@ public final class ChineseCourtyardGalleryGenerator {
             // must never turn the whole run into a solid wall.
             int x=p.getX(), z=p.getZ();
             // Inner corners touch the open courtyard only diagonally.
-            boolean innerCorner=(x==ring.minX()+h || x==ring.maxX()-h)
-                    && (z==ring.minZ()+h || z==ring.maxZ()-h);
-            edge |= innerCorner;
+            boolean innerSide=x==ring.minX()+h || x==ring.maxX()-h;
+            boolean innerFront=z==ring.minZ()+h || z==ring.maxZ()-h;
+            edge |= innerSide && innerFront;
             boolean column=edge && (
                     ((z==ring.minZ()-h || z==ring.maxZ()+h) && outerX.contains(x))
                     || ((x==ring.minX()-h || x==ring.maxX()+h) && outerZ.contains(z))
-                    || ((z==ring.minZ()+h || z==ring.maxZ()-h) && innerX.contains(x))
-                    || ((x==ring.minX()+h || x==ring.maxX()-h) && innerZ.contains(z)));
-            if(connectors.contains(p)||Math.abs(p.getX())<=axial||Math.abs(p.getZ())<=axial) column=false;
+                    || (innerFront && innerX.contains(x))
+                    || (innerSide && innerZ.contains(z)));
+            // Preserve the extra shoulder across each approach. A row running parallel
+            // to a road may sit on that shoulder, but never inside either travelled lane.
+            int clearX=roadHalf+(innerSide?0:1);
+            int clearZ=roadHalf+(innerFront?0:1);
+            if(connectors.contains(p)||Math.abs(x)<=clearX||Math.abs(z)<=clearZ) column=false;
             if(column) for(int y=1;y<=3;y++) out.add(new PlannedBlock(placed.up(y),pillar));
             // At a branch shoulder all four face neighbours have floor, but one
             // diagonal is open. Carry the ring beam through the turn without

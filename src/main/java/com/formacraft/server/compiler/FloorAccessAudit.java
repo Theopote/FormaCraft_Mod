@@ -52,6 +52,6 @@ final class FloorAccessAudit {
     private static boolean solid(BlockPatch patch) {
         if(patch==null) return false;
         var state=BlockPatchTargetResolver.resolve(patch);
-        return state!=null && !state.isAir();
+        return com.formacraft.common.generation.component.util.PlannedOccupancy.supportTopEighths(state, null)>0;
     }
 }

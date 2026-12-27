@@ -43,6 +43,7 @@ public final class PlannedOccupancy {
         SLAB_BOTTOM,
         SLAB_TOP,
         FENCE,
+        CLOSED_DOOR,
         CARPET,
         NONSOLID;
 
@@ -55,7 +56,7 @@ public final class PlannedOccupancy {
 
         public boolean blocksBody() {
             return switch (this) {
-                case FULL, STAIR, SLAB_BOTTOM, SLAB_TOP, FENCE -> true;
+                case FULL, STAIR, SLAB_BOTTOM, SLAB_TOP, FENCE, CLOSED_DOOR -> true;
                 default -> false;
             };
         }
@@ -96,7 +97,7 @@ public final class PlannedOccupancy {
         if (state == null || state.isAir()) {
             return 0;
         }
-        CollisionProfile fromState = classifyState(state, state.getBlock().getTranslationKey());
+        CollisionProfile fromState = classifyState(state, net.minecraft.registry.Registries.BLOCK.getId(state.getBlock()).toString());
         return fromState.supportTopEighths();
     }
 
@@ -227,9 +228,14 @@ public final class PlannedOccupancy {
         if (block instanceof SlabBlock) {
             SlabType type = state.contains(Properties.SLAB_TYPE)
                     ? state.get(Properties.SLAB_TYPE) : SlabType.BOTTOM;
+            if (type == SlabType.DOUBLE) return CollisionProfile.FULL;
             return type == SlabType.TOP ? CollisionProfile.SLAB_TOP : CollisionProfile.SLAB_BOTTOM;
         }
-        if (block instanceof FenceBlock || block instanceof WallBlock || block instanceof FenceGateBlock) {
+        if (block instanceof net.minecraft.block.DoorBlock || block instanceof FenceGateBlock) {
+            if (state.get(Properties.OPEN)) return CollisionProfile.NONSOLID;
+            return block instanceof FenceGateBlock ? CollisionProfile.FENCE : CollisionProfile.CLOSED_DOOR;
+        }
+        if (block instanceof FenceBlock || block instanceof WallBlock) {
             return CollisionProfile.FENCE;
         }
         if (block instanceof CarpetBlock) {
@@ -248,10 +254,15 @@ public final class PlannedOccupancy {
     static CollisionProfile classifyString(String blockId) {
         String path = pathOf(blockId);
         String props = propsOf(blockId);
+        if (path.endsWith("_door") || path.endsWith("_fence_gate")) {
+            if (props.contains("open=true")) return CollisionProfile.NONSOLID;
+            return path.endsWith("_door") ? CollisionProfile.CLOSED_DOOR : CollisionProfile.FENCE;
+        }
         if (path.contains("stairs")) {
             return CollisionProfile.STAIR;
         }
         if (path.contains("slab")) {
+            if (props.contains("type=double")) return CollisionProfile.FULL;
             if (props.contains("half=top") || props.contains("type=top")) {
                 return CollisionProfile.SLAB_TOP;
             }
@@ -271,6 +282,10 @@ public final class PlannedOccupancy {
     }
 
     private static boolean isNonsolidPath(String path) {
+        if (path.equals("grass_block") || path.equals("snow_block"))
+            return false;
+        if (path.equals("torch") || path.endsWith("_torch") || path.equals("ladder")
+                || path.equals("lantern") || path.equals("soul_lantern")) return true;
         for (String frag : NONSOLID_PATH_FRAGMENTS) {
             if (path.contains(frag)) {
                 return true;

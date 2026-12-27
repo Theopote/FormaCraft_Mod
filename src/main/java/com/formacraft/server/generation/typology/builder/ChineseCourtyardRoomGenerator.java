@@ -265,7 +265,15 @@ public final class ChineseCourtyardRoomGenerator {
         if (boards!=null && !boards.isEmpty()) {
             var occupied=new java.util.HashSet<BlockPos>();
             for (var block:local) if (!block.getTargetState().isAir()) occupied.add(block.getPos());
-            for (var pos:boards) if (occupied.add(pos)) local.add(new PlannedBlock(pos,options.trim()));
+            // Classify only exposed steps so a hidden board cannot turn the grain below it.
+            var visible=new java.util.LinkedHashSet<BlockPos>();
+            for (var pos:boards) if (occupied.add(pos)) visible.add(pos);
+            for (var pos:visible) {
+                var state=options.trim();
+                if (state.contains(Properties.AXIS))
+                    state=state.with(Properties.AXIS,visible.contains(pos.up())?Direction.Axis.Y:Direction.Axis.Z);
+                local.add(new PlannedBlock(pos,state));
+            }
         }
         int height=options.plinthHeight();
         if (gate && height!=0) throw new IllegalArgumentException("贯通门楼须与院路齐平");

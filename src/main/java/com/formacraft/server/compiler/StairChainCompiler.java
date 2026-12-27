@@ -110,11 +110,8 @@ final class StairChainCompiler {
         Set<Object> hosts=new HashSet<>();
         for(var c:parts) if(c.params()!=null && Boolean.TRUE.equals(c.params().get("compiler_connected_stair_chain"))) hosts.add(c.params().get("host_id"));
         if(hosts.isEmpty()) return true;
-        var cells=new HashMap<net.minecraft.util.math.BlockPos,net.minecraft.block.BlockState>();
-        for(var patch:patches) {
-            var state=com.formacraft.common.patch.BlockPatchTargetResolver.resolve(patch);
-            if(state!=null) cells.put(new net.minecraft.util.math.BlockPos(patch.dx(),patch.dy(),patch.dz()),state);
-        }
+        var occupancy = CirculationAnalysisContext.occupancy();
+        if (occupancy == null) occupancy = BridgeWalkability.occupancyFromPatches(patches);
         for(Object id:hosts) {
             var host=parts.stream().filter(c->c.params()!=null && id.equals(c.params().get("component_id"))).findFirst().orElse(null);
             if(host==null || host.dimensions()==null) return disconnected(id);
@@ -128,19 +125,23 @@ final class StairChainCompiler {
             int wall=ComponentParamParsers.intParam(host.params(),1,"wall_thickness","wallThickness");
             for(int x=wall;x<d.width()-wall;x++) for(int z=wall;z<d.depth()-wall;z++) for(int y=0;y<=d.height();y++) {
                 var pos=new net.minecraft.util.math.BlockPos(a.x()+b.x()+x,a.y()+b.y()+y,a.z()+b.z()+z);
-                var state=cells.get(pos);
-                if(state!=null && !state.isAir() && !(state.getBlock() instanceof net.minecraft.block.FenceBlock)
-                        && !(state.getBlock() instanceof net.minecraft.block.WallBlock)
-                        && !(state.getBlock() instanceof net.minecraft.block.DoorBlock)
-                        && cells.getOrDefault(pos.up(),net.minecraft.block.Blocks.AIR.getDefaultState()).isAir()
-                        && cells.getOrDefault(pos.up(2),net.minecraft.block.Blocks.AIR.getDefaultState()).isAir()) walkable.add(pos);
+                if (WalkabilityGraph.canStand(occupancy, pos.getX(), pos.getY(), pos.getZ())) walkable.add(pos);
             }
             var reached=new HashSet<net.minecraft.util.math.BlockPos>();var queue=new ArrayDeque<net.minecraft.util.math.BlockPos>();
-            for(var pos:walkable) if(pos.getY()<=a.y()+b.y()+1) {reached.add(pos);queue.add(pos);}
+            // Seeding every first riser bypassed headroom checks on the first transition.
+            int ground = a.y()+b.y();
+            for (var pos : walkable) if (pos.getY() == ground) {reached.add(pos);queue.add(pos);}
+            int[][] directions = {{1,0},{-1,0},{0,1},{0,-1}};
             while(!queue.isEmpty()) {
                 var pos=queue.remove();
-                for(int[] dir:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) for(int dy=-1;dy<=1;dy++) {
-                    var n=pos.add(dir[0],dy,dir[1]);if(walkable.contains(n) && reached.add(n)) queue.add(n);
+                var from = new Vec3i(pos.getX(),pos.getY(),pos.getZ());
+                for(int[] dir:directions) for(int dy=-1;dy<=1;dy++) {
+                    var n=pos.add(dir[0],dy,dir[1]);
+                    if (!walkable.contains(n) || reached.contains(n)) continue;
+                    if (WalkabilityGraph.canTraverse(occupancy, from, new Vec3i(n.getX(),n.getY(),n.getZ()))) {
+                        reached.add(n);
+                        queue.add(n);
+                    }
                 }
             }
             if(reached.stream().noneMatch(pos->pos.getY()>=top)) return disconnected(id);

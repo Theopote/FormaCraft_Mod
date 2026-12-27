@@ -15,8 +15,14 @@ import com.formacraft.common.preview.HallFeedback;
 public final class HallGeometryAudit {
     private HallGeometryAudit() {}
 
+    /** Local geometry, independent of which crown posts the generator actually emitted. */
+    record BearingRing(int inset, int beamY, int ringY) {}
+
+    record SingleEave(int beamY, int seat, List<BlockPos> columnSeats, int cornerReach) {}
+
     record Layout(BlockPos origin, Direction facing, int porch, int floor, int[] xs, int[] zs,
-                  boolean entrance, boolean steps, boolean stairRails, Map<BlockPos,Integer> columnTops, BlockState window, BlockState mullion, int windowRows, int peak, Map<BlockPos,BlockState> roofCells) {
+                  boolean entrance, boolean steps, boolean stairRails, Map<BlockPos,Integer> columnTops, BlockState window, BlockState mullion, int windowRows, int peak, Map<BlockPos,BlockState> roofCells,
+                  Map<BlockPos,BlockState> frameCells, BearingRing bearingRing, SingleEave singleEave) {
         BlockPos at(int x,int y,int z) {
             return TailiangTimberHallBuilder.rotate(origin.add(x+porch,y,z+porch),origin,facing);
         }
@@ -123,7 +129,7 @@ public final class HallGeometryAudit {
         var tops=new HashMap<BlockPos,Integer>();
         l.columnTops.forEach((p,h)->tops.put(p.add(shift),h));
         var moved=new Layout(l.origin.add(shift),l.facing,l.porch,l.floor,l.xs,l.zs,l.entrance,l.steps,l.stairRails,
-                tops,l.window,l.mullion,l.windowRows,l.peak,l.roofCells);
+                tops,l.window,l.mullion,l.windowRows,l.peak,l.roofCells,l.frameCells,l.bearingRing,l.singleEave);
         int margin=Math.max(l.porch,ref.overhang());
         var a=moved.at(-margin,0,-margin);
         var b=moved.at(l.xs[l.xs.length-1]+margin,0,l.zs[l.zs.length-1]+
@@ -169,7 +175,7 @@ public final class HallGeometryAudit {
             if(audit.reachable>=0) { checked++; clear+=audit.clear; reachable+=audit.reachable; }
             for(var issue:audit.issues) {
                 boolean priority=switch(issue.code()) {
-                    case "HALL_ROOF","HALL_SUPPORT","HALL_GATE","HALL_STEPS","HALL_ACCESS","HALL_FLOOR","HALL_DISCONNECTED" -> true;
+                    case "HALL_BEARING","HALL_FRAME","HALL_ROOF","HALL_SUPPORT","HALL_GATE","HALL_STEPS","HALL_ACCESS","HALL_FLOOR","HALL_DISCONNECTED" -> true;
                     default -> false;
                 };
                 var points=issue.positions().stream().map(p->new BlockPos(p.x(),p.y(),p.z())).toList();
@@ -193,6 +199,8 @@ public final class HallGeometryAudit {
 
     private enum Problem {
         DISCONNECTED("孤立构件，请检查与台基的连接"),
+        BEARING("屋面支点不连续，请检查短柱、梁架、斗拱与柱脚"),
+        FRAME("梁架、檐柱或斗拱缺失，请检查柱头与檐下支承"),
         SUPPORT("内柱或柱头断开，请检查梁底与柱顶"),
         STEPS("入口踏步、栏杆缺失或方向异常，请检查台阶及其上方两格净空"),
         GATE("入口三格净空受阻，请检查门洞和副阶"),
@@ -230,6 +238,16 @@ public final class HallGeometryAudit {
         for(var offset:l.roofCells.keySet()) {
             var pos=l.origin.add(offset);
             if(!cells.containsKey(pos)) flag(Problem.ROOF,pos);
+        }
+        for (var offset : l.frameCells.keySet()) {
+            var pos = l.origin.add(offset);
+            if (!cells.containsKey(pos)) flag(Problem.FRAME, pos);
+        }
+        if (l.bearingRing != null || l.singleEave != null) {
+            int beamY = l.singleEave != null ? l.singleEave.beamY : l.bearingRing.beamY;
+            var supported = supportedFrame(l,cells,beamY);
+            if (l.singleEave != null) checkSingleEave(l,cells,supported,w,d);
+            else checkRing(l,cells,supported,w,d);
         }
         // Compare the entire bottom layer, including the authored stair run.
         var expectedBase=new LinkedHashSet<BlockPos>();
@@ -339,6 +357,125 @@ public final class HallGeometryAudit {
                 visit.accept(l.at(w,feet+2+row,z),expected);
             }
         }
+    }
+
+    // Trace upwards only. An intact roof or an adjacent wall must not suspend a broken frame.
+    private static Set<BlockPos> supportedFrame(Layout l, Map<BlockPos,BlockState> cells, int beamY) {
+        int floor = l.origin.getY() + l.floor;
+        int beam = l.origin.getY() + beamY;
+        var members = new HashSet<BlockPos>();
+        for (var offset : l.frameCells.keySet()) {
+            if (offset.getY() <= l.floor || (offset.getY() > beamY && l.singleEave == null)) continue;
+            var pos = l.origin.add(offset);
+            if (solid(cells.get(pos))) members.add(pos);
+        }
+        l.columnTops.forEach((foot,top) -> {
+            for (var p = foot; p.getY() <= Math.min(beam,l.origin.getY()+top); p = p.up()) {
+                if (solid(cells.get(p))) members.add(p);
+            }
+        });
+        var supported = new HashSet<BlockPos>();
+        var queue = new ArrayDeque<BlockPos>();
+        for (var p : members) {
+            if (p.getY() == floor+1 && solid(cells.get(p.down()))) {
+                queue.add(p);
+                supported.add(p);
+            }
+        }
+        while (!queue.isEmpty()) {
+            var p = queue.remove();
+            for (var dir : DIRECTIONS) {
+                if (dir == Direction.DOWN) continue;
+                var next = p.offset(dir);
+                if (members.contains(next) && supported.add(next)) queue.add(next);
+            }
+        }
+        return supported;
+    }
+
+    private void checkSingleEave(Layout l, Map<BlockPos,BlockState> cells, Set<BlockPos> supported,
+                                 int lastX, int lastZ) {
+        var eave = l.singleEave;
+        // Use the actual underside, including raised corners, not a nominal slope equation.
+        var bottoms = new HashMap<BlockPos,Integer>();
+        for (var offset : l.roofCells.keySet()) {
+            var pos = l.origin.add(offset);
+            bottoms.merge(new BlockPos(pos.getX(),0,pos.getZ()),pos.getY(),Math::min);
+        }
+        var seats = new LinkedHashSet<BlockPos>();
+        if (eave.seat > 0) {
+            int[] axes = l.xs.length == 2 ? new int[]{0,1,lastX-1,lastX} : l.xs;
+            for (int i=1; i<axes.length-1; i++) {
+                seats.add(l.at(axes[i],eave.beamY,eave.seat));
+                seats.add(l.at(axes[i],eave.beamY,lastZ-eave.seat));
+            }
+        }
+        // Porch posts may move to accommodate a wide entrance. Use the resolved column grid.
+        for (var offset : eave.columnSeats) {
+            var capital = l.origin.add(offset);
+            seats.add(capital);
+            for (var shaft=capital.down(); shaft.getY()>l.origin.getY()+l.floor; shaft=shaft.down()) {
+                if (!solid(cells.get(shaft))) {
+                    flag(Problem.BEARING,shaft);
+                    break;
+                }
+            }
+        }
+        for (var seat : seats) {
+            var bottom = bottoms.get(new BlockPos(seat.getX(),0,seat.getZ()));
+            if (!supported.contains(seat) || bottom == null) {
+                flag(Problem.BEARING,seat);
+                continue;
+            }
+            for (var p=seat.up(); p.getY()<bottom; p=p.up()) {
+                if (!l.frameCells.containsKey(p.subtract(l.origin)) || !solid(cells.get(p))) {
+                    flag(Problem.BEARING,p);
+                    break;
+                }
+            }
+        }
+        // Corner arms rise in steps. A face-connected path may turn, but cannot descend
+        // from tiles or borrow a neighbouring roof. The outer seat is below the actual tip.
+        if (eave.cornerReach > 0) {
+            int projection = l.porch + eave.cornerReach;
+            for (int x : new int[]{-projection,lastX+projection}) {
+                for (int z : new int[]{-projection,lastZ+projection}) {
+                    var tip = l.at(x,0,z);
+                    var bottom = bottoms.get(new BlockPos(tip.getX(),0,tip.getZ()));
+                    var bearing = l.at(x,bottom == null ? eave.beamY : bottom-l.origin.getY()-1,z);
+                    if (bottom == null || !supported.contains(bearing)) flag(Problem.BEARING,bearing);
+                }
+            }
+        }
+    }
+
+    private void checkRing(Layout l, Map<BlockPos,BlockState> cells, Set<BlockPos> supported,
+                           int lastX, int lastZ) {
+        var ring = l.bearingRing;
+        // A central post is shared, so it cannot count as a separate seat on either side.
+        for (int z : new int[]{ring.inset,lastZ-ring.inset}) {
+            for (int edge : new int[]{ring.inset,lastX-ring.inset}) {
+                int step = edge < lastX/2 ? 1 : -1;
+                boolean found = false;
+                for (int x=edge; step > 0 ? x < lastX/2 : x > lastX/2; x+=step) {
+                    if (!supported.contains(l.at(x,ring.beamY,z))) continue;
+                    int y = ring.beamY+1;
+                    while (y <= ring.ringY) {
+                        var pos = l.at(x,y,z);
+                        // Wall infill and later decoration cannot stand in for a never-authored post.
+                        if (y < ring.ringY && !l.frameCells.containsKey(pos.subtract(l.origin))) break;
+                        if (!solid(cells.get(pos))) break;
+                        y++;
+                    }
+                    if (y > ring.ringY) { found = true; break; }
+                }
+                if (!found) flag(Problem.BEARING,l.at(edge,ring.ringY,z));
+            }
+        }
+    }
+
+    private static boolean solid(BlockState state) {
+        return state != null && !state.isAir() && TailiangTimberHallBuilder.fullCell(state);
     }
 
     private static void flood(Set<BlockPos> remaining,ArrayDeque<BlockPos> queue,boolean flat) {

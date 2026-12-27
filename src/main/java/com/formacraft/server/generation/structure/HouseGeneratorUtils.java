@@ -177,10 +177,10 @@ public class HouseGeneratorUtils {
 
         // WINDOWED_WALL (default): regular cadence along edges.
         if (preferSymmetry) {
-            int cx = width / 2;
-            int cz = depth / 2;
-            if (onNorthSouth) return (Math.abs(x - cx) % spacing == 0) && x >= 2 && x <= width - 3;
-            if (onWestEast) return (Math.abs(z - cz) % spacing == 0) && z >= 2 && z <= depth - 3;
+            if (onNorthSouth) return x >= 2 && x <= width - 3
+                    && ComponentFacadeRhythmPlanner.isBilateralAxis(x - 1, width - 2, spacing);
+            if (onWestEast) return z >= 2 && z <= depth - 3
+                    && ComponentFacadeRhythmPlanner.isBilateralAxis(z - 1, depth - 2, spacing);
             return false;
         }
         if (onNorthSouth) return (x % spacing == 0) && x >= 2 && x <= width - 3;

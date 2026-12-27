@@ -79,7 +79,6 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             }
         }
         var floorLayout = resolveFacadeFloorLayout(semantic, c, width, depth, height);
-        int floorHeight = floorLayout.bandHeight();
         int floorCount = floorLayout.floorCount();
         int windowSpacing = resolveWindowSpacing(windowRatio);
         com.formacraft.common.llm.dto.GlobalConstraints.Facing facing =
@@ -121,7 +120,8 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
             String block=getBlockForWindow(semantic,palette,SemanticPart.WINDOW,isLattice,windowStyle);
             List<BlockPatch> sized = new ArrayList<>(com.formacraft.common.generation.component.util.SizedFacadeWindows.generate(
                     semantic,block,facing,wrapFacade,Math.max(1,explicitWidth),
-                    explicitHeight>0?explicitHeight:2,floorHeight,reserveEntranceBay));
+                    explicitHeight>0?explicitHeight:2,floorLayout,reserveEntranceBay));
+            protectReturnPanes(sized);
             if (includeRose) {
                 sized.addAll(generateRoseWindow(semantic, rp, width, depth, height, params, facing, palette, isLattice, "rose"));
             }
@@ -133,169 +133,172 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
         boolean irregularFootprint = !footprintMask.isFullyRectangular();
 
         // 生成窗户（通常只在立面，depth 通常为 1）
-        for (int y = 0; y < height; y++) {
-            if(!com.formacraft.common.generation.component.util.SizedFacadeWindows.floorAllowed(params,y/floorHeight+1)) continue;
-            // Envelope taller than floor_count×floor_height is the roof/cornice attic — do not glaze it
-            // (Style round3 y=7 under a gable leaves spruce soffit behind the pane).
-            if (floorCount > 0 && floorHeight > 0 && y >= floorCount * floorHeight) continue;
-            int floorIndex = Math.max(0, y / Math.max(1, floorHeight));
-            for (int x = 0; x < width; x++) {
-                for (int z = 0; z < depth; z++) {
-                    if (irregularFootprint && !footprintMask.contains(x, z)) {
-                        continue;
-                    }
-                    int outwardDx = 0;
-                    int outwardDz = 0;
-                    boolean isFacade;
-                    if (irregularFootprint) {
-                        var edge = footprintEdgeTowardEmpty(footprintMask, x, z, width, depth);
-                        if (edge == null) {
+        for (var band : floorLayout.windowBands(height)) {
+            int floorIndex = band.index();
+            if (!com.formacraft.common.generation.component.util.SizedFacadeWindows.floorAllowed(params, floorIndex + 1)) continue;
+            int floorHeight = floorCount > 0 ? band.endExclusive() - band.base() : floorLayout.bandHeight();
+            int windowHeightLimit = height - band.base() + (floorCount > 0 ? 1 : 0);
+            int sill = floorCount > 0 && floorHeight >= 4 ? 2 : 1;
+            for (int localY = floorLayout.slabThickness(); localY < band.endExclusive() - band.base(); localY++) {
+                if (!isWindowBand(localY, windowHeightLimit, floorHeight, windowAspect, sill)) continue;
+                int y = band.base() + localY;
+                for (int x = 0; x < width; x++) {
+                    for (int z = 0; z < depth; z++) {
+                        if (irregularFootprint && !footprintMask.contains(x, z)) {
                             continue;
                         }
-                        outwardDx = edge[0];
-                        outwardDz = edge[1];
-                        isFacade = wrapFacade || matchesFacingOutward(facing, outwardDx, outwardDz);
-                    } else {
-                        isFacade = isFacadePosition(x, z, width, depth, facing, wrapFacade);
-                    }
-                    String excludedAxis = getParamString(params, "excluded_window_axis");
-                    if (wrapFacade && ("x".equals(excludedAxis) && (x == 0 || x == width - 1)
-                            || "z".equals(excludedAxis) && (z == 0 || z == depth - 1))) continue;
-                    if (!wrapFacade && ("x".equals(excludedAxis) && (facing.name().equals("EAST") || facing.name().equals("WEST"))
-                            || "z".equals(excludedAxis) && (facing.name().equals("NORTH") || facing.name().equals("SOUTH")))) continue;
-                    if (!isFacade) {
-                        continue;
-                    }
-                    String localFace = irregularFootprint
-                            ? faceFromOutward(outwardDx, outwardDz)
-                            : MassMainGenerator.localFaceAt(x, z, width, depth);
-                    if (localFace == null || !facadeScope.covers(localFace, floorIndex)) {
-                        continue;
-                    }
-                    // Three-block storeys only have a one-block clear window band; a two-block
-                    // sill and the vertical-strip lintel rule otherwise exclude every cell.
-                    // height+1 keeps the uppermost storey's clear band when it sits on height-1
-                    // (round2 y=5 on h=6); roof/cornice writers must not refill the punched cell.
-                    if (!isWindowBand(y, floorCount > 0 ? height + 1 : height, floorHeight, windowAspect,
-                            floorCount > 0 && floorHeight >= 4 ? 2 : 1)) {
-                        continue;
-                    }
-                    int windowHeightLimit = floorCount > 0 ? height + 1 : height;
-                    int axis;
-                    int axisMax;
-                    if (irregularFootprint) {
-                        if (outwardDz != 0) {
-                            axis = x;
-                            axisMax = width;
-                        } else {
-                            axis = z;
-                            axisMax = depth;
-                        }
-                    } else if (wrapFacade) {
-                        if (z == 0 || z == depth - 1) {
-                            axis = x;
-                            axisMax = width;
-                        } else {
-                            axis = z;
-                            axisMax = depth;
-                        }
-                    } else if (facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.EAST
-                            || facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.WEST) {
-                        if (depth > 1) {
-                            axis = z;
-                            axisMax = depth;
-                        } else {
-                            axis = x;
-                            axisMax = width;
-                        }
-                    } else {
-                        if (width > 1) {
-                            axis = x;
-                            axisMax = width;
-                        } else {
-                            axis = z;
-                            axisMax = depth;
-                        }
-                    }
-                    if (axis == 0 || axis >= axisMax - 1) {
-                        continue;
-                    }
-                    // J-08: Reserve only the 3-block central door bay (center±1) on the entrance face
-                    // so small façades (axisMax <= 7) keep flanking window bays instead of zero windows.
-                    boolean onEntranceFace = irregularFootprint
-                            ? matchesFacingOutward(facing, outwardDx, outwardDz)
-                            : isEntranceFacade(x, z, width, depth, facing, wrapFacade);
-                    if (reserveEntranceBay
-                            && (!useRhythmPlan || !rhythmPlans.computeIfAbsent(axisMax,
-                                am -> ComponentFacadeRhythmPlanner.resolve(semantic, params, am)).active())
-                            && onEntranceFace
-                            && Math.abs(axis - axisMax / 2) <= 1) continue;
-                    if (useRhythmPlan) {
-                        ComponentFacadeRhythmPlanner.RhythmPlan rhythmPlan = rhythmPlans.computeIfAbsent(
-                                axisMax,
-                                am -> ComponentFacadeRhythmPlanner.resolve(semantic, params, am)
-                        );
-                        if (rhythmPlan.active()) {
-                            if (!rhythmPlan.isWindowAxis(axis)) {
+                        int outwardDx = 0;
+                        int outwardDz = 0;
+                        boolean isFacade;
+                        if (irregularFootprint) {
+                            var edge = footprintEdgeTowardEmpty(footprintMask, x, z, width, depth);
+                            if (edge == null) {
                                 continue;
                             }
-                            if (reserveEntranceBay
-                                    && rhythmPlan.hasNonEntranceWindowAxes()
-                                    && onEntranceFace
-                                    && rhythmPlan.isEntranceBayAxis(axis)) {
-                                continue;
-                            }
-                        } else if (!shouldPlaceWindow(axis, y, axisMax, windowHeightLimit, floorHeight, windowSpacing,
-                                windowRatio, rhythm, windowAspect)) {
+                            outwardDx = edge[0];
+                            outwardDz = edge[1];
+                            isFacade = wrapFacade || matchesFacingOutward(facing, outwardDx, outwardDz);
+                        } else {
+                            isFacade = isFacadePosition(x, z, width, depth, facing, wrapFacade);
+                        }
+                        String excludedAxis = getParamString(params, "excluded_window_axis");
+                        if (wrapFacade && ("x".equals(excludedAxis) && (x == 0 || x == width - 1)
+                                || "z".equals(excludedAxis) && (z == 0 || z == depth - 1))) continue;
+                        if (!wrapFacade && ("x".equals(excludedAxis) && (facing.name().equals("EAST") || facing.name().equals("WEST"))
+                                || "z".equals(excludedAxis) && (facing.name().equals("NORTH") || facing.name().equals("SOUTH")))) continue;
+                        if (!isFacade) {
                             continue;
                         }
-                    } else if (!shouldPlaceWindow(axis, y, axisMax, windowHeightLimit, floorHeight, windowSpacing,
-                            windowRatio, rhythm, windowAspect)) {
-                        continue;
-                    }
-
-                    SemanticPart part = determineWindowPart(y, height, isLattice, isLarge);
-                    String block = getBlockForWindow(semantic, palette, part, isLattice, windowStyle);
-
-                    int thickness = Math.max(1, ComponentParamParsers.intParam(params, 1, "wall_thickness", "wallThickness"));
-                    // Wood lattice must remain coplanar with the host wall so seal/frame votes
-                    // see white-wall neighbors. Forced depth-2 recess is for solid glazing only
-                    // (inner floor / second-shell spruce blockage, Style round3).
-                    boolean latticeLike = isLattice
-                            || (block != null && (block.contains("fence") || block.contains("iron_bars")));
-                    if (width > 2 && depth > 2 && !latticeLike) {
-                        thickness = Math.max(thickness, 2);
-                    }
-                    if (latticeLike) {
-                        thickness = 1;
-                    }
-                    int inwardX;
-                    int inwardZ;
-                    if (irregularFootprint) {
-                        inwardX = -outwardDx;
-                        inwardZ = -outwardDz;
-                    } else {
-                        inwardX = x == 0 ? 1 : x == width - 1 ? -1 : 0;
-                        inwardZ = z == 0 ? 1 : z == depth - 1 ? -1 : 0;
-                        if (!wrapFacade) {
-                            inwardX = facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.WEST ? 1
-                                    : facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.EAST ? -1 : 0;
-                            inwardZ = facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.NORTH ? 1
-                                    : facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.SOUTH ? -1 : 0;
+                        String localFace = irregularFootprint
+                                ? faceFromOutward(outwardDx, outwardDz)
+                                : MassMainGenerator.localFaceAt(x, z, width, depth);
+                        if (localFace == null || !facadeScope.covers(localFace, floorIndex)) {
+                            continue;
                         }
+                        int axis;
+                        int axisMax;
+                        if (irregularFootprint) {
+                            if (outwardDz != 0) {
+                                axis = x;
+                                axisMax = width;
+                            } else {
+                                axis = z;
+                                axisMax = depth;
+                            }
+                        } else if (wrapFacade) {
+                            if (z == 0 || z == depth - 1) {
+                                axis = x;
+                                axisMax = width;
+                            } else {
+                                axis = z;
+                                axisMax = depth;
+                            }
+                        } else if (facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.EAST
+                                || facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.WEST) {
+                            if (depth > 1) {
+                                axis = z;
+                                axisMax = depth;
+                            } else {
+                                axis = x;
+                                axisMax = width;
+                            }
+                        } else {
+                            if (width > 1) {
+                                axis = x;
+                                axisMax = width;
+                            } else {
+                                axis = z;
+                                axisMax = depth;
+                            }
+                        }
+                        if (axis == 0 || axis >= axisMax - 1) {
+                            continue;
+                        }
+                        // J-08: Reserve only the 3-block central door bay (center±1) on the entrance face
+                        // so small façades (axisMax <= 7) keep flanking window bays instead of zero windows.
+                        boolean onEntranceFace = irregularFootprint
+                                ? matchesFacingOutward(facing, outwardDx, outwardDz)
+                                : isEntranceFacade(x, z, width, depth, facing, wrapFacade);
+                        if (reserveEntranceBay
+                                && (!useRhythmPlan || !rhythmPlans.computeIfAbsent(axisMax,
+                                    am -> ComponentFacadeRhythmPlanner.resolve(semantic, params, am)).active())
+                                && onEntranceFace
+                                && Math.abs(axis - axisMax / 2) <= 1) continue;
+                        if (useRhythmPlan) {
+                            ComponentFacadeRhythmPlanner.RhythmPlan rhythmPlan = rhythmPlans.computeIfAbsent(
+                                    axisMax,
+                                    am -> ComponentFacadeRhythmPlanner.resolve(semantic, params, am)
+                            );
+                            if (rhythmPlan.active()) {
+                                if (!rhythmPlan.isWindowAxis(axis)) {
+                                    continue;
+                                }
+                                if (reserveEntranceBay
+                                        && rhythmPlan.hasNonEntranceWindowAxes()
+                                        && onEntranceFace
+                                        && rhythmPlan.isEntranceBayAxis(axis)) {
+                                    continue;
+                                }
+                            } else if (!shouldPlaceWindow(axis, localY, axisMax, windowHeightLimit, floorHeight, windowSpacing,
+                                    windowRatio, rhythm, windowAspect, y)) {
+                                continue;
+                            }
+                        } else if (!shouldPlaceWindow(axis, localY, axisMax, windowHeightLimit, floorHeight, windowSpacing,
+                                windowRatio, rhythm, windowAspect, y)) {
+                            continue;
+                        }
+
+                        SemanticPart part = determineWindowPart(y, height, isLattice, isLarge);
+                        String block = getBlockForWindow(semantic, palette, part, isLattice, windowStyle);
+
+                        int thickness = Math.max(1, ComponentParamParsers.intParam(params, 1, "wall_thickness", "wallThickness"));
+                        // Wood lattice must remain coplanar with the host wall so seal/frame votes
+                        // see white-wall neighbors. Forced depth-2 recess is for solid glazing only
+                        // (inner floor / second-shell spruce blockage, Style round3).
+                        boolean latticeLike = com.formacraft.common.generation.component.util.RecessedGlazing.isLattice(block);
+                        if (width > 2 && depth > 2 && !latticeLike) {
+                            thickness = Math.max(thickness, 2);
+                        }
+                        int inwardX;
+                        int inwardZ;
+                        if (irregularFootprint) {
+                            inwardX = -outwardDx;
+                            inwardZ = -outwardDz;
+                        } else {
+                            inwardX = x == 0 ? 1 : x == width - 1 ? -1 : 0;
+                            inwardZ = z == 0 ? 1 : z == depth - 1 ? -1 : 0;
+                            if (!wrapFacade) {
+                                inwardX = facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.WEST ? 1
+                                        : facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.EAST ? -1 : 0;
+                                inwardZ = facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.NORTH ? 1
+                                        : facing == com.formacraft.common.llm.dto.GlobalConstraints.Facing.SOUTH ? -1 : 0;
+                            }
+                        }
+                        boolean recess = !latticeLike
+                                && com.formacraft.common.generation.component.util.RecessedGlazing.recessEnabled(params);
+                        com.formacraft.common.generation.component.util.RecessedGlazing.emit(
+                                out, rp.x() + x, rp.y() + y, rp.z() + z, inwardX, inwardZ, thickness, block, recess);
                     }
-                    boolean recess = !latticeLike
-                            && com.formacraft.common.generation.component.util.RecessedGlazing.recessEnabled(params);
-                    com.formacraft.common.generation.component.util.RecessedGlazing.emit(
-                            out, rp.x() + x, rp.y() + y, rp.z() + z, inwardX, inwardZ, thickness, block, recess);
                 }
             }
         }
 
+        protectReturnPanes(out);
         if (includeRose) {
             out.addAll(generateRoseWindow(semantic, rp, width, depth, height, params, facing, palette, isLattice, "rose"));
         }
         return out;
+    }
+
+    /** A perpendicular reveal must not cut through glazing emitted by this same facade. */
+    private static void protectReturnPanes(List<BlockPatch> patches) {
+        if (patches.stream().noneMatch(p -> BlockPatch.REMOVE.equals(p.action()))) return;
+        var panes = new java.util.HashSet<Vec3i>();
+        for (var p : patches) {
+            if (BlockPatch.PLACE.equals(p.action())) panes.add(new Vec3i(p.dx(), p.dy(), p.dz()));
+        }
+        patches.removeIf(p -> BlockPatch.REMOVE.equals(p.action())
+                && panes.contains(new Vec3i(p.dx(), p.dy(), p.dz())));
     }
 
     /** First empty 4-neighbor outward normal, or null when the cell is not an exterior edge. */
@@ -609,7 +612,7 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
 
     private boolean shouldPlaceWindow(
             int axis, int y, int axisMax, int height, int floorHeight,
-            int spacing, Double ratio, String rhythm, WindowAspect aspect
+            int spacing, Double ratio, String rhythm, WindowAspect aspect, int absoluteY
     ) {
         return switch (aspect) {
             case HORIZONTAL_STRIP, RIBBON_GLAZING -> axis > 0 && axis < axisMax - 1;
@@ -629,7 +632,7 @@ public class FacadeWindowsGenerator implements ComponentGenerator {
                 int step = Math.max(4, spacing + 1);
                 yield (axis % step) == (step / 2);
             }
-            case SQUARE -> shouldPlaceWindow(axis, y, spacing, ratio, rhythm);
+            case SQUARE -> shouldPlaceWindow(axis, absoluteY, spacing, ratio, rhythm);
         };
     }
 

@@ -103,6 +103,11 @@ public final class ComponentFacadeRhythmPlanner {
         if (presetId != null && !presetId.isBlank()) {
             RepeatingPattern fromPreset = RepeatingPattern.fromPresetId(presetId);
             if (fromPreset != null) {
+                if (PRESET_CLASSICAL_PILASTER_BAY.equals(presetId) && axisMax >= 5) {
+                    var axes = classicalAxes(axisMax);
+                    return new RhythmPlan(axisMax, axes.windowAxes(), axes.pilasterAxes(),
+                            axes.entranceBayWindowAxes(), presetId);
+                }
                 return fromRepeatingPattern(fromPreset, axisMax, presetId);
             }
         }
@@ -160,55 +165,40 @@ public final class ComponentFacadeRhythmPlanner {
         };
     }
 
-    /**
-     * 柱-窗×3-柱 开间（unit=5），以立面中心对称展开。
-     * 角部（axis 0 / axisMax-1）保留实墙。
-     */
+    // Adapt only the automatic preset. Explicit patterns retain their authored unit widths.
+    private static RepeatingPatternTiler.TiledAxes classicalAxes(int width) {
+        var axes = RepeatingPatternTiler.tile(RepeatingPattern.classicalPilasterBay(), width | 1);
+        if ((width & 1) != 0) return axes;
+        // Remove the middle cell of the three-wide central opening on all three masks.
+        return new RepeatingPatternTiler.TiledAxes(width, omitCenter(axes.windowAxes(), width),
+                omitCenter(axes.pilasterAxes(), width), omitCenter(axes.entranceBayWindowAxes(), width));
+    }
+
+    private static BitSet omitCenter(BitSet source, int width) {
+        int center = width / 2;
+        BitSet result = source.get(0, center);
+        for (int i = source.nextSetBit(center + 1); i >= 0; i = source.nextSetBit(i + 1)) {
+            result.set(i - 1);
+        }
+        return result;
+    }
+
     static BitSet computeClassicalPilasterBayAxes(int axisMax) {
-        BitSet windows = new BitSet();
-        if (axisMax <= 4) {
-            return windows;
-        }
-        for (int bayCenter : listClassicalBayCenters(axisMax)) {
-            for (int d = -1; d <= 1; d++) {
-                int axis = bayCenter + d;
-                if (axis > 0 && axis < axisMax - 1) {
-                    windows.set(axis);
-                }
-            }
-        }
-        return windows;
+        return axisMax <= 4 ? new BitSet() : classicalAxes(axisMax).windowAxes();
     }
 
-    /** P-W-W-W-P 单元中的 P（柱位），含角柱。 */
     static BitSet computeClassicalPilasterAxes(int axisMax) {
-        BitSet pilasters = new BitSet();
-        if (axisMax <= 2) {
-            return pilasters;
+        if (axisMax > 4) return classicalAxes(axisMax).pilasterAxes();
+        BitSet corners = new BitSet();
+        if (axisMax > 2) {
+            corners.set(0);
+            corners.set(axisMax - 1);
         }
-        pilasters.set(0);
-        pilasters.set(axisMax - 1);
-        if (axisMax <= 4) {
-            return pilasters;
-        }
-        for (int bayCenter : listClassicalBayCenters(axisMax)) {
-            markIfInterior(pilasters, bayCenter - 2, axisMax);
-            markIfInterior(pilasters, bayCenter + 2, axisMax);
-        }
-        return pilasters;
+        return corners;
     }
 
-    /** 主入口开间（center bay）窗位 — 正立面由 ENTRANCE 占用，不在此开窗。 */
     static BitSet computeClassicalEntranceBayWindowAxes(int axisMax) {
-        BitSet axes = new BitSet();
-        if (axisMax <= 4) {
-            return axes;
-        }
-        int center = axisMax / 2;
-        for (int d = -1; d <= 1; d++) {
-            markIfInterior(axes, center + d, axisMax);
-        }
-        return axes;
+        return axisMax <= 4 ? new BitSet() : classicalAxes(axisMax).entranceBayWindowAxes();
     }
 
     static BitSet computePilasterAxes(String presetId, int axisMax, BitSet windowAxes) {
@@ -233,52 +223,19 @@ public final class ComponentFacadeRhythmPlanner {
         return new BitSet();
     }
 
-    private static java.util.List<Integer> listClassicalBayCenters(int axisMax) {
-        java.util.List<Integer> bayCenters = new java.util.ArrayList<>();
-        int center = axisMax / 2;
-        int unit = 5;
-        bayCenters.add(center);
-        for (int step = unit; ; step += unit) {
-            boolean added = false;
-            int left = center - step;
-            int right = center + step;
-            if (left > 0 && left < axisMax - 1) {
-                bayCenters.add(left);
-                added = true;
-            }
-            if (right > 0 && right < axisMax - 1) {
-                bayCenters.add(right);
-                added = true;
-            }
-            if (!added) {
-                break;
-            }
-        }
-        return bayCenters;
-    }
-
-    private static void markIfInterior(BitSet target, int axis, int axisMax) {
-        if (axis > 0 && axis < axisMax - 1) {
-            target.set(axis);
-        }
+    /** Even spans have a half-cell center. Keep the nearest symmetric pair one pitch apart
+     * (one cell less for even pitch), then repeat at the requested pitch on either side. */
+    public static boolean isBilateralAxis(int axis, int span, int spacing) {
+        if (spacing <= 0 || axis <= 0 || axis >= span - 1) return false;
+        int distance = Math.max(axis, span - 1 - axis) - span / 2;
+        int first = span % 2 == 0 ? Math.min((spacing - 1) / 2, span / 2 - 2) : 0;
+        return distance >= first && (distance - first) % spacing == 0;
     }
 
     static BitSet computeRegularBilateralAxes(int axisMax, int spacing) {
         BitSet axes = new BitSet();
-        if (axisMax <= 2 || spacing <= 0) {
-            return axes;
-        }
-        int center = axisMax / 2;
-        if (center > 0 && center < axisMax - 1) {
-            axes.set(center);
-        }
-        for (int d = spacing; center - d > 0 || center + d < axisMax - 1; d += spacing) {
-            if (center - d > 0) {
-                axes.set(center - d);
-            }
-            if (center + d < axisMax - 1) {
-                axes.set(center + d);
-            }
+        for (int i = 1; i < axisMax - 1; i++) {
+            if (isBilateralAxis(i, axisMax, spacing)) axes.set(i);
         }
         return axes;
     }

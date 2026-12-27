@@ -151,4 +151,38 @@ class OpeningMaterialAuditTest {
         assertTrue(result.isMatched());
         assertTrue(OpeningMaterialAudit.toCapabilityGap(result).isEmpty());
     }
+
+    @Test
+    void recessedGlassSurvivesButBeamAndEaveRefillBothSides() {
+        var windows = new Component("FACADE_WINDOWS","shop",new Vec3i(0,0,0),
+                new Dimensions(11,9,6),List.of(),Map.of("component_id","shopFront"));
+        var patches = new java.util.ArrayList<BlockPatch>();
+        com.formacraft.common.generation.component.util.RecessedGlazing.emit(
+                patches,-17,6,15,0,1,3,"minecraft:glass",true);
+        var expected = new LinkedHashMap<BlockPos,OpeningMaterialAudit.Expectation>();
+        OpeningMaterialAudit.captureReveals(expected,windows,patches);
+        assertEquals(2,expected.size());
+        assertTrue(OpeningMaterialAudit.inspect(expected,patches).isMatched());
+        assertEquals(0,OpeningMaterialAudit.inspect(expected,List.of()).mismatchCells());
+
+        var roof = new Component("ROOF","shop",new Vec3i(0,0,0),
+                new Dimensions(11,9,2),List.of(),Map.of());
+        OpeningMaterialAudit.capture(expected,roof,List.of(new GeneratedSurfaceCapture.Cell(
+                BlockPos.ORIGIN,GeneratedSurfaceCapture.Role.ROOF)),new BlockPos(-17,6,15));
+        patches.add(new BlockPatch(BlockPatch.PLACE,-17,6,15,"minecraft:stone_brick_stairs"));
+        patches.add(new BlockPatch(BlockPatch.PLACE,-17,6,17,"minecraft:oak_log"));
+        var result = OpeningMaterialAudit.inspect(expected,patches);
+        assertEquals(2,result.mismatchCells());
+        assertEquals("window_reveal_blocked",result.firstIssue().reason());
+        assertEquals("shopFront",result.firstIssue().componentId());
+        assertTrue(OpeningMaterialAudit.toCapabilityGap(result).isEmpty());
+        patches.add(new BlockPatch(BlockPatch.REMOVE,-17,6,15,"minecraft:air"));
+        assertEquals(new BlockPos(-17,6,17),OpeningMaterialAudit.inspect(expected,patches).firstIssue().position());
+        patches.add(new BlockPatch(BlockPatch.REMOVE,-17,6,17,"minecraft:air"));
+        assertTrue(OpeningMaterialAudit.inspect(expected,patches).isMatched());
+        patches.add(new BlockPatch(BlockPatch.PLACE,-17,6,17,"minecraft:glass"));
+        expected.clear();
+        OpeningMaterialAudit.captureReveals(expected,windows,patches);
+        assertFalse(expected.containsKey(new BlockPos(-17,6,17)));
+    }
 }

@@ -451,20 +451,6 @@ public final class ComponentPlanCompiler {
             GenerationCompileContext.install(previousCompileContext);
         }
         if (AssemblyCompileDiagnostics.hasGap()) return List.of();
-        try {
-            com.formacraft.common.generation.component.util.CirculationAnalysisContext.begin(result);
-            if (!ComponentEmitPass.validateBridgeWalkability(components, result, slotMap)) {
-                return List.of();
-            }
-            var circulationGap = BuildingCirculationValidator.validate(plan, components, result, slotMap);
-            if (circulationGap.isPresent()) {
-                AssemblyCompileDiagnostics.set(circulationGap.get());
-                return List.of();
-            }
-        } finally {
-            com.formacraft.common.generation.component.util.CirculationAnalysisContext.end();
-        }
-
         Set<BlockPos> roofClearance = new HashSet<>();
         for (var flight : circulation) roofClearance.addAll(flight.clearance());
         // Core + host coverage both use host-scoped openings (Phase 01 closeout P1-01).
@@ -556,20 +542,6 @@ public final class ComponentPlanCompiler {
             }
 
             FormacraftMod.LOGGER.info("ComponentPlanCompiler: post-processed to {} patches", result.size());
-        }
-
-        if (!StairChainCompiler.validateConnectivity(components, result, slotMap)) return List.of();
-        if (!DeclaredInteriorOpeningCompiler.validate(components, result, slotMap)) return List.of();
-
-        if (!openingExpectations.isEmpty()) {
-            var openingAudit = OpeningMaterialAudit.inspect(openingExpectations, result);
-            FormacraftMod.LOGGER.info("[OpeningMaterialAudit] stage=postprocess result={}", openingAudit);
-            OpeningMaterialAudit.emitSoftWarnings(openingAudit);
-            var openingGap = OpeningMaterialAudit.toCapabilityGap(openingAudit);
-            if (openingGap.isPresent()) {
-                AssemblyCompileDiagnostics.set(openingGap.get());
-                return List.of();
-            }
         }
 
         if (patchOccupancy != null) {
@@ -1400,6 +1372,37 @@ public final class ComponentPlanCompiler {
             AssemblyCompileDiagnostics.set(spatialGap.get());
             return List.of();
         }
+        if (!openingExpectations.isEmpty()) {
+            var openingAudit = OpeningMaterialAudit.inspect(openingExpectations, result);
+            FormacraftMod.LOGGER.info("[OpeningMaterialAudit] stage=final result={}", openingAudit);
+            OpeningMaterialAudit.emitSoftWarnings(openingAudit);
+            var openingGap = OpeningMaterialAudit.toCapabilityGap(openingAudit);
+            if (openingGap.isPresent()) {
+                AssemblyCompileDiagnostics.set(openingGap.get());
+                return List.of();
+            }
+        }
+
+        // All movement proofs must see the same final writes, including roof attachments and carving.
+        try {
+            com.formacraft.common.generation.component.util.CirculationAnalysisContext.begin(result);
+            var finalOccupancy = com.formacraft.common.generation.component.util.CirculationAnalysisContext.occupancy();
+            EntranceAccessAudit.report(components, slotMap, finalOccupancy);
+            BalconyContactAudit.report(components, slotMap, finalOccupancy);
+            if (!StairChainCompiler.validateConnectivity(components, result, slotMap)) return List.of();
+            if (!DeclaredInteriorOpeningCompiler.validate(components, result, slotMap)) return List.of();
+            if (!ComponentEmitPass.validateBridgeWalkability(components, result, slotMap)) {
+                return List.of();
+            }
+            var circulationGap = BuildingCirculationValidator.validate(plan, components, result, slotMap);
+            if (circulationGap.isPresent()) {
+                AssemblyCompileDiagnostics.set(circulationGap.get());
+                return List.of();
+            }
+        } finally {
+            com.formacraft.common.generation.component.util.CirculationAnalysisContext.end();
+        }
+
         AssemblyCirculationConstraints.publish(circulation);
         if (com.formacraft.common.generation.component.util.RoofCompositionAudit.capturesFinalState()) {
             Map<Long,String> states = new HashMap<>();

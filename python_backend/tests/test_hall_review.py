@@ -17,11 +17,17 @@ class HallReviewTests(unittest.TestCase):
 
     def test_full_hall_diagnostic_includes_stairs_but_requires_local_evidence(self):
         codes = ["HALL_ROOF", "HALL_STEPS", "HALL_WINDOW", "HALL_GATE", "HALL_SUPPORT", "HALL_FLOOR",
-                 "HALL_OBSTRUCTION", "HALL_ACCESS", "HALL_FOOTPRINT", "HALL_HEIGHT", "HALL_DISCONNECTED"]
+                 "HALL_OBSTRUCTION", "HALL_FRAME", "HALL_ACCESS", "HALL_FOOTPRINT", "HALL_HEIGHT", "HALL_DISCONNECTED", "HALL_BEARING"]
         self.base["issues"] = [dict(self.base["issues"][0], code=code) for code in codes]
-        self.base["choices"] = [dict(self.base["choices"][0], code=code) for code in codes[:7]]
-        self.assertEqual(7, len(HallDiagnostic(**self.base).choices))
+        self.base["choices"] = [dict(self.base["choices"][0], code=code) for code in codes[:8]]
+        self.assertEqual(8, len(HallDiagnostic(**self.base).choices))
         self.base["issues"].pop(1)
+        with self.assertRaises(ValidationError):
+            HallDiagnostic(**self.base)
+
+    def test_bearing_is_evidence_only_even_when_present_in_issues(self):
+        self.base["issues"].append(dict(self.base["issues"][0], code="HALL_BEARING"))
+        self.base["choices"][0]["code"] = "HALL_BEARING"
         with self.assertRaises(ValidationError):
             HallDiagnostic(**self.base)
 

@@ -334,4 +334,79 @@ class ChineseRoofFormsTest {
         assertFalse(curved.containsKey(new BlockPos(3,4,7)),"curved lower slope is shallower");
         assertTrue(curved.containsKey(new BlockPos(12,13,7)),"curve keeps ridge height");
     }
+
+    @Test void skirtHasFourSeparateFaceConnectedHipsAndNoFalseCrest() {
+        for (int[] size : List.of(new int[]{25,15},new int[]{15,25},new int[]{15,15}))
+            for (int e=0;e<=3;e++) for (int curve : new int[]{0,100}) for (int rise : new int[]{1,7}) {
+                int w=size[0],d=size[1];
+                var blocks=new ArrayList<PlannedBlock>();
+                ChineseHallRoofGenerator.skirt(blocks,w,d,0,3,rise,
+                        new ChineseHallRoofGenerator.Shape(e,curve,e==0?0:3),Blocks.DEEPSLATE_TILES.getDefaultState(),
+                        Blocks.DEEPSLATE_BRICK_STAIRS.getDefaultState(),Blocks.BRICKS.getDefaultState());
+                var ridges=new HashSet<BlockPos>();
+                for (var block : blocks) if (block.getTargetState().isOf(Blocks.BRICKS)) ridges.add(block.getPos());
+                for (int sx : new int[]{1,-1}) for (int sz : new int[]{1,-1}) {
+                    var corner=new BlockPos(sx>0?-e:w-1+e,e==0?0:Math.min(rise,3),sz>0?-e:d-1+e);
+                    var end=new BlockPos(sx>0?2:w-3,rise,sz>0?2:d-3);
+                    assertTrue(ridges.remove(corner));
+                    var queue=new ArrayDeque<BlockPos>();
+                    queue.add(corner);
+                    boolean reached=false;
+                    while (!queue.isEmpty()) {
+                        var pos=queue.remove();
+                        reached |= pos.equals(end);
+                        assertTrue(sx>0?pos.getX()<=2:pos.getX()>=w-3);
+                        assertTrue(sz>0?pos.getZ()<=2:pos.getZ()>=d-3);
+                        for (var dir : net.minecraft.util.math.Direction.values()) {
+                            var next=pos.offset(dir);
+                            if (ridges.remove(next)) queue.add(next);
+                        }
+                    }
+                    assertTrue(reached);
+                }
+                assertTrue(ridges.isEmpty());
+            }
+    }
+
+    @Test void gableTrimAndBargeboardStayFaceConnectedUpSteepCurvedSlopes() {
+        for (String form : List.of("xuan_shan","xie_shan"))
+            for (int depth : new int[]{7,11,14,19})
+            for (int rise : new int[]{4,9,18})
+            for (int curve : new int[]{0,35,100}) {
+                var blocks = new ArrayList<PlannedBlock>();
+                var boards = new ArrayList<BlockPos>();
+                var trim = Blocks.BIRCH_PLANKS.getDefaultState();
+                var shape = new ChineseHallRoofGenerator.Shape(2,curve,form.equals("xie_shan")?2:0);
+                ChineseHallRoofGenerator.hall(blocks,25,depth,0,form,rise,shape,
+                        Blocks.DEEPSLATE_TILES.getDefaultState(),Blocks.DEEPSLATE_BRICK_STAIRS.getDefaultState(),
+                        Blocks.RED_TERRACOTTA.getDefaultState(),trim,boards,null);
+                String sample = form+" depth="+depth+" rise="+rise+" curve="+curve;
+                for (boolean left : List.of(true,false)) {
+                    var band = new HashSet<BlockPos>();
+                    for (var block : blocks)
+                        if (trim.equals(block.getTargetState()) && (block.getPos().getX()<12)==left)
+                            band.add(block.getPos());
+                    assertContinuousBand(band,sample+" trim");
+                    var board = new HashSet<BlockPos>();
+                    for (var pos : boards) if ((pos.getX()<12)==left) board.add(pos);
+                    assertContinuousBand(board,sample+" board");
+                }
+            }
+    }
+
+    private static void assertContinuousBand(Set<BlockPos> band,String sample) {
+        if (band.isEmpty()) return; // A shallow gable may expose no wall above the lower hip.
+        var queue = new ArrayDeque<BlockPos>();
+        var start = band.iterator().next();
+        queue.add(start);
+        band.remove(start);
+        while (!queue.isEmpty()) {
+            var pos = queue.remove();
+            for (var direction : net.minecraft.util.math.Direction.values()) {
+                var next = pos.offset(direction);
+                if (band.remove(next)) queue.add(next);
+            }
+        }
+        assertTrue(band.isEmpty(), () -> sample+" disconnected at "+band.iterator().next());
+    }
 }

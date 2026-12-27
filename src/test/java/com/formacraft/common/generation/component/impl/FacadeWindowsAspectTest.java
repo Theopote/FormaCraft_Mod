@@ -148,4 +148,71 @@ class FacadeWindowsAspectTest {
         SemanticComponent semantic = new SemanticComponent("FACADE_WINDOWS", slot, c, null, null, null);
         return new FacadeWindowsGenerator().generate(semantic);
     }
+
+    private java.util.Set<Integer> windowRows(Map<String,Object> options) {
+        var params = new HashMap<String,Object>(options);
+        params.put("floor_count",3);
+        params.put("ground_clear_height",7);
+        params.put("floor_height",5);
+        params.put("slab_thickness",2);
+        var c = new Component("FACADE_WINDOWS","",new Vec3i(0,0,0),new Dimensions(15,11,21),List.of(),params);
+        var slot = new Slot("",new Vec3i(0,0,0),GlobalConstraints.Facing.SOUTH,null,null,null);
+        return new FacadeWindowsGenerator().generate(new SemanticComponent("FACADE_WINDOWS",slot,c,null,null,null))
+                .stream().map(BlockPatch::dy).collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Test
+    void sizedWindowsRespectLobbySlabsAndSkipAttic() {
+        assertEquals(java.util.Set.of(2,3,9,10,14,15),windowRows(Map.of("window_width",2,"window_height",2)));
+        assertTrue(windowRows(Map.of("window_width",2,"window_height",4,"window_floors",List.of(2))).isEmpty());
+    }
+
+    @Test
+    void ordinaryWindowsUseActualSecondFloor() {
+        var rows = windowRows(Map.of("window_floors",List.of(2),"window_aspect","full_height"));
+        assertFalse(rows.isEmpty());
+        assertTrue(rows.stream().allMatch(y -> y >= 9 && y < 12),rows.toString());
+    }
+
+    @Test
+    void centeredLatticeStaysFlushAndClearsOnlyDeclaredBacking() {
+        for (boolean sized : List.of(false,true)) {
+            var params = new HashMap<String,Object>();
+            params.put("anchor_mode","center");
+            params.put("window_style","lattice");
+            params.put("wall","front");
+            params.put("wall_thickness",3);
+            if (sized) params.put("window_width",2);
+            var c = new Component("FACADE_WINDOWS","",new Vec3i(0,0,0),new Dimensions(15,11,6),List.of(),params);
+            var slot = new Slot("",new Vec3i(0,0,0),GlobalConstraints.Facing.SOUTH,null,null,null);
+            var patches = new FacadeWindowsGenerator().generate(new SemanticComponent("FACADE_WINDOWS",slot,c,null,null,null));
+            var front = patches.stream().filter(p -> p.dz()==5 && BlockPatch.PLACE.equals(p.action())).toList();
+            assertFalse(front.isEmpty(),"sized="+sized);
+            for (var pane : front) {
+                for (int z : List.of(4,3)) {
+                    assertTrue(patches.contains(new BlockPatch(BlockPatch.REMOVE,pane.dx(),pane.dy(),z,"minecraft:air")));
+                }
+                assertFalse(patches.contains(new BlockPatch(BlockPatch.REMOVE,pane.dx(),pane.dy(),2,"minecraft:air")));
+            }
+        }
+    }
+
+    @Test
+    void wrappedThickWallNeverCarvesAwayItsOwnReturnPane() {
+        var c = new Component("FACADE_WINDOWS","",new Vec3i(0,0,0),new Dimensions(7,7,5),
+                List.of("wrap"),Map.of("wall_thickness",3,"window_width",5,"window_height",2,
+                        "window_per_wall",1,"floor_count",1,"reserveEntranceBay",false));
+        var slot = new Slot("",new Vec3i(0,0,0),GlobalConstraints.Facing.SOUTH,null,null,null);
+        var patches = new FacadeWindowsGenerator().generate(new SemanticComponent("FACADE_WINDOWS",slot,c,null,null,null));
+        var last = new HashMap<Vec3i,String>();
+        var panes = new java.util.HashSet<Vec3i>();
+        for (var patch : patches) {
+            var pos = new Vec3i(patch.dx(),patch.dy(),patch.dz());
+            last.put(pos,patch.action());
+            if (BlockPatch.PLACE.equals(patch.action())) panes.add(pos);
+        }
+        assertTrue(panes.contains(new Vec3i(1,1,2)));
+        for (var pane : panes) assertEquals(BlockPatch.PLACE,last.get(pane),pane.toString());
+        assertEquals(BlockPatch.REMOVE,last.get(new Vec3i(0,1,2)));
+    }
 }

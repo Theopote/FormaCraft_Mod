@@ -2,6 +2,7 @@ package com.formacraft.common.generation.component.impl;
 
 import com.formacraft.FormacraftMod;
 import com.formacraft.common.generation.component.util.ComponentParamParsers;
+import com.formacraft.common.generation.component.util.ComponentMaterialResolver;
 import com.formacraft.common.compiler.semantic.SemanticComponent;
 import com.formacraft.common.generation.component.ComponentGenerator;
 import com.formacraft.common.llm.dto.Component;
@@ -49,6 +50,18 @@ public class EntranceGenerator implements ComponentGenerator {
 
         String styleProfile = getStyleProfile(semantic);
         Palette palette = PaletteLibrary.forStyle(styleProfile);
+
+        // A separate canopy owns its top plane only. The entrance owns the opening below it.
+        if ("ENTRANCE_CANOPY".equalsIgnoreCase(c.componentType())) {
+            String surface = ComponentMaterialResolver.resolve(semantic, SemanticPart.ROOF_SURFACE,
+                    "minecraft:spruce_planks", "canopy_block", "canopyBlock", "roof_block", "material");
+            for (int x = 0; x < width; x++) {
+                for (int z = 0; z < depth; z++) {
+                    out.add(new BlockPatch(BlockPatch.PLACE, rp.x()+x, rp.y()+height-1, rp.z()+z, surface));
+                }
+            }
+            return out;
+        }
 
         boolean hasOverhang = hasFeature(c, "overhang", "canopy", "awning");
         boolean hasDecorativeLintel = hasFeature(c, "decorative_lintel", "lintel", "carving", "ornament", "decorative");
@@ -145,6 +158,13 @@ public class EntranceGenerator implements ComponentGenerator {
         if (canopyDepth > 0) {
             hasOverhang = true;
         }
+        int normalSpan = switch (facing) {
+            case EAST, WEST -> width;
+            case NORTH, SOUTH -> depth;
+        };
+        int wallThickness = Math.max(1, ComponentParamParsers.intParam(params, 1, "wall_thickness", "wallThickness"));
+        String canopyBlock = canopyDepth > 0 ? ComponentMaterialResolver.resolve(semantic,
+                SemanticPart.ROOF_SURFACE, "minecraft:spruce_planks", "canopy_block", "canopyBlock", "roof_block") : null;
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 for (int z = 0; z < depth; z++) {
@@ -159,11 +179,14 @@ public class EntranceGenerator implements ComponentGenerator {
                         continue;
                     }
 
+                    boolean projection = isCanopyEdge(x, z, width, depth, facing, canopyDepth);
+                    // Aligned envelopes include the exterior projection in addition to wall thickness.
+                    // Keep the jambs and wall replacement within the actual wall.
+                    if (projection && normalSpan - canopyDepth >= wallThickness && y < height - 1) continue;
+                    boolean canopy = projection && y == height - 1;
                     boolean frame = isDoorFrame(x, z, y, width, depth, doorWidth, doorHeight, facing);
                     boolean lintelDecor = hasDecorativeLintel && y >= height - 1
                             && isAlongDoorBay(x, z, width, depth, doorWidth, facing);
-                    boolean canopy = hasOverhang && y == height - 1
-                            && isCanopyEdge(x, z, width, depth, facing, canopyDepth);
 
                     if (!frame && !lintelDecor && !canopy && !replaceWallRegion) {
                         continue; // Preserve host wall material.
@@ -177,7 +200,7 @@ public class EntranceGenerator implements ComponentGenerator {
                     } else {
                         part = SemanticPart.WALL_ACCENT;
                     }
-                    String block = getBlockForPart(part, semantic, palette);
+                    String block = canopy ? canopyBlock : getBlockForPart(part, semantic, palette);
 
                     out.add(new BlockPatch(
                             BlockPatch.PLACE,
@@ -186,18 +209,6 @@ public class EntranceGenerator implements ComponentGenerator {
                             rp.z() + z,
                             block
                     ));
-
-                    if (canopy) {
-                        SemanticPart canopyPart = SemanticPart.ROOF_SURFACE;
-                        String canopyBlock = getBlockForPart(canopyPart, semantic, palette);
-                        out.add(new BlockPatch(
-                                BlockPatch.PLACE,
-                                rp.x() + x,
-                                rp.y() + y,
-                                rp.z() + z,
-                                canopyBlock
-                        ));
-                    }
                 }
             }
         }

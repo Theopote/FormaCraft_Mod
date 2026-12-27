@@ -367,6 +367,29 @@ class ChineseCourtyardRoomTest {
         }
     }
 
+    @Test void bargeboardGrainFollowsVisibleStepsAndRoomRotation() {
+        for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
+            for (String form:List.of("xuan_shan","xie_shan")) {
+                var params=new HashMap<String,Object>(Map.of("roofType",form,"roofOverhang",2,
+                        "roofRise",12,"roofCurve",65,"trim_block","minecraft:oak_log"));
+                var base=facade(19,11,front,params);
+                params.put("includeBargeboards",true);
+                var detailed=facade(19,11,front,params);
+                var boards=new java.util.HashSet<BlockPos>();
+                detailed.forEach((pos,state)->{
+                    if (!state.equals(base.get(pos))) {
+                        assertTrue(air(base,pos));
+                        assertTrue(state.isOf(Blocks.OAK_LOG));
+                        boards.add(pos);
+                    }
+                });
+                assertFalse(boards.isEmpty(),form);
+                for (var pos:boards)
+                    assertEquals(boards.contains(pos.up())?Direction.Axis.Y:front.getAxis(),
+                            detailed.get(pos).get(net.minecraft.state.property.Properties.AXIS),form+" "+front+" "+pos);
+            }
+    }
+
     @Test void gableDetailsFillOnlyFreeEdgesAndPreservePurlins() {
         for (var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
             for (String form:List.of("xuan_shan","xie_shan","ying_shan","wu_dian")) {

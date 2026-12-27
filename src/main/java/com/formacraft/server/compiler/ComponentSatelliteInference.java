@@ -970,9 +970,11 @@ final class ComponentSatelliteInference {
                 }
             }
         }
-        if (paramCanopy > 0) {
-            entranceDepth = Math.max(entranceDepth, Math.max(1, Math.min(depth / 2, paramCanopy + 1)));
-        }
+        // Wall penetration and exterior projection are independent lengths.
+        boolean sideFace = facing == GlobalConstraints.Facing.EAST || facing == GlobalConstraints.Facing.WEST;
+        int projection = Math.max(0, Math.min(paramCanopy, Math.max(1, (sideFace ? width : depth) / 2)));
+        int wallThickness = entranceDepth;
+        entranceDepth += projection;
 
         BayGridRhythmPlanner.EntranceSnap baySnap = BayGridRhythmPlanner.snapEntrance(
                 baseParams, width, depth, facing);
@@ -1004,25 +1006,25 @@ final class ComponentSatelliteInference {
                 boxWidth = facadeBoxSpan;
                 boxDepth = entranceDepth;
                 relX = rp.x() + facadeAxisStart;
-                relZ = rp.z();
+                relZ = rp.z() - projection;
             }
             case WEST -> {
                 boxWidth = entranceDepth;
                 boxDepth = facadeBoxSpan;
-                relX = rp.x();
+                relX = rp.x() - projection;
                 relZ = rp.z() + facadeAxisStart;
             }
             case EAST -> {
                 boxWidth = entranceDepth;
                 boxDepth = facadeBoxSpan;
-                relX = rp.x() + Math.max(0, width - boxWidth);
+                relX = rp.x() + Math.max(0, width - boxWidth + projection);
                 relZ = rp.z() + facadeAxisStart;
             }
             default -> {
                 boxWidth = facadeBoxSpan;
                 boxDepth = entranceDepth;
                 relX = rp.x() + facadeAxisStart;
-                relZ = rp.z() + Math.max(0, depth - boxDepth);
+                relZ = rp.z() + Math.max(0, depth - boxDepth + projection);
             }
         }
 
@@ -1032,6 +1034,11 @@ final class ComponentSatelliteInference {
                 : com.formacraft.common.generation.design.DesignParamSource.TECHNICAL_DEFAULT;
         com.formacraft.common.generation.design.DesignProvenance.putWithSource(
                 plan, params, "door_width", doorWidth, doorWidthSource);
+        if (projection > 0) {
+            params.put("facing", (facing == null ? GlobalConstraints.Facing.SOUTH : facing).name());
+            String surface = ComponentParamParsers.stringOrNull(baseParams, "canopy_block", "canopyBlock");
+            if (surface != null) params.put("canopy_block", surface);
+        }
         if (courtyardFacing != null) {
             if (facing != null) {
                 params.put("facing", facing.name());
@@ -1046,11 +1053,13 @@ final class ComponentSatelliteInference {
                 plan, params, "door_height",
                 Math.max(2, Math.min(entranceHeight - 1, entranceHeight)),
                 doorHeightSource);
-        var canopySource = paramCanopy > 0
+        params.put("wall_thickness", wallThickness);
+        boolean hasCanopyParam = ComponentParamParsers.stringOrNull(baseParams, "canopy_depth", "canopyDepth") != null;
+        var canopySource = hasCanopyParam
                 ? com.formacraft.common.generation.design.DesignParamSource.COMPILER_INFERRED
                 : com.formacraft.common.generation.design.DesignParamSource.TECHNICAL_DEFAULT;
         com.formacraft.common.generation.design.DesignProvenance.putWithSource(
-                plan, params, "canopy_depth", paramCanopy > 0 ? paramCanopy : 1, canopySource);
+                plan, params, "canopy_depth", hasCanopyParam ? projection : 1, canopySource);
         if (baySnap != null) {
             params.put("entrance_bay_start", baySnap.axisStart());
             params.put("entrance_bay_span", baySnap.axisSpan());

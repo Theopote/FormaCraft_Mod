@@ -76,9 +76,14 @@ public final class ChineseHallRoofGenerator {
     /** Four-sided skirt ending one cell outside the upper storey, with no hidden apex. */
     public static void skirt(List<PlannedBlock> blocks,int width,int depth,int baseY,int inset,int rise,
                              Shape shape,BlockState tile,BlockState stairs) {
+        skirt(blocks,width,depth,baseY,inset,rise,shape,tile,stairs,null);
+    }
+
+    public static void skirt(List<PlannedBlock> blocks,int width,int depth,int baseY,int inset,int rise,
+                             Shape shape,BlockState tile,BlockState stairs,BlockState ridge) {
         if(inset<2 || inset*2>=Math.min(width,depth) || rise<0)
             throw new IllegalArgumentException("重檐收分或下檐高度无效");
-        surface(blocks,width,depth,baseY,"wu_dian",rise,shape,tile,stairs,tile,inset,null,null,null);
+        surface(blocks,width,depth,baseY,"wu_dian",rise,shape,tile,stairs,tile,inset,null,null,ridge);
     }
 
     private static int hipRun(int e, int length, int run) {
@@ -197,26 +202,41 @@ public final class ChineseHallRoofGenerator {
             // Carry the finish down each riser to join steep steps by faces.
             boolean crest=form.equals("wu_dian") ? Math.min(dx,dz)==run
                     : dx==run && (!form.equals("xie_shan") || dz>=hip);
-            boolean ridgeCell=ridge!=null && (crest || diagonal || verge);
+            // A skirt ends at the opening. Stop each hip at its diagonal endpoint;
+            // the last course has neither a horizontal crest nor another step to bridge.
+            boolean hipFinish = diagonal && (inset==0 || dx==dz || Math.min(dx,dz)<run);
+            boolean ridgeCell=ridge!=null && ((inset==0 && crest) || hipFinish || verge);
             for(int y=bottom;y<=h;y++)
                 blocks.add(new PlannedBlock(new BlockPos(x,baseY+y,z),ridgeCell?ridge:(y==h?surface:tile)));
-            // Suspended gables carry the board under the outermost tile. On a hip-and-gable
-            // roof move one cell out from the wall, stopping above the lower hip surface.
-            if (boards!=null && (gableEdge || form.equals("xuan_shan") && e>0 && dz==0)) {
-                int floor = gableEdge ? wallBase+1 : 0;
-                int towardEave = x<width/2 ? -1 : 1;
-                int previous = xi+2*towardEave;
-                int start = bottom-1;
+            boolean hanging = form.equals("xuan_shan");
+            boolean gable = gableEdge || (!fourSides && (z==0 || z==depth-1));
+            boolean edged = gableTrim!=null && (gableEdge || hanging);
+            boolean board = boards!=null && (gableEdge || hanging && e>0 && dz==0);
+            // The neighbouring tile's underside reaches one course farther towards the eave.
+            // Carry both finishes down to that level so adjacent runs share a face.
+            int finishBase = bottom-1;
+            if (board || (gable && edged)) {
+                int previous = xi + (x<width/2 ? -2 : 2);
                 if (previous>=0 && previous<heights.length)
-                    start = Math.min(start,heights[previous][zi]-1);
-                for (int y=Math.max(floor,start);y<bottom;y++)
+                    finishBase = Math.min(finishBase,heights[previous][zi]-1);
+            }
+            if (board) {
+                int floor = gableEdge ? wallBase+1 : 0;
+                for (int y=Math.max(floor,finishBase);y<bottom;y++)
                     boards.add(new BlockPos(x,baseY+y,z+out));
             }
-            boolean gable=form.equals("xie_shan")?dz==hip:!form.equals("wu_dian")&&(z==0||z==depth-1);
-            boolean edged = gableTrim!=null && (gableEdge || form.equals("xuan_shan"));
-            if(gable&&x>=0&&x<width)
-                for(int y=wallBase;y<bottom;y++)
-                    blocks.add(new PlannedBlock(new BlockPos(x,baseY+y,z),edged && y==bottom-1 ? gableTrim : wall));
+            if (gable && x>=0 && x<width) {
+                for (int y=wallBase; y<bottom; y++) {
+                    BlockState state = wall;
+                    if (edged && y>=finishBase) {
+                        state = gableTrim;
+                        // Local X runs down the slope. hall() rotates it onto the hall depth axis.
+                        if (state.contains(Properties.AXIS))
+                            state = state.with(Properties.AXIS,y==bottom-1 ? Direction.Axis.X : Direction.Axis.Y);
+                    }
+                    blocks.add(new PlannedBlock(new BlockPos(x,baseY+y,z),state));
+                }
+            }
         }
     }
 }

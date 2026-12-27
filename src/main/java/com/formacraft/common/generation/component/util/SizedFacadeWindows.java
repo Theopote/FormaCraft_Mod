@@ -9,7 +9,7 @@ import java.util.*;
 public final class SizedFacadeWindows {
     private SizedFacadeWindows() {}
     public static List<BlockPatch> generate(SemanticComponent semantic,String block,Facing facing,
-            boolean wrap,int windowWidth,int windowHeight,int floorHeight,boolean reserveEntrance) {
+            boolean wrap,int windowWidth,int windowHeight,ResolvedFloorLayout floors,boolean reserveEntrance) {
         var c=semantic.source(); var params=c.params(); var rp=c.relativePosition(); var dims=c.dimensions();
         int width=dims.width(),depth=dims.depth(),height=dims.height();
         if (Boolean.TRUE.equals(params.get("localized_window"))) {
@@ -32,12 +32,14 @@ public final class SizedFacadeWindows {
             }
             return out;
         }
+        rp=ComponentFootprintUtil.resolveLegacyCornerOrigin(c);
+        boolean recess=!RecessedGlazing.isLattice(block)
+                && RecessedGlazing.recessEnabled(params);
         String wall=String.valueOf(params.getOrDefault("wall",""));
         String excluded=String.valueOf(params.getOrDefault("excluded_window_axis",""));
         Integer floorHint=null;
-        int fc=ComponentParamParsers.intParam(params,0,"floor_count","floorCount");
-        // A single tall hall has no intermediate floor limiting its windows.
-        if (fc == 1) floorHeight = height;
+        int fc=floors.floorCount();
+        var bands=floors.windowBands(height);
         if(fc>0) floorHint=fc;
         FacadeScope scope=FacadeScope.parseStrict(params,floorHint);
         var faces=new LinkedHashSet<Facing>();
@@ -65,8 +67,6 @@ public final class SizedFacadeWindows {
             faces.removeIf(f -> !scope.faceNames().contains(f.name()));
         }
         int sill=Math.max(1,ComponentParamParsers.intParam(params,1,"sill_offset","window_sill","sill_height"));
-        // Keep authored opening dimensions when only the sill offset exceeds the storey.
-        if (windowHeight < floorHeight) sill = Math.min(sill, floorHeight-windowHeight);
         int thickness=Math.max(1,ComponentParamParsers.intParam(params,1,"wall_thickness","wallThickness"));
         boolean explicitCount=hasExplicitCount(params);
         var footprint=ComponentFootprintMask.from(semantic,params,width,depth);
@@ -78,17 +78,18 @@ public final class SizedFacadeWindows {
             int span=xFace?depth:width;
             boolean entrance=face==facing && reserveEntrance;
             int reserve=Math.max(1,ComponentParamParsers.intParam(params,3,"exclude_center_width"));
-            for(int floor=0;floor<height;floor+=Math.max(1,floorHeight)) {
-                int floorNumber=floor/Math.max(1,floorHeight)+1;
-                int floorIndex=Math.max(0,floor/Math.max(1,floorHeight));
+            for(var band:bands) {
+                int floorIndex=band.index();
+                int floorNumber=floorIndex+1;
+                int maxSill=band.endExclusive()-band.base()-windowHeight;
+                if(maxSill < floors.slabThickness()) continue;
+                int bottom=band.base()+Math.max(floors.slabThickness(),Math.min(sill,maxSill));
                 if(!floorAllowed(params,floorNumber)) continue;
                 if(!scope.covers(face.name(),floorIndex)) continue;
                 int perWall=floorCount(params,floorNumber,"window_per_wall","windows_per_wall","windows_per_floor");
                 int perSide=floorCount(params,floorNumber,"count_per_side");
                 var layout=FacadeLayoutPlan.solve(span,windowWidth,perWall,perSide,entrance,reserve,1,explicitCount);
                 var starts=layout.windowStarts();
-                int bottom=floor+sill;
-                if(bottom+windowHeight>Math.min(height,floor+floorHeight)) continue;
                 String ws = params == null ? "" : String.valueOf(params.getOrDefault("window_style",
                         params.getOrDefault("windowStyle", ""))).trim().toLowerCase(Locale.ROOT);
                 // Only carve symmetric pointed arch tops when width >= 3 (never asymmetric 1-side cutout on width=2).
@@ -110,8 +111,7 @@ public final class SizedFacadeWindows {
                         if(cell==null) continue;
                         x=cell[0]; z=cell[1]; ix=cell[2]; iz=cell[3];
                     }
-                    RecessedGlazing.emit(out, rp.x()+x, rp.y()+y, rp.z()+z, ix, iz, thickness, block,
-                            RecessedGlazing.recessEnabled(params));
+                    RecessedGlazing.emit(out, rp.x()+x, rp.y()+y, rp.z()+z, ix, iz, thickness, block, recess);
                 }
             }
         }

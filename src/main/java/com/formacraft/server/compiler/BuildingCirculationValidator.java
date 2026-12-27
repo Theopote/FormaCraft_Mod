@@ -665,7 +665,8 @@ final class BuildingCirculationValidator {
                     List.of("Add vertical circulation or shorten the building footprint.",
                             "This is not a proof that no path exists — only that search stopped early.")));
         }
-        return incomplete(incompleteMessage, incompleteHint);
+        return incomplete(incompleteMessage + " Target floor cell (plan coordinates): ("
+                + goal.x() + ", " + goal.y() + ", " + goal.z() + ").", incompleteHint);
     }
 
     private static Optional<CapabilityGap> incomplete(String message, String hint) {

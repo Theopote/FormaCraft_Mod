@@ -976,6 +976,9 @@ final class ComponentEmitPass {
                             }
                         }
                     }
+                    if ("FACADE_WINDOWS".equals(normalizedType)) {
+                        OpeningMaterialAudit.captureReveals(openingExpectations, c, shiftedPatches);
+                    }
                     OpeningMaterialAudit.capture(openingExpectations, c, surfaceCells, flightOffset);
                     for (var cell : surfaceCells) if (cell.requiresBlock())
                         generatedSurfaces.add(cell.shift(flightOffset).position());

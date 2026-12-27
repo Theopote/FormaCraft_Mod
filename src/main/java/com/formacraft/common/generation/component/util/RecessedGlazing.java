@@ -11,6 +11,11 @@ import java.util.Map;
 public final class RecessedGlazing {
     private RecessedGlazing() {}
 
+    /** A style hint must not turn explicitly selected glass into flush lattice. */
+    public static boolean isLattice(String block) {
+        return block != null && (block.contains("fence") || block.contains("iron_bars"));
+    }
+
     public static boolean recessEnabled(Map<String, Object> params) {
         if (params == null) return true;
         Object v = params.get("recess_window");

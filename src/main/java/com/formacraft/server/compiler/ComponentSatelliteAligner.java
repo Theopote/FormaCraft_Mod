@@ -1124,7 +1124,17 @@ final class ComponentSatelliteAligner {
                 || llmEntrance.params().containsKey("facing"))) {
             return alignStairEntrance(llmEntrance, mass, plan);
         }
-        Component template = ComponentSatelliteInference.makeEntranceComponent(plan, mass, mass.slotId(), facing);
+        // A door-specific projection must affect the envelope before the wall origin is computed.
+        Component entranceHost = mass;
+        String requestedProjection = ComponentParamParsers.stringOrNull(llmEntrance.params(), "canopy_depth", "canopyDepth");
+        if (requestedProjection != null) {
+            var hostParams = new HashMap<String,Object>();
+            if (mass.params() != null) hostParams.putAll(mass.params());
+            hostParams.put("canopy_depth", ComponentParamParsers.intParam(llmEntrance.params(), 0, "canopy_depth", "canopyDepth"));
+            entranceHost = new Component(mass.componentType(), mass.slotId(), mass.relativePosition(),
+                    mass.dimensions(), mass.features(), hostParams);
+        }
+        Component template = ComponentSatelliteInference.makeEntranceComponent(plan, entranceHost, mass.slotId(), facing);
         if (template == null) {
             return snapEntranceToMassFloor(llmEntrance, mass);
         }
@@ -1138,6 +1148,7 @@ final class ComponentSatelliteAligner {
         if (llmEntrance.params() != null) {
             params.putAll(llmEntrance.params());
         }
+        if (requestedProjection != null) params.put("canopy_depth", template.params().get("canopy_depth"));
         // Prefer explicit request / mass door width over an undersized LLM entrance leaf count.
         int requestedDoor = PlanIntentFidelityRepair.requestedDoorWidth(plan);
         if (requestedDoor <= 0) {
@@ -1214,9 +1225,9 @@ final class ComponentSatelliteAligner {
         params.remove("entrance_world_facing");
         params.put("facing",face);
         boolean side = Set.of("EAST", "WEST").contains(face);
-        int width = ComponentParamParsers.intParam(params, 3, "door_width");
-        int height = ComponentParamParsers.intParam(params, 3, "door_height");
-        int thickness = Math.max(1, ComponentParamParsers.intParam(mass.params(),1,"wall_thickness"));
+        int width = ComponentParamParsers.intParam(params, 3, "door_width", "doorWidth");
+        int height = ComponentParamParsers.intParam(params, 3, "door_height", "doorHeight");
+        int thickness = Math.max(1, ComponentParamParsers.intParam(mass.params(),1,"wall_thickness","wallThickness"));
         int center = side ? rp.z()+dims.depth()/2 : rp.x()+dims.width()/2;
         Object intent = plan==null || plan.proportionHints()==null ? null : plan.proportionHints().get("architecture_intent");
         String intentText = intent instanceof Map<?,?> observation
@@ -1244,6 +1255,7 @@ final class ComponentSatelliteAligner {
         if ("NORTH".equals(face)) z -= canopy;
         params.put("anchor_mode","min_corner");
         params.put("canopy_depth",canopy);
+        params.put("wall_thickness",thickness);
         int openingY = rp.y() + (Boolean.TRUE.equals(params.get("entrance_at_deck_level")) ? 1 : 0);
         return new Component("ENTRANCE",door.slotId(),new Vec3i(x,openingY,z),
                 new Dimensions(side ? thickness + canopy : bay,side ? bay : thickness + canopy,height+1),

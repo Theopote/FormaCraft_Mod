@@ -94,4 +94,20 @@ public record ResolvedFloorLayout(
     public int bandHeight() {
         return Math.max(1, floorHeight);
     }
+
+    public record WindowBand(int index, int base, int endExclusive) {}
+
+    /** Omit residual cornice space above declared storeys. A single hall spans the envelope. */
+    public List<WindowBand> windowBands(int height) {
+        List<WindowBand> bands = new ArrayList<>();
+        for (int i = 0; floorCount <= 0 || i < floorYs.size(); i++) {
+            long start = floorCount > 0 ? floorYs.get(i) : (long) i * bandHeight();
+            if (start >= height) break;
+            long end = floorCount == 1 ? height
+                    : floorCount > 0 && i + 1 < floorYs.size() ? floorYs.get(i + 1)
+                    : start + bandHeight();
+            bands.add(new WindowBand(i, (int) start, (int) Math.min(height, end)));
+        }
+        return bands;
+    }
 }
