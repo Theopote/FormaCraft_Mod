@@ -183,7 +183,10 @@ public final class ChineseHallRoofGenerator {
             boolean lifted=dx<span && dz<span && sweep[dx][dz]>0;
             // Full tiles join the main ridge, gable verges and diagonal hips.
             // The shoulder cell belongs to both slopes at the xieshan junction.
-            boolean diagonal=endSlope && (dx==dz || dx==dz+1);
+            // A deep hip turns its ridge by 90 degrees. Turn the connecting
+            // step as well, keeping the same two-cell band on the shorter slope.
+            boolean turnedHip=form.equals("wu_dian") && width>depth;
+            boolean diagonal=endSlope && (dx==dz || (turnedHip ? dz==dx+1 : dx==dz+1));
             boolean verge=gableEdge && dx>=hip-1 || form.equals("xuan_shan") && dz==0;
             BlockState surface=h==rise||lifted||diagonal||verge?tile
                     : stairSlope?stairs.with(Properties.HORIZONTAL_FACING,facing):stairs;
