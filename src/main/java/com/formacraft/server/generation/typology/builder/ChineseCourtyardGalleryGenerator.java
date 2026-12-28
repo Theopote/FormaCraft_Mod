@@ -5,12 +5,13 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import java.util.*;
 
 /** An open timber ring with covered connectors, not a historic corridor reconstruction. */
 public final class ChineseCourtyardGalleryGenerator {
     private ChineseCourtyardGalleryGenerator() {}
-    static final int BEAM_Y=4;
+    static final int BEAM_Y=4, ROOF_Y=BEAM_Y+1, RIDGE_Y=ROOF_Y+1;
     public record Ring(int minX,int maxX,int minZ,int maxZ,int halfWidth) {}
 
     public static Ring resolve(List<CourtyardCompoundBuilder.Part> parts,int roofMargin,int clearWidth) {
@@ -53,6 +54,12 @@ public final class ChineseCourtyardGalleryGenerator {
     public static List<PlannedBlock> generate(Ring ring,List<BlockPos> doors,List<CourtyardCompoundBuilder.Part> parts,
                                              BlockPos origin,int pathWidth,BlockState floor,BlockState pillar,
                                              BlockState beam,BlockState roof) {
+        return generate(ring,doors,parts,origin,pathWidth,floor,pillar,beam,roof,p->{});
+    }
+
+    static List<PlannedBlock> generate(Ring ring,List<BlockPos> doors,List<CourtyardCompoundBuilder.Part> parts,
+                                             BlockPos origin,int pathWidth,BlockState floor,BlockState pillar,
+                                             BlockState beam,BlockState roof,java.util.function.Consumer<BlockPos> postBase) {
         Set<BlockPos> cells=new LinkedHashSet<>(),connectors=new HashSet<>(),centerline=new HashSet<>();
         int h=ring.halfWidth();
         for(int x=ring.minX()-h;x<=ring.maxX()+h;x++) for(int z=ring.minZ()-h;z<=ring.maxZ()+h;z++) {
@@ -104,7 +111,10 @@ public final class ChineseCourtyardGalleryGenerator {
             int clearX=roadHalf+(innerSide?0:1);
             int clearZ=roadHalf+(innerFront?0:1);
             if(connectors.contains(p)||Math.abs(x)<=clearX||Math.abs(z)<=clearZ) column=false;
-            if(column) for(int y=1;y<=3;y++) out.add(new PlannedBlock(placed.up(y),pillar));
+            if(column) {
+                postBase.accept(placed);
+                for(int y=1;y<BEAM_Y;y++) out.add(new PlannedBlock(placed.up(y),pillar));
+            }
             // At a branch shoulder all four face neighbours have floor, but one
             // diagonal is open. Carry the ring beam through the turn without
             // turning this passage into a new post position.
@@ -115,12 +125,17 @@ public final class ChineseCourtyardGalleryGenerator {
                 var state=beam;
                 boolean alongX=shoulder ? z==ring.minZ()-h || z==ring.maxZ()+h
                         : !cells.contains(p.north()) || !cells.contains(p.south());
-                if(state.contains(Properties.AXIS)) state=state.with(Properties.AXIS,
-                        alongX?net.minecraft.util.math.Direction.Axis.X:net.minecraft.util.math.Direction.Axis.Z);
+                if(state.contains(Properties.AXIS)) {
+                    boolean outerCorner=(x==ring.minX()-h || x==ring.maxX()+h)
+                            && (z==ring.minZ()-h || z==ring.maxZ()+h);
+                    // As on the room frame, both beam runs meet a vertical post head.
+                    boolean joint=column && (outerCorner || (innerSide && innerFront));
+                    state=state.with(Properties.AXIS,joint?Direction.Axis.Y:alongX?Direction.Axis.X:Direction.Axis.Z);
+                }
                 out.add(new PlannedBlock(placed.up(BEAM_Y),state));
             }
-            out.add(new PlannedBlock(placed.up(5),roof));
-            if(centerline.contains(p)) out.add(new PlannedBlock(placed.up(6),roof));
+            out.add(new PlannedBlock(placed.up(ROOF_Y),roof));
+            if(centerline.contains(p)) out.add(new PlannedBlock(placed.up(RIDGE_Y),roof));
         }
         return out;
     }

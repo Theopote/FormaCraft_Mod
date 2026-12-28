@@ -175,7 +175,7 @@ public final class HallGeometryAudit {
             if(audit.reachable>=0) { checked++; clear+=audit.clear; reachable+=audit.reachable; }
             for(var issue:audit.issues) {
                 boolean priority=switch(issue.code()) {
-                    case "HALL_BEARING","HALL_FRAME","HALL_ROOF","HALL_SUPPORT","HALL_GATE","HALL_STEPS","HALL_ACCESS","HALL_FLOOR","HALL_DISCONNECTED" -> true;
+                    case "HALL_BEARING","HALL_MATERIAL","HALL_FRAME","HALL_ROOF","HALL_SUPPORT","HALL_GATE","HALL_STEPS","HALL_ACCESS","HALL_FLOOR","HALL_DISCONNECTED" -> true;
                     default -> false;
                 };
                 var points=issue.positions().stream().map(p->new BlockPos(p.x(),p.y(),p.z())).toList();
@@ -200,6 +200,7 @@ public final class HallGeometryAudit {
     private enum Problem {
         DISCONNECTED("孤立构件，请检查与台基的连接"),
         BEARING("屋面支点不连续，请检查短柱、梁架、斗拱与柱脚"),
+        MATERIAL("结构位置无碰撞体，请核对梁柱、斗拱或屋面用材"),
         FRAME("梁架、檐柱或斗拱缺失，请检查柱头与檐下支承"),
         SUPPORT("内柱或柱头断开，请检查梁底与柱顶"),
         STEPS("入口踏步、栏杆缺失或方向异常，请检查台阶及其上方两格净空"),
@@ -235,14 +236,20 @@ public final class HallGeometryAudit {
         }
         int w=l.xs[l.xs.length-1], d=l.zs[l.zs.length-1], feet=l.floor+1;
         int mid=(l.xs.length-1)/2, left=l.xs[mid]+1, right=l.xs[mid+1]-1;
+        var invalid=new LinkedHashSet<BlockPos>();
         for(var offset:l.roofCells.keySet()) {
             var pos=l.origin.add(offset);
-            if(!cells.containsKey(pos)) flag(Problem.ROOF,pos);
+            var state=cells.get(pos);
+            if(state==null) flag(Problem.ROOF,pos);
+            else if(!hasStructureShape(state)) invalid.add(pos);
         }
         for (var offset : l.frameCells.keySet()) {
             var pos = l.origin.add(offset);
-            if (!cells.containsKey(pos)) flag(Problem.FRAME, pos);
+            var state=cells.get(pos);
+            if(state==null) flag(Problem.FRAME,pos);
+            else if(!hasStructureShape(state)) invalid.add(pos);
         }
+        invalid.forEach(pos->flag(Problem.MATERIAL,pos));
         if (l.bearingRing != null || l.singleEave != null) {
             int beamY = l.singleEave != null ? l.singleEave.beamY : l.bearingRing.beamY;
             var supported = supportedFrame(l,cells,beamY);
@@ -472,6 +479,11 @@ public final class HallGeometryAudit {
                 if (!found) flag(Problem.BEARING,l.at(edge,ring.ringY,z));
             }
         }
+    }
+
+    // A coarse geometry check only. Shaped roof tiles and bracket stairs are legitimate.
+    static boolean hasStructureShape(BlockState state) {
+        return !state.getCollisionShape(net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN).isEmpty();
     }
 
     private static boolean solid(BlockState state) {

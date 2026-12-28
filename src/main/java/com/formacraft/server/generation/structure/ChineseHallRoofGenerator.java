@@ -38,7 +38,7 @@ public final class ChineseHallRoofGenerator {
 
     public static void generate(List<PlannedBlock> blocks, int width, int depth, int baseY,
                                 String form, int rise, Shape shape, BlockState tile, BlockState stairs, BlockState wall) {
-        surface(blocks,width,depth,baseY,form,rise,shape,tile,stairs,wall,0,null,null,null);
+        surface(blocks,width,depth,baseY,form,rise,shape,tile,stairs,wall,0,null,null,null,null);
     }
 
     /** Hall X is the facade span. The low-level gable sampler runs its ridge along Z. */
@@ -61,9 +61,18 @@ public final class ChineseHallRoofGenerator {
     public static void hall(List<PlannedBlock> blocks,int width,int depth,int baseY,String form,int rise,
                             Shape shape,BlockState tile,BlockState stairs,BlockState wall,BlockState gableTrim,
                             List<BlockPos> boards,BlockState ridge) {
+        hall(blocks,width,depth,baseY,form,rise,shape,tile,stairs,wall,gableTrim,boards,ridge,null);
+    }
+
+    public enum Ridge { MAIN, DESCENDING, CORNER }
+
+    public static void hall(List<PlannedBlock> blocks,int width,int depth,int baseY,String form,int rise,
+                            Shape shape,BlockState tile,BlockState stairs,BlockState wall,BlockState gableTrim,
+                            List<BlockPos> boards,BlockState ridge,java.util.Map<BlockPos,Ridge> ridges) {
         var local=new ArrayList<PlannedBlock>();
         List<BlockPos> localBoards = boards==null ? null : new ArrayList<>();
-        surface(local,depth,width,baseY,form,rise,shape,tile,stairs,wall,0,gableTrim,localBoards,ridge);
+        surface(local,depth,width,baseY,form,rise,shape,tile,stairs,wall,0,gableTrim,localBoards,ridge,
+                ridges==null?null:(pos,type)->ridges.put(new BlockPos(width-1-pos.getZ(),pos.getY(),pos.getX()),type));
         if (boards!=null) for (BlockPos p:localBoards)
             boards.add(new BlockPos(width-1-p.getZ(),p.getY(),p.getX()));
         for(var cell:local) {
@@ -83,7 +92,7 @@ public final class ChineseHallRoofGenerator {
                              Shape shape,BlockState tile,BlockState stairs,BlockState ridge) {
         if(inset<2 || inset*2>=Math.min(width,depth) || rise<0)
             throw new IllegalArgumentException("重檐收分或下檐高度无效");
-        surface(blocks,width,depth,baseY,"wu_dian",rise,shape,tile,stairs,tile,inset,null,null,ridge);
+        surface(blocks,width,depth,baseY,"wu_dian",rise,shape,tile,stairs,tile,inset,null,null,ridge,null);
     }
 
     private static int hipRun(int e, int length, int run) {
@@ -134,7 +143,8 @@ public final class ChineseHallRoofGenerator {
     }
 
     private static void surface(List<PlannedBlock> blocks,int width,int depth,int baseY,String form,int rise,
-                                Shape shape,BlockState tile,BlockState stairs,BlockState wall,int inset,BlockState gableTrim,List<BlockPos> boards,BlockState ridge) {
+                                Shape shape,BlockState tile,BlockState stairs,BlockState wall,int inset,BlockState gableTrim,List<BlockPos> boards,BlockState ridge,
+                                java.util.function.BiConsumer<BlockPos,Ridge> mark) {
         form = normalize(form);
         boolean hipRoof = form.equals("wu_dian");
         boolean fourSides = hipRoof || form.equals("xie_shan");
@@ -205,9 +215,15 @@ public final class ChineseHallRoofGenerator {
             // A skirt ends at the opening. Stop each hip at its diagonal endpoint;
             // the last course has neither a horizontal crest nor another step to bridge.
             boolean hipFinish = diagonal && (inset==0 || dx==dz || Math.min(dx,dz)<run);
-            boolean ridgeCell=ridge!=null && ((inset==0 && crest) || hipFinish || verge);
-            for(int y=bottom;y<=h;y++)
-                blocks.add(new PlannedBlock(new BlockPos(x,baseY+y,z),ridgeCell?ridge:(y==h?surface:tile)));
+            // Classify by the sampled plan even when all courses share one material.
+            Ridge type=inset==0 && crest ? Ridge.MAIN
+                    : verge ? Ridge.DESCENDING
+                    : hipFinish ? (hipRoof?Ridge.DESCENDING:Ridge.CORNER) : null;
+            for(int y=bottom;y<=h;y++) {
+                var pos=new BlockPos(x,baseY+y,z);
+                if(mark!=null && type!=null) mark.accept(pos,type);
+                blocks.add(new PlannedBlock(pos,type!=null && ridge!=null?ridge:(y==h?surface:tile)));
+            }
             boolean hanging = form.equals("xuan_shan");
             boolean gable = gableEdge || (!fourSides && (z==0 || z==depth-1));
             boolean edged = gableTrim!=null && (gableEdge || hanging);

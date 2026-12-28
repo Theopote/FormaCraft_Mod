@@ -39,6 +39,146 @@ class ChineseHallAuditTest {
         assertTrue(HallGeometryAudit.preview(copies).summary().startsWith("仅前8座院落"));
     }
 
+    @Test void courtyardRoofGapsFollowFinalWritesAcrossShiftedCourts() {
+        var generated=CourtyardCompoundBuilder.generate(Map.of("width",56,"depth",96,"courtyardCount",2,
+                "includeGallery",true,"gallery",Map.of("roof_block","minecraft:bricks","pillar_block","minecraft:acacia_log"),
+                "roomDefaults",Map.of("roof_block","minecraft:prismarine_bricks","roofType","xie_shan")),ORIGIN,null,null);
+        var shifted=com.formacraft.server.preview.PreviewStructureShifter.shift(generated,9,4,-13);
+        var cells=new ArrayList<>(shifted.getBlocks());
+        var grid=new HashMap<BlockPos,BlockState>();
+        cells.forEach(c->grid.put(c.getPos(),c.getTargetState()));
+        var ridge=grid.keySet().stream().filter(p->grid.get(p).isOf(Blocks.BRICKS)
+                && grid.getOrDefault(p.down(),Blocks.AIR.getDefaultState()).isOf(Blocks.BRICKS)).findFirst().orElseThrow();
+        var crest=grid.keySet().stream().filter(p->grid.get(p).isOf(Blocks.PRISMARINE_BRICKS))
+                .max(Comparator.comparingInt(BlockPos::getY)).orElseThrow();
+        var holes=Map.of("回廊屋脊",ridge,"回廊屋面",ridge.down(),"房屋正脊",crest);
+        assertFalse(HallGeometryAudit.preview(cells).notes().stream().anyMatch(n->n.text().contains("缺口")));
+        holes.values().forEach(pos->cells.add(new PlannedBlock(pos,Blocks.AIR.getDefaultState())));
+        var notes=HallGeometryAudit.preview(cells).notes();
+        holes.forEach((label,pos)->assertTrue(notes.stream().anyMatch(n->n.text().contains(label)
+                && n.points().equals(List.of(pos))),label+" "+notes));
+        holes.values().forEach(pos->cells.add(new PlannedBlock(pos,grid.get(pos))));
+        assertFalse(HallGeometryAudit.preview(cells).notes().stream().anyMatch(n->n.text().contains("缺口")));
+    }
+
+    @Test void roofBreaksDistinguishGableHipAndCornerRidges() {
+        for(String form:List.of("wu_dian","xie_shan","xuan_shan")) {
+            var generated=CourtyardCompoundBuilder.generate(Map.of("width",56,"depth",64,"facing","east",
+                    "roomDefaults",Map.of("roofType",form,"roofOverhang",2,"ridge_block","minecraft:gold_block")),
+                    ORIGIN,null,null);
+            var cells=new ArrayList<>(generated.getBlocks());
+            var grid=new HashMap<BlockPos,BlockState>();
+            cells.forEach(c->grid.put(c.getPos(),c.getTargetState()));
+            grid.forEach((pos,state)->{
+                if(state.isOf(Blocks.GOLD_BLOCK)) cells.add(new PlannedBlock(pos,Blocks.AIR.getDefaultState()));
+            });
+            var notes=HallGeometryAudit.preview(cells).notes();
+            assertTrue(notes.stream().anyMatch(n->n.text().contains("正脊缺口")),form);
+            assertTrue(notes.stream().anyMatch(n->n.text().contains("垂脊缺口")),form);
+            assertEquals(form.equals("xie_shan"),notes.stream().anyMatch(n->n.text().contains("戗脊缺口")),form);
+            assertFalse(notes.stream().anyMatch(n->n.text().contains("房屋屋面")),form);
+            for(var note:notes) if(note.text().contains("脊缺口"))
+                for(var pos:note.points()) assertTrue(grid.get(pos).isOf(Blocks.GOLD_BLOCK));
+        }
+    }
+
+    @Test void materialWarningsRespectFinalWritesAndShapedRoofTiles() {
+        var plan=CourtyardCompoundBuilder.generate(Map.of("width",48,"depth",64,"includeGallery",true,
+                "gallery",Map.of("pillar_block","minecraft:acacia_log"),
+                "roomDefaults",Map.of("ridge_block","minecraft:gold_block")),ORIGIN,null,null);
+        var cells=new ArrayList<>(plan.getBlocks());
+        var post=cells.stream().filter(c->c.getTargetState().isOf(Blocks.ACACIA_LOG))
+                .map(PlannedBlock::getPos).findFirst().orElseThrow();
+        var ridge=cells.stream().filter(c->c.getTargetState().isOf(Blocks.GOLD_BLOCK))
+                .map(PlannedBlock::getPos).findFirst().orElseThrow();
+        cells.add(new PlannedBlock(post,Blocks.WATER.getDefaultState()));
+        cells.add(new PlannedBlock(ridge,Blocks.TORCH.getDefaultState()));
+        var notes=HallGeometryAudit.preview(cells).notes();
+        for(var pos:List.of(post,ridge)) assertTrue(notes.stream().anyMatch(n->n.priority()
+                && n.text().contains("无碰撞体") && n.points().equals(List.of(pos))),notes.toString());
+        cells.add(new PlannedBlock(post,Blocks.OAK_LOG.getDefaultState()));
+        for(var tile:List.of(Blocks.OAK_STAIRS,Blocks.OAK_SLAB)) {
+            cells.add(new PlannedBlock(ridge,tile.getDefaultState()));
+            assertFalse(HallGeometryAudit.preview(cells).notes().stream().anyMatch(n->n.text().contains("无碰撞体")));
+        }
+    }
+
+    @Test void hallFrameDecorationsAreNotEmptyRepairSlots() {
+        var params=new HashMap<>(PARAMS);
+        params.put("includeBrackets",true);
+        params.put("roofOverhang",3);
+        params.put("frameLevels",3);
+        params.put("facing","SOUTH");
+        var cells=new ArrayList<>(TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks());
+        var beam=ORIGIN.add(8,6,3);
+        var arm=ORIGIN.add(8,7,-1);
+        for(var pos:List.of(beam,arm)) cells.add(new PlannedBlock(pos,Blocks.TORCH.getDefaultState()));
+        var note=HallGeometryAudit.preview(cells).notes().stream()
+                .filter(n->n.text().contains("无碰撞体")).findFirst().orElseThrow();
+        assertEquals(Set.of(beam,arm),new HashSet<>(note.points()));
+        assertTrue(note.priority());
+        var review=HallRepairReview.prepare(cells).orElseThrow();
+        assertTrue(review.before().issues().stream().anyMatch(i->i.code().equals("HALL_MATERIAL")));
+        assertTrue(review.trials().stream().flatMap(t->t.edits().stream())
+                .noneMatch(edit->edit.getPos().equals(beam) || edit.getPos().equals(arm)));
+    }
+
+    @Test void stairContactRequiresAreaRatherThanAnEdge() {
+        var support=CourtyardPreview.Part.SUPPORT;
+        var coverage=new CourtyardPreview.Coverage(Map.of(BlockPos.ORIGIN,support,BlockPos.ORIGIN.up(),support));
+        var facing=net.minecraft.state.property.Properties.HORIZONTAL_FACING;
+        var lower=Blocks.OAK_STAIRS.getDefaultState().with(facing,Direction.EAST);
+        var upper=lower.with(net.minecraft.state.property.Properties.BLOCK_HALF,net.minecraft.block.enums.BlockHalf.TOP);
+        for(var direction:List.of(Direction.EAST,Direction.WEST,Direction.NORTH,Direction.SOUTH)) {
+            var cells=List.of(new PlannedBlock(ORIGIN,lower),new PlannedBlock(ORIGIN.up(),upper.with(facing,direction)));
+            assertEquals(direction==Direction.WEST,coverage.check(cells,ORIGIN,null,0).contains("上下未接触"),
+                    direction.toString());
+        }
+    }
+
+    @Test void galleryContactFollowsSlabHalfAndThinPostsAfterReplacement() {
+        var plan=CourtyardCompoundBuilder.generate(Map.of("width",48,"depth",64,"includeGallery",true,
+                "gallery",Map.of("pillar_block","minecraft:acacia_log")),ORIGIN,null,null);
+        var cells=new ArrayList<>(plan.getBlocks());
+        var pos=cells.stream().filter(c->c.getTargetState().isOf(Blocks.ACACIA_LOG))
+                .map(PlannedBlock::getPos).min(Comparator.comparingInt(BlockPos::getY)).orElseThrow().up();
+        var slab=Blocks.OAK_SLAB.getDefaultState();
+        for(var state:List.of(slab,slab.with(net.minecraft.state.property.Properties.SLAB_TYPE,
+                net.minecraft.block.enums.SlabType.TOP))) {
+            cells.add(new PlannedBlock(pos,state));
+            var notes=HallGeometryAudit.preview(cells).notes();
+            assertTrue(notes.stream().anyMatch(n->n.priority() && n.text().contains("上下未接触")
+                    && n.points().equals(List.of(pos))),notes.toString());
+        }
+        cells.add(new PlannedBlock(pos,Blocks.END_ROD.getDefaultState().with(
+                net.minecraft.state.property.Properties.FACING,Direction.UP)));
+        var thin=HallGeometryAudit.preview(cells).notes();
+        assertTrue(thin.stream().anyMatch(n->!n.priority() && n.text().contains("接触面较窄")
+                && n.points().equals(List.of(pos))),thin.toString());
+        cells.add(new PlannedBlock(pos,Blocks.OAK_LOG.getDefaultState()));
+        cells.add(new PlannedBlock(pos.up(3),slab));
+        assertFalse(HallGeometryAudit.preview(cells).notes().stream().anyMatch(n->n.text().contains("回廊支承")));
+    }
+
+    @Test void shiftedGalleryChecksEverySupportLevelAfterFinalWrites() {
+        var generated=CourtyardCompoundBuilder.generate(Map.of("width",56,"depth",96,"courtyardCount",2,
+                "includeGallery",true,"gallery",Map.of("pillar_block","minecraft:acacia_log")),ORIGIN,null,null);
+        var shifted=com.formacraft.server.preview.PreviewStructureShifter.shift(generated,-11,6,13);
+        var cells=new ArrayList<>(shifted.getBlocks());
+        var base=cells.stream().filter(c->c.getTargetState().isOf(Blocks.ACACIA_LOG))
+                .map(PlannedBlock::getPos).min(Comparator.comparingInt(BlockPos::getY)).orElseThrow().down();
+        assertFalse(HallGeometryAudit.preview(cells).notes().stream().anyMatch(n->n.text().contains("回廊支承")));
+        for(int y=0;y<=5;y++) {
+            var pos=base.up(y);
+            cells.add(new PlannedBlock(pos,Blocks.AIR.getDefaultState()));
+            var note=HallGeometryAudit.preview(cells).notes().stream()
+                    .filter(n->n.text().contains("回廊支承")).findFirst().orElseThrow();
+            assertEquals(List.of(pos),note.points());
+            cells.add(new PlannedBlock(pos,Blocks.STONE.getDefaultState()));
+        }
+        assertFalse(HallGeometryAudit.preview(cells).notes().stream().anyMatch(n->n.text().contains("回廊支承")));
+    }
+
     @Test void courtyardMarkerFollowsPreviewShiftAndDisappearsWhenCleared() {
         var routes=new CourtyardCirculation(7,1);
         routes.destination("正房",new CourtyardCirculation.Point(2,0,0),new CourtyardCirculation.Point(3,0,0));

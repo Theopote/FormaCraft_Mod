@@ -138,6 +138,8 @@ public final class CourtyardCompoundBuilder {
         int mainY=0;
         var proportions=new CourtyardProportions();
         var routes=new CourtyardCirculation(w,d);
+        var targets=new LinkedHashMap<BlockPos,CourtyardPreview.Part>();
+        var designOrigin=origin;
         var openings=new java.util.ArrayList<String>();
         var axialRidges=new java.util.ArrayList<Integer>();
         var hallOptions = roomOptions.get("main_hall");
@@ -193,13 +195,14 @@ public final class CourtyardCompoundBuilder {
             proportions.opening(openWidth,openDepth,sideHeight,axialHeight,includeGallery);
             if(index==0) {
                 int gateY=roomOptions.get(gate.role()).ridgeY(alongX?gate.width():gate.depth(),5);
-                proportions.room("入口门楼",false,alongX,gate.width(),gate.depth(),gateY,6);
+                proportions.room("入口门楼",false,alongX,gate.width(),gate.depth(),gateY,6,0);
                 axialRidges.add(gateY);
             }
             for(var wing:List.of(left,right)) {
                 int depth=alongX?wing.depth():wing.width();
                 int ridge=roomOptions.get(wing.role()).ridgeY(depth,5);
-                proportions.room(wing==left?"左厢":"右厢",false,!alongX,wing.width(),wing.depth(),ridge,6+roomOptions.get(wing.role()).plinthHeight());
+                int plinth=roomOptions.get(wing.role()).plinthHeight();
+                proportions.room(wing==left?"左厢":"右厢",false,!alongX,wing.width(),wing.depth(),ridge,6+plinth,plinth);
             }
             int axialDepth=alongX?main.width():main.depth();
             if(last) {
@@ -209,7 +212,7 @@ public final class CourtyardCompoundBuilder {
             }
             int axialY=last?mainY:roomOptions.get(main.role()).ridgeY(axialDepth,5);
             axialRidges.add(axialY);
-            proportions.room(last?"正房":"过厅门楼",last,alongX,main.width(),main.depth(),axialY,last?mainEave:6);
+            proportions.room(last?"正房":"过厅门楼",last,alongX,main.width(),main.depth(),axialY,last?mainEave:6,last?hallOptions.plinthHeight():0);
             int mainW = main.width(), mainD = main.depth();
             int wingW = left.width(), wingD = left.depth();
             int gateW = gate.width(), gateD = gate.depth();
@@ -309,9 +312,13 @@ public final class CourtyardCompoundBuilder {
                     if (gbp.spec == null) return List.of();
                     var child = gbp.spec;
                     String role = String.valueOf(child.getExtra().get("courtyardPart"));
+                    // Use the same placement as CompoundInterpreter, including shared gates.
+                    var tx=compound.components.stream().filter(c->c.plan==plan)
+                            .findFirst().orElseThrow().transform;
                     return ChineseCourtyardRoomGenerator.generate(child.getFootprint().getWidth(),
                             child.getFootprint().getDepth(), StructureSpecParsers.resolveEntranceFacing(child, Direction.SOUTH),
-                            role,o,roomOptions.get(role),mainBeamY);
+                            role,o,roomOptions.get(role),mainBeamY,
+                            (pos,part)->targets.put(o.add(tx.apply(pos.subtract(o))).subtract(designOrigin),part));
                 }
                 if (plan instanceof RectEnclosurePlan rep) {
                     StyleProfile enclosureProfile = (spec != null) ? StyleProfileRegistry.resolve(spec) : StyleProfileRegistry.forStyle(BuildingStyle.ASIAN);
@@ -379,7 +386,7 @@ public final class CourtyardCompoundBuilder {
                 BlockState galleryRoof=ChineseCourtyardRoomGenerator.material(gallery,"roof_block",roofBlock);
                 var doors=List.of(doorPoint(mainCorner,mainW,mainD,gateSide),doorPoint(leftCorner,wingW,wingD,rightSide),
                         doorPoint(rightCorner,wingW,wingD,leftSide),doorPoint(gateCorner,gateW,gateD,inDir));
-                // Reserve headroom above both the landing and the first tread.
+                // Reserve headroom over the landing, treads and uphill transitions.
                 // Leave only the opening clear. The gallery roof and room header stay intact.
                 var omitBeam = new java.util.HashSet<BlockPos>();
                 for (int i=0;i<doors.size();i++) {
@@ -400,9 +407,16 @@ public final class CourtyardCompoundBuilder {
                     });
                 }
                 var galleryBlocks=ChineseCourtyardGalleryGenerator.generate(galleryRing,doors,layout.parts(),sectionOrigin,pathWidth,
-                        galleryFloor,galleryPillar,galleryBeam,galleryRoof);
+                        galleryFloor,galleryPillar,galleryBeam,galleryRoof,p->{
+                            var base=p.subtract(designOrigin);
+                            for(int y=0;y<=ChineseCourtyardGalleryGenerator.BEAM_Y+1;y++)
+                                targets.put(base.up(y),CourtyardPreview.Part.SUPPORT);
+                        });
                 // Keep room solids at the junction. Gallery paving still owns the floor.
                 var occupied=new java.util.HashMap<BlockPos,BlockState>();
+                // The preceding court owns the shared gate, including its projecting rear eave.
+                // Replay earlier writes first so the gallery sees the actual junction.
+                if (index>0) blocks.forEach(block->occupied.put(block.getPos(),block.getTargetState()));
                 sectionBlocks.forEach(block->occupied.put(block.getPos(),block.getTargetState()));
                 var mergedBlocks=new java.util.ArrayList<>(sectionBlocks);
                 for(var block:galleryBlocks) {
@@ -410,6 +424,10 @@ public final class CourtyardCompoundBuilder {
                     var previous=occupied.get(block.getPos());
                     if(previous!=null && !previous.isAir()
                             && (block.getTargetState().isAir() || block.getPos().getY()>sectionOrigin.getY())) continue;
+                    int level=block.getPos().getY()-sectionOrigin.getY();
+                    if(level==ChineseCourtyardGalleryGenerator.ROOF_Y || level==ChineseCourtyardGalleryGenerator.RIDGE_Y)
+                        targets.putIfAbsent(block.getPos().subtract(designOrigin),
+                                level==ChineseCourtyardGalleryGenerator.ROOF_Y?CourtyardPreview.Part.TILE:CourtyardPreview.Part.RIDGE);
                     mergedBlocks.add(block);
                 }
                 sectionBlocks=mergedBlocks;
@@ -466,7 +484,7 @@ public final class CourtyardCompoundBuilder {
                 +"；入口至正房中轴脊高（格）="+axialRidges;
         if (screen) desc+=" 门楼内侧至影壁净距 "+screenLanding+" 格，影壁两侧各留 2 格绕行，净高 3 格。";
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
-        desc+=CourtyardPreview.attach(routes,blocks,origin,insideGatePoint(gateSide,w,d));
+        desc+=CourtyardPreview.attach(routes,blocks,origin,insideGatePoint(gateSide,w,d),new CourtyardPreview.Coverage(targets));
         int secondaryY=proportions.highestSecondary();
         desc+=proportions.summary(mainY);
         desc+=" 正房檐口基准高 "+mainEave+" 格，附属建筑最高檐口基准高 "+secondaryEave+" 格。";

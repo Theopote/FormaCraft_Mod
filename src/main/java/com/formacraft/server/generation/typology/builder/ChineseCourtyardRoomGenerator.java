@@ -125,7 +125,7 @@ public final class ChineseCourtyardRoomGenerator {
     }
 
     public static List<PlannedBlock> generate(int width,int depth,Direction facing,boolean gate,BlockPos corner,Options options) {
-        return generateRoom(width,depth,facing,gate,corner,options,5);
+        return generateRoom(width,depth,facing,gate,corner,options,5,null);
     }
 
     public static List<PlannedBlock> generate(int width,int depth,Direction facing,String role,BlockPos corner,Options options) {
@@ -134,12 +134,17 @@ public final class ChineseCourtyardRoomGenerator {
 
     static List<PlannedBlock> generate(int width,int depth,Direction facing,String role,BlockPos corner,
                                        Options options,int mainBeamY) {
+        return generate(width,depth,facing,role,corner,options,mainBeamY,null);
+    }
+
+    static List<PlannedBlock> generate(int width,int depth,Direction facing,String role,BlockPos corner,
+                                       Options options,int mainBeamY,java.util.function.BiConsumer<BlockPos,CourtyardPreview.Part> roofTarget) {
         return generateRoom(width,depth,facing,"gate_house".equals(role),corner,options,
-                "main_hall".equals(role)?mainBeamY:5);
+                "main_hall".equals(role)?mainBeamY:5,roofTarget);
     }
 
     private static List<PlannedBlock> generateRoom(int width,int depth,Direction facing,boolean gate,BlockPos corner,
-                                                    Options options,int beamY) {
+                                                    Options options,int beamY,java.util.function.BiConsumer<BlockPos,CourtyardPreview.Part> roofTarget) {
         int roofY = beamY + 1;
         BlockState wall=options.wall(),roof=options.roof(),floor=options.floor(),foundation=options.foundation();
         if (width < 7 || depth < 7) throw new IllegalArgumentException("院落木构单体宽深至少为7格");
@@ -230,9 +235,11 @@ public final class ChineseCourtyardRoomGenerator {
         var roofBlocks = new ArrayList<PlannedBlock>();
         boolean gabled=options.roofType().equals("xuan_shan") || options.roofType().equals("xie_shan");
         List<BlockPos> boards=gabled && options.includeBargeboards() ? new ArrayList<>() : null;
+        var ridges=roofTarget==null?null:new java.util.HashMap<BlockPos,ChineseHallRoofGenerator.Ridge>();
         ChineseHallRoofGenerator.hall(roofBlocks,w,d,roofY,options.roofType(),rise,
                 new ChineseHallRoofGenerator.Shape(options.overhang(),options.curve(),options.lift()),roof,roof,wall,
-                gabled && options.includeGableTrim()?options.trim():null,boards,options.ridge());
+                gabled && options.includeGableTrim()?options.trim():null,boards,options.ridge(),ridges);
+        int roofStart=local.size();
         local.addAll(roofBlocks);
         if (options.bracket()!=null && options.overhang()>0) {
             int e=options.overhang();
@@ -286,7 +293,8 @@ public final class ChineseCourtyardRoomGenerator {
             case WEST -> BlockRotation.CLOCKWISE_90;
             default -> BlockRotation.NONE;
         };
-        for (var block:local) {
+        for (int i=0;i<local.size();i++) {
+            var block=local.get(i);
             var p=block.getPos(); int x=p.getX(), z=p.getZ();
             BlockPos world=switch(facing) {
                 case NORTH -> corner.add(w-1-x,p.getY(),d-1-z);
@@ -294,6 +302,13 @@ public final class ChineseCourtyardRoomGenerator {
                 case WEST -> corner.add(d-1-z,p.getY(),x);
                 default -> corner.add(x,p.getY(),z);
             };
+            if(roofTarget!=null && i>=roofStart && i<roofStart+roofBlocks.size() && !block.getTargetState().isAir())
+                roofTarget.accept(world.up(height),switch(ridges.get(p)) {
+                    case MAIN -> CourtyardPreview.Part.MAIN;
+                    case DESCENDING -> CourtyardPreview.Part.DESCENDING;
+                    case CORNER -> CourtyardPreview.Part.CORNER;
+                    case null -> CourtyardPreview.Part.ROOM;
+                });
             out.add(new PlannedBlock(world.up(height),block.getTargetState().rotate(rotation)));
         }
         return out;

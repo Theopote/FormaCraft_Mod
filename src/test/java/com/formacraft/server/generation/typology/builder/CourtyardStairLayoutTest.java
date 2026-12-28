@@ -20,7 +20,8 @@ class CourtyardStairLayoutTest {
                 assertEquals(lane,cell.lane());
                 assertEquals(i+1,cell.run());
                 assertEquals(levels[i],cell.level());
-                assertEquals(height==2 && i<2,cell.needsClearance(4));
+                assertEquals(height==2 && i<3,cell.needsClearance(4));
+                assertEquals(i>=2,cell.needsClearance(levels[i]+3));
                 assertFalse(cell.needsClearance(5));
                 assertTrue(cell.needsClearance(levels[i]+1));
                 assertTrue(cell.needsClearance(levels[i]+2));

@@ -5,7 +5,8 @@ final class CourtyardStairLayout {
     private CourtyardStairLayout() {}
 
     record Cell(int lane,int run,int level) {
-        int clearanceTop() { return level+2; }
+        // Runs 1 and 2 are level. From run 3 outward the next inward cell is higher.
+        int clearanceTop() { return level+(run>=3?3:2); }
         boolean needsClearance(int y) { return y>level && y<=clearanceTop(); }
     }
 

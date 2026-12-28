@@ -123,4 +123,25 @@ class CourtyardCirculationTest {
             assertTrue(routes.summary(start).contains("路线受阻"));
         }
     }
+
+    @Test void crossingAStairNeedsHeadroomAboveTheLowerApproachInBothDirections() {
+        for(int level:new int[]{0,1}) for(boolean uphill:new boolean[]{true,false}) {
+            var routes=new CourtyardCirculation(5,1);
+            var low=new Point(-1,level,0);
+            var high=new Point(0,level+1,0);
+            var start=uphill?low:high;
+            var end=uphill?high:low;
+            routes.destination("正房",end,end);
+            routes.write(low,false,true,level,0);
+            routes.write(high,false,true,1,0);
+            var beam=low.move(0,3,0);
+            routes.write(beam,false,false,0,0);
+            var check=routes.inspect(start,p->"");
+            assertEquals(0,check.paved());
+            assertEquals(java.util.List.of("正房"),check.blocked());
+            assertEquals(beam,check.markers().getFirst().position());
+            routes.write(beam,true,false,0,0);
+            assertEquals(1,routes.inspect(start,p->"").paved());
+        }
+    }
 }

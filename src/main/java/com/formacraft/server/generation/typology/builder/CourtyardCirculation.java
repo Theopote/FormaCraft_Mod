@@ -127,6 +127,15 @@ final class CourtyardCirculation {
                             candidates.add(new Trial(upper,Fault.STAIR,new Surface(dx,dz)));
                         continue;
                     }
+                    // While stepping up, the player still overlaps the lower cell.
+                    // Check the same swept space when descending.
+                    Point lower=dy>0?p:next;
+                    Point overhead=lower.move(0,3,0);
+                    if(occupied(overhead,trial)) {
+                        if(candidates!=null && candidates.size()<MAX_TRIALS)
+                            candidates.add(new Trial(overhead,Fault.HEAD,null));
+                        continue;
+                    }
                 }
                 seen.add(next);
                 queue.add(next);

@@ -53,6 +53,26 @@ class ChineseCourtyardGalleryTest {
         }
     }
 
+    @Test void galleryCornerJointsReceiveBothBeamRunsAbovePosts() {
+        var axis=net.minecraft.state.property.Properties.AXIS;
+        for(int h:new int[]{2,3}) {
+            var ring=new ChineseCourtyardGalleryGenerator.Ring(-12,12,-10,10,h);
+            var grid=new HashMap<BlockPos,BlockState>();
+            ChineseCourtyardGalleryGenerator.generate(ring,List.of(),List.of(),ORIGIN,3,
+                    Blocks.STONE.getDefaultState(),Blocks.ACACIA_LOG.getDefaultState(),
+                    Blocks.BIRCH_LOG.getDefaultState(),Blocks.BRICKS.getDefaultState())
+                    .forEach(b->grid.put(b.getPos(),b.getTargetState()));
+            for(int x:new int[]{-1,1}) for(int z:new int[]{-1,1}) for(int offset:new int[]{-h,h}) {
+                var joint=ORIGIN.add(x*(12+offset),4,z*(10+offset));
+                assertTrue(grid.get(joint.down()).isOf(Blocks.ACACIA_LOG));
+                assertEquals(Direction.Axis.Y,grid.get(joint).get(axis),joint.toString());
+                assertEquals(Direction.Axis.X,grid.get(joint.add(-x,0,0)).get(axis));
+                assertEquals(Direction.Axis.Z,grid.get(joint.add(0,0,-z)).get(axis));
+                assertTrue(grid.get(joint.up()).isOf(Blocks.BRICKS));
+            }
+        }
+    }
+
     @Test void galleryRidgeClosesAtCornersAndBranchesOnlyAtDoorAxes() {
         for(int half:new int[]{2,3}) {
             var ring=new ChineseCourtyardGalleryGenerator.Ring(-9,9,-7,7,half);
@@ -192,6 +212,27 @@ class ChineseCourtyardGalleryTest {
         }
     }
 
+    @Test void galleryKeepsRoomTilesAcrossUnequalCourtsAndSharedGate() {
+        for(var front:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+            boolean x=front.getAxis()==Direction.Axis.X;
+            var params=new HashMap<String,Object>(Map.of("width",x?96:56,"depth",x?56:96,
+                    "facing",front.name(),"courtyardCount",2,"courtDepths",List.of(46,50),
+                    "roomDefaults",Map.of("roof_block","minecraft:prismarine_bricks","roofOverhang",2),
+                    "rooms",Map.of("main_hall",Map.of("roofOverhang",3),"left_wing",Map.of("roofOverhang",1)),
+                    "gallery",Map.of("roof_block","minecraft:bricks"),"includeGallery",false));
+            var rooms=states(params);
+            params.put("includeGallery",true);
+            var covered=states(params);
+            int tiles=0;
+            for(var entry:rooms.entrySet()) if(entry.getValue().isOf(Blocks.PRISMARINE_BRICKS)) {
+                assertEquals(entry.getValue(),covered.get(entry.getKey()),front+" "+entry.getKey());
+                tiles++;
+            }
+            assertTrue(tiles>0);
+            assertTrue(covered.values().stream().anyMatch(state->state.isOf(Blocks.BRICKS)));
+        }
+    }
+
     @Test void measuredCourtSequenceTracksFacingRoofsAndGalleryEdges() {
         for (var facing:List.of(Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST))
             for (boolean gallery:List.of(false,true)) {
@@ -202,6 +243,7 @@ class ChineseCourtyardGalleryTest {
                 var desc=CourtyardCompoundBuilder.generate(params,ORIGIN,null,null).getDescription();
                 String sequence=gallery?"[19×20, 19×16]":"[29×30, 29×26]";
                 assertTrue(desc.contains(sequence),desc);
+                assertTrue(desc.contains("第1→2进 净宽不变，净深-4格"),desc);
                 assertTrue(desc.contains("第1进 院心宽深比="+(gallery?"0.95":"0.97")),desc);
                 assertTrue(desc.contains("第2进 院心宽深比="+(gallery?"1.19":"1.12")),desc);
                 assertEquals(1,desc.split("，过厅门楼",-1).length-1,desc);
@@ -489,6 +531,9 @@ class ChineseCourtyardGalleryTest {
                         if(gallery) assertFalse(air(plan,axis.offset(front).up(5)),"roof above landing");
                         for(int step=0;step<height;step++) {
                             var top=axis.offset(front,step+2).up(height-step);
+                            // The lower approach must stay open while the player climbs this tread.
+                            assertTrue(air(plan,top.offset(front).up(2)),
+                                    part.role()+" "+facing+" lane="+lane+" step="+step);
                             assertTrue(walkable(plan,top));
                             assertTrue(plan.get(top).isOf(Blocks.ANDESITE_STAIRS));
                             assertEquals(front.getOpposite(),plan.get(top).get(net.minecraft.state.property.Properties.HORIZONTAL_FACING));
