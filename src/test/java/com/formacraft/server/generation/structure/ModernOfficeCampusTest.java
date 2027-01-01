@@ -53,6 +53,65 @@ class ModernOfficeCampusTest {
         assertTrue(grid.getOrDefault(floor.up(2),air).isAir(),floor.toString());
     }
 
+    @Test void officeGroupsRespectRoofServiceAndReportActualCounts() {
+        for (boolean district : new boolean[]{false,true}) {
+            StructureGenerator generator = district ? new OfficeDistrictGenerator() : new ModernOfficeCampusGenerator();
+            var spec = new BuildingSpec();
+            spec.setExtra(Map.of("rows",1,"cols",2,"blockCount",2,"blockWidth",17,"blockDepth",17,
+                    "blockHeight",18,"includeRoads",false,"skyline","stepped"));
+            var request = new com.formacraft.common.model.request.FormaRequest();
+            request.setRequestText("生成现代办公建筑群，增加屋顶检修通道");
+            OfficeRoofServiceIntent.apply(generator,spec,request);
+            var result = generator.generate(spec,START,null);
+            assertTrue(result.getDescription().contains("屋顶检修区 2/2"),result.getDescription());
+            var grid = new HashMap<BlockPos,BlockState>();
+            result.getBlocks().forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+            assertEquals(4,grid.values().stream().filter(s -> s.isOf(Blocks.IRON_TRAPDOOR)).count());
+            spec.getExtra().remove("roofService");
+            spec.getExtra().put("roof_service","off");
+            OfficeRoofServiceIntent.apply(generator,spec,request);
+            assertFalse(OfficeRoofService.enabled(spec));
+            spec.getExtra().put("roof_service","on");
+            spec.getExtra().put("blockWidth",9);
+            spec.getExtra().put("blockDepth",9);
+            spec.getExtra().put("blockHeight",17);
+            var small = generator.generate(spec,START,null);
+            assertTrue(small.getDescription().contains("屋顶检修区 0/2"),small.getDescription());
+        }
+    }
+
+    @Test void roofServiceIntentKeepsNegationAndIgnoresUnrelatedRequests() {
+        for (var text : java.util.List.of("不要屋顶检修区","屋顶检修梯取消","without rooftop service access")) {
+            var spec = new BuildingSpec();
+            var req = new com.formacraft.common.model.request.FormaRequest();
+            req.setRequestText(text);
+            OfficeRoofServiceIntent.apply(new OfficeBlockGenerator(),spec,req);
+            assertEquals(false,spec.getExtra().get("roofService"));
+        }
+        var req = new com.formacraft.common.model.request.FormaRequest();
+        req.setRequestText("办公楼带屋顶花园");
+        var spec = new BuildingSpec();
+        spec.setExtra(Map.of());
+        OfficeRoofServiceIntent.apply(new OfficeBlockGenerator(),spec,req);
+        assertTrue(spec.getExtra().isEmpty());
+    }
+
+    @Test void mixedOfficeReportCountsOnlyCompletedServiceAreas() {
+        var report = new OfficeRoofService.Report();
+        var generator = new OfficeBlockGenerator();
+        for (int size : new int[]{17,9}) {
+            var spec = new BuildingSpec();
+            spec.setHeight(17);
+            spec.setFootprint(new com.formacraft.common.model.build.Footprint(size,size));
+            var req = new com.formacraft.common.model.request.FormaRequest();
+            req.setRequestText("不要连廊但要屋顶检修区");
+            OfficeRoofServiceIntent.apply(generator,spec,req);
+            var result = generator.generate(spec,START.east(size*4),null,report);
+            assertEquals(size==17,result.getDescription().contains("通风机组"));
+        }
+        assertTrue(report.summary().contains("1/2"));
+    }
+
     @Test void incompatibleRoofServiceLeavesOriginalBuildingIntact() {
         for (var mode : java.util.List.of("noStairs","small","atrium")) {
             var spec = new BuildingSpec();

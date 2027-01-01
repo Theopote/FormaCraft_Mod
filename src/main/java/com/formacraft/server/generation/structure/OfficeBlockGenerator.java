@@ -36,6 +36,10 @@ public class OfficeBlockGenerator implements StructureGenerator {
     private static final FcaLog LOG = FcaLog.of("OfficeBlockGenerator");
     @Override
     public GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world) {
+        return generate(spec,origin,world,new OfficeRoofService.Report());
+    }
+
+    GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world, OfficeRoofService.Report report) {
         int w = (spec != null && spec.getFootprint() != null) ? Math.max(7, spec.getFootprint().getWidth()) : 9;
         int d = (spec != null && spec.getFootprint() != null) ? Math.max(7, spec.getFootprint().getDepth()) : 9;
         int h = (spec != null) ? Math.max(10, spec.getHeight()) : 18;
@@ -538,10 +542,16 @@ public class OfficeBlockGenerator implements StructureGenerator {
         }
 
         String desc = String.format("OfficeBlock (w=%d,d=%d,h=%d)", w, d, h);
-        if (spec != null && spec.getExtra() != null && Boolean.TRUE.equals(spec.getExtra().get("roofService"))) {
-            desc += spec.getFeatures() != null && !spec.getFeatures().hasStairs()
-                    ? " · 未布置屋顶检修区（楼梯已关闭）"
-                    : OfficeRoofService.append(blocks,origin,halfW,halfD,h,floor,roof);
+        if (OfficeRoofService.enabled(spec)) {
+            report.requested++;
+            if (spec.getFeatures()!=null && !spec.getFeatures().hasStairs()) {
+                desc += " · 未布置屋顶检修区（楼梯已关闭）";
+            } else if (OfficeRoofService.append(blocks,origin,halfW,halfD,h,floor,roof)) {
+                report.placed++;
+                desc += " · 屋顶检修梯、检修通道及通风机组";
+            } else {
+                desc += " · 未布置屋顶检修区（无可用顶层楼梯或净空不足）";
+            }
         }
         return new GeneratedStructure(null, origin, desc, blocks);
     }

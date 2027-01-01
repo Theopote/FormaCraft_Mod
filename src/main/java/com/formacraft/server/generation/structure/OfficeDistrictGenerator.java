@@ -71,6 +71,7 @@ public class OfficeDistrictGenerator implements StructureGenerator {
         int spacing = Math.min(128, Math.max(getInt(extra, "spacing", 18), Math.max(blockW, blockD) + clearance));
 
         // build module spec that routes to OfficeBlockGenerator via template
+        var service = new OfficeRoofService.Report();
         BuildingSpec module = getBuildingSpec(blockW, blockD, blockH, spec);
 
         TerrainPolicy terrainPolicy = TerrainPolicyResolver.resolve(extra);
@@ -294,7 +295,10 @@ public class OfficeDistrictGenerator implements StructureGenerator {
                 if (includeRoads && !clusterEnabledFinal) {
                     entrances.add(origin2.south(child.getFootprint().getDepth() / 2));
                 }
-                List<PlannedBlock> building = GenerationHub.routeStructure(child).generate(child, origin2, wld).getBlocks();
+                var generator = GenerationHub.routeStructure(child);
+                var generated = generator instanceof OfficeBlockGenerator office
+                        ? office.generate(child,origin2,wld,service) : generator.generate(child,origin2,wld);
+                List<PlannedBlock> building = generated.getBlocks();
                 if (pad.isEmpty()) return building;
                 List<PlannedBlock> merged = new ArrayList<>(pad.size() + building.size());
                 merged.addAll(pad);
@@ -390,7 +394,7 @@ public class OfficeDistrictGenerator implements StructureGenerator {
         if (includeRoads && clusterEnabled) {
             desc += paths == null ? " · 步道超出规划范围" : " · 步道接入 " + paths.connected() + "/" + lots.size();
         }
-        return new GeneratedStructure(null, origin, desc, blocks);
+        return new GeneratedStructure(null, origin, desc + service.summary(), blocks);
     }
 
     private static void addApproach(List<PlannedBlock> out, java.util.Set<Long> reserved,
@@ -527,6 +531,7 @@ public class OfficeDistrictGenerator implements StructureGenerator {
             Object sid = parent.getExtra().get("styleProfileId");
             if (sid != null) extra.put("styleProfileId", String.valueOf(sid).trim());
         }
+        if (OfficeRoofService.enabled(parent)) extra.put("roofService",true);
         module.setExtra(extra);
         return module;
     }

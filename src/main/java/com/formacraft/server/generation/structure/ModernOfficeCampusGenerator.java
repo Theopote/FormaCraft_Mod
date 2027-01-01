@@ -62,7 +62,7 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
         int blockD = clampOdd(getIntExtra(spec, "blockDepth", 13), 9, 31);
         int blockH = clamp(getIntExtra(spec, "blockHeight", 26), 14, 80);
         int spacing = clamp(getIntExtra(spec, "spacing", 18), 12, 40);
-        int towers = clamp(getIntExtra(spec, "count", 4), 2, 6);
+        int towers = clamp(getIntExtra(spec, "count", getIntExtra(spec,"blockCount",4)), 2, 6);
 
         int podiumMargin = clamp(getIntExtra(spec, "podiumMargin", 6), 4, 14);
         int podiumY = clamp(getIntExtra(spec, "podiumY", 1), 0, 3);
@@ -125,6 +125,7 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
         ringRect(blocks, origin, entrance, minX - 1, podiumY, minZ - 1, maxX + 1, podiumY, maxZ + 1, podiumEdge);
 
         // Spawn office blocks (delegate)
+        var service = new OfficeRoofService.Report();
         OfficeBlockGenerator office = new OfficeBlockGenerator();
         boolean swap = entrance.getAxis() == Direction.Axis.X;
         var stair = Blocks.SMOOTH_QUARTZ_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH);
@@ -141,7 +142,8 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
                 features.setHasStairs(spec.getFeatures().hasStairs());
                 b.setFeatures(features);
             }
-            blocks.addAll(office.generate(b, center, world).getBlocks());
+            if (OfficeRoofService.enabled(spec)) b.getExtra().put("roofService",true);
+            blocks.addAll(office.generate(b, center, world, service).getBlocks());
             // Open lobby on the podium.
             int front = z + blockD / 2;
             fillRect(blocks,origin,entrance,x,podiumY+1,front,x,podiumY+2,front,Blocks.AIR.getDefaultState());
@@ -180,7 +182,7 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
 
         String desc = "Modern Office Campus v1 · " + towers + " 栋 · 中心距 " + spacing
                 + (bridges ? " · 连桥标高 " + bridgeY : " · 无连桥");
-        return new GeneratedStructure(null, origin, desc, blocks);
+        return new GeneratedStructure(null, origin, desc + service.summary(), blocks);
     }
 
     private static BuildingSpec makeOfficeBlockSpec(int w, int d, int h, String paletteId, String styleProfileId, Direction entranceFacing) {

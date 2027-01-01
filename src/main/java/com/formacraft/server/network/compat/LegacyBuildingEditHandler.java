@@ -121,6 +121,7 @@ public final class LegacyBuildingEditHandler {
                                 return;
                             }
 
+                            com.formacraft.server.generation.structure.OfficeRoofServiceIntent.apply(generator, updated, req);
                             final com.formacraft.server.build.BuildReportContext.Reported<StructureGenerationResult> reported =
                                     com.formacraft.server.build.BuildReportContext.withNewReportReported(() ->
                                             BuildConstraintContext.withRequest(req, () -> StructureGenerationResult.capture(

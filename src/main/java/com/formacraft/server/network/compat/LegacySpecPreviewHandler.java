@@ -86,6 +86,7 @@ public final class LegacySpecPreviewHandler {
                     "BuildingSpec 路由失败：" + routeDecision.reasonCode()));
             return;
         }
+        com.formacraft.server.generation.structure.OfficeRoofServiceIntent.apply(generator, spec, req);
         final com.formacraft.server.build.BuildReportContext.Reported<StructureGenerationResult> reported =
                 com.formacraft.server.build.BuildReportContext.withNewReportReported(() ->
                         BuildConstraintContext.withRequest(req, () -> StructureGenerationResult.capture(

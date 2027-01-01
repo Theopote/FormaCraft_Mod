@@ -1,6 +1,8 @@
 package com.formacraft.server.generation.structure;
 
 import com.formacraft.common.build.PlannedBlock;
+import com.formacraft.common.model.build.BuildingSpec;
+import com.formacraft.server.generation.structure.util.StructureSpecParsers;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.StairsBlock;
@@ -16,7 +18,20 @@ import java.util.Map;
 
 /** Local origin is the turning landing beside the last interior stair. */
 record OfficeRoofService(BlockPos landing, Direction run, Direction exit, int rise) {
-    static String append(List<PlannedBlock> blocks, BlockPos origin, int halfW, int halfD,
+    static boolean enabled(BuildingSpec spec) {
+        return StructureSpecParsers.extraBool(spec,"roofService",
+                StructureSpecParsers.extraBool(spec,"roof_service",false));
+    }
+
+    static final class Report {
+        int requested, placed;
+        String summary() {
+            return requested==0 ? "" : " · 屋顶检修区 " + placed + "/" + requested + " 栋"
+                    + (placed==requested ? "" : "（其余楼栋无可用楼梯或净空不足）");
+        }
+    }
+
+    static boolean append(List<PlannedBlock> blocks, BlockPos origin, int halfW, int halfD,
                          int height, BlockState floor, BlockState roof) {
         int deck = (height-2)/4*4;
         var cells = new HashMap<BlockPos,BlockState>();
@@ -35,11 +50,11 @@ record OfficeRoofService(BlockPos landing, Direction run, Direction exit, int ri
                     var layout = new OfficeRoofService(top.offset(side),run,exit,height+1-deck);
                     if (!layout.fits(cells,origin,halfW,halfD,floor,roof)) continue;
                     layout.emit(blocks,HouseRoofGenerator.slabBearing(roof));
-                    return " · 屋顶检修梯、检修通道及通风机组";
+                    return true;
                 }
             }
         }
-        return " · 未布置屋顶检修区（无可用顶层楼梯或净空不足）";
+        return false;
     }
 
     private BlockPos at(int i,int side,int y) {
