@@ -386,4 +386,64 @@ class RowhousePlanTest {
             }
         }
     }
+
+    private Map<String,Object> unequalRows() {
+        var options = steppedHomes();
+        options.put("rowCount",2);
+        options.put("secondRow",Map.of("units",2,"unitWidths",List.of(9,13),
+                "floorsByUnit",List.of(4,1),"bedroomsByUnit",List.of(4,1)));
+        return options;
+    }
+
+    @Test void independentRowsCenterAndConnectTheirOwnEntrances() {
+        for (var front : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            var options = unequalRows();
+            options.put("facing",front.name());
+            var grid = compileLocal(options,front,33,22);
+            assertEquals(22,grid.values().stream().filter(v -> v.contains("white_bed")).count());
+            // The 22-block second row occupies x=5..26, in reverse household order.
+            for (int x=0;x<33;x++) {
+                assertEquals(x>=5 && x<=26,grid.containsKey(new BlockPos(x,0,36)));
+                assertWalk(grid,new BlockPos(x,0,18));
+            }
+            assertTrue(grid.containsKey(new BlockPos(22,21,36)));
+            assertFalse(grid.containsKey(new BlockPos(11,10,36)));
+            for (int x : new int[]{4,15,27}) for (int lane=x-1;lane<=x;lane++) {
+                for (int z=15;z<=17;z++) assertWalk(grid,new BlockPos(lane,0,z));
+            }
+            for (int x : new int[]{11,22}) for (int lane=x;lane<=x+1;lane++) {
+                assertTrue(grid.get(new BlockPos(lane,3,25)).contains("facing="+front.asString()));
+                for (int z=19;z<=21;z++) assertWalk(grid,new BlockPos(lane,0,z));
+            }
+            // No ghost entrance from the first row's mirrored center.
+            assertTrue(grid.get(new BlockPos(17,0,21)).contains("grass_block"));
+        }
+    }
+
+    @Test void secondRowCanSetTheSiteEnvelope() {
+        var options = unequalRows();
+        assertEquals("E_ROWHOUSE_SIZE",assertThrows(TypologyGenerationException.class,
+                () -> route(row(33,37,21,options))).code());
+        options.put("secondRow",Map.of("units",4,"unitWidth",11,"floors",1));
+        assertEquals("E_ROWHOUSE_SIZE",assertThrows(TypologyGenerationException.class,
+                () -> route(row(43,37,18,options))).code());
+        var grid = compileLocal(options,net.minecraft.util.math.Direction.SOUTH,44,18);
+        for (int x : new int[]{9,20,32}) assertWalk(grid,new BlockPos(x,0,15));
+        for (int x : new int[]{5,16,27,38}) assertWalk(grid,new BlockPos(x,0,21));
+        assertEquals(20,grid.values().stream().filter(v -> v.contains("white_bed")).count());
+    }
+
+    @Test void secondRowRejectsInvalidOverrides() {
+        var options = unequalRows();
+        for (Object invalid : List.of("mirror",Map.of(),Map.of("units",2.5),Map.of("unitWidth",10),
+                Map.of("depth",13),Map.of("units",2,"unitWidths",List.of(9)),
+                Map.of("floors",1,"bedrooms",2))) {
+            options.put("secondRow",invalid);
+            assertEquals("E_ROWHOUSE_LAYOUT",assertThrows(TypologyGenerationException.class,
+                    () -> route(row(44,37,22,options))).code());
+        }
+        options.put("rowCount",1);
+        options.put("secondRow",Map.of("units",2));
+        assertThrows(TypologyGenerationException.class,() -> route(row(44,37,22,options)));
+    }
 }
