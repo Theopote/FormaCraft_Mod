@@ -25,6 +25,8 @@ public final class ModernBauhausRowhouseInterpreter implements TypologyInterpret
         }
         var params = new HashMap<>(TypologyParamResolver.merge(typologyId(), c));
         var dimensions = new PlanDimensionValidator(typologyId(), "E_ROWHOUSE_PARAM", params);
+        dimensions.axis("rowCount", 1, 1, 2, false);
+        dimensions.axis("promenadeWidth", 7, 5, 15, true);
         dimensions.axis("units", 5, 2, 12, false);
         dimensions.axis("unitWidth", 7, 5, 15, true);
         dimensions.axis("depth", 9, 7, 19, true);

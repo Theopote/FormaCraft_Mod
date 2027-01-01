@@ -18,6 +18,7 @@ import net.minecraft.block.enums.DoubleBlockHalf;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.BlockRotation;
 import net.minecraft.util.math.Direction;
 
 import java.util.ArrayList;
@@ -106,22 +107,39 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         if (setback < 4 || setback > 16 || (rear != 0 && (rear < 7 || rear > 16))) {
             throw layoutError("前退距应为 4 至 16 格，后院深度为 0 或 7 至 16 格");
         }
+        int rows = getIntExtra(spec, "rowCount", 1);
+        int promenade = getIntExtra(spec, "promenadeWidth", 7);
+        if (rows < 1 || rows > 2 || (rows == 2 && (promenade < 5 || promenade > 15 || promenade % 2 == 0))) {
+            throw layoutError("联排住宅支持一排或相向双排，步行街总宽需为 5 至 15 的奇数");
+        }
+        boolean paired = rows == 2;
+        int rowLength = rear + depth + setback;
+        int siteLength = paired ? 2 * rowLength + promenade : rowLength;
         int x0All = 0;
         int x1All = totalW - 1;
         int z0 = 0;
         int z1 = depth - 1;
 
+        int leftExit = 0, rightExit = 0;
         if (plan) {
             // Rotate both corners: the garden extends behind the local building origin.
             var start = local(BlockPos.ORIGIN, entrance, x0All, 0, -rear);
-            var end = local(BlockPos.ORIGIN, entrance, x1All, 0, z1 + setback);
+            var end = local(BlockPos.ORIGIN, entrance, x1All, 0, siteLength - rear - 1);
             int w = Math.abs(end.getX() - start.getX()) + 1;
             int d = Math.abs(end.getZ() - start.getZ()) + 1;
             int siteW = spec.getFootprint().getWidth(), siteD = spec.getFootprint().getDepth();
             if (w > siteW || d > siteD || height + 6 > spec.getHeight()) {
-                String reason = "联排住宅含前后退距和女儿墙至少需要 " + w + "×" + d + "×" + (height + 6) + " 格";
+                String reason = "联排住宅含院落、步道和女儿墙至少需要 " + w + "×" + d + "×" + (height + 6) + " 格";
                 throw new com.formacraft.common.typology.TypologyGenerationException(
                         "modern_bauhaus_rowhouse", "E_ROWHOUSE_SIZE", reason, List.of(reason));
+            }
+            if (paired) {
+                var side = entrance.rotateYCounterclockwise();
+                int surplus = (side.getAxis() == Direction.Axis.X ? siteW : siteD) - totalW;
+                // Bound additional writes from an oversized component (9 per extension cell).
+                if (surplus > 128) throw layoutError("双排住宅步行街两端延伸合计最多 128 格");
+                leftExit = side.getDirection() == Direction.AxisDirection.POSITIVE ? surplus / 2 : surplus - surplus / 2;
+                rightExit = surplus - leftExit;
             }
             origin = origin.add((siteW - w) / 2 - Math.min(start.getX(), end.getX()), 0,
                     (siteD - d) / 2 - Math.min(start.getZ(), end.getZ()));
@@ -150,11 +168,12 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         }
 
         // clear (best-effort)
-        int pad = plan ? 0 : 4;
+        boolean bounded = plan || paired;
+        int pad = bounded ? 0 : 4;
         int unit = 0;
         for (int x = x0All - pad; x <= x1All + pad; x++) {
             if (unit + 1 < units && x == starts[unit + 1]) unit++;
-            int clearTop = plan ? levels[unit] * floorH + 5 : height + 10;
+            int clearTop = bounded ? levels[unit] * floorH + 5 : height + 10;
             for (int z = z0 - pad; z <= z1 + pad; z++) {
                 for (int y = 0; y <= clearTop; y++) {
                     blocks.add(new PlannedBlock(local(origin, entrance, x, y, z), Blocks.AIR.getDefaultState()));
@@ -207,7 +226,7 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
             // Two lanes descend to grade inside the existing four-block front apron.
             for (int run = 1; run <= y0 + 1; run++) {
                 int level = y0 + 1 - run;
-                if (plan) {
+                if (bounded) {
                     fillRect(blocks, origin, entrance, mx - 1, level + 1, z1 + run,
                             mx, level + 3, z1 + run, Blocks.AIR.getDefaultState());
                 }
@@ -263,10 +282,54 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
             }
         }
 
-        String desc = "Modern Bauhaus Rowhouse v1 · " + units + " 户 / 最高 " + maxFloors + " 层"
+        if (paired) {
+            int streetStart = depth + setback;
+            var opposite = local(origin, entrance, x1All, 0, 2 * streetStart + promenade - 1);
+            oppositeRow(blocks, origin, opposite);
+            promenade(blocks, origin, entrance, starts, streetStart, promenade, leftExit, rightExit);
+        }
+        String desc = "Modern Bauhaus Rowhouse v1 · " + (paired ? "相向双排 · " : "")
+                + (units * rows) + " 户 / 最高 " + maxFloors + " 层"
                 + (maxFloors == 1 ? "" : straight ? " · 户内直跑楼梯" : " · 紧凑户型爬梯");
         return new GeneratedStructure(null, origin, desc,
                 furnished ? ConnectedBlockStateResolver.apply(blocks) : blocks);
+    }
+
+    // Rotate the complete row before resolving pane connections. This keeps each
+    // household's doors, stair flights, beds and rear garden together.
+    private static void oppositeRow(List<PlannedBlock> blocks, BlockPos origin, BlockPos opposite) {
+        int count = blocks.size();
+        for (int i = 0; i < count; i++) {
+            var block = blocks.get(i);
+            var delta = block.getPos().subtract(origin);
+            var pos = opposite.add(-delta.getX(), delta.getY(), -delta.getZ());
+            blocks.add(new PlannedBlock(pos, block.getTargetState().rotate(BlockRotation.CLOCKWISE_180),
+                    block.getSource()));
+        }
+    }
+
+    private static void promenade(List<PlannedBlock> blocks, BlockPos origin, Direction front,
+                                   int[] starts, int startZ, int width, int leftExit, int rightExit) {
+        int span = starts[starts.length - 1];
+        boolean[] entries = new boolean[span];
+        for (int i = 1; i < starts.length; i++) {
+            int center = (starts[i - 1] + starts[i]) / 2;
+            entries[center - 1] = entries[center] = true;
+        }
+        var path = Blocks.SMOOTH_STONE.getDefaultState();
+        var verge = Blocks.GRASS_BLOCK.getDefaultState();
+        int mid = width / 2;
+        for (int x = -leftExit; x < span + rightExit; x++) {
+            boolean extension = x < 0 || x >= span;
+            int first = extension ? mid - 1 : 0;
+            int last = extension ? mid + 1 : width - 1;
+            for (int t = first; t <= last; t++) {
+                boolean paved = extension || Math.abs(t - mid) <= 1 || (t < mid ? entries[x] : entries[span - 1 - x]);
+                int z = startZ + t;
+                put(blocks, origin, front, x, 0, z, paved ? path : verge);
+                fillRect(blocks, origin, front, x, 1, z, x, 2, z, Blocks.AIR.getDefaultState());
+            }
+        }
     }
 
     private static com.formacraft.common.typology.TypologyGenerationException layoutError(String reason) {

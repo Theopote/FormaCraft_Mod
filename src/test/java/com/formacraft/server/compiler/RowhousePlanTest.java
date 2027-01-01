@@ -187,6 +187,8 @@ class RowhousePlanTest {
         boolean swap = front.getOffsetX()!=0;
         int rear = (int)options.getOrDefault("rearYardDepth",0);
         int length = 11 + (int)options.getOrDefault("frontSetback",4) + rear;
+        if ((int)options.getOrDefault("rowCount",1)==2)
+            length = 2*length + (int)options.getOrDefault("promenadeWidth",7);
         int w = swap ? length : width, d = swap ? width : length;
         var c = row(w,d,height,options);
         var patches = ComponentPlanCompiler.compile(OfficeBlockPlanTest.plan(new Vec3i(0,0,0),c),
@@ -317,5 +319,71 @@ class RowhousePlanTest {
         assertFalse(patches.stream().anyMatch(p -> p.dz()>=22 && p.dx()==0));
         assertTrue(patches.stream().anyMatch(p -> p.dz()==25 && p.dx()==4 && p.dy()==0));
         assertFalse(route(row(33,15,18,steppedHomes())).stream().anyMatch(p -> p.targetBlock().contains("oak_door")));
+    }
+
+    @Test void oppositeRowsConnectEveryEntranceToBothEndsOfThePromenade() {
+        for (var front : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            var options = steppedHomes();
+            options.put("facing",front.name());
+            options.put("rowCount",2);
+            options.put("rearYardDepth",7);
+            options.put("frontSetback",8);
+            var grid = compileLocal(options,front,33,18);
+            assertEquals(24,grid.values().stream().filter(v -> v.contains("white_bed")).count());
+            for (int x=0;x<33;x++) {
+                for (int z=21;z<=23;z++) assertWalk(grid,new BlockPos(x,0,z));
+                for (int z : new int[]{-7,51}) assertTrue(grid.get(new BlockPos(x,2,z)).contains("white_concrete"));
+            }
+            for (int x : new int[]{4,15,27}) {
+                for (int lane=x-1;lane<=x;lane++) {
+                    for (int z=15;z<=21;z++) {
+                        assertWalk(grid,new BlockPos(lane,0,z));
+                        assertWalk(grid,new BlockPos(32-lane,0,44-z));
+                    }
+                    assertTrue(grid.get(new BlockPos(lane,3,11)).contains("facing="+front.getOpposite().asString()));
+                    assertTrue(grid.get(new BlockPos(32-lane,3,33)).contains("facing="+front.asString()));
+                }
+                assertTrue(grid.get(new BlockPos(32-x,4,44)).contains("facing="+front.asString()));
+            }
+            assertTrue(grid.get(new BlockPos(0,0,19)).contains("grass_block"));
+            assertTrue(grid.get(new BlockPos(32,0,25)).contains("grass_block"));
+        }
+    }
+
+    private static void assertWalk(Map<BlockPos,String> grid, BlockPos pos) {
+        assertTrue(grid.getOrDefault(pos,"").contains("smooth_stone"),pos::toString);
+        assertFalse(grid.containsKey(pos.up()),pos::toString);
+        assertFalse(grid.containsKey(pos.up(2)),pos::toString);
+    }
+
+    @Test void pairedRowsRespectStreetAndSiteWidth() {
+        var options = steppedHomes();
+        options.put("rowCount",2);
+        options.put("promenadeWidth",5);
+        assertEquals("E_ROWHOUSE_SIZE",assertThrows(TypologyGenerationException.class,
+                () -> route(row(33,34,18,options))).code());
+        assertFalse(route(row(33,35,18,options)).isEmpty());
+        options.put("promenadeWidth",6);
+        assertEquals("E_ROWHOUSE_PARAM",assertThrows(TypologyGenerationException.class,
+                () -> route(row(33,36,18,options))).code());
+        options.put("rowCount",3);
+        options.put("promenadeWidth",7);
+        assertThrows(TypologyGenerationException.class,() -> route(row(33,59,18,options)));
+    }
+
+    @Test void promenadeReachesBothSiteEdgesAcrossUnequalMargins() {
+        for (var front : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            var options = steppedHomes();
+            options.put("rowCount",2);
+            options.put("facing",front.name());
+            var grid = compileLocal(options,front,40,18);
+            for (int x=0;x<40;x++) for (int z=17;z<=19;z++) {
+                assertWalk(grid,new BlockPos(x,0,z));
+            }
+            for (int x : new int[]{0,39}) {
+                assertFalse(grid.containsKey(new BlockPos(x,0,16)));
+                assertFalse(grid.containsKey(new BlockPos(x,0,20)));
+            }
+        }
     }
 }
