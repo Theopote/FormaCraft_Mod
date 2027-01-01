@@ -38,6 +38,14 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
 
     @Override
     public GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world) {
+        return generate(spec, origin, world, false);
+    }
+
+    public GeneratedStructure generateForPlan(BuildingSpec spec, BlockPos corner, ServerWorld world) {
+        return generate(spec, corner, world, true);
+    }
+
+    private GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world, boolean plan) {
         List<PlannedBlock> blocks = new ArrayList<>();
 
         BuildingStyle style = (spec != null && spec.getStyle() != null) ? spec.getStyle() : BuildingStyle.MODERN;
@@ -64,6 +72,20 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         int z0 = 0;
         int z1 = depth - 1;
 
+        if (plan) {
+            // Include the three steps and the grade landing before rotating the site.
+            var end = local(BlockPos.ORIGIN, entrance, x1All, 0, z1 + 4);
+            int w = Math.abs(end.getX()) + 1, d = Math.abs(end.getZ()) + 1;
+            int siteW = spec.getFootprint().getWidth(), siteD = spec.getFootprint().getDepth();
+            if (w > siteW || d > siteD || height + 6 > spec.getHeight()) {
+                String reason = "联排住宅含入户台阶和女儿墙至少需要 " + w + "×" + d + "×" + (height + 6) + " 格";
+                throw new com.formacraft.common.typology.TypologyGenerationException(
+                        "modern_bauhaus_rowhouse", "E_ROWHOUSE_SIZE", reason, List.of(reason));
+            }
+            origin = origin.add((siteW - w) / 2 - Math.min(0, end.getX()), 0,
+                    (siteD - d) / 2 - Math.min(0, end.getZ()));
+        }
+
         // Materials (palette-driven)
         BlockState foundation = Blocks.SMOOTH_STONE.getDefaultState();
         BlockState wall = Blocks.WHITE_CONCRETE.getDefaultState();
@@ -87,10 +109,11 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         }
 
         // clear (best-effort)
-        int pad = 4;
+        int pad = plan ? 0 : 4;
+        int clearTop = height + (plan ? 5 : 10);
         for (int x = x0All - pad; x <= x1All + pad; x++) {
             for (int z = z0 - pad; z <= z1 + pad; z++) {
-                for (int y = 0; y <= height + 10; y++) {
+                for (int y = 0; y <= clearTop; y++) {
                     blocks.add(new PlannedBlock(local(origin, entrance, x, y, z), Blocks.AIR.getDefaultState()));
                 }
             }
@@ -158,6 +181,10 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
             // Two lanes descend to grade inside the existing four-block front apron.
             for (int run = 1; run <= y0 + 1; run++) {
                 int level = y0 + 1 - run;
+                if (plan) {
+                    fillRect(blocks, origin, entrance, mx - 1, level + 1, z1 + run,
+                            mx, level + 3, z1 + run, Blocks.AIR.getDefaultState());
+                }
                 fillRect(blocks, origin, entrance, mx - 1, 0, z1 + run, mx, Math.max(0, level - 1), z1 + run, foundation);
                 if (level > 0)
                     fillRect(blocks, origin, entrance, mx - 1, level, z1 + run, mx, level, z1 + run, stair);
