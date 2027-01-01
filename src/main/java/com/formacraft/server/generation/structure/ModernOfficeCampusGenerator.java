@@ -13,6 +13,9 @@ import com.formacraft.common.build.GeneratedStructure;
 import com.formacraft.common.build.PlannedBlock;
 import com.formacraft.server.material.PaletteResolver;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.FenceBlock;
+import net.minecraft.block.PaneBlock;
+import net.minecraft.util.BlockRotation;
 import net.minecraft.block.Blocks;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.property.Properties;
@@ -158,6 +161,7 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
                 boolean across=a.getX()!=b.getX();
                 int radius=(across?blockW:blockD)/2;
                 Direction axis=across?Direction.EAST:Direction.SOUTH;
+                var sideRail = railAlongBridge(rail, across);
                 for(int k=radius;k<=spacing-radius;k++) {
                     var p=a.offset(axis,k);
                     boolean portal=k==radius || k==spacing-radius;
@@ -168,7 +172,7 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
                     for(int sign:new int[]{-1,1}) {
                         var edge=p.offset(axis.rotateYClockwise(),sign);
                         put(blocks,origin,entrance,edge.getX(),bridgeY,edge.getZ(),deck);
-                        put(blocks,origin,entrance,edge.getX(),bridgeY+1,edge.getZ(),rail);
+                        put(blocks,origin,entrance,edge.getX(),bridgeY+1,edge.getZ(),sideRail);
                     }
                 }
             }
@@ -236,47 +240,21 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
         };
     }
 
-    private static Direction rotateDir(Direction local, Direction entrance) {
-        if (entrance == null || entrance == Direction.SOUTH || local == null) return local;
-        if (!local.getAxis().isHorizontal()) return local;
-        return switch (entrance) {
-            case NORTH -> (local == Direction.NORTH) ? Direction.SOUTH
-                    : (local == Direction.SOUTH) ? Direction.NORTH
-                    : (local == Direction.EAST) ? Direction.WEST
-                    : Direction.EAST;
-            case EAST -> (local == Direction.SOUTH) ? Direction.EAST
-                    : (local == Direction.NORTH) ? Direction.WEST
-                    : (local == Direction.EAST) ? Direction.NORTH
-                    : Direction.SOUTH;
-            case WEST -> (local == Direction.SOUTH) ? Direction.WEST
-                    : (local == Direction.NORTH) ? Direction.EAST
-                    : (local == Direction.EAST) ? Direction.SOUTH
-                    : Direction.NORTH;
-            default -> local;
-        };
+    // Previews do not run neighbour updates. Extend both ends to the portal jambs.
+    static BlockState railAlongBridge(BlockState rail, boolean across) {
+        if (!(rail.getBlock() instanceof PaneBlock || rail.getBlock() instanceof FenceBlock)) return rail;
+        return rail.with(Properties.EAST,across).with(Properties.WEST,across)
+                .with(Properties.NORTH,!across).with(Properties.SOUTH,!across);
     }
 
-    private static BlockState rotateState(BlockState s, Direction entrance) {
-        if (s == null) return null;
-        BlockState out = s;
-        try {
-            if (out.contains(Properties.HORIZONTAL_FACING)) {
-                Direction f = out.get(Properties.HORIZONTAL_FACING);
-                out = out.with(Properties.HORIZONTAL_FACING, rotateDir(f, entrance));
-            }
-            if (out.contains(Properties.FACING)) {
-                Direction f = out.get(Properties.FACING);
-                out = out.with(Properties.FACING, rotateDir(f, entrance));
-            }
-            if (out.contains(Properties.AXIS)) {
-                if (entrance == Direction.EAST || entrance == Direction.WEST) {
-                    var axis = out.get(Properties.AXIS);
-                    if (axis == Direction.Axis.X) out = out.with(Properties.AXIS, Direction.Axis.Z);
-                    else if (axis == Direction.Axis.Z) out = out.with(Properties.AXIS, Direction.Axis.X);
-                }
-            }
-        } catch (Throwable ex) { LOG.debug("best-effort step failed", ex); }
-        return out;
+    private static BlockState rotateState(BlockState state, Direction entrance) {
+        if (entrance == null || entrance == Direction.SOUTH) return state;
+        return state.rotate(switch (entrance) {
+            case NORTH -> BlockRotation.CLOCKWISE_180;
+            case EAST -> BlockRotation.COUNTERCLOCKWISE_90;
+            case WEST -> BlockRotation.CLOCKWISE_90;
+            default -> BlockRotation.NONE;
+        });
     }
 
     private static String getStringExtra(BuildingSpec spec, String key, String def) {

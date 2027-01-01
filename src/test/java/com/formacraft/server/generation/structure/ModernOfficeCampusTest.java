@@ -2,6 +2,7 @@ package com.formacraft.server.generation.structure;
 
 import com.formacraft.common.model.build.BuildingSpec;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.block.StairsBlock;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
@@ -15,6 +16,21 @@ class ModernOfficeCampusTest {
     @BeforeAll static void bootstrap() { com.formacraft.test.MinecraftRegistryTestBootstrap.initialize(); }
     private static final BlockPos START=new BlockPos(-22,63,37);
 
+    @Test void bridgeRailMaterialsKeepTheirFinishAndOnlyConnectAlongTheSpan() {
+        for (var material : java.util.List.of(Blocks.GLASS_PANE,Blocks.OAK_FENCE)) {
+            var original = material.getDefaultState().with(Properties.WATERLOGGED,true);
+            var eastWest = ModernOfficeCampusGenerator.railAlongBridge(original,true);
+            var northSouth = ModernOfficeCampusGenerator.railAlongBridge(eastWest,false);
+            assertTrue(eastWest.get(Properties.EAST) && eastWest.get(Properties.WEST));
+            assertFalse(eastWest.get(Properties.NORTH) || eastWest.get(Properties.SOUTH));
+            assertTrue(northSouth.get(Properties.NORTH) && northSouth.get(Properties.SOUTH));
+            assertFalse(northSouth.get(Properties.EAST) || northSouth.get(Properties.WEST));
+            assertTrue(northSouth.isOf(material) && northSouth.get(Properties.WATERLOGGED));
+        }
+        var solid = Blocks.SMOOTH_STONE.getDefaultState();
+        assertSame(solid,ModernOfficeCampusGenerator.railAlongBridge(solid,true));
+    }
+
     @Test void campusRoutesSurviveRotationAndTowerCount() {
         for (var front : Direction.Type.HORIZONTAL) for (int count=2; count<=6; count++)
             for (boolean bridges : new boolean[]{true,false}) {
@@ -27,6 +43,14 @@ class ModernOfficeCampusTest {
                 plan.getBlocks().forEach(c -> grid.put(c.getPos(),c.getTargetState()));
                 var right = front.rotateYCounterclockwise();
                 int[][] towers = {{-9,-9},{9,-9},{-9,9},{9,9},{-27,-9},{27,-9}};
+                // The second row moves the approach eighteen cells farther forward.
+                int podiumFront = (count >= 3 ? 9 : -9) + 4 + 6;
+                for (int x=-10;x<=-8;x++) for (int run=1;run<=2;run++) {
+                    var tread = START.offset(right,x).offset(front,podiumFront+run).up(3-run);
+                    walk(grid,tread);
+                    assertEquals(front.getOpposite(),grid.get(tread).get(Properties.HORIZONTAL_FACING));
+                    assertFalse(grid.get(tread.down()).isAir());
+                }
                 for (int i=0; i<count; i++) {
                     var center = START.offset(right,towers[i][0]).offset(front,towers[i][1]).up(2);
                     for (int z=0; z<=5; z++) walk(grid,center.offset(front,z));
@@ -58,7 +82,13 @@ class ModernOfficeCampusTest {
                         if (k>radius && k<18-radius) for (int sign : new int[]{-1,1}) {
                             var edge = deck.offset(dir.rotateYClockwise(),sign);
                             assertFalse(grid.get(edge).isAir());
-                            assertFalse(grid.get(edge.up()).isAir());
+                            var rail = grid.get(edge.up());
+                            assertTrue(rail.isOf(Blocks.IRON_BARS));
+                            boolean alongX = dir.getAxis() == Direction.Axis.X;
+                            assertEquals(alongX,rail.get(Properties.EAST),edge.toString());
+                            assertEquals(alongX,rail.get(Properties.WEST),edge.toString());
+                            assertEquals(!alongX,rail.get(Properties.NORTH),edge.toString());
+                            assertEquals(!alongX,rail.get(Properties.SOUTH),edge.toString());
                         }
                     }
                 }
