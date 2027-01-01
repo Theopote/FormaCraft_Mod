@@ -10,6 +10,8 @@ import com.formacraft.common.style.profile.StyleProfileRegistry;
 import com.formacraft.common.build.GeneratedStructure;
 import com.formacraft.common.build.PlannedBlock;
 import com.formacraft.server.material.PaletteResolver;
+import com.formacraft.common.patch.ConnectedBlockStateResolver;
+import net.minecraft.state.property.Properties;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.server.world.ServerWorld;
@@ -26,7 +28,7 @@ import java.util.Map;
  * 识别性目标（P0）：
  * - 锯齿屋顶（sawtooth）+ 一侧天窗带（clerestory）
  * - 外露桁架/梁（STRUCTURAL_BEAM/FRAME）
- * - 多根烟囱（DECOR_DETAIL），顶部带“冒烟”提示（campfire）
+ * - 多根烟囱（墙材和压顶），顶部带“冒烟”提示（campfire）
  *
  * 说明：
  * - 尺度与细节都做了可控参数，默认给一个“像工厂”的体块。
@@ -67,7 +69,6 @@ public class SteampunkFactoryGenerator implements StructureGenerator {
         BlockState beam = Blocks.SPRUCE_LOG.getDefaultState();
         BlockState frame = Blocks.CUT_COPPER.getDefaultState();
         BlockState roofTile = Blocks.POLISHED_DEEPSLATE.getDefaultState();
-        BlockState roofSlope = Blocks.DEEPSLATE_TILE_STAIRS.getDefaultState();
         BlockState floor = Blocks.POLISHED_DEEPSLATE.getDefaultState();
         BlockState window = Blocks.GLASS_PANE.getDefaultState();
         BlockState decor = Blocks.IRON_BARS.getDefaultState();
@@ -80,7 +81,6 @@ public class SteampunkFactoryGenerator implements StructureGenerator {
             frame = PaletteResolver.pick(world, paletteId, "FRAME", origin, 0x5F41004L, frame);
             decor = PaletteResolver.pick(world, paletteId, "DECOR_DETAIL", origin, 0x5F41005L, decor);
             roofTile = PaletteResolver.pick(world, paletteId, "ROOF_TILE", origin, 0x5F41006L, roofTile);
-            roofSlope = PaletteResolver.pick(world, paletteId, "ROOF_SLOPE", origin, 0x5F41007L, roofSlope);
             floor = PaletteResolver.pick(world, paletteId, "FLOORING", origin, 0x5F41008L, floor);
             window = PaletteResolver.pick(world, paletteId, "WINDOW", origin, 0x5F41009L, window);
             light = PaletteResolver.pick(world, paletteId, "LIGHTING", origin, 0x5F4100AL, light);
@@ -97,20 +97,23 @@ public class SteampunkFactoryGenerator implements StructureGenerator {
             }
         }
 
+        boolean acrossX = facing.getAxis() == Direction.Axis.Z;
+        var acrossWindow = ConnectedBlockStateResolver.straightRun(window,acrossX);
+        var sideWindow = ConnectedBlockStateResolver.straightRun(window,!acrossX);
         // 2) Walls (shell) + big industrial windows (bars-ish)
         int winY = Math.max(2, wallH / 2);
         for (int y = 1; y <= wallH; y++) {
             for (int x = 0; x < width; x++) {
                 for (int z : new int[]{0, depth - 1}) {
                     BlockState s = wall;
-                    if (y == winY && x % 3 == 1) s = window;
+                    if (y == winY && x % 3 == 1) s = acrossWindow;
                     blocks.add(new PlannedBlock(rotateLocal(origin, x, y, z, facing), s));
                 }
             }
             for (int z = 0; z < depth; z++) {
                 for (int x : new int[]{0, width - 1}) {
                     BlockState s = wall;
-                    if (y == winY && z % 3 == 1) s = window;
+                    if (y == winY && z % 3 == 1 && z < depth-1) s = sideWindow;
                     blocks.add(new PlannedBlock(rotateLocal(origin, x, y, z, facing), s));
                 }
             }
@@ -135,6 +138,9 @@ public class SteampunkFactoryGenerator implements StructureGenerator {
 
         // 4) Exposed bay frames (vertical truss hints) along sides
         int bayStep = Math.max(5, depth / bays);
+        var trussRows = new boolean[depth];
+        var tie = beam.contains(Properties.AXIS)
+                ? beam.with(Properties.AXIS,acrossX ? Direction.Axis.X : Direction.Axis.Z) : beam;
         for (int i = 1; i < bays; i++) {
             int z = i * bayStep;
             if (z <= 1 || z >= depth - 2) continue;
@@ -146,82 +152,61 @@ public class SteampunkFactoryGenerator implements StructureGenerator {
                     blocks.add(new PlannedBlock(rotateLocal(origin, width - 2, y, z, facing), decor));
                 }
             }
-            // horizontal tie beam
-            for (int x = 1; x < width - 1; x++) {
-                if (x % 3 == 0) blocks.add(new PlannedBlock(rotateLocal(origin, x, wallH, z, facing), frame));
+            // Tie the two wall posts below the roof rather than piercing the glazing.
+            if (interiorTruss) {
+                trussRows[z] = true;
+                for (int x=1;x<width-1;x++)
+                    blocks.add(new PlannedBlock(rotateLocal(origin,x,wallH,z,facing),tie));
             }
         }
 
-        // 5) Sawtooth roof: repeating units along depth
-        // Each unit is 4 blocks deep: slope up + vertical glass + small flat cap.
-        int unit = 4;
+        // Distribute residual rows across whole teeth. Each high face looks towards local -Z.
         int roofBaseY = wallH + 1;
-        for (int z0 = 0; z0 < depth; z0 += unit) {
-            int z1 = Math.min(depth - 1, z0 + unit - 1);
-            // skip last partial to avoid ugly truncation
-            if (z1 - z0 < 2) break;
-
-            // slope direction: always towards -X (gives consistent “tooth” silhouette)
-            // Place slope rows for y=0..roofH-1
-            for (int ry = 0; ry < roofH; ry++) {
-                int xMin = 1 + ry;
-                int xMax = width - 2;
-                for (int z = z0; z <= z1; z++) {
-                    // slope skin
-                    for (int x = xMin; x <= xMax; x++) {
-                        if (ry == 0 && (x == xMin || x == xMax) && (z % 2 == 0)) continue;
-                        blocks.add(new PlannedBlock(rotateLocal(origin, x, roofBaseY + ry, z, facing), roofTile));
+        int teeth = Math.max(2, Math.round((float)depth / (roofH+1)));
+        int[] roofTop = new int[depth];
+        var stackRows = new ArrayList<Integer>();
+        for (int tooth=0;tooth<teeth;tooth++) {
+            int first = tooth*depth/teeth;
+            int last = (tooth+1)*depth/teeth-1;
+            for (int z=first;z<=last;z++) {
+                // The first slope row meets the clerestory cap at its full height.
+                int rise = Math.round((float)roofH * (last-Math.max(first+1,z)) / (last-first-1));
+                roofTop[z] = roofBaseY + rise;
+                if (z>first && z<last) stackRows.add(z);
+            }
+            for (int z=first;z<=last;z++) {
+                int top = roofTop[z];
+                int low = z==first || z==last ? roofBaseY : roofTop[z+1];
+                for (int x=0;x<width;x++) {
+                    boolean gable = x==0 || x==width-1;
+                    int bottom = gable ? roofBaseY : low;
+                    if (trussRows[z] && !gable && bottom>roofBaseY) {
+                        // Span the underside with an upper chord and carry it down to the tie.
+                        blocks.add(new PlannedBlock(rotateLocal(origin,x,bottom-1,z,facing),tie));
+                        if (x==width/2 || x%5==0)
+                            for (int y=roofBaseY;y<bottom-1;y++)
+                                blocks.add(new PlannedBlock(rotateLocal(origin,x,y,z,facing),beam));
                     }
-                    // ridge cap band
-                    if (ry == roofH - 1 && (z == z0 || z == z1)) {
-                        for (int x = xMin; x <= xMin + 2; x++) {
-                            blocks.add(new PlannedBlock(rotateLocal(origin, x, roofBaseY + ry + 1, z, facing), roofTile));
+                    for (int y=bottom;y<=top;y++) {
+                        BlockState state = roofTile;
+                        if (z==first && !gable) {
+                            boolean jamb = x==1 || x==width-2 || (x-1)%5==0;
+                            state = jamb || y==roofBaseY || y==top ? frame : acrossWindow;
                         }
+                        blocks.add(new PlannedBlock(rotateLocal(origin,x,y,z,facing),state));
                     }
-                }
-            }
-
-            // clerestory: a vertical glass strip at x=1 (inside roof)
-            int glassX = 1;
-            for (int z = z0 + 1; z <= z1 - 1; z++) {
-                blocks.add(new PlannedBlock(rotateLocal(origin, glassX, roofBaseY + roofH, z, facing), window));
-                blocks.add(new PlannedBlock(rotateLocal(origin, glassX, roofBaseY + roofH + 1, z, facing), frame));
-            }
-        }
-
-        // 6) Interior trusses (simple A-frame hints) per bay
-        if (interiorTruss) {
-            for (int i = 1; i < bays; i++) {
-                int z = i * bayStep;
-                if (z <= 2 || z >= depth - 3) continue;
-                for (int ry = 0; ry < Math.min(roofH, 6); ry++) {
-                    int xl = 2 + ry;
-                    int xr = (width - 3) - ry;
-                    if (xl >= xr) break;
-                    blocks.add(new PlannedBlock(rotateLocal(origin, xl, roofBaseY + ry, z, facing), beam));
-                    blocks.add(new PlannedBlock(rotateLocal(origin, xr, roofBaseY + ry, z, facing), beam));
-                    if ((ry & 1) == 1) {
-                        blocks.add(new PlannedBlock(rotateLocal(origin, xl + 1, roofBaseY + ry, z, facing), decor));
-                        blocks.add(new PlannedBlock(rotateLocal(origin, xr - 1, roofBaseY + ry, z, facing), decor));
-                    }
-                }
-                // bottom tie
-                for (int x = 2; x <= width - 3; x += 2) {
-                    blocks.add(new PlannedBlock(rotateLocal(origin, x, roofBaseY, z, facing), frame));
                 }
             }
         }
 
-        // 7) Chimneys (roof edge) with smoke hint
-        for (int i = 0; i < chimneyCount; i++) {
-            int z = 3 + (i * (depth - 6) / chimneyCount);
-            int x = (i % 2 == 0) ? (width - 3) : 2;
-            int h = 3 + (i % 3);
-            for (int y = 0; y < h; y++) {
-                blocks.add(new PlannedBlock(rotateLocal(origin, x, roofBaseY + roofH + y, z, facing), decor));
-            }
-            // top: campfire smoke (best-effort, low intrusion)
-            blocks.add(new PlannedBlock(rotateLocal(origin, x, roofBaseY + roofH + h, z, facing), Blocks.CAMPFIRE.getDefaultState()));
+        // Seat solid flues on the actual roof, away from the glazing and valley gutters.
+        for (int i=0;i<chimneyCount;i++) {
+            int z = stackRows.get((2*i+1)*stackRows.size()/(2*chimneyCount));
+            int x = i%2==0 ? width-3 : 2;
+            int cap = roofBaseY + roofH + 3 + i%3;
+            for (int y=roofTop[z]+1;y<cap;y++)
+                blocks.add(new PlannedBlock(rotateLocal(origin,x,y,z,facing),y==cap-1 ? frame : wall));
+            blocks.add(new PlannedBlock(rotateLocal(origin,x,cap,z,facing),Blocks.CAMPFIRE.getDefaultState()));
         }
 
         String desc = String.format("SteampunkFactory (w=%d,d=%d,wallH=%d,roofH=%d,bays=%d,facing=%s)", width, depth, wallH, roofH, bays, facing.asString());
