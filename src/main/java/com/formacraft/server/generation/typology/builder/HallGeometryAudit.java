@@ -315,9 +315,10 @@ public final class HallGeometryAudit {
             if(!hasFloor) flag(Problem.FLOOR,p.down());
             // A missing base must not hide a second break in the post or beam seat.
             if(l.columnTops.containsKey(p)) {
+                if (hasFloor && !solid(cells.get(p.down()))) flag(Problem.FLOOR,p.down());
                 for(int y=feet;y<=l.columnTops.get(p);y++) {
                     var q=l.at(x,y,z);
-                    if(!cells.containsKey(q)) { flag(Problem.SUPPORT,q); break; }
+                    if(!solid(cells.get(q))) { flag(Problem.SUPPORT,q); break; }
                 }
             } else if(cells.containsKey(p) || cells.containsKey(p.up()))
                 flag(Problem.OBSTRUCTION,cells.containsKey(p)?p:p.up());
@@ -421,6 +422,13 @@ public final class HallGeometryAudit {
         return supported;
     }
 
+    // Seats are full cubes. A shaped tile only needs a non-empty footprint on its lower face.
+    private static boolean touchesSeat(BlockState tile) {
+        if (tile == null || tile.isAir()) return false;
+        var shape = tile.getCollisionShape(net.minecraft.world.EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+        return !shape.isEmpty() && shape.getMin(Direction.Axis.Y) <= 1.0e-6;
+    }
+
     private void checkSingleEave(Layout l, Map<BlockPos,BlockState> cells, Set<BlockPos> supported,
                                  int lastX, int lastZ) {
         var eave = l.singleEave;
@@ -455,6 +463,8 @@ public final class HallGeometryAudit {
                 flag(Problem.BEARING,seat);
                 continue;
             }
+            var tile = new BlockPos(seat.getX(),bottom,seat.getZ());
+            if (!touchesSeat(cells.get(tile))) flag(Problem.BEARING,tile);
             for (var p=seat.up(); p.getY()<bottom; p=p.up()) {
                 if (!l.frameCells.containsKey(p.subtract(l.origin)) || !solid(cells.get(p))) {
                     flag(Problem.BEARING,p);
@@ -472,6 +482,7 @@ public final class HallGeometryAudit {
                     var bottom = bottoms.get(new BlockPos(tip.getX(),0,tip.getZ()));
                     var bearing = l.at(x,bottom == null ? eave.beamY : bottom-l.origin.getY()-1,z);
                     if (bottom == null || !supported.contains(bearing)) flag(Problem.BEARING,bearing);
+                    else if (!touchesSeat(cells.get(bearing.up()))) flag(Problem.BEARING,bearing.up());
                 }
             }
         }

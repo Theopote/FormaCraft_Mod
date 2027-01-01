@@ -717,6 +717,22 @@ class ChineseHallAuditTest {
         assertEquals(0,trial.remaining());
     }
 
+    @Test void partialBlocksCannotReplaceInteriorPostOrItsBase() {
+        var intact = TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null).getBlocks();
+        for (int y : new int[]{2,3,4,6}) {
+            var cells = new ArrayList<>(intact);
+            var pos = ORIGIN.add(8,y,7);
+            cells.add(new PlannedBlock(pos,Blocks.OAK_SLAB.getDefaultState()));
+            var before = List.copyOf(cells);
+            var review = HallRepairReview.prepare(cells).orElseThrow();
+            String code = y == 2 ? "HALL_FLOOR" : "HALL_SUPPORT";
+            assertTrue(review.before().issues().stream().anyMatch(issue -> issue.code().equals(code)
+                    && issue.positions().contains(new BuildQualityIssue.Position(pos.getX(),pos.getY(),pos.getZ()))),
+                    "unreported break at " + pos);
+            assertEquals(before,cells);
+        }
+    }
+
     @Test void missingFloorCannotMaskBrokenColumnAndBeamSeat() {
         var cells=new ArrayList<>(TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null).getBlocks());
         for(int y:new int[]{2,4,6}) cells.add(new PlannedBlock(ORIGIN.add(8,y,7),Blocks.AIR.getDefaultState()));
@@ -1194,6 +1210,25 @@ class ChineseHallAuditTest {
                     .filter(p -> p.getX()==corner.getX() && p.getZ()==corner.getZ())
                     .mapToInt(BlockPos::getY).min().orElseThrow();
             var pos = corner.up(bottom-corner.getY()-1);
+            var tile = pos.up();
+            var lower = Blocks.OAK_SLAB.getDefaultState();
+            var upper = lower.with(net.minecraft.state.property.Properties.SLAB_TYPE, net.minecraft.block.enums.SlabType.TOP);
+            var capital = l.origin().add(l.singleEave().columnSeats().get(0));
+            var headTile = l.roofCells().keySet().stream().map(l.origin()::add)
+                    .filter(p -> p.getX()==capital.getX() && p.getZ()==capital.getZ())
+                    .min(java.util.Comparator.comparingInt(BlockPos::getY)).orElseThrow();
+            for (var location : List.of(tile, headTile)) {
+                cells.add(new PlannedBlock(location,upper));
+                var gap = HallGeometryAudit.inspect(cells,l).issues().stream()
+                        .filter(i -> i.code().equals("HALL_BEARING")).findFirst().orElseThrow();
+                assertTrue(gap.positions().contains(new BuildQualityIssue.Position(
+                        location.getX(),location.getY(),location.getZ())));
+                for (var supported : List.of(lower, Blocks.OAK_STAIRS.getDefaultState())) {
+                    cells.add(new PlannedBlock(location,supported));
+                    assertTrue(HallGeometryAudit.inspect(cells,l).issues().stream()
+                            .noneMatch(i -> i.code().equals("HALL_BEARING")));
+                }
+            }
             cells.add(new PlannedBlock(pos,Blocks.OAK_SLAB.getDefaultState()));
             var issue = HallGeometryAudit.inspect(cells,l).issues().stream()
                     .filter(i -> i.code().equals("HALL_BEARING")).findFirst().orElseThrow();
