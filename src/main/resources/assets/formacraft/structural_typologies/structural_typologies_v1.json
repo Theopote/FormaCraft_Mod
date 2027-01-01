@@ -1293,6 +1293,7 @@
       "routingPolicy": "typology_first",
       "defaultParams": {"facing": "SOUTH"},
       "paramSchema": {
+        "bedrooms": {"min": 1, "max": 6, "desc": "仅 family，每户单层一个开放睡眠区，多层默认每个上层一卧，进深至少 11 格时每个上层可设两卧"},
         "interiorLayout": {"desc": "默认 empty。family 需要每户面宽和进深均至少 9 格，含卫生间、厨房、起居和睡眠空间"},
         "units": {"min": 2, "ideal": 5, "max": 12, "desc": "户数，默认南向五户需要 35×13×14 格"},
         "unitWidth": {"min": 5, "ideal": 7, "max": 15, "desc": "每户奇数面宽"},

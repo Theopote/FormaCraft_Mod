@@ -75,6 +75,18 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
                     "modern_bauhaus_rowhouse", "E_ROWHOUSE_LAYOUT", reason, List.of(reason));
         }
 
+        int minimum = Math.max(1, floors - 1);
+        int capacity = floors > 1 && depth >= 11 ? 2 * minimum : minimum;
+        int bedrooms = getIntExtra(spec, "bedrooms", minimum);
+        if (plan && spec.getExtra().containsKey("bedrooms")
+                && (!family || bedrooms < minimum || bedrooms > capacity)) {
+            String reason = !family ? "指定卧室数需要 interiorLayout=family"
+                    : "当前户型每户可布置 " + minimum + " 至 " + capacity + " 个睡眠空间，分设前后卧室需进深至少 11 格";
+            throw new com.formacraft.common.typology.TypologyGenerationException(
+                    "modern_bauhaus_rowhouse", "E_ROWHOUSE_LAYOUT", reason, List.of(reason));
+        }
+        int splitLevels = clamp(bedrooms, minimum, capacity) - minimum;
+
         int totalW = units * unitW;
         int x0All = 0;
         int x1All = totalW - 1;
@@ -216,7 +228,7 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
                 fillRect(blocks, origin, entrance, sx, y0 + 1, 2, sx, top, 2, ladder);
             }
             if (family && unitW >= 9 && depth >= 9) {
-                furnishHome(blocks, origin, entrance, ux0, mx, z1, y0, floors, floorH);
+                furnishHome(blocks, origin, entrance, ux0, mx, z1, y0, floors, floorH, splitLevels);
             }
             // small canopy hint
             put(blocks, origin, entrance, mx, y0 + doorH + 1, z1 + 1, roof);
@@ -235,37 +247,65 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
 
     // Keep the center aisle and the adjacent stair/ladder lane free on every floor.
     private static void furnishHome(List<PlannedBlock> blocks, BlockPos origin, Direction front,
-                                    int left, int center, int facade, int base, int floors, int floorH) {
+                                    int left, int center, int facade, int base, int floors, int floorH, int splitLevels) {
         int wall = center - 1;
         var partition = Blocks.WHITE_CONCRETE.getDefaultState();
         var door = Blocks.BIRCH_DOOR.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.WEST);
         for (int level = 0; level < floors; level++) {
             int y = base + level * floorH + 1;
             int top = y + floorH - 2;
-            // Back room opens onto the central aisle. Its door swings into the room.
-            fillRect(blocks, origin, front, wall, y, 1, wall, top, 4, partition);
-            fillRect(blocks, origin, front, left + 1, y, 4, wall - 1, top, 4, partition);
-            put(blocks, origin, front, wall, y, 2, door.with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER));
-            put(blocks, origin, front, wall, y + 1, 2, door.with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+            boolean split = level > 0 && level <= splitLevels;
+            int divider = level == 0 ? Math.min(6, 2 + facade / 4) : facade / 2;
+            int rearDoor = divider / 2;
+            fillRect(blocks, origin, front, wall, y, 1, wall, top, split ? facade - 1 : divider, partition);
+            fillRect(blocks, origin, front, left + 1, y, divider, wall - 1, top, divider, partition);
+            roomDoor(blocks, origin, front, wall, y, rearDoor, door);
+            if (split) {
+                roomDoor(blocks, origin, front, wall, y, facade - rearDoor, door);
+                put(blocks, origin, front, wall, y + 1, facade, partition);
+                bed(blocks, origin, front, left + 1, y, facade - 1, Direction.SOUTH);
+            }
             if (level == 0) {
                 // Opaque infill behind the washroom. Keep the door and its landing clear.
                 fillRect(blocks, origin, front, left + 1, y + 1, 0, wall, y + 1, 0, partition);
                 put(blocks, origin, front, left + 1, y, 1, Blocks.CAULDRON.getDefaultState());
-                put(blocks, origin, front, left + 1, y, 3, Blocks.QUARTZ_STAIRS.getDefaultState()
+                put(blocks, origin, front, left + 1, y, divider - 1, Blocks.QUARTZ_STAIRS.getDefaultState()
                         .with(Properties.HORIZONTAL_FACING, Direction.SOUTH));
-                put(blocks, origin, front, left + 1, y, 5, Blocks.FURNACE.getDefaultState()
+                put(blocks, origin, front, left + 1, y, divider + 1, Blocks.FURNACE.getDefaultState()
                         .with(Properties.HORIZONTAL_FACING, Direction.EAST));
-                put(blocks, origin, front, left + 1, y, 6, Blocks.CRAFTING_TABLE.getDefaultState());
-                fillRect(blocks, origin, front, center + 2, y, facade - 1, center + 3, y, facade - 1,
+                put(blocks, origin, front, left + 1, y, divider + 2, Blocks.CRAFTING_TABLE.getDefaultState());
+                int halfWidth = center - left;
+                int sofa = center + 2 + (halfWidth - 4) / 2;
+                fillRect(blocks, origin, front, sofa, y, facade - 1, sofa + 1, y, facade - 1,
                         Blocks.OAK_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.SOUTH));
+                // Leave a through lane beside the stair and a gap in front of the sofa.
+                if (halfWidth >= 5 && facade >= 12) {
+                    int table = center + 3, z = facade - 5;
+                    put(blocks, origin, front, table, y, z, Blocks.OAK_PLANKS.getDefaultState());
+                    put(blocks, origin, front, table, y, z - 1, Blocks.OAK_STAIRS.getDefaultState()
+                            .with(Properties.HORIZONTAL_FACING, Direction.NORTH));
+                    put(blocks, origin, front, table, y, z + 1, Blocks.OAK_STAIRS.getDefaultState()
+                            .with(Properties.HORIZONTAL_FACING, Direction.SOUTH));
+                }
             }
             if (level > 0 || floors == 1) {
                 int x = level > 0 ? left + 1 : center + 2;
-                var bed = Blocks.WHITE_BED.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH);
-                put(blocks, origin, front, x, y, 1, bed.with(Properties.BED_PART, BedPart.HEAD));
-                put(blocks, origin, front, x, y, 2, bed.with(Properties.BED_PART, BedPart.FOOT));
+                bed(blocks, origin, front, x, y, 1, Direction.NORTH);
             }
         }
+    }
+
+    private static void roomDoor(List<PlannedBlock> blocks, BlockPos origin, Direction front,
+                                 int x, int y, int z, BlockState door) {
+        put(blocks, origin, front, x, y, z, door.with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER));
+        put(blocks, origin, front, x, y + 1, z, door.with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+    }
+
+    private static void bed(List<PlannedBlock> blocks, BlockPos origin, Direction front,
+                            int x, int y, int z, Direction facing) {
+        var bed = Blocks.WHITE_BED.getDefaultState().with(Properties.HORIZONTAL_FACING, facing);
+        put(blocks, origin, front, x, y, z, bed.with(Properties.BED_PART, BedPart.HEAD));
+        put(blocks, origin, front, x, y, z - facing.getOffsetZ(), bed.with(Properties.BED_PART, BedPart.FOOT));
     }
 
     // ---- helpers ----

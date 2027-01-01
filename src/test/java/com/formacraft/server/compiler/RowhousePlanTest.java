@@ -93,4 +93,20 @@ class RowhousePlanTest {
         assertTrue(route(row(18,13,14,Map.of("units",2,"unitWidth",9))).stream()
                 .noneMatch(p -> p.targetBlock().contains("birch_door")));
     }
+
+    @Test void threeBedroomsPerHomeSplitOnlyFirstUpperFloor() {
+        var c = row(22,17,18,Map.of("units",2,"unitWidth",11,"depth",13,"floors",3,
+                "interiorLayout","family","bedrooms",3));
+        var patches = ComponentPlanCompiler.compile(OfficeBlockPlanTest.plan(new Vec3i(0,0,0),c),
+                BlockPos.ORIGIN,null,null,false);
+        assertFalse(AssemblyCompileDiagnostics.hasGap(), () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        var beds = patches.stream().filter(p -> p.targetBlock().contains("white_bed")).toList();
+        assertEquals(8,beds.stream().filter(p -> p.dy()==8).count());
+        assertEquals(4,beds.stream().filter(p -> p.dy()==12).count());
+        assertEquals(16,patches.stream().filter(p -> p.targetBlock().contains("birch_door")).count());
+        assertEquals("E_ROWHOUSE_LAYOUT",assertThrows(TypologyGenerationException.class,
+                () -> route(row(18,13,14,Map.of("units",2,"unitWidth",9,"interiorLayout","family","bedrooms",2)))).code());
+        assertEquals("E_ROWHOUSE_LAYOUT",assertThrows(TypologyGenerationException.class,
+                () -> route(row(35,13,14,Map.of("bedrooms",1)))).code());
+    }
 }

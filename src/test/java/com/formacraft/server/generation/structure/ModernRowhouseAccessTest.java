@@ -126,4 +126,44 @@ class ModernRowhouseAccessTest {
             }
         }
     }
+
+    @Test void splitRoomsOpenIndependentlyAndLeaveBothLandingsClear() {
+        for (var front : Direction.Type.HORIZONTAL) for (int width : new int[]{9,11,15})
+                for (int depth : new int[]{11,13,19}) {
+            var spec = new BuildingSpec();
+            spec.setExtra(Map.of("units",2,"unitWidth",width,"depth",depth,"floors",2,"floorHeight",4,
+                    "interiorLayout","family","bedrooms",2,"layout",Map.of("entranceFacing",front.name())));
+            var grid = new HashMap<BlockPos,BlockState>();
+            new ModernBauhausRowhouseGenerator().generate(spec,START,null).getBlocks()
+                    .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+            var right = front.rotateYCounterclockwise();
+            for (int unit=0;unit<2;unit++) {
+                var left = START.offset(right,unit*width).up(3);
+                var aisle = left.offset(right,width/2);
+                int mid = depth/2;
+                for (int z=1;z<depth-1;z++) {
+                    clear(grid,aisle.offset(front,z),2);
+                    clear(grid,aisle.up(4).offset(front,z),2);
+                }
+                for (int z : new int[]{mid/2,depth-1-mid/2}) {
+                    var doorway = aisle.up(4).offset(front,z).offset(right.getOpposite());
+                    assertTrue(grid.get(doorway.up()).isOf(Blocks.BIRCH_DOOR));
+                    clear(grid,doorway.offset(right.getOpposite()),2);
+                }
+                for (int x=1;x<width/2;x++)
+                    assertTrue(grid.get(left.up(5).offset(right,x).offset(front,mid)).isOf(Blocks.WHITE_CONCRETE));
+                var head = left.up(5).offset(right).offset(front,depth-2);
+                assertTrue(grid.get(head).isOf(Blocks.WHITE_BED));
+                assertEquals(front,grid.get(head).get(Properties.HORIZONTAL_FACING));
+                assertTrue(grid.get(head.offset(front.getOpposite())).isOf(Blocks.WHITE_BED));
+                clear(grid,aisle.offset(right).offset(front,6),3);
+                clear(grid,aisle.offset(right).offset(front).up(4),2);
+                if (width>=11 && depth>=13) {
+                    var table = aisle.offset(right,3).offset(front,depth-6);
+                    assertTrue(grid.get(table.up()).isOf(Blocks.OAK_PLANKS));
+                    clear(grid,table.offset(right.getOpposite()),2);
+                }
+            }
+        }
+    }
 }

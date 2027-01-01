@@ -30,6 +30,7 @@ public final class ModernBauhausRowhouseInterpreter implements TypologyInterpret
         dimensions.axis("depth", 9, 7, 19, true);
         dimensions.axis("floors", 2, 1, 4, false);
         dimensions.axis("floorHeight", 4, 3, 6, false);
+        if (params.containsKey("bedrooms")) dimensions.axis("bedrooms", 1, 1, 6, false);
         var layout = new HashMap<String, Object>();
         if (params.get("layout") instanceof Map<?, ?> raw) {
             raw.forEach((k, v) -> layout.put(String.valueOf(k), v));
