@@ -351,8 +351,7 @@ public final class RoofTopologyExtractor {
     private static Map<Long, SupportColumn> buildSupportMap(List<BlockPatch> patches) {
         Map<Long, SupportColumn> map = new HashMap<>();
         if (patches == null) return map;
-        for (BlockPatch p : patches) {
-            if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
+        for (BlockPatch p : GeneratedSurfaceCapture.finalCells(patches, Integer.MIN_VALUE).values()) {
             BlockState st = BlockPatchTargetResolver.resolve(p);
             if (st == null) continue;
             var shape = st.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);

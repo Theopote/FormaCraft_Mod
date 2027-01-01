@@ -36,15 +36,26 @@ public final class GeneratedSurfaceCapture {
     }
     private static final Set<String> AIR = Set.of("air", "cave_air", "void_air", "minecraft:air",
             "minecraft:cave_air", "minecraft:void_air");
+    /** Replay edits before measuring shape or height. A removed top exposes the layer below. */
+    public static Map<BlockPos, BlockPatch> finalCells(Collection<BlockPatch> patches, int baseY) {
+        var cells = new LinkedHashMap<BlockPos, BlockPatch>();
+        if (patches == null) return cells;
+        for (var patch : patches) {
+            if (patch == null || patch.dy() < baseY) continue;
+            var pos = new BlockPos(patch.dx(), patch.dy(), patch.dz());
+            if (occupied(patch)) cells.put(pos, patch);
+            else cells.remove(pos);
+        }
+        return cells;
+    }
+
     /** Returns missing decisions, honoring the last decision and last operation at each coordinate. */
     public static List<Cell> missing(List<Cell> cells, List<BlockPatch> patches) {
         if (cells.isEmpty()) return List.of();
         var decisions = new LinkedHashMap<BlockPos, Cell>();
         for (var cell : cells) decisions.put(cell.position(), cell);
-        var finalPatches = new HashMap<BlockPos, BlockPatch>();
-        for (var patch : patches) if (patch != null)
-            finalPatches.put(new BlockPos(patch.dx(), patch.dy(), patch.dz()), patch);
+        var finalPatches = finalCells(patches, Integer.MIN_VALUE);
         return decisions.values().stream().filter(Cell::requiresBlock)
-                .filter(cell -> !occupied(finalPatches.get(cell.position()))).toList();
+                .filter(cell -> !finalPatches.containsKey(cell.position())).toList();
     }
 }

@@ -155,15 +155,14 @@ public final class RoofRidgeComponentExecutor {
         }
         Map<BlockPos, List<Box>> boxesByPos = new LinkedHashMap<>();
         Map<BlockPos, BlockState> stateByPos = new HashMap<>();
-        for (BlockPatch p : ridgePatches) {
-            if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
+        for (BlockPatch p : GeneratedSurfaceCapture.finalCells(ridgePatches, Integer.MIN_VALUE).values()) {
             BlockState st = BlockPatchTargetResolver.resolve(p);
             if (st == null) continue;
             var shape = st.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
             if (shape.isEmpty()) continue;
             BlockPos bp = new BlockPos(p.dx(), p.dy(), p.dz());
-            boxesByPos.putIfAbsent(bp, shape.getBoundingBoxes());
-            stateByPos.putIfAbsent(bp, st);
+            boxesByPos.put(bp, shape.getBoundingBoxes());
+            stateByPos.put(bp, st);
         }
         if (boxesByPos.isEmpty()) return new ConnectivityReport(0, 0, 0, 0);
 
@@ -205,7 +204,7 @@ public final class RoofRidgeComponentExecutor {
                 BlockPos nb = p.add(1, 0, dz);
                 List<Box> boxesB = boxesByPos.get(nb);
                 if (boxesB == null) continue;
-                if (verticalIntervalOverlap(boxesA, boxesB) > EPS) {
+                if (touchesDiagonalCorner(boxesA, boxesB, dz)) {
                     visualAdj.get(p).add(nb);
                     visualAdj.get(nb).add(p);
                     diagEdges++;
@@ -1143,15 +1142,17 @@ public final class RoofRidgeComponentExecutor {
         return Math.min(1.0, total);
     }
 
-    private static double verticalIntervalOverlap(List<Box> boxesA, List<Box> boxesB) {
-        double maxOv = 0.0;
+    // The neighbor is always east and either north or south. Both shapes must reach
+    // the same vertical edge, with positive overlap. This never counts as a face.
+    private static boolean touchesDiagonalCorner(List<Box> boxesA, List<Box> boxesB, int dz) {
         for (Box a : boxesA) {
+            if (a.maxX < 1 - EPS || (dz > 0 ? a.maxZ < 1 - EPS : a.minZ > EPS)) continue;
             for (Box b : boxesB) {
-                double ov = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
-                if (ov > maxOv) maxOv = ov;
+                if (b.minX > EPS || (dz > 0 ? b.minZ > EPS : b.maxZ < 1 - EPS)) continue;
+                if (Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) > EPS) return true;
             }
         }
-        return maxOv;
+        return false;
     }
 
     private static int commitUnit(
@@ -1381,8 +1382,7 @@ public final class RoofRidgeComponentExecutor {
         Map<Long, SupportSurface> map = new HashMap<>();
         if (surfacePatches == null) return map;
         Set<BlockPos> occ = occluded == null ? Set.of() : occluded;
-        for (BlockPatch p : surfacePatches) {
-            if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
+        for (BlockPatch p : GeneratedSurfaceCapture.finalCells(surfacePatches, Integer.MIN_VALUE).values()) {
             if (occ.contains(new BlockPos(p.dx(), 0, p.dz()))) continue;
             BlockState st = BlockPatchTargetResolver.resolve(p);
             if (st == null) continue;

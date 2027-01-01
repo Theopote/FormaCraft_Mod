@@ -92,6 +92,37 @@ class RoofRidgeFidelityC21Test {
         EVIDENCE.put(id, m);
     }
 
+    @Test void diagonalHipStepsRequireBothOutlinesToReachTheCorner() {
+        for (int dz : new int[]{-1, 1}) {
+            var start = new BlockPatch(BlockPatch.PLACE, 0, 6, 0, "minecraft:stone");
+            var end = new BlockPatch(BlockPatch.PLACE, 1, 6, dz, "minecraft:stone");
+            var touching = RoofRidgeComponentExecutor.inspectConnectivity(List.of(start, end));
+            assertEquals(1, touching.diagonalSameYEdges());
+            assertEquals(2, touching.physicalConnectedComponents());
+            for (int x : new int[]{0, 1}) {
+                var post = new BlockPatch(BlockPatch.PLACE, x, 6, x * dz, "minecraft:oak_fence");
+                var gap = RoofRidgeComponentExecutor.inspectConnectivity(List.of(start, end, post));
+                assertEquals(0, gap.diagonalSameYEdges());
+                assertEquals(2, gap.visualConnectedComponents());
+            }
+        }
+    }
+
+    @Test void ridgeJunctionUsesFinalContactAfterReplacementRemovalAndRestore() {
+        var joint = new BlockPatch(BlockPatch.PLACE, 0, 6, 0, "minecraft:stone");
+        var edits = new ArrayList<BlockPatch>();
+        for (var pos : List.of(new BlockPos(-1,6,0), new BlockPos(1,6,0), new BlockPos(0,6,1)))
+            edits.add(new BlockPatch(BlockPatch.PLACE, pos.getX(), 6, pos.getZ(), "minecraft:stone_slab[type=bottom]"));
+        edits.add(joint);
+        assertEquals(1, RoofRidgeComponentExecutor.inspectConnectivity(edits).physicalConnectedComponents());
+        edits.add(new BlockPatch(BlockPatch.PLACE, 0, 6, 0, "minecraft:stone_slab[type=top]"));
+        assertEquals(4, RoofRidgeComponentExecutor.inspectConnectivity(edits).physicalConnectedComponents());
+        edits.add(new BlockPatch(BlockPatch.REMOVE, 0, 6, 0, "minecraft:air"));
+        assertEquals(3, RoofRidgeComponentExecutor.inspectConnectivity(edits).voxelCount());
+        edits.add(joint);
+        assertEquals(3, RoofRidgeComponentExecutor.inspectConnectivity(edits).faceConnectedEdges());
+    }
+
     /** RF01 — Bottom-slab roof surface rejects floating placement (strict) or omits cleanly (non-strict) without overwriting slabs. */
     @Test void rf01_bottomSlabRejectionAndNoRoofOverwrite() {
         var bare = compile(plan(new Vec3i(0, 0, 0), body(15, 11, Map.of()),
@@ -151,6 +182,15 @@ class RoofRidgeFidelityC21Test {
         var upperExec = RoofRidgeComponentExecutor.execute(roofComp, upperTopo, surface, Set.of(), null, null);
         assertFalse(upperExec.failed(), "upper stair step (6.0) must attach flush");
         assertEquals(1, upperExec.patches().size());
+        for (var change : List.of(
+                new BlockPatch(BlockPatch.REMOVE, 7, 5, 7, "minecraft:air"),
+                new BlockPatch(BlockPatch.PLACE, 7, 5, 7, "minecraft:air"),
+                new BlockPatch(BlockPatch.PLACE, 7, 5, 7, "minecraft:stone_slab[type=bottom]"))) {
+            var edited = List.of(surface.get(0), change);
+            var detached = RoofRidgeComponentExecutor.execute(roofComp, upperTopo, edited, Set.of(), null, null);
+            assertTrue(detached.failed(), "stale stair must not support finial after " + change);
+            assertTrue(detached.patches().isEmpty());
+        }
         recordFidelity("RF02_lower_vs_upper_stair_step", null, upperExec.patches(), null,
                 Map.of("lowerTopY", 5.5, "upperTopY", 6.0, "lowerRejectedCode", lowerExec.failureGap().code(), "upperPlaced", upperExec.patches().size()));
     }

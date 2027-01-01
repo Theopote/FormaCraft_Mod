@@ -909,7 +909,36 @@ public final class ComponentPlanCompiler {
             Set<Long> expectedColumnsPlan = roofIdentity == null ? null : expectedRoofColumnsByOwner.get(roofIdentity);
             var continuityFindings = RoofSurfaceContinuityAudit.inspectAll(
                     semantic, continuityPatches, roofSurfacePatches, offset, occludedColumns, expectedColumnsPlan);
+            // A nested roof may lose entire columns far from the visible valley line.
+            // Only a solved or mutually declared peer on the same base can take over those columns.
+            Set<BlockPos> peerCoverage = new HashSet<>();
+            if (roofIdentity != null && auditOccupancy != null && continuityFindings.stream()
+                    .anyMatch(f -> "missing_column".equals(f.reason()))) {
+                for (var patch : finalPatches) {
+                    if (patch.dy() < auditBaseY || !GeneratedSurfaceCapture.occupied(patch)) continue;
+                    long key = com.formacraft.common.generation.component.util.MassBooleanComposition.pack2(
+                            patch.dx(), patch.dz());
+                    if (roofColYBounds.containsKey(key)) continue;
+                    var rec = auditOccupancy.placeAt(new BlockPos(patch.dx(), patch.dy(), patch.dz()));
+                    if (rec == null || rec.owner() == null || rec.writerType() == null
+                            || !rec.writerType().startsWith("ROOF") || rec.owner().relativePosition() == null
+                            || rec.owner().relativePosition().y() + offset.getY() != auditBaseY) continue;
+                    String peer = getParamString(rec.owner().params(), "component_id");
+                    boolean mutualValley = peer != null && roofHost != null
+                            && roofHost.equals(getParamString(rec.owner().params(), "host_id"))
+                            && peer.equals(getParamString(roof.params(), "roof_junction_peer_id"))
+                            && roofIdentity.equals(getParamString(rec.owner().params(), "roof_junction_peer_id"))
+                            && "valley_join".equals(getParamString(roof.params(), "roof_junction_intent"))
+                            && "valley_join".equals(getParamString(rec.owner().params(), "roof_junction_intent"));
+                    if (!roofIdentity.equalsIgnoreCase(peer)
+                            && (mutualValley || com.formacraft.common.generation.component.util.RoofCompositionAudit
+                                    .areComposedSiblings(roofIdentity, peer))
+                            && RoofSurfaceContinuityAudit.isAuthorizedComposedParticipant(rec, roofIdentity, roofHost))
+                        peerCoverage.add(new BlockPos(patch.dx(), 0, patch.dz()));
+                }
+            }
             for (var finding : continuityFindings) {
+                if ("missing_column".equals(finding.reason()) && peerCoverage.contains(finding.column())) continue;
                 boolean nearSeam = continuityNearComposedSeam(roofIdentity, finding.gap().message());
                 boolean seamReason = "disconnected_slope_rows".equals(finding.reason())
                         || "disconnected_eave_rows".equals(finding.reason())

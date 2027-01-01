@@ -1194,8 +1194,7 @@ public final class RoofTopologyComponentExecutor {
     ) {
         Map<Long, int[]> bounds = new HashMap<>();
         if (roofSurfacePatches == null) return bounds;
-        for (BlockPatch p : roofSurfacePatches) {
-            if (p == null || !GeneratedSurfaceCapture.occupied(p)) continue;
+        for (BlockPatch p : GeneratedSurfaceCapture.finalCells(roofSurfacePatches, Integer.MIN_VALUE).values()) {
             if (occludedColumns != null && occludedColumns.contains(new BlockPos(p.dx(), 0, p.dz()))) continue;
             long xz = MassBooleanComposition.pack2(p.dx(), p.dz());
             int[] cur = bounds.get(xz);

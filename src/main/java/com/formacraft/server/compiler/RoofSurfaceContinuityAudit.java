@@ -80,7 +80,7 @@ public final class RoofSurfaceContinuityAudit {
         var mask = ComponentFootprintMask.from(semantic, c.params(), width, depth);
         int base = c.relativePosition().y() + offset.getY();
         var owned = eavePatches == null ? slopePatches : eavePatches;
-        var cells = physical ? finalCells(owned,base) : Map.<BlockPos,BlockPatch>of();
+        var cells = physical ? GeneratedSurfaceCapture.finalCells(owned,base) : Map.<BlockPos,BlockPatch>of();
         // A solved valley may transfer a complete column to another roof on the same host.
         // Use the compiler's authorized joins for coverage, and roof-owned cells for shape checks.
         var columns = columnsFrom(slopePatches, base);
@@ -283,18 +283,6 @@ public final class RoofSurfaceContinuityAudit {
                 || (roofIdentity != null && roofIdentity.equals(ownerId));
     }
 
-    private static Map<BlockPos,BlockPatch> finalCells(List<BlockPatch> patches, int baseY) {
-        var cells = new HashMap<BlockPos,BlockPatch>();
-        if (patches == null) return cells;
-        for (var p : patches) {
-            if (p == null || p.dy() < baseY) continue;
-            var pos = new BlockPos(p.dx(),p.dy(),p.dz());
-            if (GeneratedSurfaceCapture.occupied(p)) cells.put(pos,p);
-            else cells.remove(pos);
-        }
-        return cells;
-    }
-
     private static Map<BlockPos, Set<Integer>> columnsFrom(Collection<BlockPatch> patches, int baseY) {
         var columns = new HashMap<BlockPos, Set<Integer>>();
         if (patches == null) return columns;
@@ -341,7 +329,7 @@ public final class RoofSurfaceContinuityAudit {
         int emptyOutline = 0, emptyCollision = 0;
         var stateByPos = new HashMap<BlockPos, BlockState>();
         var boxesByPos = new HashMap<BlockPos, List<Box>>();
-        for (var entry : finalCells(roofPatches,Integer.MIN_VALUE).entrySet()) {
+        for (var entry : GeneratedSurfaceCapture.finalCells(roofPatches,Integer.MIN_VALUE).entrySet()) {
             var p = entry.getValue();
             var pos = entry.getKey();
             total++;
@@ -487,7 +475,7 @@ public final class RoofSurfaceContinuityAudit {
         }
         var mask = ComponentFootprintMask.from(semantic,params,c.dimensions().width(),c.dimensions().depth());
         var levels = RoofGenerator.skirtLevels(semantic,inset,base,mid);
-        var cells = finalCells(patches,base);
+        var cells = GeneratedSurfaceCapture.finalCells(patches,base);
         var columns = columnsFrom(cells.values(),base);
         var shapes = new HashMap<String,List<Box>>();
         var lip = new HashSet<BlockPos>();
