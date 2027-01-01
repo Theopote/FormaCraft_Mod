@@ -227,7 +227,7 @@ public final class HallGeometryAudit {
         STEPS("入口踏步、栏杆缺失或方向异常，请检查台阶及其上方两格净空"),
         GATE("入口三格净空受阻，请检查门洞和副阶"),
         WINDOW("窗格缺失、材质不符或连接方向错误，请检查窗格与墙面对位"),
-        FLOOR("室内地面缺失，请检查铺地"),
+        FLOOR("地面缺失或顶面不齐，请检查铺地和门槛"),
         OBSTRUCTION("非柱位净高不足两格，请检查低梁和隔挡"),
         ACCESS("室内净空无法从入口到达，请检查通路"),
         FOOTPRINT("台基或踏步边界偏差，请核对开间和出入口"),
@@ -311,7 +311,7 @@ public final class HallGeometryAudit {
         var walk=new LinkedHashSet<BlockPos>();
         for(int x=1;x<w;x++) for(int z=1;z<d;z++) {
             var p=l.at(x,feet,z);
-            boolean hasFloor=cells.containsKey(p.down());
+            boolean hasFloor=levelFloor(cells.get(p.down()));
             if(!hasFloor) flag(Problem.FLOOR,p.down());
             // A missing base must not hide a second break in the post or beam seat.
             if(l.columnTops.containsKey(p)) {
@@ -346,7 +346,7 @@ public final class HallGeometryAudit {
             for(int x=left;x<=right;x++) for(int z=d;z<=d+l.porch;z++) {
                 var p=l.at(x,feet,z);
                 for(int h=0;h<3;h++) if(cells.containsKey(p.up(h))) flag(Problem.GATE,p.up(h));
-                if(!cells.containsKey(p.down())) flag(Problem.FLOOR,p.down());
+                if(!levelFloor(cells.get(p.down()))) flag(Problem.FLOOR,p.down());
                 else if(!cells.containsKey(p) && !cells.containsKey(p.up())) {
                     route.add(p);
                     if(z==d+l.porch) starts.add(p);
@@ -519,6 +519,13 @@ public final class HallGeometryAudit {
     // A coarse geometry check only. Shaped roof tiles and bracket stairs are legitimate.
     static boolean hasStructureShape(BlockState state) {
         return !state.getCollisionShape(net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN).isEmpty();
+    }
+
+    // The hall flood models a single finished floor elevation, not jump or step traversal.
+    // A top slab can carry a level route, while structural column bases still require full cells.
+    private static boolean levelFloor(BlockState state) {
+        return state != null && state.isSideSolidFullSquare(
+                net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN,Direction.UP);
     }
 
     private static boolean solid(BlockState state) {

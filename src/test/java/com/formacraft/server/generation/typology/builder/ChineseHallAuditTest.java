@@ -730,6 +730,55 @@ class ChineseHallAuditTest {
         }
     }
 
+    @Test void frontBoardRemainsContinuousWithoutAnOverlappingTransom() {
+        for (var option : List.of("noTransom","includeEntrance","includeWindows","taller")) {
+            var params = new HashMap<>(PARAMS);
+            boolean taller = option.equals("taller");
+            params.put("hallHeight",taller ? 8 : 7);
+            params.put("doubleEaves",true);
+            params.put("roofOverhang",1);
+            params.put("facing","SOUTH");
+            params.put("fascia_block","minecraft:birch_planks");
+            if (!option.equals("noTransom")) params.put("transom_block","minecraft:iron_bars");
+            if (option.startsWith("include")) params.put(option,false);
+            var states = new HashMap<BlockPos,BlockState>();
+            for (var cell : TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks())
+                states.put(cell.getPos(),cell.getTargetState());
+            for (int x=9;x<16;x++) {
+                var pos = ORIGIN.add(x,taller ? 8 : 7,15);
+                assertTrue(states.getOrDefault(pos,Blocks.AIR.getDefaultState()).isOf(Blocks.BIRCH_PLANKS),
+                        "missing front board: " + option + " at " + pos);
+            }
+        }
+    }
+
+    @Test void loweredDoubleEaveFasciaLeavesAuthoredTransomVisible() {
+        for (String facing : List.of("SOUTH","EAST")) {
+            var params = new HashMap<>(PARAMS);
+            params.put("hallHeight",7);
+            params.put("doubleEaves",true);
+            params.put("roofOverhang",1);
+            params.put("facing",facing);
+            params.put("fascia_block","minecraft:birch_planks");
+            params.put("transom_block","minecraft:iron_bars");
+            var cells = TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks();
+            var l = cells.stream().filter(c -> c.getSource()!=null)
+                    .map(c -> c.getSource().previewData()).filter(HallGeometryAudit.Reference.class::isInstance)
+                    .map(HallGeometryAudit.Reference.class::cast).findFirst().orElseThrow().layout();
+            var states = new HashMap<BlockPos,BlockState>();
+            for (var cell : cells) states.put(cell.getPos(),cell.getTargetState());
+            int y = l.floor()+5;
+            int z = l.zs()[l.zs().length-1];
+            for (int x=9;x<16;x++) {
+                assertTrue(states.get(l.at(x,y,z)).isOf(Blocks.IRON_BARS));
+                assertTrue(states.getOrDefault(l.at(x,y,z+1),Blocks.AIR.getDefaultState()).isAir(),
+                        "blocked transom at " + l.at(x,y,z+1));
+                assertFalse(states.getOrDefault(l.at(x,y-1,z+1),Blocks.AIR.getDefaultState()).isAir());
+            }
+            assertTrue(states.get(l.at(7,y,z+1)).isOf(Blocks.BIRCH_PLANKS));
+        }
+    }
+
     @Test void latticeConnectionsFollowBothWallsAfterRotation() {
         for (var facing : List.of("SOUTH","WEST","NORTH","EAST")) {
             for (var material : List.of("minecraft:iron_bars","minecraft:oak_fence","minecraft:glass_pane")) {
@@ -858,6 +907,69 @@ class ChineseHallAuditTest {
         var moved=HallGeometryAudit.preview(shifted.getBlocks());
         assertEquals(List.of(blocked.add(-8,5,12)),moved.notes().getFirst().points());
         assertEquals(com.formacraft.common.preview.HallFeedback.EMPTY,HallGeometryAudit.preview(List.of()));
+    }
+
+    @Test void finishedCeilingAndCaissonPreserveTheCentralPassage() {
+        for (int height : new int[]{5,7,12}) for (var facing : List.of("NORTH","EAST")) {
+            var params = new HashMap<>(PARAMS);
+            params.put("baysZ",3);
+            params.put("hallHeight",height);
+            params.put("facing",facing);
+            params.put("includeCeiling",true);
+            params.put("includeCaisson",height>5);
+            params.put("ceiling_block","minecraft:birch_planks");
+            params.put("caisson_block","minecraft:gold_block");
+            var cells = TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks();
+            var l = cells.stream().filter(c -> c.getSource()!=null)
+                    .map(c -> c.getSource().previewData()).filter(HallGeometryAudit.Reference.class::isInstance)
+                    .map(HallGeometryAudit.Reference.class::cast).findFirst().orElseThrow().layout();
+            var states = new HashMap<BlockPos,BlockState>();
+            for (var cell : cells) states.put(cell.getPos(),cell.getTargetState());
+            var audit = HallGeometryAudit.inspect(cells,l);
+            assertEquals(audit.clear(),audit.reachable());
+            int level = l.floor()+Math.max(4,height-3);
+            for (int z=1;z<=14;z++) for (int h=1;h<=3;h++) {
+                var pos = l.at(12,l.floor()+h,z);
+                if (height==5 && h==3 && (z==l.zs()[1] || z==l.zs()[2])) {
+                    assertTrue(l.frameCells().containsKey(pos.subtract(l.origin())));
+                    continue;
+                }
+                assertTrue(states.getOrDefault(pos,Blocks.AIR.getDefaultState()).isAir(),"blocked at "+pos);
+            }
+            if (height==5) {
+                assertTrue(states.get(l.at(12,level,7)).isOf(Blocks.BIRCH_PLANKS));
+            } else {
+                assertTrue(states.getOrDefault(l.at(12,level,7),Blocks.AIR.getDefaultState()).isAir());
+                assertTrue(states.get(l.at(12,level,6)).isOf(Blocks.GOLD_BLOCK));
+                assertTrue(states.get(l.at(12,level+1,7)).isOf(Blocks.BIRCH_PLANKS));
+            }
+        }
+    }
+
+    @Test void levelRouteRequiresFlushFloorAcrossGateAndAisle() {
+        var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(PARAMS,ORIGIN,null,null).getBlocks());
+        var lower = Blocks.OAK_SLAB.getDefaultState();
+        var upper = lower.with(net.minecraft.state.property.Properties.SLAB_TYPE,net.minecraft.block.enums.SlabType.TOP);
+        for (int x=9;x<=15;x++) cells.add(new PlannedBlock(ORIGIN.add(x,2,14),lower));
+        var original = List.copyOf(cells);
+        var review = HallRepairReview.prepare(cells).orElseThrow();
+        assertEquals(0,review.before().reachable());
+        var trial = review.trials().stream().filter(t -> t.code().equals("HALL_FLOOR")).findFirst().orElseThrow();
+        assertEquals(7,trial.changed());
+        assertEquals(287,trial.reachable());
+        assertEquals(original,cells);
+        for (int x=9;x<=15;x++) cells.add(new PlannedBlock(ORIGIN.add(x,2,14),upper));
+        var centre = ORIGIN.add(12,2,7);
+        for (var broken : List.of(lower,Blocks.OAK_FENCE.getDefaultState(),Blocks.IRON_BARS.getDefaultState())) {
+            cells.add(new PlannedBlock(centre,broken));
+            var result = HallRepairReview.prepare(cells).orElseThrow().before();
+            assertEquals(286,result.clear());
+            assertEquals(286,result.reachable());
+        }
+        cells.add(new PlannedBlock(centre,upper));
+        var restored = HallRepairReview.prepare(cells).orElseThrow().before();
+        assertEquals(287,restored.reachable());
+        assertTrue(restored.issues().isEmpty());
     }
 
     @Test void boundedTrialRestoresWideGateWithoutMutatingThePreview() {

@@ -294,13 +294,16 @@ public final class TailiangTimberHallBuilder {
         int fasciaY=yWallTop-1;
         if (doubleEave && !omitRoof && roofOverhang==1 && fasciaY-1>=yCol0+3
                 && fasciaY-1>=windowHead(yCol0,yWallTop)) fasciaY--;
+        boolean doorway = p.boolVal("includeEntrance",true);
+        BlockState transom = doorway && windows ? explicitMaterial(p,"transom_block",null) : null;
+        boolean transomAtFascia = transom != null && yCol1 > platformH + HallEntranceLayout.TRANSOM_Y
+                && fasciaY == platformH + HallEntranceLayout.TRANSOM_Y;
         if (facadeDetails) addFacadeDetails(blocks, origin, entrance, ox, oz, xAxis, zAxis,
-                yCol0, yWallTop, fasciaY, wrapFascia, trim, solidDetailMaterial(p,"fascia_block",trim), p.boolVal("includeWindows", true), p.boolVal("includeEntrance", true));
+                yCol0, yWallTop, fasciaY, wrapFascia, trim, solidDetailMaterial(p,"fascia_block",trim), windows, doorway, transomAtFascia);
 
-        if (p.boolVal("includeEntrance",true)) {
+        if (doorway) {
             BlockState threshold=solidDetailMaterial(p,"threshold_block",null);
             BlockState lintel=solidDetailMaterial(p,"door_lintel_block",null);
-            BlockState transom=windows?explicitMaterial(p,"transom_block",null):null;
             boolean folded=facadeDetails && p.boolVal("includeFoldedScreens",false);
             BlockState skirt=folded?solidDetailMaterial(p,"door_panel_block",trim):null;
             BlockState screen=folded && windows?HallWindowGrid.alongWall(lattice,true):skirt;
@@ -947,16 +950,21 @@ public final class TailiangTimberHallBuilder {
     /** Projected timber courses give each bay depth without moving its wall or blocking the doorway. */
     private static void addFacadeDetails(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
                                          int x0, int z0, int[] xs, int[] zs, int y0, int yTop, int fasciaY, boolean wrapFascia,
-                                         BlockState trim, BlockState fascia, boolean windows, boolean doorway) {
+                                         BlockState trim, BlockState fascia, boolean windows, boolean doorway,
+                                         boolean transomAtFascia) {
         BlockState moulding = trimSlab(trim);
         BlockState sill = moulding.contains(Properties.SLAB_TYPE)
                 ? moulding.with(Properties.SLAB_TYPE, net.minecraft.block.enums.SlabType.TOP) : moulding;
         int x1 = x0 + xs[xs.length - 1], z1 = z0 + zs[zs.length - 1];
         // Turn the front and rear boards into the side boards. Bracket arms are seated later.
+        int entry = (xs.length - 1) / 2;
         int turn = wrapFascia ? 1 : 0;
         for (int x = x0-turn; x <= x1+turn; x++) {
             put(blocks, origin, entrance, x, fasciaY, z0 - 1, along(fascia,Direction.Axis.X));
-            put(blocks, origin, entrance, x, fasciaY, z1 + 1, along(fascia,Direction.Axis.X));
+            // The short double eave can lower the front board into the transom sightline.
+            // Keep both jambs, the lintel below and the structural beam above.
+            if (!transomAtFascia || x <= x0+xs[entry] || x >= x0+xs[entry+1])
+                put(blocks, origin, entrance, x, fasciaY, z1 + 1, along(fascia,Direction.Axis.X));
         }
         for (int z = z0; z <= z1; z++) {
             put(blocks, origin, entrance, x0 - 1, fasciaY, z, along(fascia,Direction.Axis.Z));
@@ -965,7 +973,6 @@ public final class TailiangTimberHallBuilder {
         int bottom = y0 + 1, top = windowHead(y0,yTop);
         // The continuous eave beam doubles as the header in a low hall.
         boolean separateHeader = top < fasciaY;
-        int entry = (xs.length - 1) / 2;
         if (doorway && y0+3 < fasciaY)
             for (int x=x0+xs[entry]+1;x<x0+xs[entry+1];x++)
                 put(blocks, origin, entrance, x, y0+3, z1 + 1, along(moulding,Direction.Axis.X));
