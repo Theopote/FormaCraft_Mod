@@ -114,7 +114,6 @@ final class ComponentGenerationPipeline {
 
         if (!skipTypology
                 && plan.isStepEligible(ComponentPipelineStepId.TYPOLOGY)
-                && world != null
                 && com.formacraft.common.typology.TypologyComponentRouter.hasTypologyHint(c)
                 && (base.isEmpty() ? canTypologyFillEmpty : canReplace)) {
             try {
@@ -389,7 +388,8 @@ final class ComponentGenerationPipeline {
         steps.add(ComponentPipelineStep.of(
                 ComponentPipelineStepId.COMPONENT_REGISTRY,
                 ComponentRouteHints.hasRegisteredGenerator(c.componentType())));
-        boolean typologyEligible = world != null && ComponentRouteHints.hasTypologyHint(c);
+        boolean typologyEligible = ComponentRouteHints.hasTypologyHint(c)
+                && (world != null || com.formacraft.server.generation.typology.TypologyGenerationRouter.supportsOffline(c));
         steps.add(ComponentPipelineStep.of(ComponentPipelineStepId.TYPOLOGY, typologyEligible));
         boolean structureEligible = world != null && ComponentRouteHints.structureFallbackEligible(semantic);
         steps.add(ComponentPipelineStep.of(ComponentPipelineStepId.STRUCTURE_ADAPTOR, structureEligible));

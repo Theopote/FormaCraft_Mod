@@ -39,6 +39,17 @@ public class OfficeBlockGenerator implements StructureGenerator {
         return generate(spec,origin,world,new OfficeRoofService.Report());
     }
 
+    public GeneratedStructure generateForPlan(BuildingSpec spec, BlockPos origin, ServerWorld world) {
+        var report = new OfficeRoofService.Report();
+        var result = generate(spec, origin, world, report);
+        if (report.requested != report.placed) {
+            String reason = "办公楼屋顶检修区需要可达的顶层楼梯及足够净空";
+            throw new com.formacraft.common.typology.TypologyGenerationException(
+                    "office_block", "E_OFFICE_ROOF_ACCESS", reason, List.of(reason));
+        }
+        return result;
+    }
+
     GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world, OfficeRoofService.Report report) {
         int w = (spec != null && spec.getFootprint() != null) ? Math.max(7, spec.getFootprint().getWidth()) : 9;
         int d = (spec != null && spec.getFootprint() != null) ? Math.max(7, spec.getFootprint().getDepth()) : 9;

@@ -15,6 +15,8 @@ public interface TypologyInterpreter {
     /** Stable typology id, e.g. {@code dense_eaves_pagoda}. */
     String typologyId();
 
+    default boolean supportsOffline() { return false; }
+
     /**
      * Interpret semantic component into block patches.
      *

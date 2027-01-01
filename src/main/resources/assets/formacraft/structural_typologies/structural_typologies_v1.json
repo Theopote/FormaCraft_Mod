@@ -1283,6 +1283,24 @@
       "llmPlanGuidance": "Use structural_typology=radial_fortress with layout.skeleton_type=COMPOUND. Output proportion_hints.typology=radial_fortress, tower_height_to_wall≈3.5, enclosure_coverage≈0.92. Prefer STRUCTURE + typology:radial_fortress; set reference_landmark=castle_compound when user names medieval castle compound preset. Params: width, depth, wallHeight, towerHeight, wallThickness, gateWidth, moat, drawbridge, includePaths, pathWidth, facing, followTerrain. global_constraints.symmetry=MIRROR_X. FORBID single MASS box without walled enclosure + corner towers. Disney/Himeji/Japanese keep are research-only — compose instead."
     },
     {
+      "id": "office_block",
+      "displayName": {"zh": "现代办公楼", "en": "Office block"},
+      "skeletonType": "VERTICAL_STACK",
+      "styleFamilies": [],
+      "matchKeywords": [],
+      "negativeKeywords": [],
+      "interpreterId": "office_block",
+      "routingPolicy": "typology_first",
+      "defaultParams": {"facing": "SOUTH"},
+      "paramSchema": {
+        "width": {"min": 7, "ideal": 17, "max": 31, "desc": "奇数面宽"},
+        "depth": {"min": 7, "ideal": 17, "max": 31, "desc": "奇数进深"},
+        "height": {"min": 13, "ideal": 19, "max": 64, "desc": "含屋顶总高度，检修模式至少 15"},
+        "roofService": {"desc": "启用屋顶检修梯、通道与通风机组，需要楼梯及净空"},
+        "hasStairs": {"desc": "启用室内楼梯"}
+      }
+    },
+    {
       "id": "setback_tower",
       "displayName": {
         "zh": "退台摩天楼",

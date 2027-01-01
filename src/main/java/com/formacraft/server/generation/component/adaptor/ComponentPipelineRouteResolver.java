@@ -35,8 +35,8 @@ public final class ComponentPipelineRouteResolver {
                 ComponentPipelineStepId.COMPONENT_REGISTRY,
                 ComponentRouteHints.hasRegisteredGenerator(c.componentType())));
 
-        boolean typologyEligible = world != null
-                && ComponentRouteHints.hasTypologyHint(c)
+        boolean typologyEligible = ComponentRouteHints.hasTypologyHint(c)
+                && (world != null || com.formacraft.server.generation.typology.TypologyGenerationRouter.supportsOffline(c))
                 && !skipTypologyWhenLibrary;
         steps.add(ComponentPipelineStep.of(ComponentPipelineStepId.TYPOLOGY, typologyEligible));
 

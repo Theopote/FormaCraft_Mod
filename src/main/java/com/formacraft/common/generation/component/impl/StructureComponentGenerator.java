@@ -58,7 +58,7 @@ public final class StructureComponentGenerator implements ComponentGenerator {
             case "dense_eaves_pagoda", "tibetan_stupa", "tailiang_timber_hall",
                  "radial_terrace_hall", "stadium_bowl", "suspension_bridge",
                  "gothic_cathedral_hall", "courtyard_compound", "radial_fortress",
-                 "setback_tower", "tiered_mountain_palace", "truss_tower" -> true;
+                 "office_block", "setback_tower", "tiered_mountain_palace", "truss_tower" -> true;
             default -> false;
         };
     }

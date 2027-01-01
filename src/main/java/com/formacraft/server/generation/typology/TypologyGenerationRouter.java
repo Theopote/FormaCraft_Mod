@@ -13,8 +13,14 @@ import java.util.List;
 public final class TypologyGenerationRouter {
     private TypologyGenerationRouter() {}
 
+    public static boolean supportsOffline(com.formacraft.common.llm.dto.Component component) {
+        String id = TypologyComponentRouter.extractTypologyId(component);
+        var interpreter = id == null ? null : TypologyInterpreterRegistry.get(id);
+        return interpreter != null && interpreter.supportsOffline();
+    }
+
     public static List<BlockPatch> tryGenerate(SemanticComponent semantic, ServerWorld world) {
-        if (semantic == null || world == null || semantic.source() == null) {
+        if (semantic == null || semantic.source() == null) {
             return List.of();
         }
 
@@ -29,6 +35,7 @@ public final class TypologyGenerationRouter {
             return List.of();
         }
 
+        if (world == null && !interpreter.supportsOffline()) return List.of();
         try {
             List<BlockPatch> patches = interpreter.interpret(semantic, world);
             if (patches != null && !patches.isEmpty()) {
