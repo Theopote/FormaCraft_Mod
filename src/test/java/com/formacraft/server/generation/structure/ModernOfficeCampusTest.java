@@ -18,6 +18,34 @@ class ModernOfficeCampusTest {
     @BeforeAll static void bootstrap() { com.formacraft.test.MinecraftRegistryTestBootstrap.initialize(); }
     private static final BlockPos START=new BlockPos(-22,63,37);
 
+    @Test void slabRoofSupportsEveryParapetWithoutThickeningInterior() {
+        var spec = new BuildingSpec();
+        spec.setFootprint(new com.formacraft.common.model.build.Footprint(15,11));
+        spec.setHeight(14);
+        spec.setExtra(new HashMap<>(Map.of("styleProfileId","Modern_International")));
+        var materials = new com.formacraft.common.model.build.Materials();
+        materials.setRoof("minecraft:stone_slab");
+        spec.setMaterials(materials);
+        var grid = new HashMap<BlockPos,BlockState>();
+        new OfficeBlockGenerator().generate(spec,START,null).getBlocks()
+                .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+        for (int x=-7;x<=7;x++) for (int z=-5;z<=5;z++) {
+            var pos = START.add(x,15,z);
+            boolean edge = Math.abs(x)==7 || Math.abs(z)==5;
+            if (edge) assertFalse(grid.getOrDefault(pos.up(),Blocks.AIR.getDefaultState()).isAir());
+            assertTrue(grid.get(pos).isOf(Blocks.STONE_SLAB));
+            assertEquals(edge ? net.minecraft.block.enums.SlabType.DOUBLE : net.minecraft.block.enums.SlabType.BOTTOM,
+                    grid.get(pos).get(Properties.SLAB_TYPE),pos.toString());
+        }
+        spec.getExtra().put("layout",Map.of("courtyard",true,"courtyardRatio",0.4));
+        grid.clear();
+        new OfficeBlockGenerator().generate(spec,START,null).getBlocks()
+                .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+        for (int x=-2;x<=2;x++) for (int z=-2;z<=2;z++)
+            assertTrue(grid.getOrDefault(START.add(x,15,z),Blocks.AIR.getDefaultState()).isAir());
+        assertEquals(net.minecraft.block.enums.SlabType.DOUBLE,grid.get(START.add(7,15,0)).get(Properties.SLAB_TYPE));
+    }
+
     @Test void curtainPanesFollowBothFacadeAxesBeforeConversion() {
         var spec = new BuildingSpec();
         spec.setFootprint(new com.formacraft.common.model.build.Footprint(15,11));

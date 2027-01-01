@@ -33,6 +33,51 @@ class HouseRoofGeometryTest {
         return grid;
     }
 
+    @Test void flatSlabTrimHasContinuousBackingAndHalfHeightCap() {
+        for (boolean raised : new boolean[]{false,true}) {
+            var profile = raised ? com.formacraft.common.style.profile.StyleProfileRegistry.load(
+                    "Modern_International",BuildingStyle.MODERN) : null;
+            var writes = new ArrayList<PlannedBlock>();
+            HouseRoofGenerator.generateRoof(writes,BASE,15,11,8,"flat",
+                    Blocks.BRICKS.getDefaultState(),Blocks.BRICK_STAIRS.getDefaultState(),
+                    Blocks.BRICK_SLAB.getDefaultState(),Blocks.STONE_SLAB.getDefaultState(),
+                    BuildingStyle.MODERN,profile,Direction.SOUTH,new BuildingSpec(),null,Blocks.WHITE_CONCRETE.getDefaultState());
+            var grid = new HashMap<BlockPos,BlockState>();
+            writes.forEach(c -> grid.put(c.getPos().subtract(BASE),c.getTargetState()));
+            int cap = raised ? 10 : 9;
+            for (int x=-1;x<=15;x++) for (int z=-1;z<=11;z++) {
+                if (x!=-1 && x!=15 && z!=-1 && z!=11) continue;
+                for (int y=7;y<=cap;y++) {
+                    var tile = grid.get(new BlockPos(x,y,z));
+                    assertTrue(tile.isOf(y==7 ? Blocks.BRICK_SLAB : Blocks.STONE_SLAB));
+                    assertEquals(y==7 ? net.minecraft.block.enums.SlabType.TOP
+                            : y==cap ? net.minecraft.block.enums.SlabType.BOTTOM : net.minecraft.block.enums.SlabType.DOUBLE,
+                            tile.get(Properties.SLAB_TYPE));
+                }
+            }
+        }
+    }
+
+    @Test void profileParapetOnlyExtendsFlatRoofEdges() {
+        var profile = com.formacraft.common.style.profile.StyleProfileRegistry.load(
+                "Modern_International",BuildingStyle.MODERN);
+        assertEquals("parapet",profile.details().eavesProfile);
+        for (var type : List.of("gable","hipped","xie_shan","pyramid","spire","flat")) {
+            var writes = new ArrayList<PlannedBlock>();
+            HouseRoofGenerator.generateRoof(writes,BASE,15,11,8,type,
+                    Blocks.BRICKS.getDefaultState(),Blocks.BRICK_STAIRS.getDefaultState(),
+                    Blocks.BRICK_SLAB.getDefaultState(),Blocks.OAK_PLANKS.getDefaultState(),
+                    BuildingStyle.MODERN,profile,Direction.SOUTH,new BuildingSpec(),null,Blocks.WHITE_CONCRETE.getDefaultState());
+            var grid = new HashMap<BlockPos,BlockState>();
+            writes.forEach(c -> grid.put(c.getPos().subtract(BASE),c.getTargetState()));
+            for (int x : new int[]{-1,15}) for (int z : new int[]{-1,11}) {
+                var corner = new BlockPos(x,10,z);
+                assertEquals(type.equals("flat"),grid.getOrDefault(corner,Blocks.AIR.getDefaultState())
+                        .isOf(Blocks.OAK_PLANKS),type);
+            }
+        }
+    }
+
     @Test void gablesCloseAndMeetAcrossBothAxes() {
         for (int w : new int[]{6,9,16,25,32}) for (int d : new int[]{7,9,16,27})
             for (var front : Direction.Type.HORIZONTAL) for (var axis : List.of("auto","X","Z")) {

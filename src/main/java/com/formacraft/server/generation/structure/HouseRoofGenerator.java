@@ -108,6 +108,8 @@ public class HouseRoofGenerator {
         boolean overhang = style == BuildingStyle.ASIAN || emphasizeEaves;
         boolean hip = "xie_shan".equals(actualRoofType) || "hipped".equals(actualRoofType)
                 || "pyramid".equals(actualRoofType);
+        String eavesProfile = profile != null && profile.details() != null ? profile.details().eavesProfile : null;
+        boolean flatRoof = false;
         if (hip) {
             if ("xie_shan".equalsIgnoreCase(actualRoofType)) {
                 addXieShanRoof(blocks, origin, width, depth, height, roof, roofStairs, roofSlab,
@@ -125,7 +127,9 @@ public class HouseRoofGenerator {
             
         } else {
             // 平顶（现代/未来风格）
-            addFlatRoof(blocks, origin, width, depth, height, roof, trim, style);
+            flatRoof = true;
+            addFlatRoof(blocks, origin, width, depth, height, roof, trim, style,
+                    eavesProfile != null && eavesProfile.toLowerCase(java.util.Locale.ROOT).contains("parapet"));
         }
         
         // Keep the load-bearing inner ring separate from the outer drip course.
@@ -133,16 +137,13 @@ public class HouseRoofGenerator {
             addRing(blocks, origin, width, depth, height-1, 1, trim);
             addRing(blocks, origin, width, depth, height-1, 2, roofSlab);
         } else {
-            addRing(blocks, origin, width, depth, height-1, 1, roofSlab);
+            var drip = flatRoof && roofSlab != null && roofSlab.contains(Properties.SLAB_TYPE)
+                    && roofSlab.get(Properties.SLAB_TYPE) == net.minecraft.block.enums.SlabType.BOTTOM
+                    ? roofSlab.with(Properties.SLAB_TYPE,net.minecraft.block.enums.SlabType.TOP) : roofSlab;
+            addRing(blocks, origin, width, depth, height-1, 1, drip);
         }
         
         // 檐口轮廓
-        String eavesProfile = null;
-        try {
-            if (profile != null && profile.details() != null) {
-                eavesProfile = profile.details().eavesProfile;
-            }
-        } catch (Throwable ex) { LOG.debug("best-effort step failed", ex); }
         if (eavesProfile != null && !eavesProfile.isBlank()) {
             applyEavesProfile(blocks, origin, width, depth, height, style, eavesProfile, trim, roof, roofSlab);
         }
@@ -230,20 +231,25 @@ public class HouseRoofGenerator {
         return run == 0 ? 0 : (int) Math.round((double) inset * rise / run);
     }
 
+    static BlockState slabBearing(BlockState material) {
+        if (material.contains(Properties.SLAB_TYPE)
+                && material.get(Properties.SLAB_TYPE) == net.minecraft.block.enums.SlabType.BOTTOM)
+            return material.with(Properties.SLAB_TYPE,net.minecraft.block.enums.SlabType.DOUBLE);
+        return material;
+    }
+
     private static void addFlatRoof(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height,
-                                   BlockState roof, BlockState trim, BuildingStyle style) {
-        // 平顶（现代/未来风格）：屋面 + 女儿墙边框
-        for (int x = -1; x <= width; x++) {
-            for (int z = -1; z <= depth; z++) {
-                boolean edge = (x == -1 || x == width || z == -1 || z == depth);
-                if (edge) {
-                    blocks.add(new PlannedBlock(origin.add(x, height, z), trim));
-                    blocks.add(new PlannedBlock(origin.add(x, height + 1, z), trim));
-                } else {
-                    blocks.add(new PlannedBlock(origin.add(x, height, z), roof));
-                }
+                                   BlockState roof, BlockState trim, BuildingStyle style, boolean raisedParapet) {
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                blocks.add(new PlannedBlock(origin.add(x, height, z), roof));
             }
         }
+        // Intermediate courses bear the next ring. Leave the exposed cap as authored.
+        var bearing = slabBearing(trim);
+        addRing(blocks, origin, width, depth, height, 1, bearing);
+        if (raisedParapet) addRing(blocks, origin, width, depth, height + 1, 1, bearing);
+        addRing(blocks, origin, width, depth, height + (raisedParapet ? 2 : 1), 1, trim);
 
         // 现代风格：简单天窗（中间一条玻璃）
         if (style == BuildingStyle.MODERN || style == BuildingStyle.FUTURISTIC) {
@@ -543,20 +549,6 @@ public class HouseRoofGenerator {
             for (int z = -1; z <= depth; z++) {
                 blocks.add(new PlannedBlock(origin.add(-1, height, z), trim));
                 blocks.add(new PlannedBlock(origin.add(width, height, z), trim));
-            }
-            return;
-        }
-
-        // parapet: emphasize flat-roof edge ring by extending it one more layer
-        if (ep.contains("parapet")) {
-            int y = height + 2;
-            for (int x = -1; x <= width; x++) {
-                blocks.add(new PlannedBlock(origin.add(x, y, -1), trim));
-                blocks.add(new PlannedBlock(origin.add(x, y, depth), trim));
-            }
-            for (int z = -1; z <= depth; z++) {
-                blocks.add(new PlannedBlock(origin.add(-1, y, z), trim));
-                blocks.add(new PlannedBlock(origin.add(width, y, z), trim));
             }
             return;
         }

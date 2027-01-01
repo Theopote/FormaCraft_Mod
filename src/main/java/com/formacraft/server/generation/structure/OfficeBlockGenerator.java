@@ -402,6 +402,12 @@ public class OfficeBlockGenerator implements StructureGenerator {
             }
         }
 
+        String ep = details == null || details.eavesProfile == null ? ""
+                : details.eavesProfile.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean parapet = ep.contains("parapet"), neon = ep.contains("neon");
+        // Only fill the upper half under actual edge loads. Keep the atrium and field unchanged.
+        var bearing = HouseRoofGenerator.slabBearing(roof);
+
         // flat roof
         for (int x = -halfW; x <= halfW; x++) {
             for (int z = -halfD; z <= halfD; z++) {
@@ -410,25 +416,25 @@ public class OfficeBlockGenerator implements StructureGenerator {
                         continue; // open roof over courtyard/atrium
                     }
                 }
-                blocks.add(new PlannedBlock(origin.add(x, h + 1, z), roof));
+                boolean perimeter = Math.abs(x) == halfW || Math.abs(z) == halfD;
+                boolean lightSeat = neon && Math.abs(z) == halfD && (x + halfW) % 3 == 0;
+                var tile = (parapet && perimeter) || lightSeat ? bearing : roof;
+                blocks.add(new PlannedBlock(origin.add(x, h + 1, z), tile));
             }
         }
 
-        // eavesProfile: parapet / neon strip
-        String eavesProfile = details != null ? details.eavesProfile : null;
-        if (eavesProfile != null && !eavesProfile.isBlank()) {
-            String ep = eavesProfile.trim().toLowerCase(java.util.Locale.ROOT);
-            if (ep.contains("parapet")) {
+        if (parapet || neon) {
+            if (parapet) {
                 for (int x = -halfW; x <= halfW; x++) {
                     blocks.add(new PlannedBlock(origin.add(x, h + 2, -halfD), wall));
                     blocks.add(new PlannedBlock(origin.add(x, h + 2, halfD), wall));
                 }
-                for (int z = -halfD; z <= halfD; z++) {
+                for (int z = -halfD + 1; z < halfD; z++) {
                     blocks.add(new PlannedBlock(origin.add(-halfW, h + 2, z), wall));
                     blocks.add(new PlannedBlock(origin.add(halfW, h + 2, z), wall));
                 }
             }
-            if (ep.contains("neon")) {
+            if (neon) {
                 BlockState light = Blocks.SEA_LANTERN.getDefaultState();
                 if (paletteId != null && !paletteId.isBlank()) {
                     light = PaletteResolver.pick(world, paletteId, "LIGHTING", origin, 0x0FF1CE11L, light);
