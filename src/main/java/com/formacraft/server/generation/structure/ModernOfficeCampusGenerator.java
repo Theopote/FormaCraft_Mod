@@ -43,6 +43,20 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
 
     @Override
     public GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world) {
+        return generate(spec, origin, world, false);
+    }
+
+    /** In plan mode the origin is the minimum corner of the reserved envelope. */
+    public GeneratedStructure generateForPlan(BuildingSpec spec, BlockPos corner, ServerWorld world) {
+        return generate(spec, corner, world, true);
+    }
+
+    private static com.formacraft.common.typology.TypologyGenerationException invalid(String code, String reason) {
+        return new com.formacraft.common.typology.TypologyGenerationException(
+                "modern_office_campus", code, reason, List.of(reason));
+    }
+
+    private GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world, boolean plan) {
         List<PlannedBlock> blocks = new ArrayList<>();
 
         BuildingStyle style = (spec != null && spec.getStyle() != null) ? spec.getStyle() : BuildingStyle.MODERN;
@@ -109,11 +123,24 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
         maxX += podiumMargin;
         maxZ += podiumMargin;
 
-        // Clear a bit (best-effort)
-        int pad = 6;
-        int yMax = Math.max(bridgeY + 6, blockH + 12);
+        int pad = plan ? 1 : 6;
+        int frontPad = plan ? podiumY + 1 : pad;
+        int yMax = plan ? podiumY + blockH + (OfficeRoofService.enabled(spec) ? 4 : 2)
+                : Math.max(bridgeY + 6, blockH + 12);
+        if (plan) {
+            var a = local(BlockPos.ORIGIN, entrance, minX - pad, 0, minZ - pad);
+            var b = local(BlockPos.ORIGIN, entrance, maxX + pad, 0, maxZ + frontPad);
+            int width = Math.abs(b.getX() - a.getX()) + 1;
+            int depth = Math.abs(b.getZ() - a.getZ()) + 1;
+            int w = spec.getFootprint().getWidth(), d = spec.getFootprint().getDepth();
+            if (width > w || depth > d || yMax >= spec.getHeight()) {
+                throw invalid("E_CAMPUS_SIZE", "办公园区至少需要 " + width + "×" + depth + "×" + (yMax + 1) + " 格（宽×深×高）");
+            }
+            origin = origin.add((w - width) / 2 - Math.min(a.getX(), b.getX()), 0,
+                    (d - depth) / 2 - Math.min(a.getZ(), b.getZ()));
+        }
         for (int x = minX - pad; x <= maxX + pad; x++) {
-            for (int z = minZ - pad; z <= maxZ + pad; z++) {
+            for (int z = minZ - pad; z <= maxZ + frontPad; z++) {
                 for (int y = 0; y <= yMax; y++) {
                     blocks.add(new PlannedBlock(local(origin, entrance, x, y, z), Blocks.AIR.getDefaultState()));
                 }
@@ -147,6 +174,9 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
             // Open lobby on the podium.
             int front = z + blockD / 2;
             fillRect(blocks,origin,entrance,x,podiumY+1,front,x,podiumY+2,front,Blocks.AIR.getDefaultState());
+        }
+        if (plan && service.requested != service.placed) {
+            throw invalid("E_CAMPUS_ROOF_ACCESS", "办公园区检修区未全部生成" + service.summary());
         }
         // Approach from grade to the south edge of the shared podium.
         int approach = anchors.get(0).getX();

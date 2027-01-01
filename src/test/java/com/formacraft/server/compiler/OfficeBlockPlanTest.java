@@ -55,6 +55,50 @@ class OfficeBlockPlanTest {
         assertThrows(TypologyGenerationException.class, () -> route(Map.of("roofService", true, "hasStairs", false)));
     }
 
+    private Component campus(int width, int height, boolean stairs) {
+        return new Component("STRUCTURE", "main", new Vec3i(0,0,0), new Dimensions(width,45,height),
+                List.of(), Map.of("anchor_mode", "min_corner", "typology_id", "modern_office_campus",
+                        "blockCount", 2, "roofService", true, "hasStairs", stairs, "facing", "EAST"));
+    }
+
+    @Test void campusIncludesRotatedApproachAndContainsEveryWrite() {
+        var patches = ComponentPlanCompiler.compile(plan(new Vec3i(2,1,-3), campus(28,20,true)),
+                new BlockPos(100,64,-100), null, null, false);
+        assertFalse(AssemblyCompileDiagnostics.hasGap(), () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        assertEquals(4, patches.stream().filter(p -> p.targetBlock().contains("iron_trapdoor")).count());
+        for (var p : patches) {
+            assertTrue(p.dx() >= 2 && p.dx() < 30 && p.dz() >= -3 && p.dz() < 42
+                    && p.dy() >= 1 && p.dy() < 21, p::toString);
+        }
+    }
+
+    @Test void defaultCampusFitsAllFourOrientations() {
+        var slot = new Slot("main", new Vec3i(0,0,0),null,null,null,null);
+        for (String facing : List.of("NORTH", "SOUTH", "EAST", "WEST")) {
+            boolean swap = facing.equals("EAST") || facing.equals("WEST");
+            int width = swap ? 46 : 45, depth = swap ? 45 : 46;
+            var c = new Component("STRUCTURE", "main", new Vec3i(0,0,0), new Dimensions(width,depth,32),
+                    List.of(), Map.of("anchor_mode", "min_corner", "typology_id", "modern_office_campus",
+                            "roof_service", true, "facing", facing));
+            var patches = TypologyGenerationRouter.tryGenerate(new SemanticComponent("STRUCTURE",slot,c), null);
+            assertEquals(8, patches.stream().filter(p -> p.targetBlock().contains("iron_trapdoor")).count(), facing);
+            for (var p : patches) {
+                assertTrue(p.dx() >= 0 && p.dx() < width && p.dz() >= 0 && p.dz() < depth
+                        && p.dy() >= 0 && p.dy() < 32, p::toString);
+            }
+        }
+    }
+
+    @Test void rejectsCampusOverflowAndUnreachableRoofs() {
+        var slot = new Slot("main", new Vec3i(0,0,0),null,null,null,null);
+        for (var c : List.of(campus(27,20,true), campus(28,19,true), campus(28,20,false))) {
+            var error = assertThrows(TypologyGenerationException.class, () ->
+                    TypologyGenerationRouter.tryGenerate(new SemanticComponent("STRUCTURE",slot,c), null));
+            assertEquals(c.params().get("hasStairs").equals(false) ? "E_CAMPUS_ROOF_ACCESS" : "E_CAMPUS_SIZE",
+                    error.code());
+        }
+    }
+
     static LlmPlan plan(Vec3i slot,Component... cs) {
         return LlmPlanTestFixtures.builder().allowCompilerSatellites(true)
                 // Keep an explicit plan-origin slot so the legacy single-primary

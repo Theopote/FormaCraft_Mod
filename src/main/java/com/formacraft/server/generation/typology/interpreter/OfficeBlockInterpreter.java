@@ -28,6 +28,17 @@ public final class OfficeBlockInterpreter implements TypologyInterpreter {
         int depth = dimension(params, "depth", size == null ? 17 : size.depth(), 7, 31, true);
         int height = dimension(params, "height", size == null ? 19 : size.height(), service ? 15 : 13, 64, false);
 
+        var spec = officeSpec(params, service);
+        spec.setFootprint(new Footprint(width, depth));
+        spec.setHeight(height - (service ? 5 : 3));
+        var offset = com.formacraft.common.generation.component.util.ComponentFootprintUtil.resolveMinCornerOrigin(c);
+        var corner = offset == null ? anchor : anchor.add(offset.x(), offset.y(), offset.z());
+        var center = corner.add(width / 2, 0, depth / 2);
+        var building = new OfficeBlockGenerator().generateForPlan(spec, center, world);
+        return TypologyPatchBridge.toBlockPatches(building, anchor);
+    }
+
+    static BuildingSpec officeSpec(Map<String, Object> params, boolean service) {
         var layout = new HashMap<String, Object>();
         if (params.get("layout") instanceof Map<?, ?> raw) {
             raw.forEach((k, v) -> layout.put(String.valueOf(k), v));
@@ -37,20 +48,13 @@ public final class OfficeBlockInterpreter implements TypologyInterpreter {
         params.put("roofService", service);
         var spec = new BuildingSpec();
         spec.setStyle(BuildingStyle.MODERN);
-        spec.setFootprint(new Footprint(width, depth));
-        // Generator height excludes the ground layer and rooftop equipment.
-        spec.setHeight(height - (service ? 5 : 3));
         var features = new Features();
         features.setHasStairs(StructureSpecParsers.boolValue(params.get("hasStairs"), true));
         features.setHasWindows(StructureSpecParsers.boolValue(params.get("hasWindows"), true));
         spec.setFeatures(features);
         spec.setExtra(params);
 
-        var offset = com.formacraft.common.generation.component.util.ComponentFootprintUtil.resolveMinCornerOrigin(c);
-        var corner = offset == null ? anchor : anchor.add(offset.x(), offset.y(), offset.z());
-        var center = corner.add(width / 2, 0, depth / 2);
-        var building = new OfficeBlockGenerator().generateForPlan(spec, center, world);
-        return TypologyPatchBridge.toBlockPatches(building, anchor);
+        return spec;
     }
 
     private int dimension(Map<String, Object> params, String key, int fallback, int min, int max, boolean odd) {

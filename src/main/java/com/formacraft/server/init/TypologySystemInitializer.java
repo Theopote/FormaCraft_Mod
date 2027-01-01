@@ -26,6 +26,7 @@ public final class TypologySystemInitializer {
                 new GothicCathedralHallInterpreter(),
                 new CourtyardCompoundInterpreter(),
                 new RadialFortressInterpreter(),
+                new ModernOfficeCampusInterpreter(),
                 new OfficeBlockInterpreter(),
                 new SetbackTowerInterpreter(),
                 new TieredMountainPalaceInterpreter(),

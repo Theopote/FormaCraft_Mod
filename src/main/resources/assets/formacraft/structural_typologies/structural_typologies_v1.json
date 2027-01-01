@@ -1283,6 +1283,26 @@
       "llmPlanGuidance": "Use structural_typology=radial_fortress with layout.skeleton_type=COMPOUND. Output proportion_hints.typology=radial_fortress, tower_height_to_wall≈3.5, enclosure_coverage≈0.92. Prefer STRUCTURE + typology:radial_fortress; set reference_landmark=castle_compound when user names medieval castle compound preset. Params: width, depth, wallHeight, towerHeight, wallThickness, gateWidth, moat, drawbridge, includePaths, pathWidth, facing, followTerrain. global_constraints.symmetry=MIRROR_X. FORBID single MASS box without walled enclosure + corner towers. Disney/Himeji/Japanese keep are research-only — compose instead."
     },
     {
+      "id": "modern_office_campus",
+      "displayName": {"zh": "现代办公园区", "en": "Modern office campus"},
+      "skeletonType": "VERTICAL_STACK",
+      "styleFamilies": [],
+      "matchKeywords": [],
+      "negativeKeywords": [],
+      "interpreterId": "modern_office_campus",
+      "routingPolicy": "typology_first",
+      "defaultParams": {"facing": "SOUTH"},
+      "paramSchema": {
+        "count": {"min": 2, "ideal": 4, "max": 6, "desc": "楼栋数，四栋可预留 45×46×32 格"},
+        "blockWidth": {"min": 9, "ideal": 13, "max": 31, "desc": "单栋奇数面宽"},
+        "blockDepth": {"min": 9, "ideal": 13, "max": 31, "desc": "单栋奇数进深"},
+        "blockHeight": {"min": 14, "ideal": 26, "max": 80, "desc": "楼体高度，不含基座与屋顶"},
+        "spacing": {"min": 12, "ideal": 18, "max": 40, "desc": "楼栋中心距"},
+        "bridges": {"desc": "启用空中连廊"},
+        "roofService": {"desc": "逐栋设置屋顶检修设施"}
+      }
+    },
+    {
       "id": "office_block",
       "displayName": {"zh": "现代办公楼", "en": "Office block"},
       "skeletonType": "VERTICAL_STACK",
