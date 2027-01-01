@@ -56,6 +56,15 @@ import java.util.HashMap;
 public class OfficeDistrictGenerator implements StructureGenerator {
     @Override
     public GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world) {
+        return generate(spec, origin, world, false);
+    }
+
+    /** The component owns a flat grid. Never sample terrain outside its reserved site. */
+    public GeneratedStructure generateGridForPlan(BuildingSpec spec, BlockPos origin) {
+        return generate(spec, origin, null, true);
+    }
+
+    private GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world, boolean strictService) {
         Map<String, Object> extra = spec != null ? spec.getExtra() : null;
 
         int rows = Math.clamp(getInt(extra, "rows", 3), 1, 32);
@@ -310,6 +319,12 @@ public class OfficeDistrictGenerator implements StructureGenerator {
 
         List<PlannedBlock> blocks = new ArrayList<>(Math.max(8000, rows * cols * 2500));
         blocks.addAll(new GridInterpreter(dispatcher).interpret(grid, origin, world));
+
+        if (strictService && OfficeRoofService.enabled(spec) && service.placed != rows * cols) {
+            String reason = "办公街区检修区未全部生成" + service.summary();
+            throw new com.formacraft.common.typology.TypologyGenerationException(
+                    "office_district", "E_DISTRICT_ROOF_ACCESS", reason, List.of(reason));
+        }
 
         // Optional road network (PATH_POLYLINE) connecting grid rows/cols
         if (includeRoads) {

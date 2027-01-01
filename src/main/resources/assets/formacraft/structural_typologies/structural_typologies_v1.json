@@ -1283,6 +1283,31 @@
       "llmPlanGuidance": "Use structural_typology=radial_fortress with layout.skeleton_type=COMPOUND. Output proportion_hints.typology=radial_fortress, tower_height_to_wall≈3.5, enclosure_coverage≈0.92. Prefer STRUCTURE + typology:radial_fortress; set reference_landmark=castle_compound when user names medieval castle compound preset. Params: width, depth, wallHeight, towerHeight, wallThickness, gateWidth, moat, drawbridge, includePaths, pathWidth, facing, followTerrain. global_constraints.symmetry=MIRROR_X. FORBID single MASS box without walled enclosure + corner towers. Disney/Himeji/Japanese keep are research-only — compose instead."
     },
     {
+      "id": "office_district",
+      "displayName": {"zh": "网格办公街区", "en": "Office district"},
+      "skeletonType": "GRID",
+      "styleFamilies": [],
+      "matchKeywords": [],
+      "negativeKeywords": [],
+      "interpreterId": "office_district",
+      "routingPolicy": "typology_first",
+      "defaultParams": {"layoutMode": "grid"},
+      "paramSchema": {
+        "rows": {"min": 1, "ideal": 3, "max": 4, "desc": "行数，默认三行四列建议预留 96×76×27 格"},
+        "cols": {"min": 1, "ideal": 4, "max": 4, "desc": "列数"},
+        "blockWidth": {"min": 7, "ideal": 11, "max": 17, "desc": "单栋奇数面宽"},
+        "blockDepth": {"min": 7, "ideal": 11, "max": 17, "desc": "单栋奇数进深"},
+        "blockHeight": {"min": 10, "ideal": 22, "max": 38, "desc": "最高楼体高度，不含屋顶"},
+        "spacing": {"min": 1, "ideal": 18, "max": 48, "desc": "中心距，自动留足街道及入口空间"},
+        "roadWidth": {"min": 1, "ideal": 3, "max": 9, "desc": "奇数道路宽度"},
+        "includeRoads": {"desc": "是否生成街道与入口通道"},
+        "roadLamps": {"desc": "道路照明"},
+        "publicSpace": {"desc": "walk 或 plaza"},
+        "skyline": {"desc": "uniform 等高或 stepped 逐级降低"},
+        "roofService": {"desc": "逐栋设置屋顶检修设施"}
+      }
+    },
+    {
       "id": "modern_office_campus",
       "displayName": {"zh": "现代办公园区", "en": "Modern office campus"},
       "skeletonType": "VERTICAL_STACK",
