@@ -1,5 +1,7 @@
 package com.formacraft.server.generation.structure;
 
+import com.formacraft.common.patch.ConnectedBlockStateResolver;
+
 import com.formacraft.common.logging.FcaLog;
 import com.formacraft.common.model.build.BuildingSpec;
 import com.formacraft.common.model.build.BuildingStyle;
@@ -553,6 +555,7 @@ public class OfficeBlockGenerator implements StructureGenerator {
         }
         for (var side : Direction.Type.HORIZONTAL) {
             boolean alongX = side.getAxis() == Direction.Axis.Z;
+            var glazing = ConnectedBlockStateResolver.straightRun(glass,alongX);
             int radius = alongX ? halfD : halfW;
             int span = alongX ? halfW : halfD;
             // North/south own the solid corner columns.
@@ -580,7 +583,7 @@ public class OfficeBlockGenerator implements StructureGenerator {
                         BlockState state = wall;
                         if (row == 0 && level == 0) state = plinth;
                         else if (row == 0 && (level == 4 || level == lastDeck)) state = trim;
-                        else if (glazed[i + span] && (row == 2 || (curtain && row == 1))) state = glass;
+                        else if (glazed[i + span] && (row == 2 || (curtain && row == 1))) state = glazing;
                         blocks.add(new PlannedBlock(column.up(level + row), state));
                     }
                 }

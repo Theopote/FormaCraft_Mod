@@ -92,6 +92,9 @@ class HouseStyleInheritanceTest {
         assertTrue(tudor.values().stream().anyMatch(v -> v.isOf(Blocks.WHITE_TERRACOTTA)));
         for (int x : new int[]{4,12}) {
             assertTrue(tudor.get(new BlockPos(x,1,12)).isOf(Blocks.GLASS_PANE));
+            var pane = tudor.get(new BlockPos(x,1,12));
+            assertTrue(pane.get(Properties.EAST) && pane.get(Properties.WEST));
+            assertFalse(pane.get(Properties.NORTH) || pane.get(Properties.SOUTH));
             assertFalse(tudor.get(new BlockPos(x,3,12)).isOf(Blocks.DARK_OAK_LOG));
         }
         for (int x : new int[]{5,10})

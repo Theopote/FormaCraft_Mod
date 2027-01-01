@@ -1,5 +1,7 @@
 package com.formacraft.server.generation.structure;
 
+import com.formacraft.common.patch.ConnectedBlockStateResolver;
+
 import com.formacraft.server.generation.structure.util.StructureSpecParsers;
 import com.formacraft.common.logging.FcaLog;
 import com.formacraft.common.model.build.BuildingSpec;
@@ -13,8 +15,6 @@ import com.formacraft.common.build.GeneratedStructure;
 import com.formacraft.common.build.PlannedBlock;
 import com.formacraft.server.material.PaletteResolver;
 import net.minecraft.block.BlockState;
-import net.minecraft.block.FenceBlock;
-import net.minecraft.block.PaneBlock;
 import net.minecraft.util.BlockRotation;
 import net.minecraft.block.Blocks;
 import net.minecraft.server.world.ServerWorld;
@@ -161,7 +161,7 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
                 boolean across=a.getX()!=b.getX();
                 int radius=(across?blockW:blockD)/2;
                 Direction axis=across?Direction.EAST:Direction.SOUTH;
-                var sideRail = railAlongBridge(rail, across);
+                var sideRail = ConnectedBlockStateResolver.straightRun(rail, across);
                 for(int k=radius;k<=spacing-radius;k++) {
                     var p=a.offset(axis,k);
                     boolean portal=k==radius || k==spacing-radius;
@@ -238,13 +238,6 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
             case WEST -> base.add(-dz, dy, dx);
             default -> p;
         };
-    }
-
-    // Previews do not run neighbour updates. Extend both ends to the portal jambs.
-    static BlockState railAlongBridge(BlockState rail, boolean across) {
-        if (!(rail.getBlock() instanceof PaneBlock || rail.getBlock() instanceof FenceBlock)) return rail;
-        return rail.with(Properties.EAST,across).with(Properties.WEST,across)
-                .with(Properties.NORTH,!across).with(Properties.SOUTH,!across);
     }
 
     private static BlockState rotateState(BlockState state, Direction entrance) {

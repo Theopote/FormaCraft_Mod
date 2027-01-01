@@ -1,5 +1,7 @@
 package com.formacraft.server.generation.structure;
 
+import com.formacraft.common.patch.ConnectedBlockStateResolver;
+
 import com.formacraft.common.generation.component.util.ComponentFacadeRhythmPlanner;
 import com.formacraft.common.logging.FcaLog;
 import com.formacraft.common.model.build.BuildingSpec;
@@ -491,7 +493,9 @@ public class HouseGenerator implements StructureGenerator {
             return false;
         }
 
-        blocks.add(new PlannedBlock(pos, ctx.materials().windowBlock()));
+        boolean alongX = z == 0 || z == ctx.depth() - 1;
+        blocks.add(new PlannedBlock(pos, ConnectedBlockStateResolver.straightRun(
+                ctx.materials().windowBlock(),alongX)));
 
         // Gothic mullions
         if (ctx.profile() != null && ctx.profile().details() != null && ctx.profile().details().mullions) {

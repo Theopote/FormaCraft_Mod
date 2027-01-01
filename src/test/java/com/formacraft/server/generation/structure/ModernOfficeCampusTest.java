@@ -1,6 +1,8 @@
 package com.formacraft.server.generation.structure;
 
 import com.formacraft.common.model.build.BuildingSpec;
+import com.formacraft.common.build.PlannedBlock;
+import com.formacraft.common.patch.ConnectedBlockStateResolver;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.StairsBlock;
@@ -16,11 +18,79 @@ class ModernOfficeCampusTest {
     @BeforeAll static void bootstrap() { com.formacraft.test.MinecraftRegistryTestBootstrap.initialize(); }
     private static final BlockPos START=new BlockPos(-22,63,37);
 
+    @Test void curtainPanesFollowBothFacadeAxesBeforeConversion() {
+        var spec = new BuildingSpec();
+        spec.setFootprint(new com.formacraft.common.model.build.Footprint(15,11));
+        spec.setHeight(14);
+        spec.getStyleOptions().setWindowStyle("curtain");
+        spec.getStyleOptions().setWindowRatio(1);
+        var grid = new HashMap<BlockPos,BlockState>();
+        new OfficeBlockGenerator().generate(spec,START,null).getBlocks()
+                .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+        var sides = new java.util.HashSet<Direction>();
+        grid.forEach((pos,state) -> {
+            if (!state.isOf(Blocks.GLASS_PANE)) return;
+            int x=pos.getX()-START.getX(), z=pos.getZ()-START.getZ();
+            boolean alongX=Math.abs(z)==5;
+            if (!alongX && Math.abs(x)!=7) return;
+            assertFalse(alongX && Math.abs(x)==7, "corner post replaced by glass");
+            sides.add(alongX ? (z>0 ? Direction.SOUTH : Direction.NORTH)
+                    : (x>0 ? Direction.EAST : Direction.WEST));
+            assertEquals(alongX,state.get(Properties.EAST));
+            assertEquals(alongX,state.get(Properties.WEST));
+            assertEquals(!alongX,state.get(Properties.SOUTH));
+            assertEquals(!alongX,state.get(Properties.NORTH));
+        });
+        assertEquals(4,sides.size());
+    }
+
+    @Test void convertedBridgeEndsAndGlazingLeaveThePortalOpen() {
+        var spec = new BuildingSpec();
+        spec.setExtra(Map.of("count",2,"blockWidth",11,"blockDepth",9,"blockHeight",14,
+                "spacing",18,"podiumY",2,"bridgeY",9,"layout",Map.of("entranceFacing","SOUTH")));
+        spec.getStyleOptions().setWindowStyle("curtain");
+        spec.getStyleOptions().setWindowRatio(1);
+        var plan = new ModernOfficeCampusGenerator().generate(spec,START,null);
+        var grid = new HashMap<BlockPos,BlockState>();
+        ConnectedBlockStateResolver.apply(plan.getBlocks()).forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+        for (int x=-4;x<=4;x++) {
+            var deck = START.add(x,10,-9);
+            walk(grid,deck);
+            if (Math.abs(x)==4) continue;
+            for (int side : new int[]{-1,1}) {
+                var rail = grid.get(deck.up().add(0,0,side));
+                assertTrue(rail.get(Properties.WEST) && rail.get(Properties.EAST));
+                assertFalse(rail.get(Properties.NORTH) || rail.get(Properties.SOUTH));
+            }
+        }
+        for (int x : new int[]{-4,4}) for (int side : new int[]{-1,1}) {
+            var jamb = grid.get(START.add(x,12,-9+side));
+            if (jamb.getBlock() instanceof net.minecraft.block.PaneBlock)
+                assertFalse(jamb.get(side<0 ? Properties.SOUTH : Properties.NORTH));
+        }
+    }
+
+    @Test void convertedPanesUseTheFacingSurfaceOfTheLastNeighbour() {
+        var step = Blocks.OAK_STAIRS.getDefaultState();
+        var writes = java.util.List.of(
+                new PlannedBlock(START,Blocks.GLASS_PANE.getDefaultState()),
+                new PlannedBlock(START.east(),Blocks.GLASS.getDefaultState()),
+                new PlannedBlock(START.west(),Blocks.STONE.getDefaultState()),
+                new PlannedBlock(START.west(),Blocks.STONE_SLAB.getDefaultState()),
+                new PlannedBlock(START.north(),step.with(Properties.HORIZONTAL_FACING,Direction.SOUTH)),
+                new PlannedBlock(START.south(),step.with(Properties.HORIZONTAL_FACING,Direction.SOUTH)));
+        var pane = ConnectedBlockStateResolver.apply(writes).getFirst().getTargetState();
+        assertTrue(pane.get(Properties.EAST));
+        assertFalse(pane.get(Properties.WEST));
+        assertTrue(pane.get(Properties.NORTH));
+        assertFalse(pane.get(Properties.SOUTH));
+    }
+
     @Test void bridgeRailMaterialsKeepTheirFinishAndOnlyConnectAlongTheSpan() {
         for (var material : java.util.List.of(Blocks.GLASS_PANE,Blocks.OAK_FENCE)) {
             var original = material.getDefaultState().with(Properties.WATERLOGGED,true);
-            var eastWest = ModernOfficeCampusGenerator.railAlongBridge(original,true);
-            var northSouth = ModernOfficeCampusGenerator.railAlongBridge(eastWest,false);
+            var eastWest = ConnectedBlockStateResolver.straightRun(original,true);
+            var northSouth = ConnectedBlockStateResolver.straightRun(eastWest,false);
             assertTrue(eastWest.get(Properties.EAST) && eastWest.get(Properties.WEST));
             assertFalse(eastWest.get(Properties.NORTH) || eastWest.get(Properties.SOUTH));
             assertTrue(northSouth.get(Properties.NORTH) && northSouth.get(Properties.SOUTH));
@@ -28,7 +98,7 @@ class ModernOfficeCampusTest {
             assertTrue(northSouth.isOf(material) && northSouth.get(Properties.WATERLOGGED));
         }
         var solid = Blocks.SMOOTH_STONE.getDefaultState();
-        assertSame(solid,ModernOfficeCampusGenerator.railAlongBridge(solid,true));
+        assertSame(solid,ConnectedBlockStateResolver.straightRun(solid,true));
     }
 
     @Test void campusRoutesSurviveRotationAndTowerCount() {

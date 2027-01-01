@@ -22,6 +22,13 @@ import java.util.Map;
 public final class ConnectedBlockStateResolver {
     private ConnectedBlockStateResolver() {}
 
+    /** Initial straight run for facade and railing previews before all neighbours are available. */
+    public static BlockState straightRun(BlockState state, boolean alongX) {
+        if (!(state.getBlock() instanceof PaneBlock || state.getBlock() instanceof FenceBlock)) return state;
+        return state.with(Properties.EAST,alongX).with(Properties.WEST,alongX)
+                .with(Properties.NORTH,!alongX).with(Properties.SOUTH,!alongX);
+    }
+
     public static List<PlannedBlock> apply(List<PlannedBlock> blocks) {
         if (blocks == null || blocks.isEmpty()) return blocks;
         Map<BlockPos, BlockState> map = new HashMap<>(blocks.size() * 2);
@@ -59,10 +66,10 @@ public final class ConnectedBlockStateResolver {
 
     private static BlockState connectBooleans(BlockPos pos, BlockState state, Map<BlockPos, BlockState> map) {
         BlockState next = state;
-        next = withBool(next, Properties.NORTH, connects(state, map.get(pos.north()), Direction.NORTH));
-        next = withBool(next, Properties.SOUTH, connects(state, map.get(pos.south()), Direction.SOUTH));
-        next = withBool(next, Properties.EAST, connects(state, map.get(pos.east()), Direction.EAST));
-        next = withBool(next, Properties.WEST, connects(state, map.get(pos.west()), Direction.WEST));
+        next = withBool(next, Properties.NORTH, connects(map.get(pos.north()), Direction.NORTH));
+        next = withBool(next, Properties.SOUTH, connects(map.get(pos.south()), Direction.SOUTH));
+        next = withBool(next, Properties.EAST, connects(map.get(pos.east()), Direction.EAST));
+        next = withBool(next, Properties.WEST, connects(map.get(pos.west()), Direction.WEST));
         return next;
     }
 
@@ -99,11 +106,12 @@ public final class ConnectedBlockStateResolver {
         return state.with(prop, (Comparable) (link ? low : none));
     }
 
-    private static boolean connects(BlockState self, BlockState neighbor, Direction dir) {
+    private static boolean connects(BlockState neighbor, Direction dir) {
         if (neighbor == null || neighbor.isAir()) return false;
         if (neighbor.getBlock() instanceof PaneBlock || neighbor.getBlock() instanceof FenceBlock) return true;
         if (neighbor.getBlock() instanceof WallBlock) return true;
-        // Full opaque cubes (stone, glass blocks, logs, …) attach; stairs/slabs usually do not.
-        return neighbor.isOpaque();
+        // Transparency is independent of whether the face towards the pane is full.
+        return neighbor.isSideSolidFullSquare(net.minecraft.world.EmptyBlockView.INSTANCE,
+                BlockPos.ORIGIN, dir.getOpposite());
     }
 }
