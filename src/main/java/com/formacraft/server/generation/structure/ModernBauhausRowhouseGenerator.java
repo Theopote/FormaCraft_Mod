@@ -101,23 +101,30 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         }
         int height = maxFloors * floorH;
         int totalW = starts[units];
+        int setback = getIntExtra(spec, "frontSetback", 4);
+        int rear = getIntExtra(spec, "rearYardDepth", 0);
+        if (setback < 4 || setback > 16 || (rear != 0 && (rear < 7 || rear > 16))) {
+            throw layoutError("前退距应为 4 至 16 格，后院深度为 0 或 7 至 16 格");
+        }
         int x0All = 0;
         int x1All = totalW - 1;
         int z0 = 0;
         int z1 = depth - 1;
 
         if (plan) {
-            // Include the three steps and the grade landing before rotating the site.
-            var end = local(BlockPos.ORIGIN, entrance, x1All, 0, z1 + 4);
-            int w = Math.abs(end.getX()) + 1, d = Math.abs(end.getZ()) + 1;
+            // Rotate both corners: the garden extends behind the local building origin.
+            var start = local(BlockPos.ORIGIN, entrance, x0All, 0, -rear);
+            var end = local(BlockPos.ORIGIN, entrance, x1All, 0, z1 + setback);
+            int w = Math.abs(end.getX() - start.getX()) + 1;
+            int d = Math.abs(end.getZ() - start.getZ()) + 1;
             int siteW = spec.getFootprint().getWidth(), siteD = spec.getFootprint().getDepth();
             if (w > siteW || d > siteD || height + 6 > spec.getHeight()) {
-                String reason = "联排住宅含入户台阶和女儿墙至少需要 " + w + "×" + d + "×" + (height + 6) + " 格";
+                String reason = "联排住宅含前后退距和女儿墙至少需要 " + w + "×" + d + "×" + (height + 6) + " 格";
                 throw new com.formacraft.common.typology.TypologyGenerationException(
                         "modern_bauhaus_rowhouse", "E_ROWHOUSE_SIZE", reason, List.of(reason));
             }
-            origin = origin.add((siteW - w) / 2 - Math.min(0, end.getX()), 0,
-                    (siteD - d) / 2 - Math.min(0, end.getZ()));
+            origin = origin.add((siteW - w) / 2 - Math.min(start.getX(), end.getX()), 0,
+                    (siteD - d) / 2 - Math.min(start.getZ(), end.getZ()));
         }
 
         // Materials (palette-driven)
@@ -232,7 +239,12 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
                             z1, y0, floors, floorH, glass);
                 }
             }
-            if (frontGarden) garden(blocks, origin, entrance, ux0, unitW, z1, i == units - 1);
+            if (rear > 0) rearYard(blocks, origin, entrance, ux0, ux1, mx, rear, i == units - 1);
+            if (frontGarden) garden(blocks, origin, entrance, ux0, unitW, z1, setback, i == units - 1);
+            if (setback > 4) {
+                fillRect(blocks, origin, entrance, mx - 1, 0, z1 + 5, mx, 0, z1 + setback, foundation);
+                fillRect(blocks, origin, entrance, mx - 1, 1, z1 + 5, mx, 2, z1 + setback, Blocks.AIR.getDefaultState());
+            }
             int canopyDepth = furnished && depth >= 13 ? 2 : 1;
             int canopyY = y0 + doorH + 1;
             fillRect(blocks, origin, entrance, mx - 1, canopyY, z1 + 1, mx, canopyY, z1 + canopyDepth, roof);
@@ -280,8 +292,36 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         return level == 0 ? Math.min(6, 2 + facade / 4) : facade / 2;
     }
 
+    private static void rearYard(List<PlannedBlock> blocks, BlockPos origin, Direction front,
+                                 int left, int right, int center, int depth, boolean lastUnit) {
+        var paving = Blocks.SMOOTH_STONE.getDefaultState();
+        var wall = Blocks.WHITE_CONCRETE.getDefaultState();
+        var lawn = Blocks.GRASS_BLOCK.getDefaultState();
+        var air = Blocks.AIR.getDefaultState();
+        var stair = Blocks.SMOOTH_QUARTZ_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.SOUTH);
+        // The building floor is three blocks above grade. Keep a full landing at the door.
+        roomDoor(blocks, origin, front, center, 4, 0,
+                Blocks.OAK_DOOR.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH));
+        for (int x = left; x <= right; x++) {
+            boolean boundary = x == left || (lastUnit && x == right);
+            for (int run = 1; run <= depth; run++) {
+                if (boundary || run == depth) {
+                    fillRect(blocks, origin, front, x, 0, -run, x, 2, -run, wall);
+                } else if (x == center) {
+                    int level = Math.max(0, Math.min(3, 5 - run));
+                    fillRect(blocks, origin, front, x, 0, -run, x, Math.max(0, level - 1), -run, paving);
+                    if (level > 0) put(blocks, origin, front, x, level, -run, run == 1 ? paving : stair);
+                    fillRect(blocks, origin, front, x, level + 1, -run, x, level + 3, -run, air);
+                } else {
+                    put(blocks, origin, front, x, 0, -run, lawn);
+                    fillRect(blocks, origin, front, x, 1, -run, x, 2, -run, air);
+                }
+            }
+        }
+    }
+
     private static void garden(List<PlannedBlock> blocks, BlockPos origin, Direction front,
-                               int left, int width, int facade, boolean lastUnit) {
+                               int left, int width, int facade, int setback, boolean lastUnit) {
         int center = left + width / 2;
         var hedge = Blocks.AZALEA_LEAVES.getDefaultState().with(Properties.PERSISTENT, true);
         var lawn = Blocks.GRASS_BLOCK.getDefaultState();
@@ -289,9 +329,9 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         for (int x = left; x < left + width; x++) {
             if (x == center - 1 || x == center) continue;
             boolean boundary = x == left || (lastUnit && x == left + width - 1);
-            for (int run = 1; run <= 4; run++) {
-                boolean border = run == 3 || (run < 3 && boundary);
-                var surface = run == 4 ? Blocks.SMOOTH_STONE.getDefaultState()
+            for (int run = 1; run <= setback; run++) {
+                boolean border = run == setback - 1 || (run < setback - 1 && boundary);
+                var surface = run == setback ? Blocks.SMOOTH_STONE.getDefaultState()
                         : border ? Blocks.DIRT.getDefaultState() : lawn;
                 put(blocks, origin, front, x, 0, facade + run, surface);
                 if (border) put(blocks, origin, front, x, 1, facade + run, hedge);

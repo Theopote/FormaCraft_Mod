@@ -30,6 +30,9 @@ public final class ModernBauhausRowhouseInterpreter implements TypologyInterpret
         dimensions.axis("depth", 9, 7, 19, true);
         dimensions.axis("floors", 2, 1, 4, false);
         dimensions.axis("floorHeight", 4, 3, 6, false);
+        dimensions.axis("frontSetback", 4, 4, 16, false);
+        int rear = dimensions.axis("rearYardDepth", 0, 0, 16, false);
+        if (rear > 0 && rear < 7) throw invalid("E_ROWHOUSE_LAYOUT", "后院需至少 7 格容纳平台、台阶、通道和围墙");
         if (params.containsKey("bedrooms")) dimensions.axis("bedrooms", 1, 1, 6, false);
         var layout = new HashMap<String, Object>();
         if (params.get("layout") instanceof Map<?, ?> raw) {

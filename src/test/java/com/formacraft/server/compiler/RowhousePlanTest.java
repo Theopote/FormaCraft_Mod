@@ -185,7 +185,9 @@ class RowhousePlanTest {
                                                int width, int height) {
         var side = front.rotateYCounterclockwise();
         boolean swap = front.getOffsetX()!=0;
-        int w = swap ? 15 : width, d = swap ? width : 15;
+        int rear = (int)options.getOrDefault("rearYardDepth",0);
+        int length = 11 + (int)options.getOrDefault("frontSetback",4) + rear;
+        int w = swap ? length : width, d = swap ? width : length;
         var c = row(w,d,height,options);
         var patches = ComponentPlanCompiler.compile(OfficeBlockPlanTest.plan(new Vec3i(0,0,0),c),
                 BlockPos.ORIGIN,null,null,false);
@@ -196,7 +198,8 @@ class RowhousePlanTest {
             int x = p.dx()*side.getOffsetX()+p.dz()*side.getOffsetZ();
             int z = p.dx()*front.getOffsetX()+p.dz()*front.getOffsetZ();
             if (side.getOffsetX()+side.getOffsetZ()<0) x+=width-1;
-            if (front.getOffsetX()+front.getOffsetZ()<0) z+=14;
+            if (front.getOffsetX()+front.getOffsetZ()<0) z+=length-1;
+            z-=rear;
             if (!BlockPatch.REMOVE.equals(p.action())) grid.put(new BlockPos(x,p.dy(),z),p.targetBlock());
         }
         return grid;
@@ -256,5 +259,63 @@ class RowhousePlanTest {
         assertThrows(TypologyGenerationException.class,() -> route(row(33,15,18,options)));
         options.put("floorsByUnit",List.of(1,3.5,2));
         assertThrows(TypologyGenerationException.class,() -> route(row(33,15,18,options)));
+    }
+
+    @Test void privateYardsAndExtendedWalksRotateWithSteppedHomes() {
+        for (var front : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            var options = steppedHomes();
+            options.put("facing",front.name());
+            options.put("rearYardDepth",7);
+            options.put("frontSetback",8);
+            var grid = compileLocal(options,front,33,18);
+            for (int x : new int[]{0,9,22,32}) for (int z=-7;z<0;z++) {
+                assertTrue(grid.get(new BlockPos(x,2,z)).contains("white_concrete"));
+            }
+            for (int x=0;x<33;x++) {
+                assertTrue(grid.get(new BlockPos(x,2,-7)).contains("white_concrete"));
+                assertTrue(grid.containsKey(new BlockPos(x,0,18)));
+                assertFalse(grid.containsKey(new BlockPos(x,1,18)));
+            }
+            for (int x : new int[]{4,15,27}) {
+                for (int y=4;y<=5;y++) {
+                    var door = grid.get(new BlockPos(x,y,0));
+                    assertTrue(door.contains("oak_door") && door.contains("facing="+front.getOpposite().asString()),door);
+                    assertTrue(door.contains(y==4 ? "half=lower" : "half=upper"),door);
+                    assertFalse(grid.containsKey(new BlockPos(x,y,1)));
+                }
+                for (int run=1;run<=6;run++) {
+                    int level = new int[]{0,3,3,2,1,0,0}[run];
+                    var floor = new BlockPos(x,level,-run);
+                    for (int y=0;y<=level;y++) assertTrue(grid.containsKey(new BlockPos(x,y,-run)));
+                    if (run>=2 && run<=4) {
+                        var step = grid.get(floor);
+                        assertTrue(step.contains("stairs") && step.contains("facing="+front.asString()),step);
+                    }
+                    for (int y=1;y<=3;y++) assertFalse(grid.containsKey(floor.up(y)),floor::toString);
+                }
+                for (int lane=x-1;lane<=x;lane++) for (int z=14;z<=18;z++) {
+                    assertTrue(grid.containsKey(new BlockPos(lane,0,z)));
+                    assertFalse(grid.containsKey(new BlockPos(lane,1,z)));
+                    assertFalse(grid.containsKey(new BlockPos(lane,2,z)));
+                }
+                assertTrue(grid.get(new BlockPos(x-2,1,17)).contains("azalea_leaves"));
+            }
+        }
+    }
+
+    @Test void yardEnvelopeAndOptInAreEnforced() {
+        var options = steppedHomes();
+        options.put("rearYardDepth",6);
+        assertEquals("E_ROWHOUSE_LAYOUT",assertThrows(TypologyGenerationException.class,
+                () -> route(row(33,21,18,options))).code());
+        options.put("rearYardDepth",7);
+        options.put("frontSetback",8);
+        assertEquals("E_ROWHOUSE_SIZE",assertThrows(TypologyGenerationException.class,
+                () -> route(row(33,25,18,options))).code());
+        options.put("frontGarden",false);
+        var patches = route(row(33,26,18,options));
+        assertFalse(patches.stream().anyMatch(p -> p.dz()>=22 && p.dx()==0));
+        assertTrue(patches.stream().anyMatch(p -> p.dz()==25 && p.dx()==4 && p.dy()==0));
+        assertFalse(route(row(33,15,18,steppedHomes())).stream().anyMatch(p -> p.targetBlock().contains("oak_door")));
     }
 }
