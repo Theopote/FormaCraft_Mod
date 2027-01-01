@@ -87,4 +87,52 @@ class RoofGeneratorDoubleEaveTest {
         assertTrue(slabs >= 8, "xieshan double eave mid-shelf, slabs=" + slabs);
         assertTrue(patches.stream().mapToInt(BlockPatch::dy).distinct().count() >= 3);
     }
+
+    @Test
+    void lowerEaveStopsAtUpperRimWithoutBuriedRoof() {
+        for (String type : List.of("hip","xieshan","gable","xuanshan")) {
+            var roof = new Component("ROOF","hall",new Vec3i(-7,6,13),new Dimensions(20,16,8),
+                    List.of("double_eave"),Map.of("roof_type",type,"overhang",0,"material","stone_brick_stairs"));
+            var patches = new RoofGenerator().generate(new SemanticComponent("ROOF",null,roof,"ASIAN"));
+            Set<String> cells = new HashSet<>();
+            for (var p : patches) {
+                if (!BlockPatch.PLACE.equals(p.action())) continue;
+                int x=p.dx()+7, z=p.dz()-13;
+                int inset=Math.min(Math.min(x,19-x),Math.min(z,15-z));
+                assertFalse(inset>4 && p.dy()<10,type+" hidden roof "+p);
+                assertFalse(inset<4 && p.dy()>=10,type+" protruding lower roof "+p);
+                cells.add(x+","+p.dy()+","+z);
+            }
+            for (int x=0;x<20;x++) for (int z=0;z<16;z++) {
+                int inset=Math.min(Math.min(x,19-x),Math.min(z,15-z));
+                if (inset==3 || inset==4) assertTrue(cells.contains(x+",9,"+z),type);
+                if (inset==4) assertTrue(cells.contains(x+",10,"+z),type+" unsupported upper rim");
+            }
+        }
+    }
+
+    @Test
+    void compactDoubleEavesKeepAnExecutableUpperTier() {
+        for (int span=5;span<=10;span++) for (String type : List.of("hip","xieshan","gable")) {
+            var roof = new Component("ROOF","hall",new Vec3i(0,4,0),new Dimensions(span,11,5),
+                    List.of(),Map.of("roof_type",type,"double_eave",true,"overhang",0,
+                            "material","stone_brick_stairs"));
+            var patches = new RoofGenerator().generate(new SemanticComponent("ROOF",null,roof));
+            assertTrue(patches.stream().anyMatch(p -> p.dy()==4));
+            assertTrue(patches.stream().anyMatch(p -> p.dy()>=8));
+            assertTrue(patches.stream().anyMatch(p -> p.dy()==6 && p.targetBlock().contains("_slab")
+                    && p.targetBlock().contains("type=top")));
+        }
+    }
+
+    @Test
+    void insufficientDoubleEaveEnvelopeFailsBeforeTierGeneration() {
+        for (var dims : List.of(new Dimensions(4,12,6),new Dimensions(12,12,2))) {
+            var roof = new Component("ROOF","hall",new Vec3i(0,6,0),dims,List.of(),
+                    Map.of("roof_type","hip","double_eave",true,"overhang",0,"roof_height",dims.height()));
+            var error = assertThrows(IllegalArgumentException.class,
+                    () -> new RoofGenerator().generate(new SemanticComponent("ROOF",null,roof)));
+            assertTrue(error.getMessage().contains("double eaves"),error.getMessage());
+        }
+    }
 }

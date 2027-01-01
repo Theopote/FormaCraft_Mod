@@ -163,6 +163,7 @@ public final class ChineseCourtyardRoomGenerator {
             if (x==0||x==w-1||z==0||z==d-1)
                 for (int y=1;y<beamY;y++) add(local,x,y,z,wall);
         }
+        int postStart=local.size();
         // Matching front and rear axes; long side columns and beams share those walls.
         for (int x:axes) for (int z:new int[]{0,d-1})
             addColumn(local,x,z,beamY-1,wood,options.pillarBase());
@@ -170,7 +171,9 @@ public final class ChineseCourtyardRoomGenerator {
         // Corner posts already belong to the front and rear grids.
         for (int i=1;i<sidePosts.length-1;i++) for (int x:new int[]{0,w-1})
             addColumn(local,x,sidePosts[i],beamY-1,wood,options.pillarBase());
+        int ringStart=local.size();
         addBeamRing(local,w,d,beamY,beamX,beamZ);
+        int ringEnd=local.size();
         BlockState lattice = options.window();
         boolean framed=options.frame()!=null;
         BlockState bar=framed?options.frame():options.beam();
@@ -269,6 +272,7 @@ public final class ChineseCourtyardRoomGenerator {
                             side==0?Direction.WEST:Direction.EAST,edge.side(side,z),options,beamX,suspended);
             }
         }
+        int supportEnd=local.size();
         if (boards!=null && !boards.isEmpty()) {
             var occupied=new java.util.HashSet<BlockPos>();
             for (var block:local) if (!block.getTargetState().isAir()) occupied.add(block.getPos());
@@ -285,8 +289,11 @@ public final class ChineseCourtyardRoomGenerator {
         int height=options.plinthHeight();
         if (gate && height!=0) throw new IllegalArgumentException("贯通门楼须与院路齐平");
         var out = new ArrayList<PlannedBlock>(local.size()+width*depth*height);
-        for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int z=0;z<depth;z++)
-            out.add(new PlannedBlock(corner.add(x,y,z),foundation));
+        for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int z=0;z<depth;z++) {
+            var pos=corner.add(x,y,z);
+            out.add(new PlannedBlock(pos,foundation));
+            if(roofTarget!=null) roofTarget.accept(pos,CourtyardPreview.Part.PLINTH);
+        }
         BlockRotation rotation=switch(facing) {
             case NORTH -> BlockRotation.CLOCKWISE_180;
             case EAST -> BlockRotation.COUNTERCLOCKWISE_90;
@@ -309,6 +316,19 @@ public final class ChineseCourtyardRoomGenerator {
                     case CORNER -> CourtyardPreview.Part.CORNER;
                     case null -> CourtyardPreview.Part.ROOM;
                 });
+            if(roofTarget!=null) {
+                if(i>=postStart && i<ringStart && p.getY()==1) {
+                    // Only the stack directly under a post anchors its load path.
+                    for(int y=0;y<height;y++)
+                        roofTarget.accept(world.down().up(y),CourtyardPreview.Part.FOOTING);
+                    for(int y=0;y<beamY;y++)
+                        roofTarget.accept(world.up(height-1+y),CourtyardPreview.Part.POST);
+                }
+                if(i>=ringStart && i<ringEnd)
+                    roofTarget.accept(world.up(height),CourtyardPreview.Part.EAVE_RING);
+                else if(i>=roofStart+roofBlocks.size() && i<supportEnd)
+                    roofTarget.accept(world.up(height),CourtyardPreview.Part.EAVE);
+            }
             out.add(new PlannedBlock(world.up(height),block.getTargetState().rotate(rotation)));
         }
         return out;

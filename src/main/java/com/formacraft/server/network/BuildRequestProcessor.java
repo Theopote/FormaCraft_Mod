@@ -87,7 +87,8 @@ public final class BuildRequestProcessor {
                         req.setPromptMode("PATCH");
                     }
                     com.formacraft.server.config.ServerLlmConfig.apply(req, context.server().isDedicated());
-                    if ("AI诊断当前厅堂".equalsIgnoreCase(com.formacraft.common.model.request.RequestIntentText.resolve(req).strip())) {
+                    String reviewIntent=com.formacraft.common.model.request.RequestIntentText.resolve(req).strip();
+                    if ("AI诊断当前厅堂".equalsIgnoreCase(reviewIntent) || "AI诊断当前院落".equalsIgnoreCase(reviewIntent)) {
                         asyncStarted[0]=HallReviewHandler.start(context.server(),player,req,gateTicket);
                         return;
                     }

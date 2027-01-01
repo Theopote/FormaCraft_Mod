@@ -21,17 +21,20 @@ public final class FloorPlanConfig {
     public final int coreW;               // 4..10
     public final int coreD;               // 4..10
 
-    private FloorPlanConfig(String corePosition, int corridorWidth, String partitionStyle, int roomMinSize, int coreW, int coreD) {
+    public final String furnishing; // NONE / OFFICE / MEETING / ARCHIVE / MIXED
+
+    private FloorPlanConfig(String corePosition, int corridorWidth, String partitionStyle, int roomMinSize, int coreW, int coreD, String furnishing) {
         this.corePosition = corePosition;
         this.corridorWidth = corridorWidth;
         this.partitionStyle = partitionStyle;
         this.roomMinSize = roomMinSize;
         this.coreW = coreW;
         this.coreD = coreD;
+        this.furnishing = furnishing;
     }
 
     public static FloorPlanConfig defaults() {
-        return new FloorPlanConfig("CENTER", 2, "OPEN_PLAN", 6, 6, 6);
+        return new FloorPlanConfig("CENTER", 2, "OPEN_PLAN", 6, 6, 6, "NONE");
     }
 
     @SuppressWarnings("unchecked")
@@ -49,7 +52,8 @@ public final class FloorPlanConfig {
         int coreW = clampInt(firstNonNull(cfg, "core_w", "coreWidth"), def.coreW, 4, 10);
         int coreD = clampInt(firstNonNull(cfg, "core_d", "coreDepth"), def.coreD, 4, 10);
 
-        return new FloorPlanConfig(corePos, corridor, style, minRoom, coreW, coreD);
+        return new FloorPlanConfig(corePos, corridor, style, minRoom, coreW, coreD,
+                asUpper(cfg.get("furnishing"), def.furnishing));
     }
 
     private static Object firstNonNull(Map<String, Object> m, String k1, String k2) {

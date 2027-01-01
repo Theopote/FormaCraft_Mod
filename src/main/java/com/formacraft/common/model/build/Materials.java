@@ -4,16 +4,21 @@ package com.formacraft.common.model.build;
  * 材质结构
  */
 public class Materials {
-    private String wall = "minecraft:stone";
-    private String roof = "minecraft:oak_planks";
-    private String floor = "minecraft:oak_planks";
-    private String window = "minecraft:glass_pane";
-    private String foundation = "minecraft:stone";
+    // Null fields preserve omissions through Gson. Getters retain the legacy defaults.
+    private String wall;
+    private String roof;
+    private String floor;
+    private String window;
+    private String foundation;
 
     public Materials() {}
 
     public String getWall() {
-        return wall;
+        return hasWall() ? wall : "minecraft:stone";
+    }
+
+    public boolean hasWall() {
+        return wall != null && !wall.isBlank();
     }
 
     public void setWall(String wall) {
@@ -21,7 +26,11 @@ public class Materials {
     }
 
     public String getRoof() {
-        return roof;
+        return hasRoof() ? roof : "minecraft:oak_planks";
+    }
+
+    public boolean hasRoof() {
+        return roof != null && !roof.isBlank();
     }
 
     public void setRoof(String roof) {
@@ -29,7 +38,11 @@ public class Materials {
     }
 
     public String getFloor() {
-        return floor;
+        return hasFloor() ? floor : "minecraft:oak_planks";
+    }
+
+    public boolean hasFloor() {
+        return floor != null && !floor.isBlank();
     }
 
     public void setFloor(String floor) {
@@ -37,7 +50,11 @@ public class Materials {
     }
 
     public String getWindow() {
-        return window;
+        return hasWindow() ? window : "minecraft:glass_pane";
+    }
+
+    public boolean hasWindow() {
+        return window != null && !window.isBlank();
     }
 
     public void setWindow(String window) {
@@ -45,7 +62,11 @@ public class Materials {
     }
 
     public String getFoundation() {
-        return foundation;
+        return hasFoundation() ? foundation : "minecraft:stone";
+    }
+
+    public boolean hasFoundation() {
+        return foundation != null && !foundation.isBlank();
     }
 
     public void setFoundation(String foundation) {

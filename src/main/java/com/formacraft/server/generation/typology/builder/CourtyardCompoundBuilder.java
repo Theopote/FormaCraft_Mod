@@ -425,6 +425,9 @@ public final class CourtyardCompoundBuilder {
                     if(previous!=null && !previous.isAir()
                             && (block.getTargetState().isAir() || block.getPos().getY()>sectionOrigin.getY())) continue;
                     int level=block.getPos().getY()-sectionOrigin.getY();
+                    // Register only emitted beams, never the clearance writes or omitted door spans.
+                    if(level==ChineseCourtyardGalleryGenerator.BEAM_Y && !block.getTargetState().isAir())
+                        targets.putIfAbsent(block.getPos().subtract(designOrigin),CourtyardPreview.Part.BEAM);
                     if(level==ChineseCourtyardGalleryGenerator.ROOF_Y || level==ChineseCourtyardGalleryGenerator.RIDGE_Y)
                         targets.putIfAbsent(block.getPos().subtract(designOrigin),
                                 level==ChineseCourtyardGalleryGenerator.ROOF_Y?CourtyardPreview.Part.TILE:CourtyardPreview.Part.RIDGE);
@@ -484,7 +487,7 @@ public final class CourtyardCompoundBuilder {
                 +"；入口至正房中轴脊高（格）="+axialRidges;
         if (screen) desc+=" 门楼内侧至影壁净距 "+screenLanding+" 格，影壁两侧各留 2 格绕行，净高 3 格。";
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
-        desc+=CourtyardPreview.attach(routes,blocks,origin,insideGatePoint(gateSide,w,d),new CourtyardPreview.Coverage(targets));
+        desc+=CourtyardPreview.attach(routes,blocks,origin,insideGatePoint(gateSide,w,d),new CourtyardPreview.Coverage(targets,blocks,origin));
         int secondaryY=proportions.highestSecondary();
         desc+=proportions.summary(mainY);
         desc+=" 正房檐口基准高 "+mainEave+" 格，附属建筑最高檐口基准高 "+secondaryEave+" 格。";

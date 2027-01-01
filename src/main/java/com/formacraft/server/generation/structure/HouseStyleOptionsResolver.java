@@ -33,7 +33,7 @@ public final class HouseStyleOptionsResolver {
      * @return 门样式字符串
      */
     public static String resolveDoorStyle(BuildingSpec spec, StyleGenome genome) {
-        if (spec.getStyleOptions() != null && spec.getStyleOptions().getDoorStyle() != null) {
+        if (spec.getStyleOptions() != null && spec.getStyleOptions().hasDoorStyle()) {
             return spec.getStyleOptions().getDoorStyle();
         }
         if (genome != null && genome.params != null && genome.params.doorStyle != null) {
@@ -59,9 +59,14 @@ public final class HouseStyleOptionsResolver {
      * @return 屋顶类型字符串
      */
     public static String resolveRoofType(BuildingSpec spec, StyleGenome genome, StyleProfile profile, BuildingStyle style) {
-        if (spec.getStyleOptions() != null && spec.getStyleOptions().getRoofType() != null) {
+        if (spec.getStyleOptions() != null && spec.getStyleOptions().hasRoofType()) {
             return spec.getStyleOptions().getRoofType();
         }
+        if (spec.getExtra() != null && spec.getExtra().get("roofType") instanceof String type && !type.isBlank()) {
+            return type.trim();
+        }
+        if (profile != null && profile.rules() != null && profile.rules().roofTypeHint != null
+                && !profile.rules().roofTypeHint.isBlank()) return profile.rules().roofTypeHint;
         if (genome != null && genome.params != null && genome.params.roofType != null) {
             return genome.params.roofType;
         }
@@ -97,8 +102,10 @@ public final class HouseStyleOptionsResolver {
      */
     public static double resolveWindowRatio(BuildingSpec spec, StyleGenome genome, StyleProfile profile, BuildingStyle style) {
         double windowRatio;
-        if (spec.getStyleOptions() != null) {
-            windowRatio = spec.getStyleOptions().getWindowRatio();
+        if (spec.getStyleOptions() != null && spec.getStyleOptions().hasWindowRatio()) {
+            return Math.clamp(spec.getStyleOptions().getWindowRatio(), 0.0, 1.0);
+        } else if (profile instanceof com.formacraft.common.style.profile.CatalogStyleProfile && profile.rules() != null) {
+            windowRatio = profile.rules().windowDensity;
         } else if (genome != null && genome.params != null && genome.params.windowDensity != null) {
             windowRatio = genome.params.windowDensity;
         } else if (genome != null && genome.params != null && genome.params.windowRatio != null) {
@@ -142,7 +149,7 @@ public final class HouseStyleOptionsResolver {
      * @return 墙体花纹字符串
      */
     public static String resolveWallPattern(BuildingSpec spec, StyleGenome genome) {
-        if (spec.getStyleOptions() != null && spec.getStyleOptions().getWallPattern() != null) {
+        if (spec.getStyleOptions() != null && spec.getStyleOptions().hasWallPattern()) {
             return spec.getStyleOptions().getWallPattern();
         }
         if (genome != null && genome.params != null && genome.params.wallPattern != null) {

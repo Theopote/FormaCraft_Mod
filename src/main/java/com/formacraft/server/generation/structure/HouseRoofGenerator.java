@@ -8,9 +8,11 @@ import com.formacraft.common.build.PlannedBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.Direction;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 房屋屋顶生成器
@@ -67,6 +69,34 @@ public class HouseRoofGenerator {
             BuildingSpec spec,
             String paletteId) {
         
+        generateRoof(blocks, origin, width, depth, height, roofType, roof, roofStairs, roofSlab,
+                trim, style, profile, doorSide, spec, paletteId, trim);
+    }
+
+    public static void generateRoof(
+            List<PlannedBlock> blocks,
+            BlockPos origin,
+            int width,
+            int depth,
+            int height,
+            String roofType,
+            BlockState roof,
+            BlockState roofStairs,
+            BlockState roofSlab,
+            BlockState trim,
+            BuildingStyle style,
+            StyleProfile profile,
+            Direction doorSide,
+            BuildingSpec spec,
+            String paletteId, BlockState wall) {
+        generateRoof(blocks, origin, width, depth, height, roofType, roof, roofStairs, roofSlab,
+                trim, style, profile, doorSide, spec, paletteId, wall, null);
+    }
+
+    static void generateRoof(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height,
+                             String roofType, BlockState roof, BlockState roofStairs, BlockState roofSlab,
+                             BlockState trim, BuildingStyle style, StyleProfile profile, Direction doorSide,
+                             BuildingSpec spec, String paletteId, BlockState wall, Set<BlockPos> supports) {
         if (blocks == null || origin == null || roofType == null) {
             return;
         }
@@ -74,18 +104,16 @@ public class HouseRoofGenerator {
         // 标准化屋顶类型
         String actualRoofType = normalizeRoofType(roofType, style, profile);
         
-        // 根据屋顶类型生成
-        if ("xie_shan".equalsIgnoreCase(actualRoofType) 
-            || "hipped".equalsIgnoreCase(actualRoofType) 
-            || "pyramid".equalsIgnoreCase(actualRoofType)) {
-            
-            boolean emphasizeEaves = (profile != null && profile.details() != null && profile.details().emphasizeEaves);
-            boolean overhang = (style == BuildingStyle.ASIAN) || emphasizeEaves;
-            
+        boolean emphasizeEaves = profile != null && profile.details() != null && profile.details().emphasizeEaves;
+        boolean overhang = style == BuildingStyle.ASIAN || emphasizeEaves;
+        boolean hip = "xie_shan".equals(actualRoofType) || "hipped".equals(actualRoofType)
+                || "pyramid".equals(actualRoofType);
+        if (hip) {
             if ("xie_shan".equalsIgnoreCase(actualRoofType)) {
-                addXieShanRoof(blocks, origin, width, depth, height, roof, roofStairs, roofSlab, trim, overhang, emphasizeEaves);
+                addXieShanRoof(blocks, origin, width, depth, height, roof, roofStairs, roofSlab,
+                        overhang, emphasizeEaves, wall, ridgeAlongX(width, depth, doorSide, spec));
             } else {
-                addHippedRoof(blocks, origin, width, depth, height, roof, roofStairs, roofSlab, trim, overhang, emphasizeEaves);
+                addHippedRoof(blocks, origin, width, depth, height, roof, roofStairs, roofSlab, overhang, emphasizeEaves);
             }
             
         } else if ("spires".equalsIgnoreCase(actualRoofType) || "spire".equalsIgnoreCase(actualRoofType)) {
@@ -93,15 +121,20 @@ public class HouseRoofGenerator {
             
         } else if ("gable".equalsIgnoreCase(actualRoofType)) {
             addGableRoof(blocks, origin, width, depth, height, roof, roofStairs, roofSlab, trim, 
-                        doorSide, spec, paletteId, style, profile);
+                        doorSide, spec, paletteId, wall);
             
         } else {
             // 平顶（现代/未来风格）
             addFlatRoof(blocks, origin, width, depth, height, roof, trim, style);
         }
         
-        // 檐口装饰（y=height-1 一圈 slab）
-        addEavesBase(blocks, origin, width, depth, height, roofSlab);
+        // Keep the load-bearing inner ring separate from the outer drip course.
+        if (hip && overhang) {
+            addRing(blocks, origin, width, depth, height-1, 1, trim);
+            addRing(blocks, origin, width, depth, height-1, 2, roofSlab);
+        } else {
+            addRing(blocks, origin, width, depth, height-1, 1, roofSlab);
+        }
         
         // 檐口轮廓
         String eavesProfile = null;
@@ -116,12 +149,12 @@ public class HouseRoofGenerator {
         
         // 额外一圈线脚（更有"屋檐层次"）：仅在"偏层次屋顶"的风格下启用
         if (height >= 4 && profile != null && profile.rules() != null && profile.rules().layeredRoof) {
-            addLayeredRoofTrim(blocks, origin, width, depth, height, trim);
+            addRing(blocks, origin, width, depth, height-2, 1, trim);
         }
         
         // 中式：简化斗拱/雀替（檐下 1 格）+ 彩画点缀
         if (style == BuildingStyle.ASIAN || (profile != null && profile.details() != null && profile.details().emphasizeEaves)) {
-            addDougongAndPainting(blocks, origin, width, depth, height, trim);
+            addDougongAndPainting(blocks, origin, width, depth, height, trim, supports);
         }
     }
     
@@ -143,47 +176,60 @@ public class HouseRoofGenerator {
     }
     
     /**
-     * 生成双坡屋顶（gable）
+     * 双坡顶和歇山顶共用的正脊方向。
      */
+    static boolean ridgeAlongX(int width, int depth, Direction doorSide, BuildingSpec spec) {
+        Object axis = spec == null || spec.getExtra() == null ? null : spec.getExtra().get("ridgeAxis");
+        String requested = String.valueOf(axis).trim();
+        if ("X".equalsIgnoreCase(requested)) return true;
+        if ("Z".equalsIgnoreCase(requested)) return false;
+        return width > depth || (width == depth && doorSide != null && doorSide.getAxis() == Direction.Axis.X);
+    }
+
     private static void addGableRoof(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height,
                                      BlockState roof, BlockState roofStairs, BlockState roofSlab, BlockState trim,
-                                     Direction doorSide, BuildingSpec spec, String paletteId, BuildingStyle style, StyleProfile profile) {
-        int roofHeight = Math.min(width / 2 + 1, 7);
+                                     Direction doorSide, BuildingSpec spec, String paletteId, BlockState wall) {
+        boolean japanese = isJapaneseTraditionalStyle(spec, paletteId);
+        boolean fixedGables = japanese || (spec != null && HorseHeadWallGenerator.isHuizhouStyle(spec, paletteId));
+        boolean alongX = !fixedGables && ridgeAlongX(width, depth, doorSide, spec);
+        int span = alongX ? depth : width;
+        int length = alongX ? width : depth;
+        int rise = Math.min((span - 1) / 2, 6);
+        pitchedShell(blocks, origin, span, length, height, rise, alongX, roof, roofStairs, roofSlab, wall);
+        if (japanese && (doorSide == Direction.NORTH || doorSide == Direction.SOUTH)) {
+            addKaraHafuGable(blocks, origin, width, depth, height, rise + 1, doorSide, roofSlab, trim);
+        }
+    }
 
-        for (int i = 0; i < roofHeight; i++) {
-            int rightX = width - 1 - i;
-            if (i > rightX) break;
-
-            for (int z = -1; z <= depth; z++) {
-                // 左坡
-                blocks.add(new PlannedBlock(origin.add(i, height + i, z), withFacingIfPossible(roofStairs, Direction.EAST)));
-                // 右坡
-                blocks.add(new PlannedBlock(origin.add(rightX, height + i, z), withFacingIfPossible(roofStairs, Direction.WEST)));
+    // Limit the rise, never the horizontal run. Even spans have a two-cell ridge.
+    private static void pitchedShell(List<PlannedBlock> blocks, BlockPos origin, int span, int length,
+                                     int height, int rise, boolean alongX, BlockState roof,
+                                     BlockState stairs, BlockState slab, BlockState wall) {
+        int run = (span - 1) / 2;
+        Direction uphill = alongX ? Direction.SOUTH : Direction.EAST;
+        for (int i = 0; i < span; i++) {
+            int inset = Math.min(i, span - 1 - i);
+            int y = roofLevel(inset, run, rise);
+            boolean ridge = inset == run;
+            boolean climbs = !ridge && roofLevel(inset + 1, run, rise) > y;
+            BlockState surface = climbs ? withFacingIfPossible(stairs, i < span / 2 ? uphill : uphill.getOpposite()) : roof;
+            for (int j = -1; j <= length; j++) {
+                var base = origin.add(alongX ? j : i, height, alongX ? i : j);
+                if (j == 0 || j == length - 1) {
+                    for (int k = 0; k < y; k++) blocks.add(new PlannedBlock(base.up(k), wall));
+                } else if (inset > 0 && roofLevel(inset - 1, run, rise) < y) {
+                    blocks.add(new PlannedBlock(base.up(y - 1), roof));
+                }
+                blocks.add(new PlannedBlock(base.up(y), surface));
+                if (ridge) blocks.add(new PlannedBlock(base.up(y + 1), slab));
             }
         }
-
-        // 屋脊：用 slab
-        int ridgeY = height + roofHeight - 1;
-        int midLeft = (width - 1) / 2;
-        int midRight = width / 2;
-        for (int z = -1; z <= depth; z++) {
-            blocks.add(new PlannedBlock(origin.add(midLeft, ridgeY + 1, z), roofSlab));
-            blocks.add(new PlannedBlock(origin.add(midRight, ridgeY + 1, z), roofSlab));
-        }
-
-        // Japanese Traditional: 唐破风（kara-hafu）MVP（只在门位于 NORTH/SOUTH 时添加到正面山墙）
-        if (isJapaneseTraditionalStyle(spec, paletteId) && (doorSide == Direction.NORTH || doorSide == Direction.SOUTH)) {
-            addKaraHafuGable(blocks, origin, width, depth, height, roofHeight, doorSide, roofSlab, trim);
-        }
-
-                // Huizhou (徽派) phenotype: 马头墙（阶梯状山墙）
-                // Note: HorseHeadWallGenerator generation is handled by HouseGenerator after roof generation
-                // because it needs wall/trim materials which are not available here
     }
-    
-    /**
-     * 生成平顶
-     */
+
+    private static int roofLevel(int inset, int run, int rise) {
+        return run == 0 ? 0 : (int) Math.round((double) inset * rise / run);
+    }
+
     private static void addFlatRoof(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height,
                                    BlockState roof, BlockState trim, BuildingStyle style) {
         // 平顶（现代/未来风格）：屋面 + 女儿墙边框
@@ -209,37 +255,27 @@ public class HouseRoofGenerator {
     }
     
     /**
-     * 添加檐口基础（y=height-1 一圈 slab）
+     * 按构件方向调整原木等具有轴向属性的材料。
      */
-    private static void addEavesBase(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height, BlockState roofSlab) {
-        for (int x = -1; x <= width; x++) {
-            blocks.add(new PlannedBlock(origin.add(x, height - 1, -1), roofSlab));
-            blocks.add(new PlannedBlock(origin.add(x, height - 1, depth), roofSlab));
+    static BlockState horizontalMember(BlockState state, Direction.Axis axis) {
+        return state.contains(Properties.AXIS) ? state.with(Properties.AXIS, axis) : state;
+    }
+
+    private static void addRing(List<PlannedBlock> blocks, BlockPos origin, int width, int depth,
+                                int y, int offset, BlockState material) {
+        int east = width-1+offset, south = depth-1+offset;
+        var across = horizontalMember(material, Direction.Axis.X);
+        var along = horizontalMember(material, Direction.Axis.Z);
+        for (int x=-offset; x<=east; x++) {
+            blocks.add(new PlannedBlock(origin.add(x,y,-offset),across));
+            blocks.add(new PlannedBlock(origin.add(x,y,south),across));
         }
-        for (int z = -1; z <= depth; z++) {
-            blocks.add(new PlannedBlock(origin.add(-1, height - 1, z), roofSlab));
-            blocks.add(new PlannedBlock(origin.add(width, height - 1, z), roofSlab));
+        for (int z=1-offset; z<south; z++) {
+            blocks.add(new PlannedBlock(origin.add(-offset,y,z),along));
+            blocks.add(new PlannedBlock(origin.add(east,y,z),along));
         }
     }
-    
-    /**
-     * 添加层次屋顶线脚
-     */
-    private static void addLayeredRoofTrim(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height, BlockState trim) {
-        int y = height - 2;
-        for (int x = -1; x <= width; x++) {
-            blocks.add(new PlannedBlock(origin.add(x, y, -1), trim));
-            blocks.add(new PlannedBlock(origin.add(x, y, depth), trim));
-        }
-        for (int z = -1; z <= depth; z++) {
-            blocks.add(new PlannedBlock(origin.add(-1, y, z), trim));
-            blocks.add(new PlannedBlock(origin.add(width, y, z), trim));
-        }
-    }
-    
-    // ========== 从 HouseGenerator 迁移的方法 ==========
-    // 这些方法需要从 HouseGenerator 中复制过来
-    
+
     private static BlockState withFacingIfPossible(BlockState state, Direction facing) {
         if (state == null) return null;
         try {
@@ -271,158 +307,97 @@ public class HouseRoofGenerator {
      * - flyingEaves: 飞檐角（四角上翘）+ 更细檐口层次
      */
     private static void addHippedRoof(List<PlannedBlock> blocks, BlockPos o, int w, int d, int baseH,
-                                      BlockState roofMain, BlockState roofStairs, BlockState roofSlab, BlockState trim,
+                                      BlockState roofMain, BlockState roofStairs, BlockState roofSlab,
                                       boolean overhang, boolean flyingEaves) {
         int ox = overhang ? -1 : 0;
         int oz = overhang ? -1 : 0;
         int ow = w + (overhang ? 2 : 0);
         int od = d + (overhang ? 2 : 0);
 
-        // 更细的檐口层次：屋顶起坡之前先做两道"檐口线脚"（更像官式）
-        if (overhang) {
-            int y0 = baseH - 1;
-            // 外圈：roofSlab（滴水线）
-            for (int x = ox - 1; x <= ox + ow; x++) {
-                blocks.add(new PlannedBlock(o.add(x, y0, oz - 1), roofSlab));
-                blocks.add(new PlannedBlock(o.add(x, y0, oz + od), roofSlab));
+        int run = (Math.min(ow, od) - 1) / 2;
+        int rise = Math.min(run, 6);
+        for (int x = 0; x < ow; x++) for (int z = 0; z < od; z++) {
+            int dx = Math.min(x, ow - 1 - x);
+            int dz = Math.min(z, od - 1 - z);
+            int inset = Math.min(dx, dz);
+            int y = roofLevel(inset, run, rise);
+            var base = o.add(ox + x, baseH, oz + z);
+            // Keep the roof base closed, with a solid backing behind each riser.
+            if (y > 0) blocks.add(new PlannedBlock(base, roofMain));
+            if (y > 1 && roofLevel(inset - 1, run, rise) < y)
+                blocks.add(new PlannedBlock(base.up(y - 1), roofMain));
+            BlockState surface = roofMain;
+            if (inset < run && dx != dz && roofLevel(inset + 1, run, rise) > y) {
+                Direction uphill = dx < dz ? (x < ow / 2 ? Direction.EAST : Direction.WEST)
+                        : (z < od / 2 ? Direction.SOUTH : Direction.NORTH);
+                surface = withFacingIfPossible(roofStairs, uphill);
             }
-            for (int z = oz - 1; z <= oz + od; z++) {
-                blocks.add(new PlannedBlock(o.add(ox - 1, y0, z), roofSlab));
-                blocks.add(new PlannedBlock(o.add(ox + ow, y0, z), roofSlab));
-            }
-            // 内圈：trim（额枋/檐口线）
-            for (int x = ox; x <= ox + ow - 1; x++) {
-                blocks.add(new PlannedBlock(o.add(x, y0, oz), trim));
-                blocks.add(new PlannedBlock(o.add(x, y0, oz + od - 1), trim));
-            }
-            for (int z = oz; z <= oz + od - 1; z++) {
-                blocks.add(new PlannedBlock(o.add(ox, y0, z), trim));
-                blocks.add(new PlannedBlock(o.add(ox + ow - 1, y0, z), trim));
-            }
+            blocks.add(new PlannedBlock(base.up(y), surface));
+            // The four hip ridges meet the main ridge at its endpoints.
+            if (inset == run || (overhang && dx == dz && !(flyingEaves && inset == 0)))
+                blocks.add(new PlannedBlock(base.up(y + 1), roofSlab));
         }
 
-        int layers = Math.min(Math.min(ow, od) / 2 + 1, 7);
-        for (int i = 0; i < layers; i++) {
-            int x0 = ox + i;
-            int x1 = ox + ow - 1 - i;
-            int z0 = oz + i;
-            int z1 = oz + od - 1 - i;
-            if (x0 > x1 || z0 > z1) break;
-
-            int y = baseH + i;
-
-            // 屋面边缘用 stairs，内部用 roofMain（近似瓦面层次）
-            for (int x = x0; x <= x1; x++) {
-                blocks.add(new PlannedBlock(o.add(x, y, z0), withFacingIfPossible(roofStairs, Direction.SOUTH)));
-                blocks.add(new PlannedBlock(o.add(x, y, z1), withFacingIfPossible(roofStairs, Direction.NORTH)));
-            }
-            for (int z = z0; z <= z1; z++) {
-                blocks.add(new PlannedBlock(o.add(x0, y, z), withFacingIfPossible(roofStairs, Direction.EAST)));
-                blocks.add(new PlannedBlock(o.add(x1, y, z), withFacingIfPossible(roofStairs, Direction.WEST)));
-            }
-
-            for (int x = x0 + 1; x <= x1 - 1; x++) {
-                for (int z = z0 + 1; z <= z1 - 1; z++) {
-                    blocks.add(new PlannedBlock(o.add(x, y, z), roofMain));
-                }
-            }
-
-            // 檐口收边（每层下沿一圈 trim）
-            if (i == 0 && overhang) {
-                for (int x = x0; x <= x1; x++) {
-                    blocks.add(new PlannedBlock(o.add(x, baseH - 1, z0), trim));
-                    blocks.add(new PlannedBlock(o.add(x, baseH - 1, z1), trim));
-                }
-                for (int z = z0; z <= z1; z++) {
-                    blocks.add(new PlannedBlock(o.add(x0, baseH - 1, z), trim));
-                    blocks.add(new PlannedBlock(o.add(x1, baseH - 1, z), trim));
-                }
-            }
-        }
-
-        // 顶部封顶
-        int topY = baseH + layers;
-        int cx = ox + ow / 2;
-        int cz = oz + od / 2;
-        blocks.add(new PlannedBlock(o.add(cx, topY, cz), roofSlab));
-
-        // 飞檐角：四角外挑 + 上翘（用 slab 逐级抬升，稳定且不会出现"空洞"）
         if (flyingEaves && overhang) {
-            addFlyingEavesCorners(blocks, o, baseH, ox, oz, ow, od, roofSlab);
+            addFlyingEavesCorners(blocks, o, baseH, ox, oz, ow, od, roofMain, roofSlab);
         }
     }
     
-    /**
-     * 歇山顶（hip-and-gable, MVP）
-     * 在四坡屋顶基础上"收短屋脊 + 两端斜收"，形成明显区别于纯四坡的轮廓。
-     */
+    // 歇山顶：下段四坡，山面收进后上段双坡。
     private static void addXieShanRoof(List<PlannedBlock> blocks, BlockPos o, int w, int d, int baseH,
-                                       BlockState roofMain, BlockState roofStairs, BlockState roofSlab, BlockState trim,
-                                       boolean overhang, boolean flyingEaves) {
+                                       BlockState roofMain, BlockState roofStairs, BlockState roofSlab,
+                                       boolean overhang, boolean flyingEaves, BlockState wall, boolean alongX) {
         int ox = overhang ? -1 : 0;
         int oz = overhang ? -1 : 0;
         int ow = w + (overhang ? 2 : 0);
         int od = d + (overhang ? 2 : 0);
 
-        // reuse the same eaves/cornice layering as hipped roof for consistency
-        if (overhang) {
-            int y0 = baseH - 1;
-            for (int x = ox - 1; x <= ox + ow; x++) {
-                blocks.add(new PlannedBlock(o.add(x, y0, oz - 1), roofSlab));
-                blocks.add(new PlannedBlock(o.add(x, y0, oz + od), roofSlab));
-            }
-            for (int z = oz - 1; z <= oz + od; z++) {
-                blocks.add(new PlannedBlock(o.add(ox - 1, y0, z), roofSlab));
-                blocks.add(new PlannedBlock(o.add(ox + ow, y0, z), roofSlab));
-            }
-            for (int x = ox; x <= ox + ow - 1; x++) {
-                blocks.add(new PlannedBlock(o.add(x, y0, oz), trim));
-                blocks.add(new PlannedBlock(o.add(x, y0, oz + od - 1), trim));
-            }
-            for (int z = oz; z <= oz + od - 1; z++) {
-                blocks.add(new PlannedBlock(o.add(ox, y0, z), trim));
-                blocks.add(new PlannedBlock(o.add(ox + ow - 1, y0, z), trim));
-            }
-        }
+        int span = alongX ? od : ow;
+        int length = alongX ? ow : od;
+        int run = (span - 1) / 2;
+        int rise = Math.min(run, 7);
+        // Leave at least two ridge cells even when the short axis is explicitly requested.
+        int setback = Math.min(Math.max(1, run / 2), (length - 2) / 2);
+        int hipHeight = roofLevel(setback, run, rise);
+        Direction across = alongX ? Direction.SOUTH : Direction.EAST;
+        Direction along = alongX ? Direction.EAST : Direction.SOUTH;
 
-        // Roof height: similar to gable, but capped for stability
-        int layers = Math.min(Math.min(ow, od) / 2 + 1, 8);
-        int capDepth = Math.max(2, Math.min(4, layers)); // how much to "hip" the gable ends
+        for (int j = 0; j < length; j++) {
+            int end = Math.min(j, length - 1 - j);
+            for (int i = 0; i < span; i++) {
+                int side = Math.min(i, span - 1 - i);
+                boolean endSlope = end < setback && end < side;
+                int inset = endSlope ? end : side;
+                int y = roofLevel(inset, run, rise);
+                var base = o.add(ox + (alongX ? j : i), baseH, oz + (alongX ? i : j));
+                boolean ridge = end >= setback && side == run;
 
-        // Build per-Z slices: full height in the middle, reduced height near both ends -> creates hip ends
-        for (int z = oz; z <= oz + od - 1; z++) {
-            int distToEnd = Math.min(z - oz, (oz + od - 1) - z);
-            int reduce = Math.max(0, (capDepth - 1) - distToEnd);
-            int hSlice = layers - reduce;
-            if (hSlice <= 0) continue;
-
-            for (int i = 0; i < hSlice; i++) {
-                int x0 = ox + i;
-                int x1 = ox + ow - 1 - i;
-                if (x0 > x1) break;
-                int y = baseH + i;
-
-                // side slopes (along X) using stairs; these define the main gable silhouette
-                blocks.add(new PlannedBlock(o.add(x0, y, z), withFacingIfPossible(roofStairs, Direction.EAST)));
-                blocks.add(new PlannedBlock(o.add(x1, y, z), withFacingIfPossible(roofStairs, Direction.WEST)));
-
-                // fill between slopes for this slice
-                for (int x = x0 + 1; x <= x1 - 1; x++) {
-                    blocks.add(new PlannedBlock(o.add(x, y, z), roofMain));
+                if (end == setback && y > hipHeight) {
+                    // Close the exposed triangle with the house wall above the lower hip.
+                    for (int k = 0; k < y; k++)
+                        blocks.add(new PlannedBlock(base.up(k), k < hipHeight ? roofMain : wall));
+                } else {
+                    if (y > 0) blocks.add(new PlannedBlock(base, roofMain));
+                    if (y > 1 && roofLevel(inset - 1, run, rise) < y)
+                        blocks.add(new PlannedBlock(base.up(y - 1), roofMain));
                 }
+                BlockState surface = roofMain;
+                // The gable verge turns onto the lower diagonal at the setback.
+                boolean branch = overhang && end == Math.min(side, setback)
+                        && !(flyingEaves && side == 0);
+                if (!ridge && !branch && (end >= setback || side != end) && roofLevel(inset + 1, run, rise) > y) {
+                    Direction uphill = endSlope ? (j < length / 2 ? along : along.getOpposite())
+                            : (i < span / 2 ? across : across.getOpposite());
+                    surface = withFacingIfPossible(roofStairs, uphill);
+                }
+                blocks.add(new PlannedBlock(base.up(y), surface));
+                if (ridge || branch) blocks.add(new PlannedBlock(base.up(y + 1), roofSlab));
             }
-
-            // ridge line: shorter at ends due to reduced hSlice -> distinctive xie-shan roof ridge
-            int ridgeY = baseH + hSlice;
-            int midLeft = ox + (ow - 1) / 2;
-            int midRight = ox + (ow / 2);
-            blocks.add(new PlannedBlock(o.add(midLeft, ridgeY, z), roofSlab));
-            blocks.add(new PlannedBlock(o.add(midRight, ridgeY, z), roofSlab));
         }
 
         // flying eaves corners: reuse existing horn for imperial silhouette emphasis
         if (flyingEaves && overhang) {
-            addFlyingEavesCorners(blocks, o, baseH, ox, oz, ow, od, roofSlab);
+            addFlyingEavesCorners(blocks, o, baseH, ox, oz, ow, od, roofMain, roofSlab);
         }
     }
     
@@ -433,25 +408,13 @@ public class HouseRoofGenerator {
      */
     private static void addSpireRoof(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height,
                                      BlockState roofMain, BlockState roofStairs, BlockState roofSlab, BlockState trim) {
-        int roofHeight = Math.min(Math.min(width, depth) / 2 + 2, 9);
-        // Steep gable (along X)
-        for (int i = 0; i < roofHeight; i++) {
-            int rightX = width - 1 - i;
-            if (i > rightX) break;
-            for (int z = -1; z <= depth; z++) {
-                blocks.add(new PlannedBlock(origin.add(i, height + i, z), withFacingIfPossible(roofStairs, Direction.EAST)));
-                blocks.add(new PlannedBlock(origin.add(rightX, height + i, z), withFacingIfPossible(roofStairs, Direction.WEST)));
-            }
-        }
-        // Ridge spike line (slab + trim)
-        int ridgeY = height + roofHeight - 1;
-        int midLeft = (width - 1) / 2;
-        int midRight = width / 2;
-        for (int z = -1; z <= depth; z++) {
-            blocks.add(new PlannedBlock(origin.add(midLeft, ridgeY + 1, z), roofSlab));
-            blocks.add(new PlannedBlock(origin.add(midRight, ridgeY + 1, z), roofSlab));
-            if ((z & 1) == 0) {
-                blocks.add(new PlannedBlock(origin.add(midLeft, ridgeY + 2, z), trim));
+        int roofHeight = Math.min((width - 1) / 2 + 1, 9);
+        pitchedShell(blocks, origin, width, depth, height, roofHeight - 1, false,
+                roofMain, roofStairs, roofSlab, trim);
+        for (int z = 0; z <= depth; z += 2) {
+            for (int x = (width - 1) / 2; x <= width / 2; x++) {
+                blocks.add(new PlannedBlock(origin.add(x, height + roofHeight, z), roofMain));
+                blocks.add(new PlannedBlock(origin.add(x, height + roofHeight + 1, z), trim));
             }
         }
 
@@ -515,38 +478,25 @@ public class HouseRoofGenerator {
     }
     
     private static void addFlyingEavesCorners(List<PlannedBlock> blocks, BlockPos o, int baseH,
-                                              int ox, int oz, int ow, int od, BlockState roofSlab) {
-        // 四角坐标（以 overhang 扩展后的外轮廓为基准）
-        int x1 = ox + ow - 1;
-        int z1 = oz + od - 1;
-
-        // 每个角向外延伸 2 格，并逐级抬升 2 格
-        // 角1：(-,-)
-        addCornerHorn(blocks, o, ox, oz, -1, -1, baseH, roofSlab);
-        // 角2：(+, -)
-        addCornerHorn(blocks, o, x1, oz, +1, -1, baseH, roofSlab);
-        // 角3：(-, +)
-        addCornerHorn(blocks, o, ox, z1, -1, +1, baseH, roofSlab);
-        // 角4：(+, +)
-        addCornerHorn(blocks, o, x1, z1, +1, +1, baseH, roofSlab);
+                                              int ox, int oz, int ow, int od, BlockState body, BlockState slab) {
+        for (int sx : new int[]{-1, 1}) for (int sz : new int[]{-1, 1}) {
+            var corner = o.add(sx < 0 ? ox : ox + ow - 1, baseH, sz < 0 ? oz : oz + od - 1);
+            // A continuous stepped core joins each raised slab to the preceding course.
+            for (int step = 0; step < 2; step++) {
+                var joint = corner.add(sx * step, step + 1, sz * step);
+                blocks.add(new PlannedBlock(joint, body));
+                var xArm = joint.add(sx, 0, 0);
+                var zArm = joint.add(0, 0, sz);
+                blocks.add(new PlannedBlock(xArm, body));
+                blocks.add(new PlannedBlock(zArm, body));
+                blocks.add(new PlannedBlock(xArm.up(), slab));
+                blocks.add(new PlannedBlock(zArm.up(), slab));
+                blocks.add(new PlannedBlock(joint.add(sx, 0, sz), body));
+            }
+            blocks.add(new PlannedBlock(corner.add(2 * sx, 3, 2 * sz), slab));
+        }
     }
 
-    private static void addCornerHorn(List<PlannedBlock> blocks, BlockPos o,
-                                      int cx, int cz, int sx, int sz, int baseH, BlockState slab) {
-        // level 0：角点本身稍微抬起一点（让角更"翘"）
-        blocks.add(new PlannedBlock(o.add(cx, baseH + 1, cz), slab));
-
-        // level 1：向外 1 格（对角），抬升 1
-        blocks.add(new PlannedBlock(o.add(cx + sx, baseH + 2, cz), slab));
-        blocks.add(new PlannedBlock(o.add(cx, baseH + 2, cz + sz), slab));
-        blocks.add(new PlannedBlock(o.add(cx + sx, baseH + 2, cz + sz), slab));
-
-        // level 2：向外 2 格（对角），再抬升 1
-        blocks.add(new PlannedBlock(o.add(cx + sx * 2, baseH + 3, cz + sz), slab));
-        blocks.add(new PlannedBlock(o.add(cx + sx, baseH + 3, cz + sz * 2), slab));
-        blocks.add(new PlannedBlock(o.add(cx + sx * 2, baseH + 3, cz + sz * 2), slab));
-    }
-    
     /**
      * 应用檐口轮廓配置
      */
@@ -647,25 +597,30 @@ public class HouseRoofGenerator {
     /**
      * 中式：简化斗拱/雀替（檐下 1 格）+ 彩画点缀
      */
-    private static void addDougongAndPainting(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height, BlockState trim) {
-        // 檐下"斗拱"简化：每隔 2 格在外墙下沿挂一块（stairs/slab/栅栏都可），这里用 trapdoor/柱材太花，先用 trim
-        int y = height - 2;
-        for (int x = 0; x < width; x += 2) {
-            blocks.add(new PlannedBlock(origin.add(x, y, -1), trim));
-            blocks.add(new PlannedBlock(origin.add(x, y, depth), trim));
-        }
-        for (int z = 0; z < depth; z += 2) {
-            blocks.add(new PlannedBlock(origin.add(-1, y, z), trim));
-            blocks.add(new PlannedBlock(origin.add(width, y, z), trim));
-        }
-
-        // 彩画点缀：檐下用少量绿/蓝，避免过花
-        for (int x = 1; x < width - 1; x += 3) {
-            blocks.add(new PlannedBlock(origin.add(x, height - 2, -1), Blocks.GREEN_TERRACOTTA.getDefaultState()));
-        }
-        for (int z = 1; z < depth - 1; z += 3) {
-            blocks.add(new PlannedBlock(origin.add(width, height - 2, z), Blocks.BLUE_TERRACOTTA.getDefaultState()));
+    private static void addDougongAndPainting(List<PlannedBlock> blocks, BlockPos origin, int width,
+                                               int depth, int height, BlockState trim, Set<BlockPos> supports) {
+        for (var face : Direction.Type.HORIZONTAL) {
+            boolean ns = face.getAxis() == Direction.Axis.Z;
+            Direction axis = ns ? Direction.EAST : Direction.SOUTH;
+            int span = ns ? width : depth;
+            var start = origin.add(face == Direction.EAST ? width-1 : 0, height-2,
+                    face == Direction.SOUTH ? depth-1 : 0);
+            var paint = (ns ? Blocks.GREEN_TERRACOTTA : Blocks.BLUE_TERRACOTTA).getDefaultState();
+            int last = 0;
+            for (int i=0; i<span; i++) {
+                var wall = start.offset(axis,i);
+                // Standalone roof calls have no wall pass. Retain a symmetric fallback there.
+                boolean support = i==0 || i==span-1 || (supports != null ? supports.contains(wall)
+                        : Math.min(i,span-1-i)%4 == 0);
+                if (!support) continue;
+                blocks.add(new PlannedBlock(wall.offset(face),trim));
+                // Paint only the middle of the clear bay, never the bracket itself.
+                if (i-last >= 3) {
+                    for (int mid=(last+i)/2; mid<=(last+i+1)/2; mid++)
+                        blocks.add(new PlannedBlock(start.offset(axis,mid).offset(face),paint));
+                }
+                last = i;
+            }
         }
     }
 }
-

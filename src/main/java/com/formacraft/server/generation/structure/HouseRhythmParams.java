@@ -19,6 +19,10 @@ public final class HouseRhythmParams {
     private HouseRhythmParams() {}
 
     public static Map<String, Object> build(BuildingSpec spec, StyleProfile profile, StyleGenome genome) {
+        return build(spec, profile, genome, 0);
+    }
+
+    private static Map<String, Object> build(BuildingSpec spec, StyleProfile profile, StyleGenome genome, int span) {
         Map<String, Object> params = new HashMap<>();
         if (spec != null && spec.getExtra() != null) {
             copyIfPresent(spec.getExtra(), params, "repeating_pattern", "repeatingPattern");
@@ -50,6 +54,7 @@ public final class HouseRhythmParams {
             }
             RepeatingPattern suggested = RepeatingPatternDefaults.suggestFromHints(hintLike, null);
             if (suggested == null) {
+                if (span >= 6) params.put("center_default_bays", true);
                 suggested = RepeatingPattern.classicalPilasterBay();
             }
             params.put("repeating_pattern", RepeatingPatternParser.toParamsMap(suggested));
@@ -59,12 +64,41 @@ public final class HouseRhythmParams {
 
     public static ComponentFacadeRhythmPlanner.RhythmPlan resolveWidthPlan(
             BuildingSpec spec, StyleProfile profile, StyleGenome genome, int width) {
-        return ComponentFacadeRhythmPlanner.resolve(null, build(spec, profile, genome), width);
+        return resolveAxis(spec, profile, genome, width);
     }
 
     public static ComponentFacadeRhythmPlanner.RhythmPlan resolveDepthPlan(
             BuildingSpec spec, StyleProfile profile, StyleGenome genome, int depth) {
-        return ComponentFacadeRhythmPlanner.resolve(null, build(spec, profile, genome), depth);
+        return resolveAxis(spec, profile, genome, depth);
+    }
+
+    private static ComponentFacadeRhythmPlanner.RhythmPlan resolveAxis(
+            BuildingSpec spec, StyleProfile profile, StyleGenome genome, int span) {
+        var params = build(spec, profile, genome, span);
+        var plan = ComponentFacadeRhythmPlanner.resolve(null, params, span);
+        if (!params.containsKey("center_default_bays") || !plan.active()) return plan;
+
+        // Mirror the leading half of the default bay, absorbing any remainder at the center.
+        var windows = (java.util.BitSet) plan.windowAxes().clone();
+        var posts = (java.util.BitSet) plan.pilasterAxes().clone();
+        var entrance = (java.util.BitSet) plan.entranceBayWindowAxes().clone();
+        windows.clear(1);
+        entrance.clear(1);
+        posts.set(1);
+        for (int i = 1; i < span / 2; i++) {
+            int opposite = span - 1 - i;
+            windows.set(opposite, windows.get(i));
+            posts.set(opposite, posts.get(i));
+            entrance.set(opposite, entrance.get(i));
+        }
+        if (windows.isEmpty()) {
+            int first = (span - 1) / 2;
+            int end = span / 2 + 1;
+            windows.set(first, end);
+            posts.clear(first, end);
+            entrance.set(first, end);
+        }
+        return new ComponentFacadeRhythmPlanner.RhythmPlan(span, windows, posts, entrance, plan.presetId());
     }
 
     private static boolean hasRhythmPreset(Map<String, Object> params) {

@@ -203,6 +203,10 @@ class RoofVoxelFidelityB31Test {
         occ.commit(sem.source(), bridgePatches);
         assertTrue(RoofSurfaceContinuityAudit.composedColumnConnected(
                 bridged, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "roof", "mass"));
+        assertTrue(RoofSurfaceContinuityAudit.composedColumnConnected(
+                bridged, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "roof", "mass", 4));
+        assertFalse(RoofSurfaceContinuityAudit.composedColumnConnected(
+                bridged, new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), 4, occ, "roof", "mass", 5));
     }
 
     /** Task 7 — Production RoofCompositionAudit.lastExecutionEnvelope delivers real continuousMaxY from RoofSurfaceField. */

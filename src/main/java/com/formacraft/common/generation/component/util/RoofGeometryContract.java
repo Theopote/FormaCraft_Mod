@@ -531,6 +531,9 @@ public final class RoofGeometryContract {
         int liftCeiling=(int)Math.ceil(RoofCornerLift.parse(p).lift());
         boolean directional=type==RoofTypeKind.GABLE||type==RoofTypeKind.DOUBLE_GABLE||type==RoofTypeKind.XUANSHAN;
         boolean pitched=directional||type==RoofTypeKind.HIP||type==RoofTypeKind.XIESHAN||type==RoofTypeKind.PYRAMID;
+        // A separate lower lip consumes one cell on each side and one height band.
+        if(doubleEave(p) && (Math.min(w,d)<5 || height<3))
+            throw invalid("dimensions","double eaves require a 5-cell expanded span and 3 height bands");
         if(pitched && (height<2||w<2||d<2|| (directional?(ridgeAlongDepth(p,width,depth)?w:d)<3:Math.min(w,d)<3)))
             throw invalid("dimensions","requested pitched form has no positive sampled eave-to-ridge run");
         if((type==RoofTypeKind.CONE||type.isDome())&&(w<2||d<2||height<2))

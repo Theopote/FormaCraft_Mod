@@ -36,7 +36,7 @@ public class HouseDecorator {
      * @param blocks 方块列表
      * @param origin 建筑原点
      * @param world 世界对象
-     * @param spec 建筑规格
+     * @param ctx 住宅生成上下文
      * @param width 建筑宽度
      * @param depth 建筑深度
      * @param height 建筑高度
@@ -56,7 +56,7 @@ public class HouseDecorator {
             List<PlannedBlock> blocks,
             BlockPos origin,
             ServerWorld world,
-            BuildingSpec spec,
+            HouseGenerationContext ctx,
             int width,
             int depth,
             int height,
@@ -75,12 +75,12 @@ public class HouseDecorator {
         if (blocks == null || origin == null || details == null) return;
         if (width < 9 || depth < 9 || height < 6) return; // too small
         
-        Direction doorSide = resolveDoorSide(spec);
+        Direction doorSide = ctx.doorSide();
         String layoutSymmetry = (layoutInfo != null) ? layoutInfo.symmetry() : "NONE";
         
         // --- Entry / portal feature (cross-style) ---
-        if (details.portalStyle != null && !details.portalStyle.isBlank()) {
-            addPortalFeature(blocks, origin, width, depth, height, doorSide, foundation, trim, roofSlab, roofStairs, details.portalStyle);
+        if (ctx.hasDoor() && details.portalStyle != null && !details.portalStyle.isBlank()) {
+            addPortalFeature(blocks, origin, width, depth, height, doorSide, foundation, trim, roofSlab, roofStairs, details.portalStyle, ctx.doorWidth());
         }
         
         // --- Ornaments / props (cross-style) ---
@@ -121,8 +121,9 @@ public class HouseDecorator {
         if (details.buttresses) {
             addFlyingButtresses(blocks, origin, width, depth, height, doorSide, foundation, trim, roofStairs);
         }
-        if (details.pointedArches || details.arches) {
-            addPointedDoorPortal(blocks, origin, width, depth, height, doorSide, trim, roofStairs);
+        if (ctx.hasDoor() && (details.pointedArches || details.arches ||
+                (details.portalStyle != null && details.portalStyle.toLowerCase(java.util.Locale.ROOT).contains("gothic")))) {
+            addPointedDoorPortal(blocks, origin, ctx, trim, roofStairs);
         }
     }
     
@@ -156,11 +157,29 @@ public class HouseDecorator {
             String paletteId,
             ServerWorld world) {
         
+        generateLighting(blocks, origin, width, depth, foundation, doorSide, lightingMode,
+                lightingType, lightingSpacing, bannerColor, paletteId, world, 0);
+    }
+
+    static void generateLighting(
+            List<PlannedBlock> blocks,
+            BlockPos origin,
+            int width,
+            int depth,
+            BlockState foundation,
+            Direction doorSide,
+            String lightingMode,
+            String lightingType,
+            int lightingSpacing,
+            String bannerColor,
+            String paletteId,
+            ServerWorld world, int balconyRadius) {
         if (blocks == null || origin == null) return;
         if ("none".equalsIgnoreCase(lightingMode)) return;
         
+        int start = blocks.size();
         if ("door".equalsIgnoreCase(lightingMode)) {
-            addDoorLighting(blocks, origin, width, depth, foundation, doorSide, lightingType);
+            addDoorLighting(blocks, origin, width, depth, foundation, doorSide, lightingType, balconyRadius);
         } else if ("perimeter".equalsIgnoreCase(lightingMode)) {
             addPerimeterLighting(blocks, origin, width, depth, doorSide, lightingType, lightingSpacing);
         }
@@ -169,49 +188,32 @@ public class HouseDecorator {
         if (bannerColor != null || paletteId != null) {
             addDoorBanners(blocks, origin, width, depth, doorSide, bannerColor, paletteId, world);
         }
+        // Resolve only the attachment cells, including any late window and trim replacements.
+        var supports = new java.util.HashMap<BlockPos, BlockState>();
+        for (var change : blocks.subList(start, blocks.size())) {
+            var state = change.getTargetState();
+            if (state.isOf(Blocks.WALL_TORCH) || state.getBlock() instanceof net.minecraft.block.WallBannerBlock) {
+                var back = state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING).getOpposite();
+                supports.put(change.getPos().offset(back), Blocks.AIR.getDefaultState());
+            }
+        }
+        if (!supports.isEmpty()) {
+            for (int i=0; i<start; i++) {
+                var change = blocks.get(i);
+                supports.replace(change.getPos(), change.getTargetState());
+            }
+            blocks.subList(start, blocks.size()).removeIf(change -> {
+                var state = change.getTargetState();
+                if (!state.isOf(Blocks.WALL_TORCH) && !(state.getBlock() instanceof net.minecraft.block.WallBannerBlock)) return false;
+                var back = state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING).getOpposite();
+                var pos = change.getPos().offset(back);
+                return !supports.get(pos).isFullCube(net.minecraft.world.EmptyBlockView.INSTANCE, pos);
+            });
+        }
     }
     
     // ========== 辅助方法 ==========
-    
-    private static Direction resolveDoorSide(BuildingSpec spec) {
-        if (spec == null || spec.getExtra() == null) return Direction.NORTH;
-        
-        // Layout IR: extra.layout.entranceFacing overrides legacy doorSide/facing
-        try {
-            Object layoutObj = spec.getExtra().get("layout");
-            if (layoutObj instanceof java.util.Map<?, ?> layout) {
-                Object ef = layout.get("entranceFacing");
-                if (ef != null) {
-                    String s = String.valueOf(ef).trim().toUpperCase(java.util.Locale.ROOT);
-                    return switch (s) {
-                        case "NORTH" -> Direction.NORTH;
-                        case "SOUTH" -> Direction.SOUTH;
-                        case "EAST" -> Direction.EAST;
-                        case "WEST" -> Direction.WEST;
-                        default -> Direction.NORTH;
-                    };
-                }
-            }
-        } catch (Throwable ex) { LOG.debug("best-effort step failed", ex); }
-        
-        // Legacy: extra.doorSide
-        try {
-            Object ds = spec.getExtra().get("doorSide");
-            if (ds != null) {
-                String s = String.valueOf(ds).trim().toUpperCase(java.util.Locale.ROOT);
-                return switch (s) {
-                    case "NORTH" -> Direction.NORTH;
-                    case "SOUTH" -> Direction.SOUTH;
-                    case "EAST" -> Direction.EAST;
-                    case "WEST" -> Direction.WEST;
-                    default -> Direction.NORTH;
-                };
-            }
-        } catch (Throwable ex) { LOG.debug("best-effort step failed", ex); }
-        
-        return Direction.NORTH;
-    }
-    
+
     private static String resolveLayoutSymmetry(BuildingSpec spec) {
         if (spec == null || spec.getExtra() == null) return "NONE";
         
@@ -242,7 +244,7 @@ public class HouseDecorator {
     
     private static void addPortalFeature(List<PlannedBlock> blocks, BlockPos origin, int width, int depth, int height,
                                         Direction doorSide, BlockState foundation, BlockState trim, BlockState roofSlab,
-                                        BlockState roofStairs, String portalStyle) {
+                                        BlockState roofStairs, String portalStyle, int doorWidth) {
         if (blocks == null || origin == null || portalStyle == null) return;
         if (width < 7 || depth < 7 || height < 5) return;
         if (doorSide == null) doorSide = Direction.NORTH;
@@ -252,153 +254,34 @@ public class HouseDecorator {
 
         String ps = portalStyle.trim().toLowerCase(java.util.Locale.ROOT);
 
-        boolean onNS = (doorSide == Direction.NORTH || doorSide == Direction.SOUTH);
-        int center = onNS ? (width / 2) : (depth / 2);
-        int a0 = center - 1;
-        int a1 = center;
-        int a2 = center + 1;
-
-        // Outside plane adjacent to wall (within the "cleared" buffer [-1..+1])
-        int ox = (doorSide == Direction.WEST) ? -1 : (doorSide == Direction.EAST ? width : 0);
-        int oz = (doorSide == Direction.NORTH) ? -1 : (doorSide == Direction.SOUTH ? depth : 0);
-
-        // Helper to place a post + beam in outside plane
-        java.util.function.BiConsumer<Integer, Integer> post = (axis, yMax) -> {
-            if (onNS) {
-                BlockPos b = origin.add(axis, 0, oz);
-                for (int y = 0; y <= yMax; y++) blocks.add(new PlannedBlock(b.up(y), t));
-            } else {
-                BlockPos b = origin.add(ox, 0, axis);
-                for (int y = 0; y <= yMax; y++) blocks.add(new PlannedBlock(b.up(y), t));
-            }
-        };
-
-        if (ps.contains("gothic")) {
-            // Reuse existing pointed portal (inside wall) for strong silhouette
-            addPointedDoorPortal(blocks, origin, width, depth, height, doorSide, t, stairs);
-            return;
-        }
-
-        if (ps.contains("torii")) {
-            // Two posts + top beam (best-effort)
-            post.accept(a0, 3);
-            post.accept(a2, 3);
-            for (int y = 4; y <= 4; y++) {
-                if (onNS) {
-                    for (int x = a0; x <= a2; x++) blocks.add(new PlannedBlock(origin.add(x, y, oz), slab));
-                } else {
-                    for (int z = a0; z <= a2; z++) blocks.add(new PlannedBlock(origin.add(ox, y, z), slab));
+        if (ps.contains("gothic")) return; // Handled once by the pointed frame.
+        boolean ns = doorSide.getAxis() == Direction.Axis.Z;
+        Direction axis = ns ? Direction.EAST : Direction.SOUTH;
+        BlockPos center = origin.add(ns ? width / 2 : doorSide == Direction.WEST ? -1 : width,
+                0, ns ? (doorSide == Direction.NORTH ? -1 : depth) : depth / 2);
+        boolean paifang = ps.contains("paifang");
+        boolean torii = ps.contains("torii");
+        boolean organic = ps.contains("organic");
+        int beam = paifang || torii ? 4 : 3;
+        for (int i = -doorWidth; i <= 1; i++) {
+            BlockPos base = center.offset(axis, i);
+            boolean post = i == -doorWidth || i == 1;
+            if (post) {
+                for (int y = 0; y < beam; y++) {
+                    BlockState state = ps.contains("steampunk") && y > 0
+                            ? Blocks.IRON_TRAPDOOR.getDefaultState() : t;
+                    blocks.add(new PlannedBlock(base.up(y), state));
                 }
             }
-            return;
-        }
-
-        if (ps.contains("paifang")) {
-            // Slightly taller: posts + double beam
-            post.accept(a0, 4);
-            post.accept(a2, 4);
-            if (onNS) {
-                for (int x = a0; x <= a2; x++) blocks.add(new PlannedBlock(origin.add(x, 4, oz), t));
-                for (int x = a0; x <= a2; x++) blocks.add(new PlannedBlock(origin.add(x, 5, oz), slab));
-            } else {
-                for (int z = a0; z <= a2; z++) blocks.add(new PlannedBlock(origin.add(ox, 4, z), t));
-                for (int z = a0; z <= a2; z++) blocks.add(new PlannedBlock(origin.add(ox, 5, z), slab));
-            }
-            return;
-        }
-
-        if (ps.contains("neon")) {
-            // Simple glowing frame: use trim (often stained glass in Cyberpunk) around door axis outside
-            post.accept(a0, 3);
-            post.accept(a2, 3);
-            if (onNS) {
-                blocks.add(new PlannedBlock(origin.add(a0, 3, oz), t));
-                blocks.add(new PlannedBlock(origin.add(a1, 3, oz), t));
-                blocks.add(new PlannedBlock(origin.add(a2, 3, oz), t));
-            } else {
-                blocks.add(new PlannedBlock(origin.add(ox, 3, a0), t));
-                blocks.add(new PlannedBlock(origin.add(ox, 3, a1), t));
-                blocks.add(new PlannedBlock(origin.add(ox, 3, a2), t));
-            }
-            return;
-        }
-
-        if (ps.contains("modern")) {
-            // Minimal frame + small canopy
-            post.accept(a0, 2);
-            post.accept(a2, 2);
-            if (onNS) {
-                blocks.add(new PlannedBlock(origin.add(a0, 3, oz), slab));
-                blocks.add(new PlannedBlock(origin.add(a1, 3, oz), slab));
-                blocks.add(new PlannedBlock(origin.add(a2, 3, oz), slab));
-            } else {
-                blocks.add(new PlannedBlock(origin.add(ox, 3, a0), slab));
-                blocks.add(new PlannedBlock(origin.add(ox, 3, a1), slab));
-                blocks.add(new PlannedBlock(origin.add(ox, 3, a2), slab));
-            }
-            return;
-        }
-
-        if (ps.contains("steampunk")) {
-            // Riveted frame vibe: iron trapdoors around outside door axis (best-effort)
-            BlockState td = Blocks.IRON_TRAPDOOR.getDefaultState();
-            post.accept(a0, 2);
-            post.accept(a2, 2);
-            if (onNS) {
-                blocks.add(new PlannedBlock(origin.add(a0, 1, oz), td));
-                blocks.add(new PlannedBlock(origin.add(a2, 1, oz), td));
-                blocks.add(new PlannedBlock(origin.add(a0, 2, oz), td));
-                blocks.add(new PlannedBlock(origin.add(a2, 2, oz), td));
-            } else {
-                blocks.add(new PlannedBlock(origin.add(ox, 1, a0), td));
-                blocks.add(new PlannedBlock(origin.add(ox, 1, a2), td));
-                blocks.add(new PlannedBlock(origin.add(ox, 2, a0), td));
-                blocks.add(new PlannedBlock(origin.add(ox, 2, a2), td));
-            }
-            return;
-        }
-
-        if (ps.contains("organic")) {
-            // Soft arch hint: posts + curved top with stairs
-            post.accept(a0, 2);
-            post.accept(a2, 2);
-            Direction inward = (doorSide == Direction.NORTH) ? Direction.SOUTH
-                    : (doorSide == Direction.SOUTH) ? Direction.NORTH
-                    : (doorSide == Direction.WEST) ? Direction.EAST
-                    : Direction.WEST;
-            BlockState s = withFacingIfPossible(stairs, inward);
-            if (onNS) {
-                blocks.add(new PlannedBlock(origin.add(a0, 3, oz), s));
-                blocks.add(new PlannedBlock(origin.add(a2, 3, oz), s));
-                blocks.add(new PlannedBlock(origin.add(a1, 4, oz), t));
-            } else {
-                blocks.add(new PlannedBlock(origin.add(ox, 3, a0), s));
-                blocks.add(new PlannedBlock(origin.add(ox, 3, a2), s));
-                blocks.add(new PlannedBlock(origin.add(ox, 4, a1), t));
-            }
-            return;
-        }
-
-        // Default: stone arch-ish frame
-        // posts + small arch top
-        post.accept(a0, 2);
-        post.accept(a2, 2);
-        Direction inward = (doorSide == Direction.NORTH) ? Direction.SOUTH
-                : (doorSide == Direction.SOUTH) ? Direction.NORTH
-                : (doorSide == Direction.WEST) ? Direction.EAST
-                : Direction.WEST;
-        BlockState s = withFacingIfPossible(stairs, inward);
-        if (onNS) {
-            blocks.add(new PlannedBlock(origin.add(a0, 3, oz), s));
-            blocks.add(new PlannedBlock(origin.add(a2, 3, oz), s));
-            blocks.add(new PlannedBlock(origin.add(a1, 3, oz), slab));
-        } else {
-            blocks.add(new PlannedBlock(origin.add(ox, 3, a0), s));
-            blocks.add(new PlannedBlock(origin.add(ox, 3, a2), s));
-            blocks.add(new PlannedBlock(origin.add(ox, 3, a1), slab));
+            BlockState cap = slab;
+            if (paifang || ps.contains("neon") || ps.contains("steampunk")) cap = t;
+            else if (post && !torii && !ps.contains("modern")) cap = withFacingIfPossible(stairs, doorSide.getOpposite());
+            blocks.add(new PlannedBlock(base.up(beam), cap));
+            if (paifang || (organic && !post))
+                blocks.add(new PlannedBlock(base.up(beam + 1), paifang ? slab : t));
         }
     }
-    
+
     private static void addOrnamentProfile(List<PlannedBlock> blocks,
                                           BlockPos origin,
                                           ServerWorld world,
@@ -630,6 +513,7 @@ public class HouseDecorator {
 
         if (doorSide == Direction.NORTH || doorSide == Direction.SOUTH) {
             for (int x = 1; x <= width - 2; x += sp) {
+                if (Math.abs(x - width / 2) <= 1) continue;
                 BlockPos base = origin.add(x, 0, zOutside);
                 blocks.add(new PlannedBlock(base, foundation));
                 for (int y = 1; y <= colH; y++) blocks.add(new PlannedBlock(base.up(y), pillar));
@@ -644,6 +528,7 @@ public class HouseDecorator {
             }
         } else {
             for (int z = 1; z <= depth - 2; z += sp) {
+                if (Math.abs(z - depth / 2) <= 1) continue;
                 BlockPos base = origin.add(xOutside, 0, z);
                 blocks.add(new PlannedBlock(base, foundation));
                 for (int y = 1; y <= colH; y++) blocks.add(new PlannedBlock(base.up(y), pillar));
@@ -832,51 +717,30 @@ public class HouseDecorator {
         blocks.add(new PlannedBlock(a1, withFacingIfPossible(roofStairs, towardWall)));
     }
     
-    private static void addPointedDoorPortal(List<PlannedBlock> blocks,
-                                             BlockPos origin,
-                                             int width,
-                                             int depth,
-                                             int height,
-                                             Direction doorSide,
-                                             BlockState trim,
-                                             BlockState roofStairs) {
-        if (trim == null || roofStairs == null) return;
-        if (width < 9 || depth < 9 || height < 6) return;
-        boolean onNS = (doorSide == Direction.NORTH || doorSide == Direction.SOUTH);
-        int center = onNS ? (width / 2) : (depth / 2);
-        int x = onNS ? center : (doorSide == Direction.EAST ? width - 1 : 0);
-        int z = onNS ? (doorSide == Direction.SOUTH ? depth - 1 : 0) : center;
-
-        // Frame around the door on the wall plane:
-        // - two vertical trims, then a pointed top using stairs
-        int y0 = 1;
-        int yTop = Math.min(height - 2, 5);
-        for (int y = y0; y <= yTop; y++) {
-            if (onNS) {
-                blocks.add(new PlannedBlock(origin.add(x - 1, y, z), trim));
-                blocks.add(new PlannedBlock(origin.add(x + 1, y, z), trim));
+    private static void addPointedDoorPortal(List<PlannedBlock> blocks, BlockPos origin,
+                                             HouseGenerationContext ctx, BlockState trim, BlockState stairs) {
+        if (trim == null || stairs == null) return;
+        Direction front = ctx.doorSide();
+        boolean ns = front.getAxis() == Direction.Axis.Z;
+        Direction axis = ns ? Direction.EAST : Direction.SOUTH;
+        BlockPos center = origin.add(ns ? ctx.width()/2 : front == Direction.EAST ? ctx.width()-1 : 0,
+                0, ns ? (front == Direction.SOUTH ? ctx.depth()-1 : 0) : ctx.depth()/2);
+        // Stop below the next floor so the apex cannot seal upper windows.
+        int limit = ctx.floors() > 1 ? ctx.floorHeight() - 1 : ctx.height() - 1;
+        int shoulder = Math.min(6, limit - 1);
+        if (shoulder < 2) return;
+        for (int i = -ctx.doorWidth(); i <= 1; i++) {
+            BlockPos base = center.offset(axis, i);
+            if (i == -ctx.doorWidth() || i == 1) {
+                for (int y = 1; y < shoulder; y++) blocks.add(new PlannedBlock(base.up(y), trim));
+                blocks.add(new PlannedBlock(base.up(shoulder),
+                        withFacingIfPossible(stairs, i < 0 ? axis : axis.getOpposite())));
             } else {
-                blocks.add(new PlannedBlock(origin.add(x, y, z - 1), trim));
-                blocks.add(new PlannedBlock(origin.add(x, y, z + 1), trim));
+                blocks.add(new PlannedBlock(base.up(shoulder + 1), trim));
             }
         }
-        // pointed apex at yTop+1
-        int apexY = Math.min(height - 1, yTop + 1);
-        if (onNS) {
-            Direction fL = (doorSide == Direction.NORTH) ? Direction.EAST : Direction.EAST;
-            Direction fR = (doorSide == Direction.NORTH) ? Direction.WEST : Direction.WEST;
-            blocks.add(new PlannedBlock(origin.add(x - 1, apexY, z), withFacingIfPossible(roofStairs, fL)));
-            blocks.add(new PlannedBlock(origin.add(x + 1, apexY, z), withFacingIfPossible(roofStairs, fR)));
-            blocks.add(new PlannedBlock(origin.add(x, apexY + 1 <= height ? (apexY + 1) : apexY, z), trim));
-        } else {
-            Direction fL = (doorSide == Direction.EAST) ? Direction.SOUTH : Direction.SOUTH;
-            Direction fR = (doorSide == Direction.EAST) ? Direction.NORTH : Direction.NORTH;
-            blocks.add(new PlannedBlock(origin.add(x, apexY, z - 1), withFacingIfPossible(roofStairs, fR)));
-            blocks.add(new PlannedBlock(origin.add(x, apexY, z + 1), withFacingIfPossible(roofStairs, fL)));
-            blocks.add(new PlannedBlock(origin.add(x, apexY + 1 <= height ? (apexY + 1) : apexY, z), trim));
-        }
     }
-    
+
     // 公开方法，供 HouseGenerator 调用
     public static void addPointedWindowFrame(List<PlannedBlock> blocks,
                                              BlockPos origin,
@@ -920,7 +784,7 @@ public class HouseDecorator {
                                                int depth,
                                                Direction doorSide) {
         if (blocks == null || origin == null) return;
-        if (isNearDoor(doorSide, x, z, width, depth)) return;
+        if (doorSide != null && isNearDoor(doorSide, x, z, width, depth)) return;
         boolean onNorth = (z == 0);
         boolean onSouth = (z == depth - 1);
         boolean onWest = (x == 0);
@@ -940,30 +804,25 @@ public class HouseDecorator {
     }
     
     private static void addDoorLighting(List<PlannedBlock> blocks, BlockPos origin, int width, int depth,
-                                       BlockState foundation, Direction doorSide, String lightingType) {
+                                       BlockState foundation, Direction doorSide, String lightingType, int balconyRadius) {
         // Two lights flanking the door, placed without overwriting wall blocks.
         boolean onNorthSouth = (doorSide == Direction.NORTH || doorSide == Direction.SOUTH);
         int center = onNorthSouth ? (width / 2) : (depth / 2);
         int y = 2;
 
-        // positions in the "air" adjacent to the wall: inside by default for wall torches, outside posts for lanterns
-        int off = 2;
-        int a0 = center - off;
-        int a1 = center + off;
-        if (onNorthSouth) {
-            a0 = Math.max(2, Math.min(width - 3, a0));
-            a1 = Math.max(2, Math.min(width - 3, a1));
-        } else {
-            a0 = Math.max(2, Math.min(depth - 3, a0));
-            a1 = Math.max(2, Math.min(depth - 3, a1));
-        }
+        // Leave the two possible door columns and the interior landing clear.
+        int span = onNorthSouth ? width : depth;
+        int offset = balconyRadius > 0 ? balconyRadius + 1 : 2;
+        int a0 = balconyRadius > 0 ? center - offset : Math.max(1, center - offset);
+        int a1 = balconyRadius > 0 ? center + offset : Math.min(span - 2, center + offset);
+        if (a1 >= span) a1 = a0; // A six-wide frontage has only one free flank.
 
         if ("lantern".equals(lightingType)) {
             // Outside posts: foundation base + fence + lantern
             placeLanternPost(blocks, origin, foundation, doorSide, a0, y, width, depth);
             if (a1 != a0) placeLanternPost(blocks, origin, foundation, doorSide, a1, y, width, depth);
         } else {
-            // Wall torch: place at inside air cell and face toward the wall block.
+            // Wall torch: attach to the exterior and face away from the wall.
             BlockState wallTorch = Blocks.WALL_TORCH.getDefaultState();
             wallTorch = withFacingIfPossible(wallTorch, doorSide);
             BlockPos p0 = doorTorchPos(origin, doorSide, a0, y, width, depth);
@@ -979,38 +838,20 @@ public class HouseDecorator {
                                             Direction doorSide, String lightingType, int spacing) {
         // MVP: perimeter lighting only for torches (lantern perimeter is more intrusive and terrain-sensitive).
         if (!"torch".equals(lightingType)) return;
-        BlockState wallTorch = Blocks.WALL_TORCH.getDefaultState();
-        int y = 2;
-
-        // north wall (inside z=1, facing NORTH to attach to z=0)
-        wallTorch = withFacingIfPossible(wallTorch, Direction.NORTH);
-        for (int x = 2; x <= width - 3; x += spacing) {
-            if (doorSide == Direction.NORTH && isNearDoor(Direction.NORTH, x, 0, width, depth)) continue;
-            blocks.add(new PlannedBlock(origin.add(x, y, 1), wallTorch));
-        }
-        // south wall (inside z=depth-2, facing SOUTH)
-        wallTorch = withFacingIfPossible(Blocks.WALL_TORCH.getDefaultState(), Direction.SOUTH);
-        for (int x = 2; x <= width - 3; x += spacing) {
-            if (doorSide == Direction.SOUTH && isNearDoor(Direction.SOUTH, x, depth - 1, width, depth)) continue;
-            blocks.add(new PlannedBlock(origin.add(x, y, depth - 2), wallTorch));
-        }
-        // west wall (inside x=1, facing WEST)
-        wallTorch = withFacingIfPossible(Blocks.WALL_TORCH.getDefaultState(), Direction.WEST);
-        for (int z = 2; z <= depth - 3; z += spacing) {
-            if (doorSide == Direction.WEST && isNearDoor(Direction.WEST, 0, z, width, depth)) continue;
-            blocks.add(new PlannedBlock(origin.add(1, y, z), wallTorch));
-        }
-        // east wall (inside x=width-2, facing EAST)
-        wallTorch = withFacingIfPossible(Blocks.WALL_TORCH.getDefaultState(), Direction.EAST);
-        for (int z = 2; z <= depth - 3; z += spacing) {
-            if (doorSide == Direction.EAST && isNearDoor(Direction.EAST, width - 1, z, width, depth)) continue;
-            blocks.add(new PlannedBlock(origin.add(width - 2, y, z), wallTorch));
+        for (var side : Direction.Type.HORIZONTAL) {
+            int length = side.getAxis() == Direction.Axis.Z ? width : depth;
+            var torch = withFacingIfPossible(Blocks.WALL_TORCH.getDefaultState(), side);
+            for (int axis = 2; axis <= length - 3; axis += Math.max(2, spacing)) {
+                var pos = doorTorchPos(origin, side, axis, 2, width, depth);
+                if (side == doorSide && Math.abs(axis - length / 2) <= 1) continue;
+                blocks.add(new PlannedBlock(pos, torch));
+            }
         }
     }
-    
+
     private static void addDoorBanners(List<PlannedBlock> blocks, BlockPos origin, int width, int depth,
                                       Direction doorSide, String bannerColor, String paletteId, ServerWorld world) {
-        // Place 1-2 wall banners on the inside face near the door side, attached to the wall.
+        // Place 1-2 wall banners on the exterior near the door side, attached to the wall.
         boolean onNorthSouth = (doorSide == Direction.NORTH || doorSide == Direction.SOUTH);
         int center = onNorthSouth ? (width / 2) : (depth / 2);
         int y = 3;
@@ -1055,11 +896,11 @@ public class HouseDecorator {
     
     private static BlockPos doorTorchPos(BlockPos origin, Direction doorSide, int axis, int y, int width, int depth) {
         return switch (doorSide) {
-            case NORTH -> origin.add(axis, y, 1);
-            case SOUTH -> origin.add(axis, y, depth - 2);
-            case WEST -> origin.add(1, y, axis);
-            case EAST -> origin.add(width - 2, y, axis);
-            default -> origin.add(axis, y, 1);
+            case NORTH -> origin.add(axis, y, -1);
+            case SOUTH -> origin.add(axis, y, depth);
+            case WEST -> origin.add(-1, y, axis);
+            case EAST -> origin.add(width, y, axis);
+            default -> origin.add(axis, y, -1);
         };
     }
 

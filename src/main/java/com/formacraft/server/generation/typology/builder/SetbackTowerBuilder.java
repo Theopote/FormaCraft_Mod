@@ -80,7 +80,13 @@ public final class SetbackTowerBuilder {
 
         int setbackEvery = clamp(getIntExtra(spec, "setbackEveryFloors", 6), 3, 12);
         int setbackStep = clamp(getIntExtra(spec, "setbackStep", 2), 1, 4);
-        int coreMin = 9;
+        FloorPlanConfig fpc = null;
+        if (spec != null && spec.getExtra() != null) {
+            Object fpl = spec.getExtra().get("floor_plan_logic");
+            if (fpl == null) fpl = spec.getExtra().get("floorPlanLogic");
+            fpc = FloorPlanConfig.fromExtra(fpl);
+        }
+
 
         // Materials (palette-driven)
         BlockState frame = Blocks.WHITE_CONCRETE.getDefaultState();
@@ -101,6 +107,14 @@ public final class SetbackTowerBuilder {
         }
 
         int floorH = Math.max(4, Math.min(6, height / Math.max(4, floors)));
+        if (fpc != null) floorH = Math.min(floorH, d - 6);
+        int coreMin = fpc == null ? 9 : Math.max(11, floorH + 6);
+        var interior = new ArrayList<PlannedBlock>();
+        var center = new BlockPos(w / 2, 2, d / 2);
+        boolean stairs = spec.getFeatures() == null || spec.getFeatures().hasStairs();
+        var partitions = BspFloorPlanGenerator.Materials.of(frame,
+                fpc != null && fpc.partitionStyle != null && fpc.partitionStyle.contains("OPEN")
+                        ? Blocks.GLASS_PANE.getDefaultState() : frame, Blocks.STONE_BRICK_STAIRS.getDefaultState());
         int yMax = floors * floorH + 6;
 
         // clear (best-effort)
@@ -119,9 +133,16 @@ public final class SetbackTowerBuilder {
         // stack volumes (setbacks)
         int x0 = 0, z0 = 0, x1 = w - 1, z1 = d - 1;
         int y = 2;
+        int deckInset = 0;
         for (int f = 0; f < floors; f++) {
-            // floor slab
-            fillRect(blocks, origin, entrance, x0, y, z0, x1, y, z1, floor);
+            // A setback deck also closes the entire floor beneath the terrace.
+            fillRect(blocks, origin, entrance, deckInset, y, deckInset,
+                    w - 1 - deckInset, y, d - 1 - deckInset, floor);
+            deckInset = x0;
+            if (fpc != null) {
+                BspFloorPlanGenerator.applyTowerFloor(interior, center, x1 - x0 + 1, z1 - z0 + 1,
+                        fpc, partitions, f * floorH, floorH, f + 1 < floors, stairs);
+            }
 
             // facade shell for this floor segment
             int yWallTop = y + floorH - 1;
@@ -134,12 +155,12 @@ public final class SetbackTowerBuilder {
 
                 // edges: glass with occasional mullion frame
                 for (int x = x0 + 1; x <= x1 - 1; x++) {
-                    BlockState s = ((x % 4) == 0) ? frame : glass;
+                    BlockState s = ((x - w / 2) % 4 == 0) ? frame : glass;
                     put(blocks, origin, entrance, x, yy, z0, s);
                     put(blocks, origin, entrance, x, yy, z1, s);
                 }
                 for (int z = z0 + 1; z <= z1 - 1; z++) {
-                    BlockState s = ((z % 4) == 0) ? frame : glass;
+                    BlockState s = ((z - d / 2) % 4 == 0) ? frame : glass;
                     put(blocks, origin, entrance, x0, yy, z, s);
                     put(blocks, origin, entrance, x1, yy, z, s);
                 }
@@ -149,10 +170,10 @@ public final class SetbackTowerBuilder {
             fillRect(blocks, origin, entrance, x0 + 1, y + 1, z0 + 1, x1 - 1, yWallTop, z1 - 1, Blocks.AIR.getDefaultState());
 
             // internal lights (sea lantern) on a sparse grid
-            if ((f % 2) == 0) {
+            if (fpc == null && (f % 2) == 0) {
                 for (int lx = x0 + 2; lx <= x1 - 2; lx += 5) {
                     for (int lz = z0 + 2; lz <= z1 - 2; lz += 5) {
-                        put(blocks, origin, entrance, lx, y + 1, lz, internal);
+                        put(blocks, origin, entrance, lx, yWallTop, lz, internal);
                     }
                 }
             }
@@ -161,58 +182,47 @@ public final class SetbackTowerBuilder {
             if (f == 0) {
                 int mx = (x0 + x1) / 2;
                 int zFront = z1;
+                var step = Blocks.SMOOTH_QUARTZ_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH);
+                for (int x = mx - 1; x <= mx + 1; x++) {
+                    put(blocks, origin, entrance, x, 0, zFront + 3, foundation);
+                    for (int i = 1; i <= 2; i++) {
+                        fillRect(blocks, origin, entrance, x, 0, zFront + i, x, 2 - i, zFront + i, foundation);
+                        put(blocks, origin, entrance, x, 3 - i, zFront + i, step);
+                    }
+                }
                 for (int yy = y + 1; yy <= y + 3; yy++) {
                     put(blocks, origin, entrance, mx, yy, zFront, Blocks.AIR.getDefaultState());
                     put(blocks, origin, entrance, mx - 1, yy, zFront, Blocks.AIR.getDefaultState());
+                    put(blocks, origin, entrance, mx + 1, yy, zFront, Blocks.AIR.getDefaultState());
                 }
             }
 
             y += floorH;
 
-            // setbacks
-            if ((f + 1) % setbackEvery == 0) {
-                x0 += setbackStep;
-                z0 += setbackStep;
-                x1 -= setbackStep;
-                z1 -= setbackStep;
-                if ((x1 - x0 + 1) < coreMin || (z1 - z0 + 1) < coreMin) break;
+            // Never shrink the roof independently or truncate the requested storey count.
+            if (f + 1 < floors && (f + 1) % setbackEvery == 0) {
+                int available = (Math.min(x1 - x0 + 1, z1 - z0 + 1) - coreMin) / 2;
+                int step = Math.min(setbackStep, Math.max(0, available));
+                x0 += step;
+                z0 += step;
+                x1 -= step;
+                z1 -= step;
             }
         }
 
-        // ------------------------------------------------------------
-        // Optional functional interior (meta-assembly):
-        // If LLM provides extra.floor_plan_logic, compile it into partitions + core stairs.
-        // Note: this runs in local (unrotated) coords like the rest of this generator; rotation is applied in put().
-        // ------------------------------------------------------------
-        FloorPlanConfig fpc = null;
-        if (spec != null && spec.getExtra() != null) {
-            Object fpl = spec.getExtra().get("floor_plan_logic");
-            if (fpl == null) fpl = spec.getExtra().get("floorPlanLogic");
-            fpc = FloorPlanConfig.fromExtra(fpl);
-        }
-        if (fpc != null) {
-            BlockState coreWall = frame; // modern core uses frame material
-            BlockState roomWall = (fpc.partitionStyle != null && fpc.partitionStyle.contains("OPEN"))
-                    ? Blocks.GLASS_PANE.getDefaultState()
-                    : frame;
-            // Let palette drive room partitions when possible (glass/frames already palette-driven above)
-            BspFloorPlanGenerator.apply(
-                    blocks,
-                    origin,
-                    world,
-                    w,
-                    d,
-                    yMax,
-                    fpc,
-                    BspFloorPlanGenerator.Materials.of(coreWall, roomWall, Blocks.STONE_BRICK_STAIRS.getDefaultState())
-            );
+        // Apply after the decks so their openings survive, rotating positions and stair states together.
+        for (var change : interior) {
+            var p = change.getPos();
+            put(blocks, origin, entrance, p.getX(), p.getY(), p.getZ(), change.getTargetState());
         }
 
         // roof slab (flat roof, minimal parapet)
-        fillRect(blocks, origin, entrance, x0, y, z0, x1, y, z1, roof);
+        fillRect(blocks, origin, entrance, x0 + 1, y, z0 + 1, x1 - 1, y, z1 - 1, roof);
+        // A bottom slab leaves a half-block gap underneath the parapet.
+        ringRect(blocks, origin, entrance, x0, y, z0, x1, y, z1, frame);
         ringRect(blocks, origin, entrance, x0, y + 1, z0, x1, y + 1, z1, frame);
 
-        String desc = String.format("Setback Tower (setback_tower, w=%d, d=%d, h=%d, floors=%d)", w, d, height, floors);
+        String desc = String.format("Setback Tower (setback_tower, w=%d, d=%d, h=%d, floors=%d)", w, d, y + 1, floors);
         return new GeneratedStructure(null, origin, desc, blocks);
     }
 

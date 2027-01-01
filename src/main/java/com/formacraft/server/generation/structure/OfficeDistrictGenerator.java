@@ -2,6 +2,10 @@ package com.formacraft.server.generation.structure;
 
 import com.formacraft.server.generation.structure.util.StructureSpecParsers;
 import com.formacraft.common.model.build.*;
+import com.formacraft.server.build.BuildConstraintContext;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.Direction;
+import net.minecraft.world.Heightmap;
 import com.formacraft.common.skeleton.SkeletonParams;
 import com.formacraft.common.skeleton.compound.GeneratorBackedPlan;
 import com.formacraft.common.skeleton.grid.GridPlan;
@@ -54,13 +58,17 @@ public class OfficeDistrictGenerator implements StructureGenerator {
     public GeneratedStructure generate(BuildingSpec spec, BlockPos origin, ServerWorld world) {
         Map<String, Object> extra = spec != null ? spec.getExtra() : null;
 
-        int rows = getInt(extra, "rows", 3);
-        int cols = getInt(extra, "cols", 4);
-        int spacing = getInt(extra, "spacing", 18);
-
-        int blockW = getInt(extra, "blockWidth", 11);
-        int blockD = getInt(extra, "blockDepth", 11);
-        int blockH = getInt(extra, "blockHeight", 22);
+        int rows = Math.clamp(getInt(extra, "rows", 3), 1, 32);
+        int cols = Math.clamp(getInt(extra, "cols", 4), 1, 32);
+        boolean includeRoads = getBool(extra);
+        int roadWidth = Math.clamp(getInt(extra, "roadWidth", 3), 1, 63) | 1;
+        int blockW = Math.clamp(getInt(extra, "blockWidth", 11), 7, 127) | 1;
+        int blockD = Math.clamp(getInt(extra, "blockDepth", 11), 7, 127) | 1;
+        int blockH = Math.max(10, getInt(extra, "blockHeight", 22));
+        boolean stepped = extra != null && "stepped".equalsIgnoreCase(String.valueOf(extra.get("skyline")));
+        // Reserve the road, two borders, lamp posts and a clear approach on each side.
+        int clearance = includeRoads ? roadWidth + 6 : 1;
+        int spacing = Math.min(128, Math.max(getInt(extra, "spacing", 18), Math.max(blockW, blockD) + clearance));
 
         // build module spec that routes to OfficeBlockGenerator via template
         BuildingSpec module = getBuildingSpec(blockW, blockD, blockH, spec);
@@ -74,8 +82,9 @@ public class OfficeDistrictGenerator implements StructureGenerator {
         boolean clusterRequested = ClusterLayoutConfig.isClusterMode(extra != null ? extra.get("layoutMode") : null);
         record FootingParams(int padDepth, int clearHeight, int range, FoundationType type) {}
         Map<Long, FootingParams> footingByRelXZ = new HashMap<>();
+        Map<Long, BuildingSpec> modules = new HashMap<>();
         boolean clusterEnabled = false;
-        if (clusterRequested) {
+        if (clusterRequested && world != null) {
             int count = Math.max(1, rows * cols);
             int boxHalfX = Math.max(12, ((cols - 1) * spacing) / 2);
             int boxHalfZ = Math.max(12, ((rows - 1) * spacing) / 2);
@@ -116,13 +125,18 @@ public class OfficeDistrictGenerator implements StructureGenerator {
                 for (BuildingPlacement p : placed) {
                     int dx = p.originRel.getX();
                     int dz = p.originRel.getZ();
-                    grid.placements.add(com.formacraft.common.skeleton.transform.BlockTransform.translate(dx, 0, dz));
+
 
                     // Footing params derived from candidate metrics are not carried in v1; re-evaluate quickly via fields.
                     // This keeps logic consistent and still cheap.
                     int wEff = p.effectiveWidth();
                     int dEff = p.effectiveDepth();
                     TerrainFields.FootprintMetrics fm = fields.rectMetricsFromMinCorner(world, origin.getX() + dx, origin.getZ() + dz, wEff, dEff);
+                    // The solver returns a minimum corner. Both terrain fitting and office generation use centers.
+                    dx += wEff / 2;
+                    dz += dEff / 2;
+                    grid.placements.add(com.formacraft.common.skeleton.transform.BlockTransform.translate(dx, 0, dz));
+                    modules.put(relKey(dx, dz), getBuildingSpec(wEff, dEff, blockH, spec));
                     int r = fm.range();
                     FoundationType ft = FoundationPlanner.chooseType(r, blockH, extra);
                     FoundationPlanner.Decision fd = FoundationPlanner.knobsFor(ft, r, blockH, padDepth, clearHeight);
@@ -139,14 +153,43 @@ public class OfficeDistrictGenerator implements StructureGenerator {
                     .put("spacingZ", spacing));
         }
 
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        var anchor = grid.placements.stream().min(java.util.Comparator.comparingDouble(
+                t -> Math.hypot(t.dx, t.dz))).orElseThrow();
+        for (var t : grid.placements) {
+            long key = relKey(t.dx, t.dz);
+            var footprint = modules.getOrDefault(key, module).getFootprint();
+            int w = footprint.getWidth(), d = footprint.getDepth();
+            minX = Math.min(minX, t.dx - w / 2);
+            maxX = Math.max(maxX, t.dx + w / 2);
+            minZ = Math.min(minZ, t.dz - d / 2);
+            maxZ = Math.max(maxZ, t.dz + d / 2);
+            if (stepped) {
+                int distance = Math.abs(t.dx - anchor.dx) + Math.abs(t.dz - anchor.dz);
+                int tiers = Math.min((blockH - 10) / 4, (distance + spacing - 1) / spacing);
+                modules.put(key, getBuildingSpec(w, d, blockH - 4 * tiers, spec));
+            }
+        }
+
+        boolean plaza = extra != null && "plaza".equalsIgnoreCase(String.valueOf(extra.get("publicSpace")));
+        List<DistrictPaths.Lot> lots = new ArrayList<>();
+        boolean routeCluster = includeRoads && clusterEnabled && (long)(maxX-minX+7)*(maxZ-minZ+7) <= 65536;
+        if (routeCluster) for (var t : grid.placements) {
+            var fp = modules.get(relKey(t.dx,t.dz)).getFootprint();
+            lots.add(new DistrictPaths.Lot(t.dx,t.dz,fp.getWidth(),fp.getDepth()));
+        }
+        DistrictPaths paths = routeCluster ? new DistrictPaths(lots, origin, minX, minZ, maxX, maxZ,
+                plaza, roadWidth, (x,z) -> world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,x,z)) : null;
+        List<BlockPos> entrances = new ArrayList<>();
         PlanDispatcher dispatcher = (plan, o, wld) -> {
             if (plan instanceof GeneratorBackedPlan gbp) {
-                if (gbp.spec == null) return List.of();
+                BuildingSpec child = modules.getOrDefault(relKey(o.getX()-origin.getX(), o.getZ()-origin.getZ()), gbp.spec);
+                if (child == null) return List.of();
                 BlockPos origin2 = o;
                 List<PlannedBlock> pad = List.of();
-                if (terrainPolicy == TerrainPolicy.ADAPTIVE) {
-                    origin2 = TerrainFit.snapOrigin(wld, o, gbp.spec);
-                    int avg = TerrainFit.averageFootprintHeight(wld, origin2, gbp.spec.getFootprint().getWidth(), gbp.spec.getFootprint().getDepth());
+                if (wld != null && terrainPolicy == TerrainPolicy.ADAPTIVE) {
+                    origin2 = TerrainFit.snapOrigin(wld, o, child);
+                    int avg = TerrainFit.averageFootprintHeight(wld, origin2, child.getFootprint().getWidth(), child.getFootprint().getDepth());
                     int targetY = avg + 1;
                     // use style foundation language if possible
                     BlockState fill = Blocks.COBBLESTONE.getDefaultState();
@@ -174,8 +217,8 @@ public class OfficeDistrictGenerator implements StructureGenerator {
                     }
                     BuildReportContext.setTerrainBudgetBlocks(terrainBudgetBlocks);
                     List<PlannedBlock> p0 = TerrainFit.adaptivePad(wld, origin2,
-                            gbp.spec.getFootprint().getWidth(),
-                            gbp.spec.getFootprint().getDepth(),
+                            child.getFootprint().getWidth(),
+                            child.getFootprint().getDepth(),
                             targetY,
                             fill,
                             pd,
@@ -186,8 +229,8 @@ public class OfficeDistrictGenerator implements StructureGenerator {
                     if (terrainBudgetBlocks > 0 && p0.size() > terrainBudgetBlocks) {
                         BuildReportContext.addTerrainBudgetDegrade();
                         List<PlannedBlock> p1 = TerrainFit.adaptivePad(wld, origin2,
-                                gbp.spec.getFootprint().getWidth(),
-                                gbp.spec.getFootprint().getDepth(),
+                                child.getFootprint().getWidth(),
+                                child.getFootprint().getDepth(),
                                 targetY,
                                 fill,
                                 0,
@@ -201,8 +244,8 @@ public class OfficeDistrictGenerator implements StructureGenerator {
                         else {
                             BuildReportContext.addTerrainBudgetDegrade();
                             List<PlannedBlock> p2 = TerrainFit.adaptivePad(wld, origin2,
-                                    gbp.spec.getFootprint().getWidth(),
-                                    gbp.spec.getFootprint().getDepth(),
+                                    child.getFootprint().getWidth(),
+                                    child.getFootprint().getDepth(),
                                     targetY,
                                     fill,
                                     0,
@@ -234,14 +277,24 @@ public class OfficeDistrictGenerator implements StructureGenerator {
                         }
                     } else {
                         if (pd > 0) {
-                            int rr = TerrainFit.analyze(wld, origin2, gbp.spec.getFootprint().getWidth(), gbp.spec.getFootprint().getDepth()).range();
+                            int rr = TerrainFit.analyze(wld, origin2, child.getFootprint().getWidth(), child.getFootprint().getDepth()).range();
                             BuildReportContext.addFoundationExecution(FoundationType.FLAT_PAD, rr, pd, ch, usedPd, usedCh, degradeSteps);
                         }
                     }
                 } else if (terrainPolicy == TerrainPolicy.FOLLOW) {
                     // no pad, no snap
                 }
-                List<PlannedBlock> building = GenerationHub.routeStructure(gbp.spec).generate(gbp.spec, origin2, wld).getBlocks();
+                if (paths != null) {
+                    var fp = child.getFootprint();
+                    var lot = new DistrictPaths.Lot(o.getX()-origin.getX(), o.getZ()-origin.getZ(),
+                            fp.getWidth(),fp.getDepth());
+                    Direction front = paths.connect(lot, origin2.getY());
+                    if (front != null) child.getExtra().put("layout", Map.of("entranceFacing", front.name()));
+                }
+                if (includeRoads && !clusterEnabledFinal) {
+                    entrances.add(origin2.south(child.getFootprint().getDepth() / 2));
+                }
+                List<PlannedBlock> building = GenerationHub.routeStructure(child).generate(child, origin2, wld).getBlocks();
                 if (pad.isEmpty()) return building;
                 List<PlannedBlock> merged = new ArrayList<>(pad.size() + building.size());
                 merged.addAll(pad);
@@ -255,8 +308,6 @@ public class OfficeDistrictGenerator implements StructureGenerator {
         blocks.addAll(new GridInterpreter(dispatcher).interpret(grid, origin, world));
 
         // Optional road network (PATH_POLYLINE) connecting grid rows/cols
-        boolean includeRoads = getBool(extra);
-        int roadWidth = Math.max(1, getInt(extra, "roadWidth", 3));
         if (includeRoads) {
             // StyleProfile: let style drive material language (v1). extra can override later.
             BuildingStyle style = (spec != null && spec.getStyle() != null) ? spec.getStyle() : BuildingStyle.MODERN;
@@ -300,27 +351,141 @@ public class OfficeDistrictGenerator implements StructureGenerator {
             }
             PathRoadInterpreter roadInterp = new PathRoadInterpreter(road, border, true, paletteId, lamp, post, ornamentProfile);
 
-            // compute grid origin offsets (must match GridSkeleton)
+            // Keep irregular clusters free of grid cuts. Route only around their occupied bounds.
+            int margin = roadWidth / 2 + 4;
+            int west = minX - margin, east = maxX + margin;
+            int north = minZ - margin, south = maxZ + margin;
             int x0 = -((cols - 1) * spacing) / 2;
             int z0 = -((rows - 1) * spacing) / 2;
-
-            // row roads (east-west)
-            for (int r = 0; r < rows; r++) {
-                int z = z0 + r * spacing;
-                BlockPos a = new BlockPos(x0, 0, z);
-                BlockPos b = new BlockPos(x0 + (cols - 1) * spacing, 0, z);
-                blocks.addAll(roadInterp.interpret(new PolylinePathPlan(List.of(a, b), roadWidth, true, roadLamps, 10), origin, world));
+            int streetsZ = clusterEnabled || spacing < blockD + clearance ? 1 : rows;
+            int streetsX = clusterEnabled || spacing < blockW + clearance ? 1 : cols;
+            var xs = streetAxes(west, east, streetsX, x0, spacing);
+            var zs = streetAxes(north, south, streetsZ, z0, spacing);
+            var approaches = new ArrayList<PlannedBlock>();
+            var reserved = new java.util.HashSet<Long>();
+            if (paths != null) {
+                if (plaza) paths.landscape(world::isAir);
+                reserved.addAll(paths.reserved());
+                approaches.addAll(paths.changes());
             }
-            // col roads (north-south)
-            for (int c = 0; c < cols; c++) {
-                int x = x0 + c * spacing;
-                BlockPos a = new BlockPos(x, 0, z0);
-                BlockPos b = new BlockPos(x, 0, z0 + (rows - 1) * spacing);
-                blocks.addAll(roadInterp.interpret(new PolylinePathPlan(List.of(a, b), roadWidth, true, roadLamps, 10), origin, world));
+            if (!clusterEnabled && streetsZ == rows) {
+                for (var entry : entrances) {
+                    int row = (entry.getZ() - origin.getZ() - blockD / 2 - z0) / spacing;
+                    int street = origin.getZ() + zs.get(row + 1);
+                    addApproach(approaches, reserved, entry, street, roadWidth, blockW, plaza, world);
+                }
+            }
+            for (int z : zs) {
+                var path = List.of(new BlockPos(west, 0, z), new BlockPos(east, 0, z));
+                appendStreet(blocks, roadInterp, path, roadWidth, roadLamps, origin, world, xs, true, reserved);
+            }
+            for (int x : xs) {
+                var path = List.of(new BlockPos(x, 0, north), new BlockPos(x, 0, south));
+                appendStreet(blocks, roadInterp, path, roadWidth, roadLamps, origin, world, zs, false, reserved);
+            }
+            blocks.addAll(approaches);
+        }
+        String desc = String.format("OfficeDistrict (rows=%d, cols=%d, spacing=%d, skyline=%s)",
+                rows, cols, spacing, stepped ? "stepped" : "uniform");
+        if (includeRoads && clusterEnabled) {
+            desc += paths == null ? " · 步道超出规划范围" : " · 步道接入 " + paths.connected() + "/" + lots.size();
+        }
+        return new GeneratedStructure(null, origin, desc, blocks);
+    }
+
+    private static void addApproach(List<PlannedBlock> out, java.util.Set<Long> reserved,
+                                    BlockPos entry, int street, int width, int buildingWidth,
+                                    boolean plaza, ServerWorld world) {
+        int curb = street - width / 2 - 1;
+        int run = curb - entry.getZ();
+        int grade = world == null ? entry.getY()
+                : world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, entry.getX(), street);
+        var surface = approachProfile(run, grade - entry.getY());
+        if (surface.isEmpty()) return;
+        int delta = grade - entry.getY();
+        List<PlannedBlock> pending = new ArrayList<>();
+        int half = plaza && delta == 0 ? Math.min(4, buildingWidth / 2 - 1) : 1;
+        var hedge = Blocks.AZALEA_LEAVES.getDefaultState().with(Properties.PERSISTENT, true);
+        for (int i = 1; i < run; i++) {
+            var section = surface.get(i - 1);
+            int extent = i <= 5 ? half : 1;
+            for (int x = -extent; x <= extent; x++) {
+                var pos = entry.add(x, section.offset(), i);
+                boolean planted = extent >= 3 && Math.abs(x) == extent && i >= 2 && i < run - 1;
+                if (!BuildConstraintContext.allow(pos) || !BuildConstraintContext.allow(pos.up())
+                        || !BuildConstraintContext.allow(pos.up(2))) return;
+                if (world != null) {
+                    int ground = world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ());
+                    if (pos.getY() - ground > 3 || ground - pos.getY() > 3) return;
+                    for (int y = ground; y < pos.getY(); y++) {
+                        var base = new BlockPos(pos.getX(), y, pos.getZ());
+                        if (!BuildConstraintContext.allow(base)) return;
+                        pending.add(new PlannedBlock(base, Blocks.STONE_BRICKS.getDefaultState()));
+                    }
+                }
+                boolean edge = extent >= 3 && Math.abs(x) == extent;
+                boolean light = edge && i == 1;
+                boolean bench = planted && x < 0 && i >= 3 && run >= 6;
+                var base = light ? Blocks.SEA_LANTERN.getDefaultState()
+                        : bench ? Blocks.SMOOTH_STONE.getDefaultState()
+                        : planted ? Blocks.MOSS_BLOCK.getDefaultState() : section.state();
+                var detail = planted ? hedge : Blocks.AIR.getDefaultState();
+                if (bench) detail = Blocks.SPRUCE_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.WEST);
+                else if (planted && i >= 3) detail = Blocks.OXEYE_DAISY.getDefaultState();
+                pending.add(new PlannedBlock(pos, base));
+                pending.add(new PlannedBlock(pos.up(), detail));
+                // Leave optional wall banners flanking the door intact.
+                if (i != 1 || x == 0) pending.add(new PlannedBlock(pos.up(2), Blocks.AIR.getDefaultState()));
             }
         }
-        String desc = String.format("OfficeDistrict (rows=%d, cols=%d, spacing=%d)", rows, cols, spacing);
-        return new GeneratedStructure(null, origin, desc, blocks);
+        for (var change : pending) reserved.add(relKey(change.getPos().getX(), change.getPos().getZ()));
+        out.addAll(pending);
+    }
+
+    record ApproachStep(int offset, BlockState state) {}
+
+    static List<ApproachStep> approachProfile(int run, int delta) {
+        // First and last paving cells meet the door and curb at their respective elevations.
+        if (run < 2 || Math.abs(delta) > run - 2) return List.of();
+        int segments = Math.max(1, run - 2);
+        var result = new ArrayList<ApproachStep>(run - 1);
+        for (int i = 0; i < run - 1; i++) {
+            int offset = (int) Math.round((double) delta * i / segments);
+            boolean up = i > 0 && offset > Math.round((double) delta * (i - 1) / segments);
+            boolean down = i < run - 2 && offset > Math.round((double) delta * (i + 1) / segments);
+            var state = up || down ? Blocks.SMOOTH_QUARTZ_STAIRS.getDefaultState()
+                    .with(Properties.HORIZONTAL_FACING, up ? Direction.SOUTH : Direction.NORTH)
+                    : Blocks.SMOOTH_STONE.getDefaultState();
+            result.add(new ApproachStep(offset, state));
+        }
+        return result;
+    }
+
+    private static List<Integer> streetAxes(int first, int last, int count, int base, int spacing) {
+        List<Integer> axes = new ArrayList<>();
+        axes.add(first);
+        for (int i = 1; i < count; i++) axes.add(base + i * spacing - spacing / 2);
+        axes.add(last);
+        return axes;
+    }
+
+    private static void appendStreet(List<PlannedBlock> blocks, PathRoadInterpreter interpreter,
+                                     List<BlockPos> path, int width, boolean lamps, BlockPos origin,
+                                     ServerWorld world, List<Integer> crossings, boolean alongX, java.util.Set<Long> reserved) {
+        var plan = new PolylinePathPlan(path, width, world != null, lamps, 10);
+        int center = alongX ? path.getFirst().getZ() : path.getFirst().getX();
+        int half = width / 2;
+        for (var change : interpreter.interpret(plan, origin, world)) {
+            int x = change.getPos().getX() - origin.getX();
+            int z = change.getPos().getZ() - origin.getZ();
+            // Curbs, signs and lamps lie outside this road's carriageway.
+            if (Math.abs((alongX ? z : x) - center) > half) {
+                if (reserved.contains(relKey(change.getPos().getX(), change.getPos().getZ()))) continue;
+                int along = alongX ? x : z;
+                if (crossings.stream().anyMatch(axis -> Math.abs(axis - along) <= half)) continue;
+            }
+            blocks.add(change);
+        }
     }
 
     private static @NotNull BuildingSpec getBuildingSpec(int blockW, int blockD, int blockH, BuildingSpec parent) {
@@ -339,8 +504,8 @@ public class OfficeDistrictGenerator implements StructureGenerator {
         module.setMaterials(m);
 
         Features f = new Features();
-        f.setHasWindows(true);
-        f.setHasStairs(false);
+        f.setHasWindows(parent == null || parent.getFeatures() == null || parent.getFeatures().hasWindows());
+        f.setHasStairs(parent == null || parent.getFeatures() == null || parent.getFeatures().hasStairs());
         f.setHasDoor(true);
         f.setHasRoof(true);
         f.setHasRoofDecoration(false);
@@ -350,11 +515,12 @@ public class OfficeDistrictGenerator implements StructureGenerator {
         StyleOptions so = new StyleOptions();
         so.setRoofType("flat");
         so.setWindowRatio(0.6);
-        module.setStyleOptions(so);
+        module.setStyleOptions(parent != null && parent.getStyleOptions() != null ? parent.getStyleOptions() : so);
 
         // Propagate extra knobs from district to blocks (styleProfileId/paletteId/ornament defaults etc.)
         java.util.Map<String, Object> extra = new java.util.HashMap<>();
         extra.put("template", "office_block");
+        extra.put("manualDoor", true);
         if (parent != null && parent.getExtra() != null) {
             Object pid = parent.getExtra().get("paletteId");
             if (pid != null) extra.put("paletteId", String.valueOf(pid).trim());

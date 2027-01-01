@@ -67,17 +67,17 @@ public class HouseMaterialResolver {
         var authored = profile != null && profile.palette() != null ? profile.palette()
                 : new com.formacraft.common.style.profile.BlockPalette();
         var inherited = genome != null && genome.palette != null ? genome.palette : new StyleGenome.Palette();
-        String roofId = explicit != null ? explicit.getRoof() : null;
+        String roofId = explicit != null && explicit.hasRoof() ? explicit.getRoof() : null;
         BlockState wall = resolveMaterial(defaultWall(style),
-                explicit != null ? explicit.getWall() : null, authored.wall, inherited.wall);
+                explicit != null && explicit.hasWall() ? explicit.getWall() : null, authored.wall, inherited.wall);
         BlockState floor = resolveMaterial(defaultFloor(style),
-                explicit != null ? explicit.getFloor() : null, authored.floor, inherited.floor);
+                explicit != null && explicit.hasFloor() ? explicit.getFloor() : null, authored.floor, inherited.floor);
         BlockState window = resolveMaterial(defaultWindow(style),
-                explicit != null ? explicit.getWindow() : null, authored.window, inherited.window);
+                explicit != null && explicit.hasWindow() ? explicit.getWindow() : null, authored.window, inherited.window);
         BlockState roof = resolveMaterial(defaultRoof(style), roofId, authored.roof, inherited.roof);
         BlockState trim = resolveMaterial(defaultTrim(style, wall), authored.trim, inherited.trim);
         BlockState foundation = resolveMaterial(defaultFoundation(style, wall),
-                explicit != null ? explicit.getFoundation() : null, authored.foundation, inherited.foundation);
+                explicit != null && explicit.hasFoundation() ? explicit.getFoundation() : null, authored.foundation, inherited.foundation);
         BlockState pillar = resolveMaterial(defaultPillar(style), authored.pillar, inherited.pillar);
         // An explicit roof material owns its derived stair/slab family as well.
         boolean explicitRoof = registeredState(roofId) != null;
@@ -89,7 +89,8 @@ public class HouseMaterialResolver {
         BlockState roofTrim = resolveMaterial(trim, authored.roofTrim, inherited.roofTrim);
 
         // 根据样式解析窗户材质
-        BlockState windowBlock = resolveWindowByStyleOption(world, style, spec, genome, profile, window, pillar, trim);
+        BlockState windowBlock = explicit != null && explicit.hasWindow() && registeredState(explicit.getWindow()) != null
+                ? window : resolveWindowByStyleOption(world, style, spec, genome, profile, window, pillar, trim);
 
         return new MaterialSet(wall, floor, window, roof, trim, foundation, pillar, roofStairs, roofSlab, door,
                 roofTrim, explicitRoof || configuredStairs != null, explicitRoof || configuredSlab != null, windowBlock);
@@ -314,9 +315,12 @@ public class HouseMaterialResolver {
                                                      StyleGenome genome,
                                                      StyleProfile profile,
                                                      BuildingStyle style) {
-        String windowStyle = (spec != null && spec.getStyleOptions() != null) ? spec.getStyleOptions().getWindowStyle() : null;
+        String windowStyle = (spec != null && spec.getStyleOptions() != null && spec.getStyleOptions().hasWindowStyle()) ? spec.getStyleOptions().getWindowStyle() : null;
         if (windowStyle == null || windowStyle.isBlank()) {
-            windowStyle = (genome != null && genome.params != null) ? genome.params.windowStyle : null;
+            if (profile instanceof com.formacraft.common.style.profile.CatalogStyleProfile && profile.details() != null)
+                windowStyle = profile.details().windowStyle;
+            if ((windowStyle == null || windowStyle.isBlank()) && genome != null && genome.params != null)
+                windowStyle = genome.params.windowStyle;
         }
         if (windowStyle == null || windowStyle.isBlank()) {
             try {

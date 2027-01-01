@@ -85,4 +85,23 @@ class RoofLayerFrameTest {
         var c = new Component("ROOF", null, new Vec3i(0, 10, 0), dims, List.of(), p);
         return new RoofGenerator().generate(new SemanticComponent("ROOF", null, c, "DEFAULT"));
     }
+
+    @Test
+    void doubleEaveShelfRespectsReentrantEdgesAndCourtyard() {
+        for (String plan : List.of("l_shape","courtyard")) {
+            var params = new HashMap<String,Object>();
+            params.put("roof_type","gable");
+            params.put("plan_type",plan);
+            params.put("double_eave",true);
+            params.put("overhang",0);
+            var size = new Dimensions(20,16,8);
+            var mask = ComponentFootprintMask.from(new SemanticComponent("ROOF",null,
+                    new Component("ROOF","hall",new Vec3i(0,0,0),size,List.of(),params),"DEFAULT"),params,20,16);
+            assertFalse(mask.isFullyRectangular());
+            var patches = roofPatches(params,size);
+            assertFalse(patches.isEmpty());
+            for (var p : patches) if (BlockPatch.PLACE.equals(p.action()))
+                assertTrue(mask.contains(p.dx(),p.dz()),plan+" "+p);
+        }
+    }
 }

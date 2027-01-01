@@ -149,7 +149,7 @@ public final class HallGeometryAudit {
     /** Recheck delivered cells, not the earlier generator summary. Limit work on compounds. */
     public static HallFeedback preview(List<PlannedBlock> blocks) {
         if(blocks==null || blocks.isEmpty()) return HallFeedback.EMPTY;
-        var notes=new ArrayList<HallFeedback.Note>();
+        var groups=new ArrayList<List<HallFeedback.Note>>();
         int halls=0, clear=0, reachable=0, checked=0;
         int courts=0,paved=0,total=0,blocked=0;
         var seenCourts=new HashSet<CourtyardPreview.Instance>();
@@ -161,6 +161,8 @@ public final class HallGeometryAudit {
             var instance=data instanceof CourtyardPreview.Reference court?court.at(cell.getPos()):null;
             if(instance!=null && !seenCourts.add(instance)) continue;
             if(halls+courts==8) { limited=true; break; }
+            var notes=new ArrayList<HallFeedback.Note>();
+            groups.add(notes);
             if(instance!=null) {
                 var result=CourtyardPreview.review(blocks,instance,notes,++courts);
                 paved+=result.paved();
@@ -183,7 +185,7 @@ public final class HallGeometryAudit {
             }
         }
         if(halls+courts==0) return HallFeedback.EMPTY;
-        notes.sort(Comparator.comparing(HallFeedback.Note::priority).reversed());
+        int count=groups.stream().mapToInt(List::size).sum();
         String summary=halls==0?"":halls+"栋厅堂 · "+
                 (checked==0?"未设入口":"可达 "+reachable+"/"+clear+" 格"+(checked<halls?"（有入口）":""));
         if(courts>0) {
@@ -192,9 +194,28 @@ public final class HallGeometryAudit {
                     +(site==0?"":" · 依赖场地 "+site)+(blocked==0?"":" · 受阻 "+blocked);
         }
         summary=(limited?"仅前":"已查")+summary+
-                (notes.isEmpty()?(courts==0?" · 未发现异常":""):" · "+notes.size()+"项提示");
-        if(notes.size()>HallFeedback.MAX_NOTES) summary+="（显示前"+HallFeedback.MAX_NOTES+"项）";
-        return new HallFeedback(summary,notes.stream().limit(HallFeedback.MAX_NOTES).toList());
+                (count==0?(courts==0?" · 未发现异常":""):" · "+count+"项提示");
+        if(count>HallFeedback.MAX_NOTES) summary+="（显示前"+HallFeedback.MAX_NOTES+"项）";
+        return new HallFeedback(summary,previewNotes(groups));
+    }
+
+    // Share the packet budget among structures within each priority tier.
+    static List<HallFeedback.Note> previewNotes(List<List<HallFeedback.Note>> groups) {
+        var selected=new ArrayList<HallFeedback.Note>();
+        for(boolean priority:new boolean[]{true,false}) {
+            var queues=groups.stream().map(group->group.stream()
+                    .filter(note->note.priority()==priority).iterator()).toList();
+            boolean more;
+            do {
+                more=false;
+                for(var queue:queues) if(queue.hasNext()) {
+                    selected.add(queue.next());
+                    if(selected.size()==HallFeedback.MAX_NOTES) return selected;
+                    more=true;
+                }
+            } while(more);
+        }
+        return selected;
     }
 
     private enum Problem {
@@ -218,9 +239,9 @@ public final class HallGeometryAudit {
     }
 
     private static final Direction[] DIRECTIONS=Direction.values();
-    private final Map<Problem,List<BlockPos>> findings=new EnumMap<>(Problem.class);
+    private final Map<Problem,Set<BlockPos>> findings=new EnumMap<>(Problem.class);
     private void flag(Problem problem,BlockPos pos) {
-        findings.computeIfAbsent(problem,k->new ArrayList<>()).add(pos);
+        findings.computeIfAbsent(problem,k->new LinkedHashSet<>()).add(pos);
     }
 
     static Result inspect(List<PlannedBlock> blocks,Layout layout) {

@@ -153,30 +153,11 @@ public class HouseGeneratorUtils {
         boolean corner = (x == 0 || x == width - 1) && (z == 0 || z == depth - 1);
         if (corner) return false;
 
-        // Keep a small margin away from corners for better rhythm
-        if (x <= 1 || z <= 1 || x >= width - 2 || z >= depth - 2) {
-            // still allow on the outermost ring if it's not a corner, but be conservative for SOLID_WALL
-            if (wallStrategy == BuildStrategy.SOLID_WALL) return false;
-        }
-
         boolean onNorthSouth = (z == 0 || z == depth - 1);
         boolean onWestEast = (x == 0 || x == width - 1);
 
-        if (wallStrategy == BuildStrategy.SOLID_WALL) {
-            // Solid walls: sparse, centered rhythm (stronger silhouette).
-            if (onNorthSouth) {
-                int cx = width / 2;
-                return Math.abs(x - cx) % spacing == 0 && x <= width - 3;
-            }
-            if (onWestEast) {
-                int cz = depth / 2;
-                return Math.abs(z - cz) % spacing == 0 && z <= depth - 3;
-            }
-            return false;
-        }
-
-        // WINDOWED_WALL (default): regular cadence along edges.
-        if (preferSymmetry) {
+        // Sparse walls are centered even when the center falls between blocks.
+        if (wallStrategy == BuildStrategy.SOLID_WALL || preferSymmetry) {
             if (onNorthSouth) return x >= 2 && x <= width - 3
                     && ComponentFacadeRhythmPlanner.isBilateralAxis(x - 1, width - 2, spacing);
             if (onWestEast) return z >= 2 && z <= depth - 3
@@ -210,7 +191,7 @@ public class HouseGeneratorUtils {
                                              int z,
                                              int width,
                                              int depth) {
-        tryCollectFenceFrame(out, origin, wallStrategy, windowRatio, preferSymmetry, null, null, null, x, y, z, width, depth);
+        tryCollectFenceFrame(out, origin, wallStrategy, windowRatio, preferSymmetry, null, null, Direction.NORTH, x, y, z, width, depth);
     }
 
     public static void tryCollectFenceFrame(Set<BlockPos> out,
@@ -229,9 +210,7 @@ public class HouseGeneratorUtils {
         if (x < 0 || z < 0 || x >= width || z >= depth) return;
         // avoid corner pillars
         if ((x == 0 || x == width - 1) && (z == 0 || z == depth - 1)) return;
-        // avoid door area (front center)
-        boolean nearDoor = (z == 0) && (x == width / 2 || x == width / 2 - 1);
-        if (nearDoor) return;
+        if (doorSide != null && isNearDoor(doorSide, x, z, width, depth)) return;
         // avoid overwriting adjacent windows
         boolean wouldBeWindow = isShouldPlaceWindow(
                 wallStrategy, windowRatio, preferSymmetry, rhythmWidthPlan, rhythmDepthPlan, doorSide, x, z, width, depth);
@@ -252,7 +231,7 @@ public class HouseGeneratorUtils {
                                                    ComponentFacadeRhythmPlanner.RhythmPlan rhythmWidthPlan,
                                                    ComponentFacadeRhythmPlanner.RhythmPlan rhythmDepthPlan,
                                                    Direction doorSide, int x, int z, int width, int depth) {
-        if (isNearDoor(doorSide, x, z, width, depth)) return false;
+        if (doorSide != null && isNearDoor(doorSide, x, z, width, depth)) return false;
         boolean corner = (x == 0 || x == width - 1) && (z == 0 || z == depth - 1);
         if (corner) return false;
 

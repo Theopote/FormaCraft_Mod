@@ -131,4 +131,21 @@ class BspFloorPlanGeneratorTest {
                 .count();
         assertTrue(roomDoorAir >= 2, "expected inter-room / ring door air outside the core, got " + roomDoorAir);
     }
+    @Test
+    void mixedUsesRespectWindowsAndAccess() {
+        var shell = new BspFloorPlanGenerator.Rect(-20,-20,20,20);
+        var ring = new BspFloorPlanGenerator.Rect(-5,-5,5,5);
+        var direct = new BspFloorPlanGenerator.Rect(6,-4,13,4);
+        var window = new BspFloorPlanGenerator.Rect(-20,6,-16,10);
+        var inner = new BspFloorPlanGenerator.Rect(-15,6,-7,16);
+        var rooms = List.of(window,inner,direct);
+        var front = net.minecraft.util.math.Direction.SOUTH;
+        var upper = BspFloorPlanGenerator.assignUses(rooms,shell,ring,front,4,true);
+        assertEquals(direct,upper.meeting());
+        assertEquals(inner,upper.archive());
+        assertEquals("OFFICE",upper.use(window));
+        assertEquals(window,BspFloorPlanGenerator.assignUses(rooms,shell,ring,front,4,false).archive());
+        assertNull(BspFloorPlanGenerator.assignUses(rooms,shell,ring,front,0,true).archive());
+        assertEquals("OFFICE",BspFloorPlanGenerator.assignUses(List.of(direct),shell,ring,front,4,true).use(direct));
+    }
 }

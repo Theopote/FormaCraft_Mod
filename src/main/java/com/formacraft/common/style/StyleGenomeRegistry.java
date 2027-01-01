@@ -18,6 +18,34 @@ public final class StyleGenomeRegistry {
 
     private static final Map<String, StyleGenome> CACHE = new ConcurrentHashMap<>();
 
+    public static StyleGenome forCatalogProfile(String id, BuildingStyle fallback) {
+        String genome = id == null ? null : Manifest.GENOMES.get(id.trim().toLowerCase(java.util.Locale.ROOT));
+        return genome == null ? forStyle(fallback) : load(genome);
+    }
+
+    private static final class Manifest {
+        static final Map<String, String> GENOMES = read();
+
+        private static Map<String, String> read() {
+            var ids = new java.util.HashMap<String, String>();
+            try (var in = UserStylePacks.open("/assets/formacraft/style_profiles/style_pack_manifest_v1.json")) {
+                if (in == null) return Map.of();
+                var root = com.google.gson.JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+                for (var row : root.getAsJsonObject().getAsJsonArray("styles")) {
+                    var entry = row.getAsJsonObject();
+                    if (!entry.has("style_id") || !entry.has("genome_id")) continue;
+                    String genome = entry.get("genome_id").getAsString().trim();
+                    if (genome.matches("[a-zA-Z0-9_-]+")) {
+                        ids.put(entry.get("style_id").getAsString().trim().toLowerCase(java.util.Locale.ROOT), genome);
+                    }
+                }
+            } catch (java.io.IOException | RuntimeException ex) {
+                FormacraftMod.LOGGER.warn("Cannot read style pack manifest", ex);
+            }
+            return Map.copyOf(ids);
+        }
+    }
+
     public static StyleGenome forStyle(BuildingStyle style) {
         if (style == null) return load("default");
         return switch (style) {

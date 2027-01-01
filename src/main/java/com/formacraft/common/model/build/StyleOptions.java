@@ -6,17 +6,22 @@ package com.formacraft.common.model.build;
  * 统一管理所有风格/结构扩展参数
  */
 public class StyleOptions {
-    private String doorStyle = "single";       // single / double / arched / none
-    private String roofType = "flat";          // flat / gable / cone / pyramid / hipped
+    // Null fields preserve omissions through Gson. Getters retain the legacy defaults.
+    private String doorStyle;       // single / double / arched / none
+    private String roofType;          // flat / gable / cone / pyramid / hipped
     private String bridgeType = "flat";        // flat / arched / suspension / beam / rope
-    private double windowRatio = 0.3;          // 0.0 ~ 1.0
-    private String windowStyle = "pane";       // pane / fence / stained
-    private String wallPattern = "uniform";    // uniform / striped / gradient / random
+    private Double windowRatio;          // 0.0 ~ 1.0
+    private String windowStyle;       // pane / fence / stained
+    private String wallPattern;    // uniform / striped / gradient / random
 
     public StyleOptions() {}
 
     public String getDoorStyle() {
-        return doorStyle;
+        return hasDoorStyle() ? doorStyle : "single";
+    }
+
+    public boolean hasDoorStyle() {
+        return doorStyle != null && !doorStyle.isBlank();
     }
 
     public void setDoorStyle(String doorStyle) {
@@ -24,7 +29,11 @@ public class StyleOptions {
     }
 
     public String getRoofType() {
-        return roofType;
+        return hasRoofType() ? roofType : "flat";
+    }
+
+    public boolean hasRoofType() {
+        return roofType != null && !roofType.isBlank();
     }
 
     public void setRoofType(String roofType) {
@@ -40,7 +49,11 @@ public class StyleOptions {
     }
 
     public double getWindowRatio() {
-        return windowRatio;
+        return hasWindowRatio() ? windowRatio : 0.3;
+    }
+
+    public boolean hasWindowRatio() {
+        return windowRatio != null && Double.isFinite(windowRatio);
     }
 
     public void setWindowRatio(double windowRatio) {
@@ -48,7 +61,11 @@ public class StyleOptions {
     }
 
     public String getWindowStyle() {
-        return windowStyle;
+        return hasWindowStyle() ? windowStyle : "pane";
+    }
+
+    public boolean hasWindowStyle() {
+        return windowStyle != null && !windowStyle.isBlank();
     }
 
     public void setWindowStyle(String windowStyle) {
@@ -56,7 +73,11 @@ public class StyleOptions {
     }
 
     public String getWallPattern() {
-        return wallPattern;
+        return hasWallPattern() ? wallPattern : "uniform";
+    }
+
+    public boolean hasWallPattern() {
+        return wallPattern != null && !wallPattern.isBlank();
     }
 
     public void setWallPattern(String wallPattern) {

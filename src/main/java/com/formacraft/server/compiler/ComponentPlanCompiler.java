@@ -912,11 +912,20 @@ public final class ComponentPlanCompiler {
             for (var finding : continuityFindings) {
                 boolean nearSeam = continuityNearComposedSeam(roofIdentity, finding.gap().message());
                 boolean seamReason = "disconnected_slope_rows".equals(finding.reason())
-                        || "disconnected_eave_rows".equals(finding.reason());
+                        || "disconnected_eave_rows".equals(finding.reason())
+                        || "detached_slope_face".equals(finding.reason());
+                if ("missing_column".equals(finding.reason()) && nearSeam && auditOccupancy != null) {
+                    var column = finding.column();
+                    boolean transferred = finalPatches.stream().anyMatch(p -> p.dx() == column.getX()
+                            && p.dz() == column.getZ() && p.dy() >= auditBaseY && GeneratedSurfaceCapture.occupied(p)
+                            && RoofSurfaceContinuityAudit.isAuthorizedComposedParticipant(
+                                    auditOccupancy.placeAt(new BlockPos(p.dx(), p.dy(), p.dz())), roofIdentity, roofHost));
+                    if (transferred) continue;
+                }
                 boolean composedConnected = nearSeam && seamReason
                         && RoofSurfaceContinuityAudit.composedColumnConnected(
                                 result, finding.column(), finding.neighbor(), auditBaseY,
-                                auditOccupancy, roofIdentity, roofHost);
+                                auditOccupancy, roofIdentity, roofHost, finding.contactY());
                 if (composedConnected) {
                     diagnoseRoofContinuityFailure(roof, roofIdentity, roofHost, offset,
                             result, continuityPatches, auditOccupancy, finding.gap());

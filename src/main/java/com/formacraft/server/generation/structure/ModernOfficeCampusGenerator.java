@@ -71,7 +71,6 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
         BlockState podiumEdge = Blocks.SMOOTH_STONE_SLAB.getDefaultState();
         BlockState deck = Blocks.SMOOTH_STONE.getDefaultState();
         BlockState rail = Blocks.IRON_BARS.getDefaultState();
-        BlockState internal = Blocks.SEA_LANTERN.getDefaultState();
 
         if (paletteId != null && !paletteId.isBlank()) {
             podium = PaletteResolver.pick(world, paletteId, "FLOORING", origin, 0xC4A001L, podium);
@@ -79,23 +78,16 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
             deck = PaletteResolver.pick(world, paletteId, "BRIDGE_DECK", origin, 0xC4A003L, deck);
             rail = PaletteResolver.pick(world, paletteId, "BRIDGE_RAIL", origin, 0xC4A004L, rail);
             rail = PaletteResolver.pick(world, paletteId, "DECOR_DETAIL", origin, 0xC4A005L, rail);
-            internal = PaletteResolver.pick(world, paletteId, "INTERNAL_LIGHT", origin, 0xC4A006L, internal);
-            internal = PaletteResolver.pick(world, paletteId, "LIGHTING", origin, 0xC4A007L, internal);
         }
 
-        // Layout: place buildings on a simple grid around origin (local coords; +Z is SOUTH)
-        // Default: 2x2, extend to 3x2 when count > 4.
-        List<BlockPos> anchors = new ArrayList<>();
-        int half = spacing / 2;
-        anchors.add(new BlockPos(-half, 0, -half));
-        anchors.add(new BlockPos(half, 0, -half));
-        anchors.add(new BlockPos(-half, 0, half));
-        anchors.add(new BlockPos(half, 0, half));
-        if (towers > 4) {
-            anchors.add(new BlockPos(-half - spacing, 0, 0));
-            if (towers > 5) anchors.add(new BlockPos(half + spacing, 0, 0));
-        }
-        while (anchors.size() > towers) anchors.removeLast();
+        // Keep an open lane between adjacent facades, including odd center spacing.
+        spacing = Math.max(spacing, Math.max(blockW, blockD) + 4);
+        int low = -spacing / 2, high = low + spacing;
+        List<BlockPos> anchors = List.of(new BlockPos(low,0,low), new BlockPos(high,0,low),
+                new BlockPos(low,0,high), new BlockPos(high,0,high),
+                new BlockPos(low-spacing,0,low), new BlockPos(high+spacing,0,low)).subList(0,towers);
+        int topFloor = (blockH - 2) / 4 * 4;
+        bridgeY = podiumY + clamp((bridgeY - podiumY + 2) / 4 * 4, 4, topFloor);
 
         // Compute podium bounds in local space
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
@@ -125,34 +117,65 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
             }
         }
 
-        // Podium slab (one layer) + edge ring
-        fillRect(blocks, origin, entrance, minX, podiumY, minZ, maxX, podiumY, maxZ, podium);
+        // Support the raised podium down to grade.
+        fillRect(blocks, origin, entrance, minX, 0, minZ, maxX, podiumY, maxZ, podium);
         ringRect(blocks, origin, entrance, minX - 1, podiumY, minZ - 1, maxX + 1, podiumY, maxZ + 1, podiumEdge);
 
         // Spawn office blocks (delegate)
         OfficeBlockGenerator office = new OfficeBlockGenerator();
-        List<BlockPos> worldAnchors = new ArrayList<>(anchors.size());
+        boolean swap = entrance.getAxis() == Direction.Axis.X;
+        var stair = Blocks.SMOOTH_QUARTZ_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH);
         for (BlockPos a : anchors) {
-            BlockPos buildingOriginLocal = new BlockPos(a.getX() - blockW / 2, podiumY + 1, a.getZ() - blockD / 2);
-            BlockPos buildingOriginWorld = local(origin, entrance, buildingOriginLocal.getX(), buildingOriginLocal.getY(), buildingOriginLocal.getZ());
-            worldAnchors.add(buildingOriginWorld);
-
-            BuildingSpec b = makeOfficeBlockSpec(blockW, blockD, blockH, paletteId, styleProfileId, entrance);
-            blocks.addAll(office.generate(b, buildingOriginWorld, world).getBlocks());
+            int x = a.getX(), z = a.getZ();
+            // OfficeBlockGenerator uses a centered world-space footprint.
+            var center = local(origin, entrance, x, podiumY, z);
+            var b = makeOfficeBlockSpec(swap ? blockD : blockW, swap ? blockW : blockD,
+                    blockH, paletteId, styleProfileId, entrance);
+            if (spec != null) b.setStyleOptions(spec.getStyleOptions());
+            if (spec != null && spec.getFeatures() != null) {
+                var features = new com.formacraft.common.model.build.Features();
+                features.setHasWindows(spec.getFeatures().hasWindows());
+                features.setHasStairs(spec.getFeatures().hasStairs());
+                b.setFeatures(features);
+            }
+            blocks.addAll(office.generate(b, center, world).getBlocks());
+            // Open lobby on the podium.
+            int front = z + blockD / 2;
+            fillRect(blocks,origin,entrance,x,podiumY+1,front,x,podiumY+2,front,Blocks.AIR.getDefaultState());
+        }
+        // Approach from grade to the south edge of the shared podium.
+        int approach = anchors.get(0).getX();
+        for(int run=1;run<=podiumY+1;run++) {
+            int y=podiumY+1-run;
+            fillRect(blocks,origin,entrance,approach-1,0,maxZ+run,approach+1,Math.max(0,y-1),maxZ+run,podium);
+            if(y>0) fillRect(blocks,origin,entrance,approach-1,y,maxZ+run,approach+1,y,maxZ+run,stair);
+        }
+        if (bridges) {
+            for (int[] link : new int[][]{{0,1},{0,2},{2,3},{4,0},{1,5}}) {
+                if (Math.max(link[0],link[1]) >= towers) continue;
+                var a=anchors.get(link[0]);
+                var b=anchors.get(link[1]);
+                boolean across=a.getX()!=b.getX();
+                int radius=(across?blockW:blockD)/2;
+                Direction axis=across?Direction.EAST:Direction.SOUTH;
+                for(int k=radius;k<=spacing-radius;k++) {
+                    var p=a.offset(axis,k);
+                    boolean portal=k==radius || k==spacing-radius;
+                    put(blocks,origin,entrance,p.getX(),bridgeY,p.getZ(),deck);
+                    fillRect(blocks,origin,entrance,p.getX(),bridgeY+1,p.getZ(),
+                            p.getX(),bridgeY+2,p.getZ(),Blocks.AIR.getDefaultState());
+                    if(portal) continue;
+                    for(int sign:new int[]{-1,1}) {
+                        var edge=p.offset(axis.rotateYClockwise(),sign);
+                        put(blocks,origin,entrance,edge.getX(),bridgeY,edge.getZ(),deck);
+                        put(blocks,origin,entrance,edge.getX(),bridgeY+1,edge.getZ(),rail);
+                    }
+                }
+            }
         }
 
-        // Skybridges: connect adjacent anchors in local space with simple straight decks
-        if (bridges && anchors.size() >= 2) {
-            // Connect 0-1, 2-3, and 0-2 by default (like an H)
-            connect( blocks, origin, entrance, anchors.get(0), anchors.get(1), bridgeY, deck, rail, internal);
-            if (anchors.size() >= 4) connect(blocks, origin, entrance, anchors.get(2), anchors.get(3), bridgeY, deck, rail, internal);
-            connect( blocks, origin, entrance, anchors.get(0), anchors.get(2), bridgeY, deck, rail, internal);
-            // Optional extra connection for 5th/6th
-            if (anchors.size() >= 5) connect(blocks, origin, entrance, anchors.get(4), anchors.get(0), bridgeY, deck, rail, internal);
-            if (anchors.size() >= 6) connect(blocks, origin, entrance, anchors.get(5), anchors.get(1), bridgeY, deck, rail, internal);
-        }
-
-        String desc = "Modern Office Campus v1";
+        String desc = "Modern Office Campus v1 · " + towers + " 栋 · 中心距 " + spacing
+                + (bridges ? " · 连桥标高 " + bridgeY : " · 无连桥");
         return new GeneratedStructure(null, origin, desc, blocks);
     }
 
@@ -176,42 +199,6 @@ public class ModernOfficeCampusGenerator implements StructureGenerator {
         ));
         s.setExtra(extra);
         return s;
-    }
-
-    private static void connect(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
-                                BlockPos a, BlockPos b, int y,
-                                BlockState deck, BlockState rail, BlockState light) {
-        // a/b are local-space centers; build a 3-wide bridge along axis-aligned L path
-        int ax = a.getX();
-        int az = a.getZ();
-        int bx = b.getX();
-        int bz = b.getZ();
-
-        // L path: x then z
-        int xStep = (bx >= ax) ? 1 : -1;
-        for (int x = ax; x != bx; x += xStep) {
-            placeBridgeSlice(blocks, origin, entrance, x, az, y, deck, rail, light);
-        }
-        int zStep = (bz >= az) ? 1 : -1;
-        for (int z = az; z != bz; z += zStep) {
-            placeBridgeSlice(blocks, origin, entrance, bx, z, y, deck, rail, light);
-        }
-        placeBridgeSlice(blocks, origin, entrance, bx, bz, y, deck, rail, light);
-    }
-
-    private static void placeBridgeSlice(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
-                                         int cx, int cz, int y,
-                                         BlockState deck, BlockState rail, BlockState light) {
-        for (int dx = -1; dx <= 1; dx++) {
-            put(blocks, origin, entrance, cx + dx, y, cz, deck);
-            // rails on edges
-            if (dx == -1 || dx == 1) {
-                put(blocks, origin, entrance, cx + dx, y + 1, cz, rail);
-            }
-        }
-        if (((cx + cz) & 7) == 0) {
-            put(blocks, origin, entrance, cx, y + 1, cz, light);
-        }
     }
 
     private static void fillRect(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,

@@ -15,7 +15,7 @@ public final class HallReviewHandler {
     static boolean start(MinecraftServer server,ServerPlayerEntity player,FormaRequest request,BuildRequestGate.Ticket ticket) {
         var structure=PreviewStorage.getStructure(player);
         if(structure==null || !PreviewStorage.hasPreview(player)) {
-            reply(player,"请先打开单栋抬梁厅堂的建筑预览。");
+            reply(player,"请先打开单栋抬梁厅堂或院落预览。");
             return false;
         }
         if(PreviewStorage.hallChoice(player.getUuid())!=null) {
@@ -24,7 +24,12 @@ public final class HallReviewHandler {
         }
         var review=HallRepairReview.prepare(structure.getBlocks()).orElse(null);
         if(review==null) {
-            reply(player,"本次诊断需要一栋带柱网信息的厅堂，请单独预览该厅堂。");
+            reply(player,"请单独预览一栋抬梁厅堂或一座院落。");
+            return false;
+        }
+        if(!review.courtyard() && "AI诊断当前院落".equalsIgnoreCase(
+                com.formacraft.common.model.request.RequestIntentText.resolve(request).strip())) {
+            reply(player,"当前预览是厅堂，请先打开院落预览。");
             return false;
         }
         if(review.trials().isEmpty()) {
@@ -33,7 +38,7 @@ public final class HallReviewHandler {
         }
         long generation=PreviewStorage.getPreviewGeneration(player);
         var world=player.getEntityWorld();
-        ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildStatusPayload("厅堂局部试算已完成，正在请求 AI 选择建议…"));
+        ServerPlayNetworking.send(player,new FormaCraftNetworking.ResponseBuildStatusPayload("局部修复试算已完成，正在请求 AI 选择建议…"));
         ticket.advance(BuildRequestGate.RequestState.PLANNING);
         NetworkOrchestratorProvider.get().requestHallReview(request,review.diagnostic())
                 .whenComplete((code,error)->server.execute(()->{
@@ -42,7 +47,7 @@ public final class HallReviewHandler {
                         if(world!=player.getEntityWorld() || !PreviewStorage.hasPreview(player)
                                 || generation!=PreviewStorage.getPreviewGeneration(player)
                                 || PreviewStorage.getStructure(player)!=structure) {
-                            reply(player,"厅堂预览已变化，已丢弃旧诊断。");
+                            reply(player,"建筑预览已变化，已丢弃旧诊断。");
                             return;
                         }
                         String selection=error==null?code:"";

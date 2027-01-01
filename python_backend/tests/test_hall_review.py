@@ -17,11 +17,18 @@ class HallReviewTests(unittest.TestCase):
 
     def test_full_hall_diagnostic_includes_stairs_but_requires_local_evidence(self):
         codes = ["HALL_ROOF", "HALL_STEPS", "HALL_WINDOW", "HALL_GATE", "HALL_SUPPORT", "HALL_FLOOR",
-                 "HALL_OBSTRUCTION", "HALL_FRAME", "HALL_ACCESS", "HALL_FOOTPRINT", "HALL_HEIGHT", "HALL_DISCONNECTED", "HALL_BEARING"]
+                 "HALL_OBSTRUCTION", "HALL_FRAME", "HALL_ACCESS", "HALL_FOOTPRINT", "HALL_HEIGHT", "HALL_DISCONNECTED", "HALL_BEARING", "HALL_MATERIAL"]
         self.base["issues"] = [dict(self.base["issues"][0], code=code) for code in codes]
         self.base["choices"] = [dict(self.base["choices"][0], code=code) for code in codes[:8]]
         self.assertEqual(8, len(HallDiagnostic(**self.base).choices))
         self.base["issues"].pop(1)
+        with self.assertRaises(ValidationError):
+            HallDiagnostic(**self.base)
+
+    def test_material_warning_is_evidence_only(self):
+        self.base["issues"].append(dict(self.base["issues"][0], code="HALL_MATERIAL"))
+        self.assertEqual(2, len(HallDiagnostic(**self.base).issues))
+        self.base["choices"][0]["code"] = "HALL_MATERIAL"
         with self.assertRaises(ValidationError):
             HallDiagnostic(**self.base)
 
@@ -45,6 +52,25 @@ class HallReviewTests(unittest.TestCase):
     def test_choose_or_decline(self):
         for code in ["HALL_GATE", "NONE"]:
             self.assertEqual({"code":code}, self.ask({"code":code}))
+
+    def test_courtyard_repairs_are_independent_choices(self):
+        codes = ["HALL_FLOOR", "HALL_FRAME", "HALL_ROOF"]
+        self.base.update(clear=0, reachable=-1,
+                         issues=[dict(code=c, count=1, guidance="院落缺口", offsets=[[12, 5, 8]]) for c in codes],
+                         choices=[dict(code=c, action="补回原构件", changed=1, remaining=0, reachable=-1)
+                                  for c in codes])
+        for code in codes + ["NONE"]:
+            self.assertEqual({"code": code}, self.ask({"code": code}))
+        with self.assertRaises(ValueError):
+            self.ask({"code": "HALL_WINDOW"})
+
+    def test_gallery_surface_trial_can_be_declined_or_selected(self):
+        self.base.update(clear=0, reachable=-1,
+                         issues=[dict(code="HALL_ROOF", count=3, guidance="回廊屋瓦或屋脊缺失", offsets=[[-47, 6, 38]])],
+                         choices=[dict(code="HALL_ROOF", action="补回回廊屋瓦和屋脊", changed=2,
+                                       remaining=1, reachable=-1)])
+        for code in ["HALL_ROOF", "NONE"]:
+            self.assertEqual({"code": code}, self.ask({"code": code}))
 
     def test_roof_choice_requires_a_local_trial(self):
         reply = {"code": "HALL_ROOF"}

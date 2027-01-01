@@ -1,0 +1,376 @@
+package com.formacraft.server.generation.structure;
+
+import com.formacraft.common.model.build.BuildingSpec;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.StairsBlock;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import org.junit.jupiter.api.*;
+import java.util.HashMap;
+import java.util.Map;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModernOfficeCampusTest {
+    @BeforeAll static void bootstrap() { com.formacraft.test.MinecraftRegistryTestBootstrap.initialize(); }
+    private static final BlockPos START=new BlockPos(-22,63,37);
+
+    @Test void campusRoutesSurviveRotationAndTowerCount() {
+        for (var front : Direction.Type.HORIZONTAL) for (int count=2; count<=6; count++)
+            for (boolean bridges : new boolean[]{true,false}) {
+                var spec = new BuildingSpec();
+                spec.setExtra(Map.of("count",count,"blockWidth",11,"blockDepth",9,"blockHeight",14,
+                        "spacing",18,"podiumY",2,"bridgeY",9,"bridges",bridges,
+                        "layout",Map.of("entranceFacing",front.name())));
+                var plan = new ModernOfficeCampusGenerator().generate(spec,START,null);
+                var grid = new HashMap<BlockPos,BlockState>();
+                plan.getBlocks().forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+                var right = front.rotateYCounterclockwise();
+                int[][] towers = {{-9,-9},{9,-9},{-9,9},{9,9},{-27,-9},{27,-9}};
+                for (int i=0; i<count; i++) {
+                    var center = START.offset(right,towers[i][0]).offset(front,towers[i][1]).up(2);
+                    for (int z=0; z<=5; z++) walk(grid,center.offset(front,z));
+                    for (int h=4; h<=12; h+=4) {
+                        walk(grid,center.up(h));
+                        for (int j=0; j<4; j++) {
+                            var step = center.offset(right,-2).offset(front,j-2).up(h-j);
+                            assertInstanceOf(StairsBlock.class,grid.get(step).getBlock());
+                            assertEquals(front.getOpposite(),grid.get(step).get(Properties.HORIZONTAL_FACING));
+                            walk(grid,step);
+                            if (j>0) assertTrue(grid.get(step.up(3)).isAir());
+                        }
+                    }
+                }
+                for (int[] link : new int[][]{{0,1},{0,2},{2,3},{4,0},{1,5}}) {
+                    if (Math.max(link[0],link[1])>=count) continue;
+                    int[] a=towers[link[0]], b=towers[link[1]];
+                    boolean across = a[0]!=b[0];
+                    int radius = across ? 5 : 4;
+                    var dir = across ? right : front;
+                    var from = START.offset(right,a[0]).offset(front,a[1]).up(10);
+                    for (int k=radius; k<=18-radius; k++) {
+                        var deck = from.offset(dir,k);
+                        if (!bridges) {
+                            if (k==9) assertTrue(grid.get(deck).isAir());
+                            continue;
+                        }
+                        walk(grid,deck);
+                        if (k>radius && k<18-radius) for (int sign : new int[]{-1,1}) {
+                            var edge = deck.offset(dir.rotateYClockwise(),sign);
+                            assertFalse(grid.get(edge).isAir());
+                            assertFalse(grid.get(edge.up()).isAir());
+                        }
+                    }
+                }
+            }
+    }
+
+    @Test void crampedPairHasSupportedEntryAndBridgeAtHighestUsableFloor() {
+        var spec = new BuildingSpec();
+        spec.setExtra(Map.of("count",2,"blockWidth",13,"blockDepth",9,"blockHeight",14,
+                "spacing",12,"podiumY",3,"bridgeY",18,"layout",Map.of("entranceFacing","SOUTH")));
+        var grid = new HashMap<BlockPos,BlockState>();
+        new ModernOfficeCampusGenerator().generate(spec,START,null).getBlocks()
+                .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+        // Corrected odd spacing of 17 puts centers at -8 and +9.
+        for (int x=-2; x<=3; x++) walk(grid,START.add(x,15,-8));
+        for (int y=0; y<=3; y++) {
+            assertFalse(grid.get(START.add(-8,y,0)).isAir());
+            var step = START.add(-8,y,6-y);
+            walk(grid,step);
+            if (y>0) assertEquals(Direction.NORTH,grid.get(step).get(Properties.HORIZONTAL_FACING));
+        }
+        for (int z=-4; z<=2; z++) walk(grid,START.add(-8,3,z));
+    }
+
+    @Test void standaloneRespectsStairFlagAndClearance() {
+        for (var front : Direction.Type.HORIZONTAL) for (boolean enabled : new boolean[]{true,false}) {
+            var spec = new BuildingSpec();
+            spec.setFootprint(new com.formacraft.common.model.build.Footprint(9,11));
+            spec.setHeight(17);
+            var features = new com.formacraft.common.model.build.Features();
+            features.setHasStairs(enabled);
+            spec.setFeatures(features);
+            spec.setExtra(Map.of("layout",Map.of("entranceFacing",front.name())));
+            var grid = new HashMap<BlockPos,BlockState>();
+            new OfficeBlockGenerator().generate(spec,START,null).getBlocks()
+                    .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+            var axis = START.offset(front.rotateYClockwise(),2);
+            for (int h=4; h<=12; h+=4) {
+                assertFalse(grid.get(START.up(h)).isAir());
+                for (int j=0; j<4; j++) {
+                    var opening = axis.up(h).offset(front,j-2);
+                    if (enabled) {
+                        assertInstanceOf(StairsBlock.class,grid.get(opening.down(j)).getBlock());
+                        if (j>0) assertTrue(grid.get(opening).isAir());
+                    } else {
+                        assertFalse(grid.get(opening).isAir());
+                        assertFalse(grid.get(opening).getBlock() instanceof StairsBlock);
+                    }
+                }
+            }
+            assertFalse(grid.get(axis.up(16)).isAir());
+        }
+    }
+
+    @Test void partitionsAndGalleryConnectEveryLanding() {
+        for (var front : Direction.Type.HORIZONTAL)
+            for (String plan : new String[]{"front_back","left_right","ring_corridor"})
+                for (int width : new int[]{9,17}) for (double ratio : new double[]{0.25,0.8}) {
+                    var spec = new BuildingSpec();
+                    spec.setFootprint(new com.formacraft.common.model.build.Footprint(width,width+2));
+                    spec.setHeight(14);
+                    boolean ring = plan.equals("ring_corridor");
+                    spec.setExtra(Map.of("layout",Map.of("entranceFacing",front.name(),"plan",plan,
+                            "courtyard",ring,"courtyardRatio",ratio)));
+                    var grid = new HashMap<BlockPos,BlockState>();
+                    new OfficeBlockGenerator().generate(spec,START,null).getBlocks()
+                            .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+                    var run = plan.equals("front_back") ? front.rotateYCounterclockwise() : front;
+                    var side = run == front ? front.rotateYClockwise() : front.getOpposite();
+                    int r = width/2;
+                    var axis = START.offset(side,side.getAxis()==Direction.Axis.X ? r-1 : r);
+                    for (int h=0; h<=12; h+=4) {
+                        var level = START.up(h);
+                        var start = level.offset(front,front.getAxis()==Direction.Axis.X ? r-1 : r);
+                        var seen = new java.util.HashSet<BlockPos>();
+                        var queue = new java.util.ArrayDeque<BlockPos>();
+                        queue.add(start);
+                        while (!queue.isEmpty()) {
+                            var pos = queue.remove();
+                            if (!grid.containsKey(pos) || grid.get(pos).isAir()
+                                    || grid.get(pos).getBlock() instanceof StairsBlock
+                                    || grid.containsKey(pos.up()) && !grid.get(pos.up()).isAir()
+                                    || grid.containsKey(pos.up(2)) && !grid.get(pos.up(2)).isAir()
+                                    || !seen.add(pos)) continue;
+                            for (var dir : Direction.Type.HORIZONTAL) queue.add(pos.offset(dir));
+                        }
+                        String context = plan+" "+front+" "+width+" "+ratio+" "+h;
+                        assertTrue(seen.contains(start),context);
+                        if (ring) assertFalse(grid.containsKey(level) && !grid.get(level).isAir());
+                        if (h>0) assertTrue(seen.contains(axis.up(h).offset(run,-3)),context);
+                        if (h<12) {
+                            assertTrue(seen.contains(axis.up(h).offset(run,2)),context);
+                            for (int j=0;j<4;j++) {
+                                var step = axis.up(h+4-j).offset(run,j-2);
+                                assertInstanceOf(StairsBlock.class,grid.get(step).getBlock());
+                                for (int dy=1;dy<=2;dy++)
+                                    assertTrue(!grid.containsKey(step.up(dy)) || grid.get(step.up(dy)).isAir(),context);
+                            }
+                        }
+                        for (int x : new int[]{1-r,r-1}) for (int z : new int[]{-r,r})
+                            assertTrue(seen.contains(level.add(x,0,z)),context);
+                    }
+                }
+    }
+
+    @Test void bspRoomsReachCore() {
+        for (var front : Direction.Type.HORIZONTAL) for (int width : new int[]{11,19,25,35})
+            for (int core : new int[]{4,6,10}) {
+                checkBsp(front,width,core,"NONE");
+            }
+    }
+
+    @Test void furnishedRoomsKeepWindowsAndRoutesClear() {
+        for (var front : Direction.Type.HORIZONTAL)
+            for (String use : new String[]{"OFFICE","MEETING","ARCHIVE"})
+                checkBsp(front,35,6,use);
+    }
+
+    @Test void mixedOfficeRoomsStayAccessible() {
+        for (var front : Direction.Type.HORIZONTAL) checkBsp(front,35,6,"MIXED");
+    }
+
+    private void checkBsp(Direction front, int width, int core, String use) {
+                var spec = new BuildingSpec();
+                spec.setFootprint(new com.formacraft.common.model.build.Footprint(width,23));
+                spec.setHeight(14);
+                spec.setExtra(Map.of("layout",Map.of("entranceFacing",front.name()),
+                        "floor_plan_logic",Map.of("core_w",core,"core_d",core,"room_min_size",use.equals("MIXED") ? 5 : 3,
+                                "partition_style","DENSE_GRID","corridor_width",1,"furnishing",use)));
+                var grid = new HashMap<BlockPos,BlockState>();
+                new OfficeBlockGenerator().generate(spec,START,null).getBlocks()
+                        .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+                var air = net.minecraft.block.Blocks.AIR.getDefaultState();
+        String context = front+" "+width+" "+core+" "+use;
+        if (use.equals("MIXED")) {
+            assertTrue(grid.values().stream().anyMatch(v -> v.isOf(net.minecraft.block.Blocks.CARTOGRAPHY_TABLE)),context);
+            assertTrue(grid.values().stream().anyMatch(v -> v.isOf(net.minecraft.block.Blocks.SMOOTH_STONE_SLAB)),context);
+            assertFalse(grid.entrySet().stream().anyMatch(e -> e.getKey().getY() == START.getY()+1
+                    && e.getValue().isOf(net.minecraft.block.Blocks.BOOKSHELF)),context);
+        }
+        var expected = switch (use) {
+            case "OFFICE" -> net.minecraft.block.Blocks.CARTOGRAPHY_TABLE;
+            case "MEETING" -> net.minecraft.block.Blocks.SMOOTH_STONE_SLAB;
+            default -> net.minecraft.block.Blocks.BOOKSHELF;
+        };
+        if (!use.equals("NONE")) {
+            assertTrue(grid.values().stream().anyMatch(state -> state.isOf(expected)),context);
+            assertTrue(grid.getOrDefault(START.add(1-width/2,2,-10),air).isAir(),context);
+            assertTrue(grid.entrySet().stream().anyMatch(e -> e.getValue().isOf(expected)
+                    && grid.getOrDefault(e.getKey().up(2),air).isOf(net.minecraft.block.Blocks.SEA_LANTERN)),context);
+            if (use.equals("MEETING")) {
+                for (var e : grid.entrySet()) {
+                    if (!e.getValue().isOf(expected)) continue;
+                    int supports = 0;
+                    for (var dir : Direction.Type.HORIZONTAL) {
+                        var neighbor = grid.getOrDefault(e.getKey().offset(dir),air);
+                        if (neighbor.isOf(expected) || neighbor.isOf(net.minecraft.block.Blocks.SMOOTH_STONE)) supports++;
+                    }
+                    assertEquals(2,supports,context);
+                }
+            }
+            for (int i=4;i<(front.getAxis()==Direction.Axis.X ? width/2 : 11);i++)
+                assertTrue(grid.getOrDefault(START.up().offset(front,i),air).isAir(),context);
+        } else assertFalse(grid.values().stream().anyMatch(state -> state.isOf(expected)),context);
+        for (int h=0; h<=12; h+=4) {
+            var level = START.up(h);
+            var free = new java.util.HashSet<BlockPos>();
+            for (int x=1-width/2; x<width/2; x++) for (int z=-10; z<=10; z++) {
+                var pos = level.add(x,0,z);
+                if (!grid.get(pos).isAir() && !(grid.get(pos).getBlock() instanceof StairsBlock)
+                        && grid.getOrDefault(pos.up(),air).isAir()
+                        && grid.getOrDefault(pos.up(2),air).isAir()) free.add(pos);
+            }
+            assertTrue(free.contains(level),context);
+            if (h==0) assertTrue(free.contains(level.offset(front,
+                    front.getAxis()==Direction.Axis.X ? width/2-1 : 10)),context);
+            if (h>0) assertTrue(free.contains(level.add(0,0,-2)),context);
+            if (h<12) {
+                assertTrue(free.contains(level.add(0,0,1)),context);
+                for (int j=0; j<4; j++) {
+                    var step = level.add(-1,4-j,j-2);
+                    assertInstanceOf(StairsBlock.class,grid.get(step).getBlock());
+                    assertEquals(Direction.NORTH,grid.get(step).get(Properties.HORIZONTAL_FACING));
+                    walk(grid,step);
+                }
+            }
+            var queue = new java.util.ArrayDeque<BlockPos>();
+            queue.add(level);
+            while (!queue.isEmpty()) {
+                var pos = queue.remove();
+                if (free.remove(pos)) for (var dir : Direction.Type.HORIZONTAL) queue.add(pos.offset(dir));
+            }
+            assertTrue(free.isEmpty(),() -> context+" "+free.stream().limit(3).toList());
+        }
+    }
+
+    @Test void facadeFollowsPartitionsAndFloorLevels() {
+        for (var front : Direction.Type.HORIZONTAL) for (var style : new String[]{"pane","curtain"})
+            for (boolean windows : new boolean[]{false,true}) for (int height : new int[]{13,14}) {
+                var spec = new BuildingSpec();
+                spec.setFootprint(new com.formacraft.common.model.build.Footprint(25,19));
+                spec.setHeight(height);
+                var options = new com.formacraft.common.model.build.StyleOptions();
+                options.setWindowStyle(style);
+                spec.setStyleOptions(options);
+                var features = new com.formacraft.common.model.build.Features();
+                features.setHasWindows(windows);
+                spec.setFeatures(features);
+                var materials = new com.formacraft.common.model.build.Materials();
+                materials.setWindow("minecraft:cyan_stained_glass");
+                materials.setWall("minecraft:bricks");
+                spec.setMaterials(materials);
+                spec.setExtra(Map.of("layout",Map.of("entranceFacing",front.name()),
+                        "floor_plan_logic",Map.of("partition_style","DENSE_GRID","room_min_size",3)));
+                var grid = new HashMap<BlockPos,BlockState>();
+                new OfficeBlockGenerator().generate(spec,START,null).getBlocks()
+                        .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+                int endpoints = 0;
+                for (var side : Direction.Type.HORIZONTAL) {
+                    boolean ns = side.getAxis()==Direction.Axis.Z;
+                    int span = ns ? 12 : 9;
+                    var middle = START.offset(side,ns ? 9 : 12);
+                    for (int y=0; y<=height; y++) {
+                        int count = 0;
+                        for (int i=-span; i<=span; i++) {
+                            var pos = middle.offset(side.rotateYClockwise(),i).up(y);
+                            var state = grid.get(pos);
+                            boolean glazed = state.isOf(net.minecraft.block.Blocks.CYAN_STAINED_GLASS);
+                            if (glazed) count++;
+                            if (y%4==0 || Math.abs(i)==span)
+                                assertTrue(state.isOf(net.minecraft.block.Blocks.BRICKS),pos.toString());
+                            if (y%4==2 && grid.getOrDefault(pos.offset(side.getOpposite()),
+                                    net.minecraft.block.Blocks.AIR.getDefaultState()).isOf(net.minecraft.block.Blocks.BRICKS)) {
+                                endpoints++;
+                                assertFalse(glazed);
+                                assertFalse(grid.get(pos.down()).isOf(net.minecraft.block.Blocks.CYAN_STAINED_GLASS));
+                            }
+                            if (side==front && Math.abs(i)==1 && y<=2)
+                                assertTrue(state.isOf(net.minecraft.block.Blocks.BRICKS));
+                        }
+                        boolean band = y%4==2 || (style.equals("curtain") && y%4==1 && y<height);
+                        assertEquals(windows && band,count>0,side+" "+y);
+                    }
+                }
+                assertTrue(endpoints>0);
+            }
+    }
+
+    @Test void campusTowersInheritWindowFlag() {
+        var spec = new BuildingSpec();
+        spec.setExtra(Map.of("count",2,"blockWidth",11,"blockDepth",9,"blockHeight",14,
+                "spacing",18,"podiumY",1,"layout",Map.of("entranceFacing","SOUTH")));
+        var features = new com.formacraft.common.model.build.Features();
+        spec.setFeatures(features);
+        for (boolean enabled : new boolean[]{true,false}) {
+            features.setHasWindows(enabled);
+            var grid = new HashMap<BlockPos,BlockState>();
+            new ModernOfficeCampusGenerator().generate(spec,START,null).getBlocks()
+                    .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+            for (int x : new int[]{-9,9}) {
+                var rear = START.add(x,3,-13);
+                assertEquals(enabled,!grid.get(rear).equals(grid.get(rear.up(2))));
+            }
+        }
+    }
+
+    @Test void facadeRhythmTracksRatioAndStripedTrim() {
+        for (int width : new int[]{9,13,19,25,31}) {
+            int previous = -1;
+            for (double ratio : new double[]{0,0.3,0.6,1}) {
+                var spec = new BuildingSpec();
+                spec.setFootprint(new com.formacraft.common.model.build.Footprint(width,11));
+                spec.setHeight(14);
+                var options = new com.formacraft.common.model.build.StyleOptions();
+                options.setWindowRatio(ratio);
+                options.setWallPattern("striped");
+                spec.setStyleOptions(options);
+                var materials = new com.formacraft.common.model.build.Materials();
+                materials.setWindow("minecraft:cyan_stained_glass");
+                materials.setWall("minecraft:bricks");
+                materials.setFoundation("minecraft:basalt");
+                materials.setFloor(width == 9 ? "minecraft:stone_slab" : "minecraft:smooth_stone");
+                spec.setMaterials(materials);
+                var grid = new HashMap<BlockPos,BlockState>();
+                new OfficeBlockGenerator().generate(spec,START,null).getBlocks()
+                        .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+                int count = 0;
+                var rear = START.north(5);
+                for (int x=-width/2; x<=width/2; x++) {
+                    var column = rear.east(x);
+                    assertTrue(grid.get(column).isOf(net.minecraft.block.Blocks.BASALT));
+                    for (int y : new int[]{4,12})
+                        assertTrue(grid.get(column.up(y)).isOf(width == 9 ? net.minecraft.block.Blocks.BRICKS
+                                : net.minecraft.block.Blocks.SMOOTH_STONE));
+                    assertTrue(grid.get(column.up(8)).isOf(net.minecraft.block.Blocks.BRICKS));
+                    var state = grid.get(column.up(6));
+                    assertEquals(state,grid.get(rear.west(x).up(6)));
+                    assertEquals(state,grid.get(column.up(10)));
+                    if (state.isOf(net.minecraft.block.Blocks.CYAN_STAINED_GLASS)) count++;
+                }
+                assertTrue(count >= previous);
+                if (ratio==0) assertEquals(0,count);
+                else if (ratio==1) assertEquals(width-2,count);
+                else assertTrue(count>0 && count<width-2);
+                previous = count;
+            }
+        }
+    }
+
+    private static void walk(Map<BlockPos,BlockState> grid, BlockPos floor) {
+        assertFalse(grid.get(floor).isAir(),floor.toString());
+        assertTrue(grid.get(floor.up()).isAir(),floor.toString());
+        assertTrue(grid.get(floor.up(2)).isAir(),floor.toString());
+    }
+}

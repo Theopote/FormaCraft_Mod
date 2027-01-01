@@ -308,7 +308,9 @@ public class OrchestratorClient {
             var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
             var body=mapper.createObjectNode();
             var config=body.putObject("request");
-            config.put("requestText","AI诊断当前厅堂");
+            config.put("requestText","AI诊断当前院落".equalsIgnoreCase(
+                    com.formacraft.common.model.request.RequestIntentText.resolve(req).strip())
+                    ?"AI诊断当前院落":"AI诊断当前厅堂");
             config.put("apiKey",req.getApiKey());
             config.put("model",req.getModel());
             config.put("llmProvider",req.getLlmProvider());

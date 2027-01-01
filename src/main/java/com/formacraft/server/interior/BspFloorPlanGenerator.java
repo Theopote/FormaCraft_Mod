@@ -26,7 +26,7 @@ public final class BspFloorPlanGenerator {
 
     private BspFloorPlanGenerator() {}
 
-    private enum DoorSide { NORTH, SOUTH, EAST, WEST }
+
 
     public record Rect(int x0, int z0, int x1, int z1) {
         public int w() { return x1 - x0 + 1; }
@@ -49,10 +49,53 @@ public final class BspFloorPlanGenerator {
                              int h,
                              FloorPlanConfig cfg,
                              Materials mats) {
+        apply(blocks, origin, world, w, d, h, cfg, mats, Direction.SOUTH, true, false, false);
+    }
+
+    public static void apply(List<PlannedBlock> blocks, BlockPos origin, ServerWorld world,
+                             int w, int d, int h, FloorPlanConfig cfg, Materials mats,
+                             Direction entrance, boolean stairsEnabled) {
+        apply(blocks, origin, world, w, d, h, cfg, mats, entrance, stairsEnabled, true, true);
+    }
+
+    public static void applyOffice(List<PlannedBlock> blocks, BlockPos origin, ServerWorld world,
+                                   int w, int d, int h, FloorPlanConfig cfg, Materials mats,
+                                   Direction entrance, boolean stairsEnabled, boolean windows) {
+        apply(blocks, origin, world, w, d, h, cfg, mats, entrance, stairsEnabled, true, windows);
+    }
+
+    private static void apply(List<PlannedBlock> blocks, BlockPos origin, ServerWorld world,
+                              int w, int d, int h, FloorPlanConfig cfg, Materials mats,
+                              Direction entrance, boolean stairsEnabled, boolean officeShell, boolean windows) {
         // world is unused (GEOMETRY-only); keep param for call-site compatibility.
         if (blocks == null || origin == null || cfg == null || mats == null) return;
         if (w < 11 || d < 11 || h < 8) return;
 
+        long seed = 0xC0DEB5F1L ^ ((long) origin.getX() * 31L) ^ ((long) origin.getZ() * 17L) ^ ((long) origin.getY() * 13L);
+        seed ^= ((long) w * 131L) ^ ((long) d * 71L) ^ ((long) h * 19L);
+        Random baseRng = new Random(seed);
+
+        for (int y0 = 0; y0 <= h - 2; y0 += STOREY_HEIGHT) {
+            Random rng = new Random(baseRng.nextLong() ^ (y0 * 1315423911L));
+            layoutFloor(blocks, origin, w, d, cfg, mats, entrance, stairsEnabled, officeShell, windows,
+                    y0, STOREY_HEIGHT, Math.min(h, y0 + STOREY_HEIGHT - 1), y0 + STOREY_HEIGHT + 2 <= h, rng);
+        }
+    }
+
+    /** Local tower coordinates, relative to the center of the lobby floor. */
+    public static void applyTowerFloor(List<PlannedBlock> blocks, BlockPos center, int w, int d,
+                                       FloorPlanConfig cfg, Materials mats, int level, int rise,
+                                       boolean hasNext, boolean stairsEnabled) {
+        if (w < 11 || d < 11 || rise < 4 || rise > 6 || d < rise + 6) return;
+        layoutFloor(blocks, center, w, d, cfg, mats, Direction.SOUTH, stairsEnabled, true, true,
+                level, rise, level + rise - 1, hasNext, new Random(31L * w + 71L * d + 1315423911L * level));
+    }
+
+    private static void layoutFloor(List<PlannedBlock> blocks, BlockPos origin, int w, int d,
+                                    FloorPlanConfig cfg, Materials mats, Direction entrance,
+                                    boolean stairsEnabled, boolean officeShell, boolean windows,
+                                    int y0, int rise, int wallY1, boolean hasNext, Random rng) {
+        int wallY0 = y0 + 1;
         int halfW = w / 2;
         int halfD = d / 2;
         int xMin = -halfW + 1, xMax = halfW - 1;
@@ -64,58 +107,155 @@ public final class BspFloorPlanGenerator {
         double splitChance = style.contains("DENSE") ? 0.95 : 0.72;
         int maxDepth = style.contains("DENSE") ? 7 : 5;
 
-        int coreW = cfg.coreW;
-        int coreD = cfg.coreD;
+        int coreW = clamp(cfg.coreW, stairsEnabled ? 6 : 4, xMax - xMin - 1);
+        int coreD = clamp(cfg.coreD, stairsEnabled ? rise + 2 : 4, zMax - zMin - 1);
         Rect core = new Rect(-coreW / 2, -coreD / 2, -coreW / 2 + coreW - 1, -coreD / 2 + coreD - 1);
         Rect ring = new Rect(core.x0 - corridorWidth, core.z0 - corridorWidth, core.x1 + corridorWidth, core.z1 + corridorWidth);
-        ring = clampRect(ring, xMin + 1, zMin + 1, xMax - 1, zMax - 1);
+        ring = clampRect(ring, xMin, zMin, xMax, zMax);
 
-        long seed = 0xC0DEB5F1L ^ ((long) origin.getX() * 31L) ^ ((long) origin.getZ() * 17L) ^ ((long) origin.getY() * 13L);
-        seed ^= ((long) w * 131L) ^ ((long) d * 71L) ^ ((long) h * 19L);
-        Random baseRng = new Random(seed);
+        Rect shell = officeShell ? new Rect(xMin, zMin, xMax, zMax) : null;
+        // core perimeter walls + doors into the corridor ring
+        placeRectRing(blocks, origin, core, wallY0, wallY1, mats.coreWall, null);
+        carveCoreDoorsToRing(blocks, origin, core, wallY0, Math.min(wallY1, wallY0 + 1));
 
-        for (int y0 = 0; y0 <= h; y0 += STOREY_HEIGHT) {
-            int yTop = Math.min(h, y0 + STOREY_HEIGHT - 1);
-            int wallY0 = y0 + 1;
-            int wallY1 = Math.min(yTop, y0 + STOREY_HEIGHT - 1);
-            if (wallY0 > wallY1) continue;
+        // core stairs + shaft (aligned to the next deck)
+        if (stairsEnabled && hasNext) {
+            placeCoreStairs(blocks, origin, y0, rise, mats.stairs);
+        }
 
-            Random rng = new Random(baseRng.nextLong() ^ (y0 * 1315423911L));
+        // BSP rooms — shared split line (no 1-block gap between siblings)
+        ArrayList<Rect> rooms = new ArrayList<>();
+        if (ring.x0 - 1 >= xMin) splitRooms(new Rect(xMin, zMin, ring.x0 - 1, zMax), minRoom, rng, 0, maxDepth, splitChance, rooms);
+        if (ring.x1 + 1 <= xMax) splitRooms(new Rect(ring.x1 + 1, zMin, xMax, zMax), minRoom, rng, 0, maxDepth, splitChance, rooms);
+        if (ring.z0 - 1 >= zMin) splitRooms(new Rect(ring.x0, zMin, ring.x1, ring.z0 - 1), minRoom, rng, 0, maxDepth, splitChance, rooms);
+        if (ring.z1 + 1 <= zMax) splitRooms(new Rect(ring.x0, ring.z1 + 1, ring.x1, zMax), minRoom, rng, 0, maxDepth, splitChance, rooms);
 
-            // core perimeter walls + doors into the corridor ring
-            placeRectRing(blocks, origin, core, wallY0, wallY1, mats.coreWall);
-            carveCoreDoorsToRing(blocks, origin, core, wallY0, Math.min(wallY1, wallY0 + 1));
-
-            // core stairs + shaft (aligned to STOREY_HEIGHT)
-            placeCoreStairs(blocks, origin, core, y0, h, mats.stairs, rng);
-
-            // BSP rooms — shared split line (no 1-block gap between siblings)
-            ArrayList<Rect> rooms = new ArrayList<>();
-            if (ring.x0 - 1 >= xMin) splitRooms(new Rect(xMin, zMin, ring.x0 - 1, zMax), minRoom, rng, 0, maxDepth, splitChance, rooms);
-            if (ring.x1 + 1 <= xMax) splitRooms(new Rect(ring.x1 + 1, zMin, xMax, zMax), minRoom, rng, 0, maxDepth, splitChance, rooms);
-            if (ring.z0 - 1 >= zMin) splitRooms(new Rect(ring.x0, zMin, ring.x1, ring.z0 - 1), minRoom, rng, 0, maxDepth, splitChance, rooms);
-            if (ring.z1 + 1 <= zMax) splitRooms(new Rect(ring.x0, ring.z1 + 1, ring.x1, zMax), minRoom, rng, 0, maxDepth, splitChance, rooms);
-
-            int doorY1 = Math.min(wallY1, wallY0 + 1);
-            for (Rect r : rooms) {
-                placeRectRing(blocks, origin, r, wallY0, wallY1, mats.roomWall);
-                DoorSide ds = chooseDoorSideTowardRing(r, ring);
-                carveDoorToRing(blocks, origin, r, ring, ds, wallY0, doorY1, rng);
+        int doorY1 = Math.min(wallY1, wallY0 + 1);
+        MixedUses mixed = officeShell && "MIXED".equals(cfg.furnishing)
+                ? assignUses(rooms, shell, ring, entrance, y0, windows) : null;
+        for (Rect r : rooms) {
+            placeRectRing(blocks, origin, r, wallY0, wallY1, mats.roomWall, shell);
+            if (officeShell) furnish(blocks, origin, r, y0, wallY1, entrance,
+                    mixed == null ? cfg.furnishing : mixed.use(r));
+        }
+        for (Rect room : rooms) {
+            carveDoorToRing(blocks, origin, room, ring, wallY0, doorY1, rng);
+        }
+        // Connect adjacent rooms that share a wall (avoids island rooms after BSP splits)
+        carveAdjacentRoomDoors(blocks, origin, rooms, wallY0, doorY1, rng);
+        if (y0 == 0) {
+            int limit = entrance.getAxis() == Direction.Axis.X ? xMax : zMax;
+            for (int i = limit; i > 0; i--) {
+                int x = entrance.getOffsetX() * i, z = entrance.getOffsetZ() * i;
+                if (x >= ring.x0 && x <= ring.x1 && z >= ring.z0 && z <= ring.z1) break;
+                carveAirColumn(blocks, origin, x, wallY0, doorY1, z);
             }
-            // Connect adjacent rooms that share a wall (avoids island rooms after BSP splits)
-            carveAdjacentRoomDoors(blocks, origin, rooms, wallY0, doorY1, rng);
         }
     }
 
+    private record Island(int x, int z, int radius, boolean alongX) {}
+
+    private static Island island(Rect room, int level, Direction entrance, String use) {
+        if (room.w() < 5 || room.d() < 5) return null;
+        int x = Math.floorDiv(room.x0 + room.x1, 2);
+        int z = Math.floorDiv(room.z0 + room.z1, 2);
+        boolean alongX = room.w() >= room.d();
+        int radius = use.equals("OFFICE") ? 0 : Math.min(2, (Math.max(room.w(), room.d()) - 5) / 2);
+        if (use.equals("MEETING") && radius == 0) return null;
+        for (int i = -radius; i <= radius; i++) {
+            int px = alongX ? x + i : x, pz = alongX ? z : z + i;
+            // Preserve the straight ground-floor approach through any intervening rooms.
+            if (level == 0 && px * entrance.getOffsetZ() == pz * entrance.getOffsetX()
+                    && px * entrance.getOffsetX() + pz * entrance.getOffsetZ() > 0) return null;
+        }
+        return new Island(x, z, radius, alongX);
+    }
+
+    record MixedUses(Rect meeting, Rect archive) {
+        String use(Rect room) {
+            if (room.equals(meeting)) return "MEETING";
+            if (room.equals(archive)) return "ARCHIVE";
+            return "OFFICE";
+        }
+    }
+
+    // Use stable BSP order for ties. Never consume the last viable workstation.
+    static MixedUses assignUses(List<Rect> rooms, Rect shell, Rect ring, Direction entrance,
+                                int level, boolean windowBand) {
+        var viable = rooms.stream().filter(r -> island(r, level, entrance, "OFFICE") != null).toList();
+        if (viable.size() < 2) return new MixedUses(null, null);
+        Rect meeting = null;
+        int best = Integer.MIN_VALUE;
+        for (Rect room : viable) {
+            if (island(room, level, entrance, "MEETING") == null) continue;
+            boolean direct = ((room.x1 == ring.x0 - 1 || room.x0 == ring.x1 + 1)
+                    && room.z1 > ring.z0 && room.z0 < ring.z1)
+                    || ((room.z1 == ring.z0 - 1 || room.z0 == ring.z1 + 1)
+                    && room.x1 > ring.x0 && room.x0 < ring.x1);
+            if (!direct) continue;
+            int score = (room.w() - 2) * (room.d() - 2);
+            if (level == 0) score += (room.x0 + room.x1) * entrance.getOffsetX()
+                    + (room.z0 + room.z1) * entrance.getOffsetZ();
+            if (score > best) {
+                meeting = room;
+                best = score;
+            }
+        }
+        Rect archive = null;
+        if (level > 0 && viable.size() >= (meeting == null ? 2 : 3)) {
+            int leastWindows = Integer.MAX_VALUE, smallest = Integer.MAX_VALUE;
+            for (Rect room : viable) {
+                if (room.equals(meeting)) continue;
+                int windows = 0;
+                if (windowBand && (room.x0 == shell.x0 || room.x1 == shell.x1)) windows += room.d() - 2;
+                if (windowBand && (room.z0 == shell.z0 || room.z1 == shell.z1)) windows += room.w() - 2;
+                int area = (room.w() - 2) * (room.d() - 2);
+                if (windows < leastWindows || (windows == leastWindows && area < smallest)) {
+                    archive = room;
+                    leastWindows = windows;
+                    smallest = area;
+                }
+            }
+        }
+        return new MixedUses(meeting, archive);
+    }
+
+    // Keep one clear cell on every side of the island, including the door approaches.
+    private static void furnish(List<PlannedBlock> blocks, BlockPos origin, Rect room,
+                                int level, int wallTop, Direction entrance, String use) {
+        if (room.w() < 5 || room.d() < 5) return;
+        BlockState furniture = switch (use) {
+            case "OFFICE" -> Blocks.CARTOGRAPHY_TABLE.getDefaultState();
+            case "MEETING" -> Blocks.SMOOTH_STONE_SLAB.getDefaultState()
+                    .with(Properties.SLAB_TYPE, net.minecraft.block.enums.SlabType.TOP);
+            case "ARCHIVE" -> Blocks.BOOKSHELF.getDefaultState();
+            default -> null;
+        };
+        if (furniture == null) return;
+        var layout = island(room, level, entrance, use);
+        if (layout == null) return;
+        int x = layout.x, z = layout.z, radius = layout.radius;
+        boolean alongX = layout.alongX;
+        var center = origin.add(x, level + 1, z);
+        for (int i = -radius; i <= radius; i++) {
+            var state = use.equals("MEETING") && Math.abs(i) == radius
+                    ? Blocks.SMOOTH_STONE.getDefaultState() : furniture;
+            blocks.add(new PlannedBlock(center.offset(alongX ? Direction.EAST : Direction.SOUTH, i), state));
+        }
+        if (wallTop >= level + 3) blocks.add(new PlannedBlock(center.up(2), Blocks.SEA_LANTERN.getDefaultState()));
+    }
+
     private static void splitRooms(Rect r, int minSize, Random rng, int depth, int maxDepth, double splitChance, List<Rect> out) {
-        if (r.w() <= 0 || r.d() <= 0) return;
-        if (depth >= maxDepth || r.w() < minSize * 2 || r.d() < minSize * 2 || (depth > 0 && rng.nextDouble() > splitChance)) {
+        if (r.w() < minSize || r.d() < minSize) return;
+        if (depth >= maxDepth || Math.max(r.w(), r.d()) < minSize * 2 || (depth > 0 && rng.nextDouble() > splitChance)) {
             out.add(r);
             return;
         }
 
         boolean splitVertical;
-        if (r.w() >= r.d() * 12 / 10) splitVertical = true;
+        if (r.d() < minSize * 2) splitVertical = true;
+        else if (r.w() < minSize * 2) splitVertical = false;
+        else if (r.w() >= r.d() * 12 / 10) splitVertical = true;
         else if (r.d() >= r.w() * 12 / 10) splitVertical = false;
         else splitVertical = rng.nextBoolean();
 
@@ -135,17 +275,17 @@ public final class BspFloorPlanGenerator {
         }
     }
 
-    private static void placeRectRing(List<PlannedBlock> blocks, BlockPos origin, Rect r, int y0, int y1, BlockState wall) {
+    private static void placeRectRing(List<PlannedBlock> blocks, BlockPos origin, Rect r, int y0, int y1, BlockState wall, Rect shell) {
         if (r.w() <= 0 || r.d() <= 0) return;
         BlockState s = wall != null ? wall : Blocks.STONE_BRICKS.getDefaultState();
         for (int y = y0; y <= y1; y++) {
             for (int x = r.x0; x <= r.x1; x++) {
-                blocks.add(new PlannedBlock(origin.add(x, y, r.z0), s));
-                blocks.add(new PlannedBlock(origin.add(x, y, r.z1), s));
+                if (shell == null || r.z0 != shell.z0) blocks.add(new PlannedBlock(origin.add(x, y, r.z0), s));
+                if (shell == null || r.z1 != shell.z1) blocks.add(new PlannedBlock(origin.add(x, y, r.z1), s));
             }
             for (int z = r.z0; z <= r.z1; z++) {
-                blocks.add(new PlannedBlock(origin.add(r.x0, y, z), s));
-                blocks.add(new PlannedBlock(origin.add(r.x1, y, z), s));
+                if (shell == null || r.x0 != shell.x0) blocks.add(new PlannedBlock(origin.add(r.x0, y, z), s));
+                if (shell == null || r.x1 != shell.x1) blocks.add(new PlannedBlock(origin.add(r.x1, y, z), s));
             }
         }
     }
@@ -165,18 +305,6 @@ public final class BspFloorPlanGenerator {
         for (int y = y0; y <= y1; y++) {
             blocks.add(new PlannedBlock(origin.add(x, y, z), Blocks.AIR.getDefaultState()));
         }
-    }
-
-    private static DoorSide chooseDoorSideTowardRing(Rect room, Rect ring) {
-        int dxW = Math.abs(room.x0 - ring.x1);
-        int dxE = Math.abs(room.x1 - ring.x0);
-        int dzN = Math.abs(room.z0 - ring.z1);
-        int dzS = Math.abs(room.z1 - ring.z0);
-        int best = Math.min(Math.min(dxW, dxE), Math.min(dzN, dzS));
-        if (best == dxW) return DoorSide.WEST;
-        if (best == dxE) return DoorSide.EAST;
-        if (best == dzN) return DoorSide.NORTH;
-        return DoorSide.SOUTH;
     }
 
     /** One door on each shared wall between room pairs (O(n²); room counts stay small). */
@@ -223,94 +351,29 @@ public final class BspFloorPlanGenerator {
         }
     }
 
-    private static void carveDoorToRing(List<PlannedBlock> blocks,
-                                        BlockPos origin,
-                                        Rect room,
-                                        Rect ring,
-                                        DoorSide side,
-                                        int y0,
-                                        int y1,
-                                        Random rng) {
-        int x;
-        int z;
-        switch (side) {
-            case WEST -> {
-                x = room.x0;
-                if (x < ring.x0 - 1 || x > ring.x1 + 1) return;
-                z = clamp(room.z0 + 1 + rng.nextInt(Math.max(1, room.d() - 2)), room.z0 + 1, room.z1 - 1);
-            }
-            case EAST -> {
-                x = room.x1;
-                if (x < ring.x0 - 1 || x > ring.x1 + 1) return;
-                z = clamp(room.z0 + 1 + rng.nextInt(Math.max(1, room.d() - 2)), room.z0 + 1, room.z1 - 1);
-            }
-            case NORTH -> {
-                z = room.z0;
-                if (z < ring.z0 - 1 || z > ring.z1 + 1) return;
-                x = clamp(room.x0 + 1 + rng.nextInt(Math.max(1, room.w() - 2)), room.x0 + 1, room.x1 - 1);
-            }
-            case SOUTH -> {
-                z = room.z1;
-                if (z < ring.z0 - 1 || z > ring.z1 + 1) return;
-                x = clamp(room.x0 + 1 + rng.nextInt(Math.max(1, room.w() - 2)), room.x0 + 1, room.x1 - 1);
-            }
-            default -> { return; }
+    private static void carveDoorToRing(List<PlannedBlock> blocks, BlockPos origin,
+                                        Rect room, Rect ring, int y0, int y1, Random rng) {
+        // Only cut a door where the room interior actually overlaps the corridor.
+        if (room.x1 == ring.x0 - 1 || room.x0 == ring.x1 + 1) {
+            int lo = Math.max(room.z0 + 1, ring.z0), hi = Math.min(room.z1 - 1, ring.z1);
+            int x = room.x1 < ring.x0 ? room.x1 : room.x0;
+            if (lo <= hi) carveAirColumn(blocks, origin, x, y0, y1, rng.nextInt(lo, hi + 1));
+        } else if (room.z1 == ring.z0 - 1 || room.z0 == ring.z1 + 1) {
+            int lo = Math.max(room.x0 + 1, ring.x0), hi = Math.min(room.x1 - 1, ring.x1);
+            int z = room.z1 < ring.z0 ? room.z1 : room.z0;
+            if (lo <= hi) carveAirColumn(blocks, origin, rng.nextInt(lo, hi + 1), y0, y1, z);
         }
-        carveAirColumn(blocks, origin, x, y0, y1, z);
     }
 
-    private static void placeCoreStairs(List<PlannedBlock> blocks,
-                                        BlockPos origin,
-                                        Rect core,
-                                        int y0,
-                                        int h,
-                                        BlockState stairsBase,
-                                        Random rng) {
-        if (core.w() < 6 || core.d() < 6) return;
-
-        int sx0 = core.x0 + 1;
-        int sz0 = core.z0 + 1;
-
-        // Clear only through the next storey opening (not an extra 2-block void above the run)
-        int clearY0 = y0 + 1;
-        int clearY1 = Math.min(h + 2, y0 + STOREY_HEIGHT);
-        for (int x = sx0; x < sx0 + 3; x++) {
-            for (int z = sz0; z < sz0 + 3; z++) {
-                for (int y = clearY0; y <= clearY1; y++) {
-                    blocks.add(new PlannedBlock(origin.add(x, y, z), Blocks.AIR.getDefaultState()));
-                }
-            }
-        }
-
-        int band = Math.max(0, y0 / STOREY_HEIGHT);
-        boolean flip = (band % 2) == 1;
-
-        BlockState stairs = stairsBase != null ? stairsBase : Blocks.STONE_BRICK_STAIRS.getDefaultState();
-        if (!(stairs.getBlock() instanceof StairsBlock)) stairs = Blocks.STONE_BRICK_STAIRS.getDefaultState();
-
-        // 3 stair treads + landing at next floor (y0 + STOREY_HEIGHT)
-        int x1 = sx0, z1 = sz0;
-        int x2 = sx0 + 1, z2 = sz0;
-        int x3 = sx0 + 1, z3 = sz0 + 1;
-        int x4 = sx0 + 2, z4 = sz0 + 1;
-        if (rng != null && rng.nextBoolean()) {
-            if (flip) { x1 = sx0 + 1; x2 = sx0 + 1; x3 = sx0 + 2; x4 = sx0 + 2; }
-            else { z1 = sz0 + 1; z2 = sz0 + 1; z3 = sz0 + 2; z4 = sz0 + 2; }
-        }
-
-        Direction f1 = flip ? Direction.SOUTH : Direction.EAST;
-        Direction f2 = flip ? Direction.EAST : Direction.SOUTH;
-        Direction f3 = flip ? Direction.EAST : Direction.SOUTH;
-
-        placeStair(blocks, origin.add(x1, y0 + 1, z1), stairs, f1);
-        placeStair(blocks, origin.add(x2, y0 + 2, z2), stairs, f2);
-        placeStair(blocks, origin.add(x3, y0 + 3, z3), stairs, f3);
-
-        int landingY = y0 + STOREY_HEIGHT;
-        if (landingY <= h + 2) {
-            blocks.add(new PlannedBlock(origin.add(x4, landingY, z4), Blocks.STONE_BRICKS.getDefaultState()));
-            blocks.add(new PlannedBlock(origin.add(x4, landingY + 1, z4), Blocks.AIR.getDefaultState()));
-            blocks.add(new PlannedBlock(origin.add(x4, landingY + 2, z4), Blocks.AIR.getDefaultState()));
+    private static void placeCoreStairs(List<PlannedBlock> blocks, BlockPos origin,
+                                        int y0, int rise, BlockState stairs) {
+        if (stairs == null || !(stairs.getBlock() instanceof StairsBlock))
+            stairs = Blocks.STONE_BRICK_STAIRS.getDefaultState();
+        // Side landings at x=0 keep even a six-block-deep core usable.
+        for (int j = 0; j < rise; j++) {
+            var opening = origin.add(-1, y0 + rise, j - rise / 2);
+            if (j > 0) blocks.add(new PlannedBlock(opening, Blocks.AIR.getDefaultState()));
+            placeStair(blocks, opening.down(j), stairs, Direction.NORTH);
         }
     }
 

@@ -70,7 +70,7 @@ public class OfficeBlockGenerator implements StructureGenerator {
         if (spec != null && spec.getStyleOptions() != null && spec.getStyleOptions().getWindowStyle() != null) {
             windowStyle = spec.getStyleOptions().getWindowStyle();
         }
-        if (windowStyle != null) {
+        if (windowStyle != null && (windowId == null || windowId.isBlank())) {
             String ws = windowStyle.trim().toLowerCase(java.util.Locale.ROOT);
             if (ws.contains("shoji")) glass = Blocks.WHITE_STAINED_GLASS_PANE.getDefaultState();
             else if (ws.contains("stained")) glass = Blocks.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultState();
@@ -156,33 +156,24 @@ public class OfficeBlockGenerator implements StructureGenerator {
         if (courtyardRatio < 0.2) courtyardRatio = 0.2;
         if (courtyardRatio > 0.8) courtyardRatio = 0.8;
 
-        // shell
-        for (int y = 0; y <= h; y++) {
-            boolean windowBand = y % 4 == 2 && y <= h - 2;
-            // e.g. curtain wall: more bands
-            if (windowStyle != null && windowStyle.toLowerCase(java.util.Locale.ROOT).contains("curtain")) {
-                windowBand = (y % 2 == 0) && y >= 2 && y <= h - 2;
-            }
-            for (int x = -halfW; x <= halfW; x++) {
-                for (int z = -halfD; z <= halfD; z++) {
-                    boolean edge = (Math.abs(x) == halfW) || (Math.abs(z) == halfD);
-                    if (!edge) continue;
-                    BlockState s = wall;
-                    if (windowBand && (Math.abs(x) != halfW || Math.abs(z) != halfD)) {
-                        s = glass;
-                    }
-                    blocks.add(new PlannedBlock(origin.add(x, y, z), s));
-                }
-            }
-        }
+        // Preserve a continuous gallery and a separate outer stair lane where possible.
+        int cx = Math.min(Math.max(1, halfW - 3), Math.max(2, (int) (halfW * courtyardRatio)));
+        int cz = Math.min(Math.max(1, halfD - 3), Math.max(2, (int) (halfD * courtyardRatio)));
+
+        var options = spec == null ? null : spec.getStyleOptions();
+        double ratio = options == null ? 0.3 : options.getWindowRatio();
+        ratio = Double.isFinite(ratio) ? Math.clamp(ratio, 0.0, 1.0) : 0.3;
+        boolean windows = ratio > 0 && (spec == null || spec.getFeatures() == null || spec.getFeatures().hasWindows());
+        boolean striped = options != null && "striped".equalsIgnoreCase(options.getWallPattern());
+        BlockState plinth = striped && spec.getMaterials() != null
+                ? getStateOrDefault(world, spec.getMaterials().getFoundation(), wall) : wall;
+        boolean curtainWall = windowStyle != null && windowStyle.toLowerCase(java.util.Locale.ROOT).contains("curtain");
 
         // floors every 4 blocks
         for (int y = 0; y <= h; y += 4) {
             for (int x = -halfW + 1; x <= halfW - 1; x++) {
                 for (int z = -halfD + 1; z <= halfD - 1; z++) {
                     if (courtyard) {
-                        int cx = Math.max(2, (int) Math.floor(halfW * courtyardRatio));
-                        int cz = Math.max(2, (int) Math.floor(halfD * courtyardRatio));
                         if (Math.abs(x) <= cx && Math.abs(z) <= cz) {
                             continue;
                         }
@@ -201,12 +192,18 @@ public class OfficeBlockGenerator implements StructureGenerator {
             if (fpl == null) fpl = spec.getExtra().get("floorPlanLogic");
             fpc = FloorPlanConfig.fromExtra(fpl);
         }
-        if (fpc != null && !courtyard && w >= 11 && d >= 11) {
+        Direction out = Direction.SOUTH;
+        if ("NORTH".equals(entranceFacing)) out = Direction.NORTH;
+        else if ("EAST".equals(entranceFacing)) out = Direction.EAST;
+        else if ("WEST".equals(entranceFacing)) out = Direction.WEST;
+        int partitionStart = blocks.size();
+        boolean bsp = fpc != null && !courtyard && w >= 11 && d >= 11;
+        if (bsp) {
             BlockState roomWall = wall;
             if (fpc.partitionStyle != null && fpc.partitionStyle.contains("OPEN")) {
                 roomWall = glass;
             }
-            BspFloorPlanGenerator.apply(
+            BspFloorPlanGenerator.applyOffice(
                     blocks,
                     origin,
                     world,
@@ -214,7 +211,8 @@ public class OfficeBlockGenerator implements StructureGenerator {
                     d,
                     h,
                     fpc,
-                    BspFloorPlanGenerator.Materials.of(wall, roomWall, Blocks.STONE_BRICK_STAIRS.getDefaultState())
+                    BspFloorPlanGenerator.Materials.of(wall, roomWall, Blocks.STONE_BRICK_STAIRS.getDefaultState()),
+                    out, spec.getFeatures() == null || spec.getFeatures().hasStairs(), windows
             );
             // Avoid stacking legacy partition plans on top of BSP walls.
             plan = "none";
@@ -228,35 +226,17 @@ public class OfficeBlockGenerator implements StructureGenerator {
             // We need enough interior space to make the partition meaningful.
             if (w >= 9 && d >= 9) {
                 // entrance direction (same as door opening logic below)
-                Direction out = Direction.SOUTH;
-                if ("NORTH".equals(entranceFacing)) out = Direction.NORTH;
-                else if ("EAST".equals(entranceFacing)) out = Direction.EAST;
-                else if ("WEST".equals(entranceFacing)) out = Direction.WEST;
-
                 boolean outNS = (out == Direction.NORTH || out == Direction.SOUTH);
 
                 // ring corridor: build a wall rectangle around the courtyard void, leaving a 1-wide gallery,
                 // plus 4 openings at midpoints for circulation.
                 if ("ring_corridor".equalsIgnoreCase(plan)) {
-                    if (courtyard) {
-                        int t = (Math.max(w, d) >= 21) ? 2 : 1;
-                        int cx = Math.max(2, (int) Math.floor(halfW * courtyardRatio));
-                        int cz = Math.max(2, (int) Math.floor(halfD * courtyardRatio));
-
-                        // courtyard void bounds are |x|<=cx and |z|<=cz.
-                        // ring wall is offset by (t+1) from the void, leaving a gallery strip of width t.
-                        int rx0 = -(cx + (t + 1));
-                        int rx1 = +(cx + (t + 1));
-                        int rz0 = -(cz + (t + 1));
-                        int rz1 = +(cz + (t + 1));
-
-                        // clamp inside interior
-                        int xMin = -halfW + 1, xMax = halfW - 1;
-                        int zMin = -halfD + 1, zMax = halfD - 1;
-                        rx0 = Math.max(xMin + 1, rx0);
-                        rx1 = Math.min(xMax - 1, rx1);
-                        rz0 = Math.max(zMin + 1, rz0);
-                        rz1 = Math.min(zMax - 1, rz1);
+                    // Omit the divider if it would consume the gallery or the stair bypass.
+                    if (courtyard && cx + 2 <= halfW - 3 && cz + 2 <= halfD - 3) {
+                        int t = Math.max(w, d) >= 21 ? 2 : 1;
+                        int rx1 = Math.min(halfW - 3, cx + t + 1);
+                        int rz1 = Math.min(halfD - 3, cz + t + 1);
+                        int rx0 = -rx1, rz0 = -rz1;
 
                         int midX = (rx0 + rx1) / 2;
                         int midZ = (rz0 + rz1) / 2;
@@ -374,7 +354,8 @@ public class OfficeBlockGenerator implements StructureGenerator {
                                 int open1 = open0 + openW - 1;
 
                                 for (int z = zMin; z <= zMax; z++) {
-                                    boolean opening = isOpeningY && z >= open0 && z <= open1;
+                                    boolean opening = isOpeningY && ((z >= open0 && z <= open1)
+                                            || z == zMin || z == zMax);
                                     if (opening) continue;
                                     blocks.add(new PlannedBlock(origin.add(xLine, y, z), wall));
                                 }
@@ -387,7 +368,8 @@ public class OfficeBlockGenerator implements StructureGenerator {
                                 int open1 = open0 + openW - 1;
 
                                 for (int x = xMin; x <= xMax; x++) {
-                                    boolean opening = isOpeningY && x >= open0 && x <= open1;
+                                    boolean opening = isOpeningY && ((x >= open0 && x <= open1)
+                                            || x == xMin || x == xMax);
                                     if (opening) continue;
                                     blocks.add(new PlannedBlock(origin.add(x, y, zLine), wall));
                                 }
@@ -399,15 +381,22 @@ public class OfficeBlockGenerator implements StructureGenerator {
             }
         }
 
-        // internal lights (low density): one light per floor, near the core
+        boolean openPlan = !courtyard && "none".equals(plan);
+        // Partial floor blocks must not leave openings in the facade.
+        BlockState trim = striped && floor.isFullCube(net.minecraft.world.EmptyBlockView.INSTANCE, origin)
+                ? floor : wall;
+        if (striped && !plinth.isFullCube(net.minecraft.world.EmptyBlockView.INSTANCE, origin)) plinth = wall;
+        addFacade(blocks, partitionStart, origin, halfW, halfD, h, out, wall, glass,
+                windows ? ratio : 0, curtainWall, plinth, trim);
+        // Keep lighting in the solid strip above the glazing.
         if (paletteId != null && !paletteId.isBlank()) {
             BlockState internal = Blocks.SEA_LANTERN.getDefaultState();
             internal = PaletteResolver.pick(world, paletteId, "INTERNAL_LIGHT", origin, 0x0FF1CE19L, internal);
             internal = PaletteResolver.pick(world, paletteId, "LIGHTING", origin, 0x0FF1CE1AL, internal);
-            for (int y = 2; y <= h; y += 4) {
-                // If courtyard is enabled, keep lights off the open shaft.
-                if (courtyard) blocks.add(new PlannedBlock(origin.add(2, y, 2), internal));
-                else blocks.add(new PlannedBlock(origin.add(0, y, 0), internal));
+            int radius = out.getAxis() == Direction.Axis.X ? halfW : halfD;
+            for (int y = 3; y <= h; y += 4) {
+                blocks.add(new PlannedBlock(origin.up(y).offset(out.getOpposite(), radius)
+                        .offset(out.rotateYCounterclockwise(), 2), internal));
             }
         }
 
@@ -415,8 +404,6 @@ public class OfficeBlockGenerator implements StructureGenerator {
         for (int x = -halfW; x <= halfW; x++) {
             for (int z = -halfD; z <= halfD; z++) {
                 if (courtyard) {
-                    int cx = Math.max(2, (int) Math.floor(halfW * courtyardRatio));
-                    int cz = Math.max(2, (int) Math.floor(halfD * courtyardRatio));
                     if (Math.abs(x) <= cx && Math.abs(z) <= cz) {
                         continue; // open roof over courtyard/atrium
                     }
@@ -453,12 +440,24 @@ public class OfficeBlockGenerator implements StructureGenerator {
         }
 
         // simple door opening (default: south side). layout.entranceFacing controls which side.
-        Direction out = Direction.SOUTH;
-        if ("NORTH".equals(entranceFacing)) out = Direction.NORTH;
-        else if ("EAST".equals(entranceFacing)) out = Direction.EAST;
-        else if ("WEST".equals(entranceFacing)) out = Direction.WEST;
+        if (!bsp && (spec == null || spec.getFeatures() == null || spec.getFeatures().hasStairs())) {
+            // Run parallel to the partition, away from the entrance and atrium.
+            Direction run = !courtyard && "front_back".equals(plan) ? out.rotateYCounterclockwise() : out;
+            Direction side = run == out ? out.rotateYClockwise() : out.getOpposite();
+            int radius = side.getAxis() == Direction.Axis.X ? halfW : halfD;
+            var stair = Blocks.SMOOTH_QUARTZ_STAIRS.getDefaultState()
+                    .with(Properties.HORIZONTAL_FACING, run.getOpposite());
+            var axis = origin.offset(side, openPlan ? 2 : radius - 1);
+            for (int level = 4; level <= h - 2; level += 4) {
+                for (int j = 0; j < 4; j++) {
+                    var opening = axis.up(level).offset(run, j - 2);
+                    if (j > 0) blocks.add(new PlannedBlock(opening, Blocks.AIR.getDefaultState()));
+                    blocks.add(new PlannedBlock(opening.down(j), stair));
+                }
+            }
+        }
         int ex = 0;
-        int ez = halfD;
+        int ez = 0;
         if (out == Direction.NORTH) ez = -halfD;
         else if (out == Direction.SOUTH) ez = halfD;
         else if (out == Direction.EAST) ex = halfW;
@@ -468,10 +467,12 @@ public class OfficeBlockGenerator implements StructureGenerator {
         blocks.add(new PlannedBlock(doorPos, Blocks.AIR.getDefaultState()));
         blocks.add(new PlannedBlock(doorPos.up(), Blocks.AIR.getDefaultState()));
         Direction doorFacing = out.getOpposite(); // door faces into the building
-        BlockState doorLower = Blocks.IRON_DOOR.getDefaultState()
+        var door = spec != null && spec.getExtra() != null && Boolean.TRUE.equals(spec.getExtra().get("manualDoor"))
+                ? Blocks.OAK_DOOR : Blocks.IRON_DOOR;
+        BlockState doorLower = door.getDefaultState()
                 .with(Properties.HORIZONTAL_FACING, doorFacing)
                 .with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER);
-        BlockState doorUpper = Blocks.IRON_DOOR.getDefaultState()
+        BlockState doorUpper = door.getDefaultState()
                 .with(Properties.HORIZONTAL_FACING, doorFacing)
                 .with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER);
         blocks.add(new PlannedBlock(doorPos, doorLower));
@@ -534,6 +535,77 @@ public class OfficeBlockGenerator implements StructureGenerator {
 
     // (Moved) BSP floor plan logic is now a reusable "meta-assembly primitive":
     // see com.formacraft.server.interior.BspFloorPlanGenerator / FloorPlanConfig
+
+    private static void addFacade(List<PlannedBlock> blocks, int partitionStart, BlockPos origin,
+                                  int halfW, int halfD, int height, Direction front,
+                                  BlockState wall, BlockState glass, double ratio, boolean curtain,
+                                  BlockState plinth, BlockState trim) {
+        // Resolve partition endpoints after door cuts. Use one alignment for both curtain rows.
+        var ends = new java.util.HashSet<BlockPos>();
+        if (ratio > 0) for (int i = partitionStart; i < blocks.size(); i++) {
+            var change = blocks.get(i);
+            var pos = change.getPos();
+            if ((pos.getY() - origin.getY()) % 4 != 2) continue;
+            if (Math.abs(pos.getX() - origin.getX()) != halfW - 1
+                    && Math.abs(pos.getZ() - origin.getZ()) != halfD - 1) continue;
+            if (change.getTargetState().isAir()) ends.remove(pos);
+            else ends.add(pos);
+        }
+        for (var side : Direction.Type.HORIZONTAL) {
+            boolean alongX = side.getAxis() == Direction.Axis.Z;
+            int radius = alongX ? halfD : halfW;
+            int span = alongX ? halfW : halfD;
+            // North/south own the solid corner columns.
+            int extent = alongX ? span : span - 1;
+            var base = origin.offset(side, radius);
+            var axis = side.rotateYClockwise();
+            int lastDeck = (height - 2) / 4 * 4;
+            for (int level = 0; level <= height; level += 4) {
+                boolean[] glazed = new boolean[2 * span + 1];
+                if (ratio > 0 && level + 2 <= height) {
+                    int start = 1;
+                    var inside = base.offset(side.getOpposite()).up(level + 2);
+                    for (int k = 1; k <= 2 * span; k++) {
+                        int i = k - span;
+                        boolean jamb = side == front && level == 0 && Math.abs(i) <= 1;
+                        if (k == 2 * span || jamb || ends.contains(inside.offset(axis, i))) {
+                            markBays(glazed, start, k - start, ratio);
+                            start = k + 1;
+                        }
+                    }
+                }
+                for (int i = -extent; i <= extent; i++) {
+                    var column = base.offset(axis, i);
+                    for (int row = 0; row < 4 && level + row <= height; row++) {
+                        BlockState state = wall;
+                        if (row == 0 && level == 0) state = plinth;
+                        else if (row == 0 && (level == 4 || level == lastDeck)) state = trim;
+                        else if (glazed[i + span] && (row == 2 || (curtain && row == 1))) state = glass;
+                        blocks.add(new PlannedBlock(column.up(level + row), state));
+                    }
+                }
+            }
+        }
+    }
+
+    // Split a clear wall run into mirrored bays. Odd runs keep a window on the centerline.
+    private static void markBays(boolean[] glazed, int start, int length, double ratio) {
+        if (length <= 0) return;
+        int bays = Math.max(1, Math.round(length / 5f));
+        if (length % 2 != 0 && bays % 2 == 0) bays++;
+        for (int i = 0; i < (bays + 1) / 2; i++) {
+            int left = Math.round((float) length * i / bays);
+            int right = i * 2 + 1 == bays ? length - left : Math.round((float) length * (i + 1) / bays);
+            int width = right - left;
+            int count = Math.max(1, (int) Math.round(width * ratio));
+            if (i * 2 + 1 == bays && (width - count) % 2 != 0) count++;
+            int offset = left + (width - count) / 2;
+            for (int j = 0; j < count; j++) {
+                glazed[start + offset + j] = true;
+                glazed[start + length - 1 - offset - j] = true;
+            }
+        }
+    }
 
     private BlockState getStateOrDefault(ServerWorld world, String id, BlockState defaultState) {
         if (id == null || id.isBlank()) return defaultState;

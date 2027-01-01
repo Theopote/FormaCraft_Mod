@@ -188,6 +188,8 @@ public final class RoofSurfaceVoxelizer {
     public static double sharedFaceArea(List<net.minecraft.util.math.Box> boxesA,
                                         List<net.minecraft.util.math.Box> boxesB,
                                         net.minecraft.util.math.Direction dir) {
+        if (dir.getDirection() == net.minecraft.util.math.Direction.AxisDirection.NEGATIVE)
+            return sharedFaceArea(boxesB, boxesA, dir.getOpposite());
         double area = 0.0;
         double eps = 1e-4;
         for (var a : boxesA) {

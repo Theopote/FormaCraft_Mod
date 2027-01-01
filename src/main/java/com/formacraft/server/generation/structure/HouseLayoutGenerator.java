@@ -139,9 +139,9 @@ public class HouseLayoutGenerator {
         int interiorD = depth - 2;
         int cw = Math.max(3, (int) Math.round(interiorW * ratio));
         int cd = Math.max(3, (int) Math.round(interiorD * ratio));
-        // keep at least 1 block margin to outer walls for structural stability
-        cw = Math.min(cw, interiorW - 2);
-        cd = Math.min(cd, interiorD - 2);
+        // keep a stair lane and a circulation lane to outer walls for structural stability
+        cw = Math.min(cw, interiorW - 4);
+        cd = Math.min(cd, interiorD - 4);
         if (cd < 3) return new LayoutCourtyard(false, 0, -1, 0, -1);
 
         int x0 = 1 + (interiorW - cw) / 2;
@@ -220,15 +220,14 @@ public class HouseLayoutGenerator {
 
         // y range inside each floor cell: leave floor at y0 and ceiling at y0+floorHeight.
         int yMin = 1;
-        int yMax = Math.max(2, floorHeight - 1); // exclusive upper bound for walls
+        int yMax = floorHeight; // exclusive upper bound for walls
         int doorH = Math.min(3, Math.max(2, yMax - yMin)); // 2~3 blocks door opening
 
-        boolean splitZ = p.equals("front_back");   // partition line is Z constant (splits front/back)
-        boolean splitX = p.equals("left_right");   // partition line is X constant (splits left/right)
-        if (!splitZ && !splitX) return;
-
-        boolean doorOnNS = (doorSide == Direction.NORTH || doorSide == Direction.SOUTH);
-        int doorAxisCenter = doorOnNS ? (width / 2) : (depth / 2);
+        boolean doorOnNS = doorSide.getAxis() == Direction.Axis.Z;
+        boolean frontBack = p.equals("front_back");
+        if (!frontBack && !p.equals("left_right")) return;
+        boolean splitZ = frontBack == doorOnNS;
+        int doorAxisCenter = splitZ ? width / 2 : depth / 2;
 
         // Partition position: slightly biased so "front" zone (near entrance) is smaller than "back" zone.
         double frontRatio = 0.42;
@@ -251,28 +250,28 @@ public class HouseLayoutGenerator {
         xSplitInterior = Math.max(2, Math.min(width - 3, xSplitInterior));
 
         // opening width: 1 for narrow, 2 for wide.
-        int openW = (doorOnNS ? width : depth) >= 12 ? 2 : 1;
+        int openW = (splitZ ? width : depth) >= 12 ? 2 : 1;
         int open0 = Math.max(2, doorAxisCenter - (openW / 2));
-        int open1 = Math.min((doorOnNS ? width - 3 : depth - 3), open0 + openW - 1);
+        int open1 = Math.min((splitZ ? width - 3 : depth - 3), open0 + openW - 1);
 
         for (int f = 0; f < floors; f++) {
             int y0 = f * floorHeight;
             if (y0 >= height) break;
 
-            int yTop = Math.min(height - 1, y0 + yMax);
+            int yTop = f == floors - 1 ? height : Math.min(height, y0 + yMax);
             for (int y = y0 + yMin; y < yTop; y++) {
                 if (splitZ) {
                     for (int x = 1; x < width - 1; x++) {
-                        boolean opening = (doorOnNS && x >= open0 && x <= open1 && y < (y0 + yMin + doorH));
+                        boolean opening = (((x >= open0 && x <= open1) || (!frontBack && (x == 1 || x == width-2))) && y < (y0 + yMin + doorH));
                         if (opening) continue;
                         BlockState w = wall;
                         // add a subtle trim at top of partition wall
                         if (y == yTop - 1) w = trim;
                         blocks.add(new PlannedBlock(origin.add(x, y, zSplitInterior), w));
                     }
-                } else if (splitX) {
+                } else {
                     for (int z = 1; z < depth - 1; z++) {
-                        boolean opening = (!doorOnNS && z >= open0 && z <= open1 && y < (y0 + yMin + doorH));
+                        boolean opening = (((z >= open0 && z <= open1) || (!frontBack && (z == 1 || z == depth-2))) && y < (y0 + yMin + doorH));
                         if (opening) continue;
                         BlockState w = wall;
                         if (y == yTop - 1) w = trim;
@@ -306,10 +305,11 @@ public class HouseLayoutGenerator {
         rx1 = Math.min(width - 3, rx1);
         rz1 = Math.min(depth - 3, rz1);
 
-        if (rx1 - rx0 < 3 || rz1 - rz0 < 3) return;
+        // Leave two outer cells for the stair and its landing, plus the inner gallery.
+        if (rx0 < 3 || rz0 < 3 || rx1 > width-4 || rz1 > depth-4) return;
 
         int yMin = 1;
-        int yMax = Math.max(2, floorHeight - 1);
+        int yMax = floorHeight;
         int doorH = Math.min(3, Math.max(2, yMax - yMin));
 
         // openings on ring wall: 4 midpoints (N/S/E/W)
@@ -324,7 +324,7 @@ public class HouseLayoutGenerator {
         for (int f = 0; f < floors; f++) {
             int y0 = f * floorHeight;
             if (y0 >= height) break;
-            int yTop = Math.min(height - 1, y0 + yMax);
+            int yTop = f == floors - 1 ? height : Math.min(height, y0 + yMax);
 
             for (int y = y0 + yMin; y < yTop; y++) {
                 boolean openingY = y < (y0 + yMin + doorH);
@@ -358,46 +358,6 @@ public class HouseLayoutGenerator {
             }
         }
 
-        // Optional: two radial walls to split the outer zone into 4 rooms (best-effort)
-        int cx = width / 2;
-        int cz = depth / 2;
-        boolean doorOnNS = (doorSide == Direction.NORTH || doorSide == Direction.SOUTH);
-        int doorTopRel = 3;
-
-        for (int f = 0; f < floors; f++) {
-            int y0 = f * floorHeight;
-            if (y0 >= height) break;
-            int yTop = Math.min(height - 1, y0 + (floorHeight - 1));
-
-            for (int y = y0 + 1; y < yTop; y++) {
-                boolean openingY = y < (y0 + doorTopRel);
-                if (doorOnNS) {
-                    // split left/right: wall at x=cx from ring wall to outer walls, with an opening at the ring boundary
-                    for (int z = rz0; z >= 1; z--) {
-                        boolean opening = openingY && z == rz0;
-                        if (opening) continue;
-                        blocks.add(new PlannedBlock(origin.add(cx, y, z), wall));
-                    }
-                    for (int z = rz1; z <= depth - 2; z++) {
-                        boolean opening = openingY && z == rz1;
-                        if (opening) continue;
-                        blocks.add(new PlannedBlock(origin.add(cx, y, z), wall));
-                    }
-                } else {
-                    // split front/back: wall at z=cz from ring wall to outer walls, with an opening at the ring boundary
-                    for (int x = rx0; x >= 1; x--) {
-                        boolean opening = openingY && x == rx0;
-                        if (opening) continue;
-                        blocks.add(new PlannedBlock(origin.add(x, y, cz), wall));
-                    }
-                    for (int x = rx1; x <= width - 2; x++) {
-                        boolean opening = openingY && x == rx1;
-                        if (opening) continue;
-                        blocks.add(new PlannedBlock(origin.add(x, y, cz), wall));
-                    }
-                }
-            }
-        }
+        // The four ring openings must lead directly into the outer circulation zone.
     }
 }
-

@@ -104,23 +104,9 @@ public class RoofGenerator implements ComponentGenerator {
             height = normalizeStairRoofRise(height, width, depth, roofType, params, alongDepthHint);
         }
 
-        int overhang = ComponentParamParsers.intParam(params, ComponentParamParsers.keysFor("overhang"));
-        if (overhang < 0) throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: overhang must not be negative");
         boolean authoredOverhang = java.util.Arrays.stream(ComponentParamParsers.keysFor("overhang"))
                 .anyMatch(params::containsKey);
-        if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && (roofType == RoofTypeKind.XUANSHAN || roofType == RoofTypeKind.JUANPENG_XUANSHAN) && overhang <= 0) {
-            overhang = 2;
-        } else if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && roofType == RoofTypeKind.XIESHAN && overhang <= 0) {
-            overhang = 1;
-        } else if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && roofType == RoofTypeKind.HIP && overhang <= 0
-                && (isAsianStyleProfile(styleProfile) || hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐", "重檐"))) {
-            // East-asian hip roofs read incomplete without a one-block eave strip.
-            overhang = 1;
-        }
-        if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐")) {
-            int minOverhang = (roofType == RoofTypeKind.XIESHAN || roofType == RoofTypeKind.XUANSHAN) ? 3 : 2;
-            overhang = Math.max(overhang, minOverhang);
-        }
+        int overhang = resolveOverhang(semantic, roofType, params, styleProfile);
         int baseX = rp.x();
         int baseZ = rp.z();
         int appliedOverhang = overhang;
@@ -214,7 +200,8 @@ public class RoofGenerator implements ComponentGenerator {
         if (!hasAuthoredThickness && !doubleEave && roofType != RoofTypeKind.FLAT && roofType != RoofTypeKind.SAWTOOTH
                 && roofType != RoofTypeKind.ONION_DOME && roofType != RoofTypeKind.BARREL_VAULT
                 && roofType != RoofTypeKind.STEEP_THATCH) {
-            sealSlopeRisers(out);
+            sealSlopeRisers(out, null, 0, voxelResolution ==
+                    com.formacraft.common.generation.component.util.RoofSurfaceVoxelizer.Resolution.HALF_BLOCK);
         }
         // Only an authored thickness opts into a bounded vertical shell. Technical
         // defaults retain legacy fill; gable closures are emitted separately below.
@@ -545,25 +532,48 @@ public class RoofGenerator implements ComponentGenerator {
      * Fill under stair surfaces with full blocks so shallow quantized slopes do not show grooves.
      * Top cell stays as authored (usually stairs); risers use the solid family block.
      */
-    private static void sealSlopeRisers(List<BlockPatch> out) {
+    private static void sealSlopeRisers(List<BlockPatch> out,
+            com.formacraft.common.generation.component.util.RoofLayerFrame upper, int upperBaseY, boolean halfBlock) {
         var tops = new java.util.HashMap<net.minecraft.util.math.BlockPos, BlockPatch>();
+        var bottoms = new java.util.HashMap<net.minecraft.util.math.BlockPos, Integer>();
         for (var p : out) if (GeneratedSurfaceCapture.occupied(p)) {
             var key = new net.minecraft.util.math.BlockPos(p.dx(), 0, p.dz());
+            if (upper != null) bottoms.merge(key,p.dy(),Math::min);
             var old = tops.get(key);
             if (old == null || p.dy() > old.dy()) tops.put(key, p);
         }
         var additions = new ArrayList<BlockPatch>();
+        var replacements = new java.util.IdentityHashMap<BlockPatch, BlockPatch>();
         for (var entry : tops.entrySet()) {
             var top = entry.getValue();
             int bottom = top.dy();
+            boolean touchesLowerSlab = false;
             for (var neighbor : List.of(entry.getKey().east(), entry.getKey().west(), entry.getKey().north(), entry.getKey().south())) {
                 var lower = tops.get(neighbor);
-                if (lower != null) bottom = Math.min(bottom, lower.dy());
+                if (lower == null) continue;
+                bottom = Math.min(bottom, lower.dy());
+                if (halfBlock && lower.dy() == top.dy() && lower.targetBlock().contains("_slab[type=bottom"))
+                    touchesLowerSlab = true;
+            }
+            // Fill the underside of a raised slab only where its lower half is needed for contact.
+            if (halfBlock && top.targetBlock().contains("_slab[type=top")
+                    && (touchesLowerSlab || bottom < top.dy())) {
+                String doubled = com.formacraft.common.component.transform.BlockStateStringUtil
+                        .withProperty(top.targetBlock(), "type", "double");
+                replacements.put(top, new BlockPatch(top.action(), top.dx(), top.dy(), top.dz(), doubled));
+            }
+            int stop = top.dy();
+            if (upper != null) {
+                // Preserve existing backing. Gable ends sit directly on the waist shelf.
+                stop = bottoms.get(entry.getKey());
+                int x = top.dx()-upper.worldBaseX(), z = top.dz()-upper.worldBaseZ();
+                if (x==0 || z==0 || x==upper.width()-1 || z==upper.depth()-1) bottom = upperBaseY;
             }
             String fill = slopeFillBlock(top.targetBlock());
-            for (int y = bottom; y < top.dy(); y++)
+            for (int y = bottom; y < stop; y++)
                 additions.add(new BlockPatch(BlockPatch.PLACE, top.dx(), y, top.dz(), fill));
         }
+        if (!replacements.isEmpty()) out.replaceAll(p -> replacements.getOrDefault(p, p));
         out.addAll(additions);
     }
 
@@ -1579,95 +1589,122 @@ public class RoofGenerator implements ComponentGenerator {
         }
     }
 
+    private static int resolveOverhang(SemanticComponent semantic, RoofTypeKind roofType,
+                                       Map<String,Object> params, String styleProfile) {
+        Component c = semantic.source();
+        int overhang = ComponentParamParsers.intParam(params, ComponentParamParsers.keysFor("overhang"));
+        if (overhang < 0) throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: overhang must not be negative");
+        boolean authoredOverhang = java.util.Arrays.stream(ComponentParamParsers.keysFor("overhang"))
+                .anyMatch(params::containsKey);
+        if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && (roofType == RoofTypeKind.XUANSHAN || roofType == RoofTypeKind.JUANPENG_XUANSHAN) && overhang <= 0) {
+            overhang = 2;
+        } else if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && roofType == RoofTypeKind.XIESHAN && overhang <= 0) {
+            overhang = 1;
+        } else if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && roofType == RoofTypeKind.HIP && overhang <= 0
+                && (isAsianStyleProfile(styleProfile) || hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐", "重檐"))) {
+            // East-asian hip roofs read incomplete without a one-block eave strip.
+            overhang = 1;
+        }
+        if (!params.containsKey("roof_pitch_degrees") && !authoredOverhang && hasRoofFeature(c, semantic, "flying_eaves", "flying eaves", "飞檐")) {
+            int minOverhang = (roofType == RoofTypeKind.XIESHAN || roofType == RoofTypeKind.XUANSHAN) ? 3 : 2;
+            overhang = Math.max(overhang, minOverhang);
+        }
+        return overhang;
+    }
+
+    public record DoubleEaveLayout(int width, int depth, int height, int overhang) {
+        public int upperHeight() { return Math.max(2, height / 2); }
+        public int inset() {
+            int span = Math.min(width, depth);
+            return Math.min(Math.max(2, span / 4), (span - 3) / 2);
+        }
+    }
+
+    /** Resolve the same style defaults and material-driven rise used in generation. */
+    public static DoubleEaveLayout doubleEaveLayout(SemanticComponent semantic, RoofTypeKind kind,
+                                                     Map<String,Object> params) {
+        semantic = semantic.withMergedParams(params);
+        var d = semantic.source().dimensions();
+        int hang = resolveOverhang(semantic,kind,params,getStyleProfile(semantic));
+        int rise = RoofPitchGeometry.resolveRise(kind,d.width(),d.depth(),d.height(),params);
+        rise = normalizeStairRoofRise(rise,d.width(),d.depth(),kind,params,
+                resolveGableAlongDepth(params,d.width(),d.depth()));
+        return new DoubleEaveLayout(RoofPitchGeometry.expandedSpan(d.width(),hang),
+                RoofPitchGeometry.expandedSpan(d.depth(),hang),rise,hang);
+    }
+
+    public static int[] skirtLevels(SemanticComponent semantic, int inset, int baseY, int midY) {
+        int[] levels = new int[inset+1];
+        for (int i=0;i<inset-1;i++) {
+            double fraction = StyleRoofGeometry.profile(semantic, (double)i / (inset-1));
+            levels[i] = baseY + com.formacraft.common.generation.component.util.RoofProfile.quantize(fraction*(midY-baseY));
+        }
+        levels[inset-1] = levels[inset] = midY;
+        return levels;
+    }
+
     private void generateDoubleEaveRoof(List<BlockPatch> out, SemanticComponent semantic, RoofTypeKind roofType, int baseX, int baseY,
                                         int baseZ, int width, int depth, int height, Palette palette,
                                         ComponentFootprintMask footprint, int overhang, boolean ridgeAlongDepth) {
-        int upperHeight = Math.max(2, height / 2);
-        int upperInset = Math.max(2, Math.min(width, depth) / 4);
-        int upperWidth = Math.max(2, width - (upperInset * 2));
-        int upperDepth = Math.max(2, depth - (upperInset * 2));
+        var layout = new DoubleEaveLayout(width,depth,height,overhang);
+        int upperHeight = layout.upperHeight();
+        int upperInset = layout.inset();
+        int upperWidth = width - upperInset * 2;
+        int upperDepth = depth - upperInset * 2;
         var lower = com.formacraft.common.generation.component.util.RoofLayerFrame.of(baseX, baseZ, width, depth, overhang);
         var upper = com.formacraft.common.generation.component.util.RoofLayerFrame.inset(lower, upperInset, upperWidth, upperDepth);
-        int upperBaseY = baseY + (height - upperHeight);
-        // Seat the mid cornice just under the upper tier so it reads as resting on the lower eave.
-        int midEaveY = Math.max(baseY, upperBaseY - 1);
-
+        int upperBaseY = baseY + height - upperHeight;
+        emitLowerSkirt(out, semantic, palette, footprint, lower, upperInset, baseY, upperBaseY-1);
+        int upperStart = out.size();
         switch (roofType) {
             case XIESHAN -> {
-                generateXieshanRoof(out, semantic, lower.worldBaseX(), baseY, lower.worldBaseZ(),
-                        lower.width(), lower.depth(), height, palette, footprint, overhang, 0, 0);
                 generateXieshanRoof(out, semantic, upper.worldBaseX(), upperBaseY, upper.worldBaseZ(),
                         upper.width(), upper.depth(), upperHeight, palette, footprint, overhang,
                         upper.originOffsetX(), upper.originOffsetZ());
             }
             case XUANSHAN, GABLE, DOUBLE_GABLE -> {
-                generateGableRoof(out, semantic, lower.worldBaseX(), baseY, lower.worldBaseZ(),
-                        lower.width(), lower.depth(), height, palette, footprint, overhang, 0, 0, ridgeAlongDepth);
                 generateGableRoof(out, semantic, upper.worldBaseX(), upperBaseY, upper.worldBaseZ(),
                         upper.width(), upper.depth(), upperHeight, palette, footprint, overhang,
                         upper.originOffsetX(), upper.originOffsetZ(), ridgeAlongDepth);
             }
             case HIP -> {
-                generateHipRoof(out, semantic, lower.worldBaseX(), baseY, lower.worldBaseZ(),
-                        lower.width(), lower.depth(), height, palette, footprint, overhang, 0, 0);
                 generateHipRoof(out, semantic, upper.worldBaseX(), upperBaseY, upper.worldBaseZ(),
                         upper.width(), upper.depth(), upperHeight, palette, footprint, overhang,
                         upper.originOffsetX(), upper.originOffsetZ());
             }
-            default -> {
-                generateFlatRoof(out, semantic, lower.worldBaseX(), baseY, lower.worldBaseZ(),
-                        lower.width(), lower.depth(), height, palette, footprint, overhang, 0, 0);
-                generateFlatRoof(out, semantic, upper.worldBaseX(), upperBaseY, upper.worldBaseZ(),
-                        upper.width(), upper.depth(), upperHeight, palette, footprint, overhang,
-                        upper.originOffsetX(), upper.originOffsetZ());
-            }
+            default -> throw new IllegalArgumentException("E_ROOF_GEOMETRY_INVALID: unsupported double eave " + roofType);
         }
-        emitMidEaveShelf(out, semantic, palette, upper, midEaveY);
+
+        // Seal only the upper tier: using the lower skirt as a neighbor would fill the waist.
+        sealSlopeRisers(out.subList(upperStart,out.size()),upper,upperBaseY,false);
     }
 
-    /**
-     * Mid-eave shelf at the upper-tier attachment: a two-cell-wide band that seats on the
-     * lower roof edge (inner slab course on the upper footprint rim + outer stairs lip),
-     * so it reads as a continuous cornice rather than a floating one-block ring.
-     */
-    private void emitMidEaveShelf(
-            List<BlockPatch> out,
-            SemanticComponent semantic,
-            Palette palette,
-            com.formacraft.common.generation.component.util.RoofLayerFrame upper,
-            int midY
-    ) {
-        String slab = getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE);
-        String lip = getBlockForPart(semantic, palette, SemanticPart.ROOF);
-        int ix0 = upper.worldBaseX();
-        int iz0 = upper.worldBaseZ();
-        int ix1 = upper.worldBaseX() + Math.max(0, upper.width() - 1);
-        int iz1 = upper.worldBaseZ() + Math.max(0, upper.depth() - 1);
-        int ox0 = ix0 - 1;
-        int oz0 = iz0 - 1;
-        int ox1 = ix1 + 1;
-        int oz1 = iz1 + 1;
-        int outerW = ox1 - ox0 + 1;
-        int outerD = oz1 - oz0 + 1;
-        for (int x = ox0; x <= ox1; x++) {
-            for (int z = oz0; z <= oz1; z++) {
-                boolean outer = x == ox0 || x == ox1 || z == oz0 || z == oz1;
-                boolean onUpperRim = x >= ix0 && x <= ix1 && z >= iz0 && z <= iz1
-                        && (x == ix0 || x == ix1 || z == iz0 || z == iz1);
-                if (!outer && !onUpperRim) continue;
-                String block;
-                if (outer) {
-                    int lx = x - ox0;
-                    int lz = z - oz0;
-                    String facing = inwardFacingFromEdges(lx, lz, outerW, outerD);
-                    String shape = isPerimeterCorner(lx, lz, outerW, outerD)
-                            ? cornerOuterShape(lx, lz, outerW, outerD, facing) : null;
-                    block = withStairsFacing(lip, facing, shape);
-                } else {
-                    block = slab;
-                }
-                out.add(new BlockPatch(BlockPatch.PLACE, x, midY, z, block));
+    /** Four-sided lower skirt, ending in the outward lip and the upper-tier seat. */
+    private void emitLowerSkirt(List<BlockPatch> out, SemanticComponent semantic, Palette palette,
+                                ComponentFootprintMask footprint,
+                                com.formacraft.common.generation.component.util.RoofLayerFrame lower,
+                                int inset, int baseY, int midY) {
+        String slope = getBlockForPart(semantic, palette, SemanticPart.ROOF);
+        String seat = getBlockForPart(semantic, palette, SemanticPart.ROOF_SURFACE);
+        if (seat.contains("_slab")) seat = BlockStateStringUtil.withProperty(seat,"type","top");
+        int width=lower.width(), depth=lower.depth();
+        String backing = slopeFillBlock(slope);
+        int[] levels = skirtLevels(semantic, inset, baseY, midY);
+        for (int x=0;x<width;x++) for (int z=0;z<depth;z++) {
+            int ring = Math.min(Math.min(x,width-1-x), Math.min(z,depth-1-z));
+            if (ring>inset || !allowsRoofCell(footprint,lower.overhang(),lower.footprintLocalX(x),lower.footprintLocalZ(z))) continue;
+            int wx=lower.worldBaseX()+x, wz=lower.worldBaseZ()+z;
+            int bottom=ring==0 ? baseY : levels[ring-1];
+            for (int y=bottom;y<levels[ring];y++)
+                out.add(new BlockPatch(BlockPatch.PLACE,wx,y,wz,backing));
+            String surface=seat;
+            if (ring<inset) {
+                int lx=x-ring, lz=z-ring, w=width-2*ring, d=depth-2*ring;
+                String facing=inwardFacingFromEdges(lx,lz,w,d);
+                String shape=isPerimeterCorner(lx,lz,w,d) ? cornerOuterShape(lx,lz,w,d,facing) : null;
+                surface=withStairsFacing(slope,facing,shape);
             }
+            out.add(new BlockPatch(BlockPatch.PLACE,wx,levels[ring],wz,surface));
         }
     }
 
@@ -2306,7 +2343,7 @@ public class RoofGenerator implements ComponentGenerator {
         }
     }
 
-    private String getStyleProfile(SemanticComponent semantic) {
+    private static String getStyleProfile(SemanticComponent semantic) {
         if (semantic != null && semantic.styleProfile() != null && !semantic.styleProfile().isBlank()) {
             String profile = semantic.styleProfile().trim();
             String upper = profile.toUpperCase();

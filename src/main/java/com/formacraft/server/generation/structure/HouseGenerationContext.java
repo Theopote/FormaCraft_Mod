@@ -70,5 +70,12 @@ public record HouseGenerationContext(
         ComponentFacadeRhythmPlanner.RhythmPlan rhythmWidthPlan,
         ComponentFacadeRhythmPlanner.RhythmPlan rhythmDepthPlan
 ) {
-    // Record 自动生成构造函数、访问器方法、equals、hashCode、toString
+    int doorWidth() {
+        if (!hasDoor) return 0;
+        return "double".equalsIgnoreCase(doorStyle) || "arched".equalsIgnoreCase(doorStyle) ? 2 : 1;
+    }
+
+    boolean requestsBalcony() {
+        return floors >= 2 && spec.getFeatures() != null && spec.getFeatures().hasBalcony();
+    }
 }

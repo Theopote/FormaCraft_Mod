@@ -169,6 +169,16 @@ final class CourtyardCirculation {
         return inspect(start,material).summary();
     }
 
+    // Retain each destination's status: equal totals can hide a newly blocked room.
+    Map<String,Integer> accessLevels(Point start) {
+        var paved=flood(start,false,null,null);
+        var possible=flood(start,true,null,null);
+        var levels=new LinkedHashMap<String,Integer>();
+        destinations.forEach((name,points)->levels.put(name,
+                points.stream().anyMatch(paved::contains)?2:points.stream().anyMatch(possible::contains)?1:0));
+        return levels;
+    }
+
     Inspection inspect(Point start,java.util.function.Function<Point,String> material) {
         var markers=new ArrayList<Marker>();
         var paved=flood(start,false,null,null);

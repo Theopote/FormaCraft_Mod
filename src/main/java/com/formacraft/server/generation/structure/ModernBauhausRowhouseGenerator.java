@@ -100,7 +100,7 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         fillRect(blocks, origin, entrance, x0All, 0, z0, x1All, 1, z1, foundation);
         fillRect(blocks, origin, entrance, x0All, 2, z0, x1All, 2, z1, floor);
 
-        // outer shell (rowhouse shares inner party walls; we only need outer perimeter)
+        // Shared partitions are added after the glazing and interior cuts.
         int y0 = 3;
         int y1 = y0 + height;
         for (int y = y0; y <= y1; y++) {
@@ -119,14 +119,16 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
             fillRect(blocks, origin, entrance, x0All + 1, fy, z0 + 1, x1All - 1, fy, z1 - 1, floor);
             // hollow volume above
             fillRect(blocks, origin, entrance, x0All + 1, fy + 1, z0 + 1, x1All - 1, Math.min(y1, fy + floorH - 1), z1 - 1, Blocks.AIR.getDefaultState());
-            // lights (sparse)
-            if ((f & 1) == 0) {
-                for (int x = x0All + 2; x <= x1All - 2; x += 6) {
-                    for (int z = z0 + 2; z <= z1 - 2; z += 5) {
-                        put(blocks, origin, entrance, x, fy + 2, z, internal);
-                    }
-                }
-            }
+        }
+
+        // Recess lights in the slab, keeping both headroom cells free at minimum height.
+        if (!net.minecraft.block.Block.isShapeFullCube(internal.getCollisionShape(
+                net.minecraft.world.EmptyBlockView.INSTANCE, BlockPos.ORIGIN)))
+            internal = Blocks.SEA_LANTERN.getDefaultState();
+        for (int i = 0; i < units; i++) {
+            int center = i * unitW + unitW / 2;
+            for (int f = 1; f <= floors; f++)
+                put(blocks, origin, entrance, center, y0 + f * floorH, depth / 2, internal);
         }
 
         // ribbon windows: a long band on front/back at mid height of each floor
@@ -139,13 +141,43 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         }
 
         // entrances: one per unit on front facade (local SOUTH => z=z1)
-        int doorH = Math.min(4, floorH);
+        int doorH = Math.min(4, floorH - 1);
+        var stair = Blocks.SMOOTH_QUARTZ_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH);
+        // Each stacked flight needs a landing at both ends and three free cells above the approach.
+        boolean straight = floorH >= 4 && depth >= floorH + 4;
         for (int i = 0; i < units; i++) {
             int ux0 = i * unitW;
             int mx = ux0 + unitW / 2;
             for (int dy = 1; dy <= doorH; dy++) {
                 put(blocks, origin, entrance, mx, y0 + dy, z1, Blocks.AIR.getDefaultState());
                 put(blocks, origin, entrance, mx - 1, y0 + dy, z1, Blocks.AIR.getDefaultState());
+            }
+            if (i > 0)
+                fillRect(blocks, origin, entrance, ux0, y0 + 1, z0, ux0, y1, z1, wall);
+
+            // Two lanes descend to grade inside the existing four-block front apron.
+            for (int run = 1; run <= y0 + 1; run++) {
+                int level = y0 + 1 - run;
+                fillRect(blocks, origin, entrance, mx - 1, 0, z1 + run, mx, Math.max(0, level - 1), z1 + run, foundation);
+                if (level > 0)
+                    fillRect(blocks, origin, entrance, mx - 1, level, z1 + run, mx, level, z1 + run, stair);
+            }
+
+            int sx = mx + 1;
+            if (straight) {
+                for (int f = 1; f < floors; f++) {
+                    int upper = y0 + f * floorH;
+                    // The top stair replaces the slab. Cut only where the slope meets it.
+                    fillRect(blocks, origin, entrance, sx, upper, 3, sx, upper, 5, Blocks.AIR.getDefaultState());
+                    for (int step = 0; step < floorH; step++)
+                        put(blocks, origin, entrance, sx, upper - step, 2 + step, stair);
+                }
+            } else if (floors > 1) {
+                int top = y0 + (floors - 1) * floorH;
+                var ladder = Blocks.LADDER.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.SOUTH);
+                // A dedicated backing keeps the ladder off the ribbon glazing.
+                fillRect(blocks, origin, entrance, sx, y0 + 1, 1, sx, top, 1, Blocks.SMOOTH_QUARTZ.getDefaultState());
+                fillRect(blocks, origin, entrance, sx, y0 + 1, 2, sx, top, 2, ladder);
             }
             // small canopy hint
             put(blocks, origin, entrance, mx, y0 + doorH + 1, z1 + 1, roof);
@@ -157,7 +189,8 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         fillRect(blocks, origin, entrance, x0All, roofY, z0, x1All, roofY, z1, roof);
         ringRect(blocks, origin, entrance, x0All, roofY + 1, z0, x1All, roofY + 1, z1, frame);
 
-        String desc = "Modern Bauhaus Rowhouse v1";
+        String desc = "Modern Bauhaus Rowhouse v1 · " + units + " 户 / " + floors + " 层"
+                + (floors == 1 ? "" : straight ? " · 户内直跑楼梯" : " · 紧凑户型爬梯");
         return new GeneratedStructure(null, origin, desc, blocks);
     }
 

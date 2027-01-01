@@ -6,6 +6,7 @@ import com.formacraft.common.preview.HallFeedback;
 import net.minecraft.block.BlockState;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
 import java.util.List;
 
 /** Carry the route layout and structural targets through conversion. Recheck final writes on the server. */
@@ -69,7 +70,9 @@ final class CourtyardPreview {
     }
 
     enum Part {
-        SUPPORT("回廊支承"), TILE("回廊屋面"), RIDGE("回廊屋脊"),
+        SUPPORT("回廊支承"), BEAM("回廊横梁"), TILE("回廊屋面"), RIDGE("回廊屋脊"),
+        FOOTING("柱下基础"), PLINTH("台基内部"),
+        POST("房屋柱身及柱脚"), EAVE("檐下支承"), EAVE_RING("檐下梁枋"),
         MAIN("房屋正脊"), DESCENDING("房屋垂脊"), CORNER("房屋戗脊"), ROOM("房屋屋面或山面");
         final String label;
         Part(String label) { this.label=label; }
@@ -78,11 +81,159 @@ final class CourtyardPreview {
     // Shared by all preview anchors. Identity avoids hashing every roof cell per anchor.
     static final class Coverage {
         private final java.util.Map<BlockPos,Part> expected;
+        private final java.util.Set<BlockPos> designedFrame;
+        private final java.util.Map<BlockPos,BlockState> originals;
+
         Coverage(java.util.Map<BlockPos,Part> targets) {
+            this(targets,List.of(),BlockPos.ORIGIN);
+        }
+
+        Coverage(java.util.Map<BlockPos,Part> targets,List<PlannedBlock> blocks,BlockPos origin) {
+            // Record the final authored state, never a later preview replacement.
+            var states=new java.util.LinkedHashMap<BlockPos,BlockState>();
+            var shapes=new java.util.HashMap<BlockState,Boolean>();
+            for(var cell:blocks) {
+                var offset=cell.getPos().subtract(origin);
+                if(!targets.containsKey(offset)) continue;
+                var state=cell.getTargetState();
+                if(state.isAir() || !shapes.computeIfAbsent(state,HallGeometryAudit::hasStructureShape))
+                    states.remove(offset);
+                else states.put(offset,state);
+            }
+            originals=java.util.Collections.unmodifiableMap(states);
             expected=new java.util.LinkedHashMap<>(targets);
+            designedFrame=reachableFrame(null);
+        }
+
+        java.util.Map<BlockPos,BlockState> originals() { return originals; }
+        Part part(BlockPos offset) { return expected.get(offset); }
+
+        // Follow only designed seats. An open span does not require a new post.
+        boolean supportedForRepair(BlockPos pos,BlockPos origin,java.util.Map<BlockPos,PlannedBlock> current,
+                                   java.util.Set<BlockPos> staged) {
+            var upper=originals.get(pos);
+            while(pos.getY()>0) {
+                var down=pos.down();
+                var below=expected.get(down);
+                if(below==null) break;
+                boolean required=switch(expected.get(pos)) {
+                    case SUPPORT -> below==Part.SUPPORT;
+                    case FOOTING,PLINTH -> below==Part.FOOTING || below==Part.PLINTH;
+                    case POST,EAVE_RING -> below==Part.POST || below==Part.FOOTING;
+                    case EAVE,ROOM,MAIN,DESCENDING,CORNER -> below==Part.EAVE || below==Part.EAVE_RING;
+                    case TILE -> below==Part.BEAM;
+                    case RIDGE -> below==Part.TILE || below==Part.SUPPORT;
+                    case BEAM -> false;
+                };
+                if(!required) break;
+                var cell=current.get(origin.add(down));
+                if(cell==null) return false;
+                var lower=staged.contains(down)?originals.get(down):cell.getTargetState();
+                if(lower.isAir() || !verticalContact(boxes(lower),boxes(upper))) return false;
+                if((below==Part.FOOTING || below==Part.PLINTH) && !TailiangTimberHallBuilder.fullCell(lower))
+                    return false;
+                pos=down;
+                upper=lower;
+            }
+            return pos.getY()!=0 || boxes(upper).stream().anyMatch(box->box.minY<=0 && box.maxY>0);
+        }
+
+        // Walk the proposed frame before cutting a batch. Discovery order keeps each
+        // restored member attached to a seat or an earlier member, even around turns.
+        List<BlockPos> repairOrder(BlockPos origin,java.util.Map<BlockPos,PlannedBlock> current,
+                                   java.util.Set<BlockPos> staged) {
+            var geometry=new java.util.HashMap<BlockPos,List<Box>>();
+            var cache=new java.util.HashMap<BlockState,List<Box>>();
+            for(var pos:designedFrame) {
+                var cell=current.get(origin.add(pos));
+                if(cell==null) continue;
+                var state=staged.contains(pos)?originals.get(pos):cell.getTargetState();
+                if(state.isAir()) continue;
+                if(expected.get(pos)==Part.FOOTING && !TailiangTimberHallBuilder.fullCell(state)) continue;
+                var shape=cache.computeIfAbsent(state,Coverage::boxes);
+                if(shape.isEmpty() || (pos.getY()==0 && shape.stream().noneMatch(box->box.minY<=0 && box.maxY>0))) continue;
+                geometry.put(pos,shape);
+            }
+            var reached=reachableFrame(geometry);
+            var result=new java.util.ArrayList<BlockPos>();
+            for(var pos:reached) if(staged.contains(pos)) result.add(pos);
+            for(var pos:staged) {
+                if(designedFrame.contains(pos)) continue;
+                var below=pos.down();
+                if(expected.get(pos)==Part.RIDGE && expected.get(below)==Part.TILE) below=below.down();
+                if(designedFrame.contains(below) && !reached.contains(below)) continue;
+                result.add(pos);
+            }
+            return result;
+        }
+
+        // Posts only transfer upward. Beams spread support sideways, never back from tiles.
+        private java.util.Set<BlockPos> reachableFrame(java.util.Map<BlockPos,List<Box>> geometry) {
+            var queue=new java.util.ArrayDeque<BlockPos>();
+            var seen=new java.util.LinkedHashSet<BlockPos>();
+            expected.forEach((pos,part)->{
+                if((part==Part.POST || part==Part.FOOTING || part==Part.SUPPORT) && pos.getY()==0
+                        && (geometry==null || geometry.containsKey(pos))) {
+                    queue.add(pos);
+                    seen.add(pos);
+                }
+            });
+            while(!queue.isEmpty()) {
+                var from=queue.remove();
+                var part=expected.get(from);
+                for(var dir:FRAME_DIRECTIONS) {
+                    boolean up=dir==Direction.UP;
+                    if((part==Part.POST || part==Part.FOOTING) && !up) continue;
+                    var to=from.offset(dir);
+                    if(seen.contains(to)) continue;
+                    var next=expected.get(to);
+                    if(part==Part.SUPPORT || part==Part.BEAM) {
+                        if(up) {
+                            if(part!=Part.SUPPORT || next!=Part.SUPPORT
+                                    || to.getY()>ChineseCourtyardGalleryGenerator.BEAM_Y) continue;
+                        } else if(!beamAt(from) || !beamAt(to)) continue;
+                    } else if(part==Part.FOOTING) {
+                        if(next!=Part.FOOTING && next!=Part.POST) continue;
+                    } else if(part==Part.POST) {
+                        if(next!=Part.POST && next!=Part.EAVE_RING) continue;
+                    } else if(next!=Part.EAVE && !(part==Part.EAVE_RING && next==Part.EAVE_RING)) continue;
+                    if(geometry!=null) {
+                        var a=geometry.get(from);
+                        var b=geometry.get(to);
+                        if(b==null) continue;
+                        if(up) {
+                            if(!verticalContact(a,b)) continue;
+                        } else {
+                            boolean positive=dir.getOffsetX()+dir.getOffsetZ()>0;
+                            if(!sideContact(positive?a:b,positive?b:a,dir.getOffsetX()!=0)) continue;
+                        }
+                    }
+                    seen.add(to);
+                    queue.add(to);
+                }
+            }
+            return seen;
+        }
+
+        private static final Direction[] FRAME_DIRECTIONS={
+                Direction.UP,Direction.EAST,
+                Direction.WEST,Direction.NORTH,
+                Direction.SOUTH};
+
+        private static boolean verticalContact(List<Box> lower,List<Box> upper) {
+            for(var a:lower) if(a.maxY>=1 && a.minY<1)
+                for(var b:upper) if(b.minY<=0 && b.maxY>0
+                        && Math.min(a.maxX,b.maxX)>Math.max(a.minX,b.minX)
+                        && Math.min(a.maxZ,b.maxZ)>Math.max(a.minZ,b.minZ)) return true;
+            return false;
         }
 
         String check(List<PlannedBlock> blocks,BlockPos origin,List<HallFeedback.Note> notes,int index) {
+            return check(blocks,origin,notes,index,null);
+        }
+
+        String check(List<PlannedBlock> blocks,BlockPos origin,List<HallFeedback.Note> notes,int index,
+                     List<java.util.Set<BlockPos>> faults) {
             if(expected.isEmpty()) return "";
             var present=new java.util.HashMap<BlockPos,BlockState>();
             for(var cell:blocks) {
@@ -94,27 +245,131 @@ final class CourtyardPreview {
             }
             var gaps=new java.util.EnumMap<Part,java.util.List<BlockPos>>(Part.class);
             var invalid=new java.util.EnumMap<Part,java.util.List<BlockPos>>(Part.class);
+            var partial=new java.util.EnumMap<Part,java.util.List<BlockPos>>(Part.class);
+            var full=new java.util.HashMap<BlockState,Boolean>();
             var shapes=new java.util.HashMap<BlockState,Boolean>();
             var boxes=new java.util.HashMap<BlockState,List<Box>>();
+            var offGrade=new java.util.LinkedHashSet<BlockPos>();
+            var postBroken=new java.util.LinkedHashSet<BlockPos>();
             var broken=new java.util.LinkedHashSet<BlockPos>();
             var thin=new java.util.LinkedHashSet<BlockPos>();
+            var eaveBroken=new java.util.LinkedHashSet<BlockPos>();
+            var eaveThin=new java.util.LinkedHashSet<BlockPos>();
+            var eaveSeparated=new java.util.LinkedHashSet<BlockPos>();
             expected.forEach((pos,part)->{
                 var state=present.get(pos);
                 if(state==null) gaps.computeIfAbsent(part,k->new java.util.ArrayList<>()).add(origin.add(pos));
                 else if(!shapes.computeIfAbsent(state,HallGeometryAudit::hasStructureShape))
                     invalid.computeIfAbsent(part,k->new java.util.ArrayList<>()).add(origin.add(pos));
-                else if(part==Part.SUPPORT && expected.get(pos.up())==Part.SUPPORT) {
+                else if(part==Part.PLINTH || part==Part.FOOTING) {
+                    if(!full.computeIfAbsent(state,TailiangTimberHallBuilder::fullCell))
+                        partial.computeIfAbsent(part,k->new java.util.ArrayList<>()).add(origin.add(pos));
+                }
+                else if(part==Part.POST) {
+                    // Grade is the authored courtyard plane, not a claim about terrain beneath it.
+                    if(pos.getY()==0 && boxes.computeIfAbsent(state,Coverage::boxes).stream()
+                            .noneMatch(box->box.minY<=0 && box.maxY>0)) offGrade.add(origin.add(pos));
+                    var above=present.get(pos.up());
+                    if(above!=null && shapes.computeIfAbsent(above,HallGeometryAudit::hasStructureShape)) {
+                        var lower=boxes.computeIfAbsent(state,Coverage::boxes);
+                        var upper=boxes.computeIfAbsent(above,Coverage::boxes);
+                        if(!verticalContact(lower,upper))
+                            postBroken.add(origin.add(lower.stream().anyMatch(box->box.maxY>=1)?pos.up():pos));
+                    }
+                }
+                else if((part==Part.SUPPORT && expected.get(pos.up())==Part.SUPPORT)
+                        || (part==Part.EAVE && eaveSeat(expected.get(pos.up())))) {
                     var above=present.get(pos.up());
                     if(above==null || !shapes.computeIfAbsent(above,HallGeometryAudit::hasStructureShape)) return;
                     var lower=boxes.computeIfAbsent(state,Coverage::boxes);
                     var upper=boxes.computeIfAbsent(above,Coverage::boxes);
-                    checkJoint(origin.add(pos),lower,upper,broken,thin);
+                    if(part==Part.EAVE) checkJoint(origin.add(pos),lower,upper,eaveBroken,eaveThin);
+                    else checkJoint(origin.add(pos),lower,upper,broken,thin);
+                }
+            });
+            var separated=new java.util.LinkedHashSet<BlockPos>();
+            expected.forEach((pos,part)->{
+                boolean eave=part==Part.EAVE || part==Part.EAVE_RING;
+                if(!eave && !beamAt(pos)) return;
+                var state=present.get(pos);
+                if(state==null || !Boolean.TRUE.equals(shapes.get(state))) return;
+                var first=boxes.computeIfAbsent(state,Coverage::boxes);
+                for(int axis=0;axis<2;axis++) {
+                    boolean alongX=axis==0;
+                    var next=alongX?pos.east():pos.south();
+                    if(eave) {
+                        var adjacent=expected.get(next);
+                        if(adjacent!=Part.EAVE && adjacent!=Part.EAVE_RING) continue;
+                    } else if(!beamAt(next)) continue;
+                    var other=present.get(next);
+                    if(other==null || !Boolean.TRUE.equals(shapes.get(other))) continue;
+                    if(!sideContact(first,boxes.computeIfAbsent(other,Coverage::boxes),alongX)) {
+                        var joints=eave?eaveSeparated:separated;
+                        joints.add(origin.add(pos));
+                        joints.add(origin.add(next));
+                    }
                 }
             });
             thin.removeAll(broken);
-            return contactNote(broken,"上下未接触",true,notes,index)
-                    +contactNote(thin,"接触面较窄，请复核",false,notes,index)
-                    +describe(gaps,"缺口",notes,index)+describe(invalid,"位置无碰撞体",notes,index);
+            eaveThin.removeAll(eaveBroken);
+            var frame=new java.util.HashMap<BlockPos,List<Box>>();
+            for(var pos:designedFrame) {
+                var state=present.get(pos);
+                if(pos.getY()==0 && offGrade.contains(origin.add(pos))) continue;
+                if(expected.get(pos)==Part.FOOTING && !Boolean.TRUE.equals(full.get(state))) continue;
+                if(state!=null && Boolean.TRUE.equals(shapes.get(state)))
+                    frame.put(pos,boxes.computeIfAbsent(state,Coverage::boxes));
+            }
+            var reached=reachableFrame(frame);
+            var detached=new java.util.LinkedHashSet<BlockPos>();
+            expected.forEach((pos,part)->{
+                if(part!=Part.POST && part!=Part.FOOTING && part!=Part.SUPPORT && frame.containsKey(pos) && !reached.contains(pos))
+                    detached.add(origin.add(pos));
+            });
+            // Compare all locations before display sampling or truncation.
+            if(faults!=null) {
+                faults.addAll(List.of(detached,offGrade,postBroken,separated,broken,eaveSeparated,eaveBroken,thin,eaveThin));
+                for(var category:List.of(gaps,partial,invalid)) {
+                    var points=new java.util.HashSet<BlockPos>();
+                    category.values().forEach(points::addAll);
+                    faults.add(points);
+                }
+            }
+            return contactNote(detached,"梁架或檐下支承未连到柱脚或基础，涉及",true,notes,index)
+                    +contactNote(offGrade,"柱脚未接触院坪基准面",true,notes,index)
+                    +contactNote(postBroken,"房屋柱身上下未接触",true,notes,index)
+                    +contactNote(separated,"回廊横梁侧面未接触，涉及",true,notes,index)
+                    +contactNote(broken,"回廊支承上下未接触",true,notes,index)
+                    +contactNote(eaveSeparated,"檐下支承侧面未接触，涉及",true,notes,index)
+                    +contactNote(eaveBroken,"檐下支承上下未接触",true,notes,index)
+                    +contactNote(thin,"回廊支承接触面较窄，请复核",false,notes,index)
+                    +contactNote(eaveThin,"檐下支承接触面较窄，请复核",false,notes,index)
+                    +describe(gaps,"缺口",notes,index)+describe(partial,"未填满",notes,index)
+                    +describe(invalid,"位置无碰撞体",notes,index);
+        }
+
+        private static boolean eaveSeat(Part part) {
+            return part==Part.EAVE || part==Part.ROOM || part==Part.MAIN
+                    || part==Part.DESCENDING || part==Part.CORNER;
+        }
+
+        private boolean beamAt(BlockPos pos) {
+            var part=expected.get(pos);
+            return part==Part.BEAM || (part==Part.SUPPORT && pos.getY()==ChineseCourtyardGalleryGenerator.BEAM_Y);
+        }
+
+        // Travel east or south once per joint. Edge-only overlap does not join two members.
+        private static boolean sideContact(List<Box> first,List<Box> second,boolean alongX) {
+            for(var a:first) {
+                if((alongX?a.maxX:a.maxZ)<1) continue;
+                for(var b:second) {
+                    if((alongX?b.minX:b.minZ)>0) continue;
+                    if(Math.min(a.maxY,b.maxY)<=Math.max(a.minY,b.minY)) continue;
+                    if(alongX ? Math.min(a.maxZ,b.maxZ)>Math.max(a.minZ,b.minZ)
+                              : Math.min(a.maxX,b.maxX)>Math.max(a.minX,b.minX)) return true;
+                }
+            }
+            return false;
         }
 
         private static List<Box> boxes(BlockState state) {
@@ -153,7 +408,7 @@ final class CourtyardPreview {
         private static String contactNote(java.util.Set<BlockPos> points,String label,boolean priority,
                                           List<HallFeedback.Note> notes,int index) {
             if(points.isEmpty()) return "";
-            String text="回廊支承"+label+" "+points.size()+" 格";
+            String text=label+" "+points.size()+" 格";
             if(notes!=null) notes.add(new HallFeedback.Note(priority,"院落"+index+" · "+text,
                     points.stream().limit(HallFeedback.MAX_POINTS).toList()));
             return "；"+text;
@@ -174,6 +429,28 @@ final class CourtyardPreview {
 
     private static CourtyardCirculation.Inspection inspect(CourtyardCirculation routes,List<PlannedBlock> blocks,
                                        BlockPos origin,BlockPos start,boolean describe) {
+        loadRoutes(routes,blocks,origin);
+        return routes.inspect(new CourtyardCirculation.Point(start.getX(),0,start.getZ()),point->{
+            if(!describe) return "";
+            // Resolve only verified locations, respecting later cuts and replacements.
+            BlockPos target=origin.add(point.x(),point.y(),point.z());
+            var it=blocks.listIterator(blocks.size());
+            while(it.hasPrevious()) {
+                var cell=it.previous();
+                if(cell.getPos().equals(target))
+                    return net.minecraft.registry.Registries.BLOCK.getId(cell.getTargetState().getBlock()).toString();
+            }
+            return "";
+        });
+    }
+
+    static java.util.Map<String,Integer> accessLevels(Instance court,List<PlannedBlock> blocks) {
+        var routes=court.layout().fresh();
+        loadRoutes(routes,blocks,court.origin());
+        return routes.accessLevels(new CourtyardCirculation.Point(court.start().getX(),0,court.start().getZ()));
+    }
+
+    private static void loadRoutes(CourtyardCirculation routes,List<PlannedBlock> blocks,BlockPos origin) {
         var solidFloors=new java.util.HashMap<BlockState,Boolean>();
         for(var cell:blocks) {
             if(cell==null) continue;
@@ -194,18 +471,5 @@ final class CourtyardPreview {
                 routes.write(p,state.isAir(),floor,0,0);
             }
         }
-        return routes.inspect(new CourtyardCirculation.Point(start.getX(),0,start.getZ()),point->{
-            if(!describe) return "";
-            // Resolve only verified locations, respecting later cuts and replacements.
-            BlockPos target=origin.add(point.x(),point.y(),point.z());
-            var it=blocks.listIterator(blocks.size());
-            while(it.hasPrevious()) {
-                var cell=it.previous();
-                if(cell.getPos().equals(target))
-                    return net.minecraft.registry.Registries.BLOCK.getId(cell.getTargetState().getBlock()).toString();
-            }
-            return "";
-        });
     }
-
 }

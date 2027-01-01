@@ -12,6 +12,7 @@ import com.formacraft.common.style.StyleGenomeRegistry;
 import com.formacraft.common.build.GeneratedStructure;
 import com.formacraft.common.build.PlannedBlock;
 import com.formacraft.server.material.PaletteResolver;
+import com.formacraft.server.build.BuildConstraintContext;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.enums.DoubleBlockHalf;
@@ -26,6 +27,7 @@ import com.formacraft.server.terrain.TerrainPolicyResolver;
 import com.formacraft.FormacraftMod;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -78,11 +80,11 @@ public class HouseGenerator implements StructureGenerator {
         // 3. 地坪平整（在生成建筑之前）
         BlockPos adjustedOrigin = flattenTerrain(blocks, ctx);
 
-        // 4. 生成地基和转角柱
-        generateFoundationAndPillars(blocks, adjustedOrigin, ctx);
+        // 4. 生成外围地基
+        generateFoundation(blocks, adjustedOrigin, ctx);
 
-        // 5. 生成墙体（包含门、窗、腰线等）
-        generateWalls(blocks, fenceFramePositions, adjustedOrigin, ctx);
+        // 5. 生成墙体（包含转角柱、门窗和腰线）
+        var supports = generateWalls(blocks, fenceFramePositions, adjustedOrigin, ctx);
 
         // 6. 添加栅窗窗套
         addFenceFrames(blocks, fenceFramePositions, adjustedOrigin, ctx);
@@ -92,18 +94,33 @@ public class HouseGenerator implements StructureGenerator {
 
         // 8. 生成内部分区
         generatePartitions(blocks, adjustedOrigin, ctx);
+        if (spec.getFeatures() != null && spec.getFeatures().hasStairs() && ctx.floors() > 1) {
+            generateStairs(blocks, adjustedOrigin, ctx);
+        }
 
         // 9. 生成屋顶
-        generateRoof(blocks, adjustedOrigin, ctx);
+        int roofStart = blocks.size();
+        generateRoof(blocks, adjustedOrigin, ctx, supports);
 
-        // 10. 生成门口照明
-        generateLighting(blocks, adjustedOrigin, ctx);
-
-        // 11. 生成装饰元素
+        // Resolve the actual projection before positioning lights. Keep the original
+        // write priority so decorations still take precedence over lights and banners.
+        int decorStart = blocks.size();
         generateDecorations(blocks, adjustedOrigin, ctx);
+        int balconyRadius = HouseFrontage.addBalcony(blocks, adjustedOrigin, ctx, roofStart, decorStart);
+        int lightStart = blocks.size();
+        generateLighting(blocks, adjustedOrigin, ctx, balconyRadius);
+        java.util.Collections.rotate(blocks.subList(decorStart, blocks.size()), blocks.size() - lightStart);
+        HouseFrontage.clearApproach(blocks, decorStart, adjustedOrigin, ctx);
 
         // 12. 生成临水码头（如果满足条件）
         generateWaterfrontPier(blocks, adjustedOrigin, ctx);
+
+        if ("MIXED".equalsIgnoreCase(String.valueOf(extra.get("furnishing")))) {
+            HouseFurnishing.apply(blocks, adjustedOrigin, ctx);
+        }
+        if ("plaza".equalsIgnoreCase(String.valueOf(extra.get("publicSpace")))) {
+            HouseFrontage.courtyard(blocks, adjustedOrigin, ctx);
+        }
 
         String description = String.format("House (%s, %dx%dx%d, floors=%d)", 
                 spec.getType(), ctx.width(), ctx.height(), ctx.depth(), ctx.floors());
@@ -125,13 +142,14 @@ public class HouseGenerator implements StructureGenerator {
         int width = Math.max(6, spec.getFootprint() != null ? spec.getFootprint().getWidth() : 8);
         int depth = Math.max(6, spec.getFootprint() != null ? spec.getFootprint().getDepth() : 6);
         int height = Math.max(4, spec.getHeight());
-        int floors = Math.max(1, spec.getFloors());
+        int floors = Math.max(1, Math.min(spec.getFloors(), height / 3));
 
         BuildingStyle style = (spec.getStyle() != null) ? spec.getStyle() : BuildingStyle.DEFAULT;
 
         // 风格"基因"（数据驱动）
-        StyleGenome genome = StyleGenomeRegistry.forStyle(style);
         StyleProfile profile = StyleProfileRegistry.resolve(spec);
+        StyleGenome genome = profile instanceof com.formacraft.common.style.profile.GenomeStyleProfile
+                ? StyleGenomeRegistry.load(profile.id()) : StyleGenomeRegistry.forCatalogProfile(profile.id(), style);
 
         // 解析材质
         HouseMaterialResolver.MaterialSet materials = HouseMaterialResolver.resolveMaterials(world, spec, style, genome, profile);
@@ -148,24 +166,23 @@ public class HouseGenerator implements StructureGenerator {
         String wallPattern = HouseStyleOptionsResolver.resolveWallPattern(spec, genome);
 
         // 中式官式调整
-        if (style == BuildingStyle.ASIAN) {
-            if (roofType == null || roofType.isBlank() || "flat".equalsIgnoreCase(roofType)) {
-                roofType = "hipped";
-            }
-            if (windowRatio < 0.15) windowRatio = 0.18;
-        }
+        hasWindows &= windowRatio > 0;
+        hasDoor &= !"none".equalsIgnoreCase(doorStyle);
+        boolean explicitRatio = spec.getStyleOptions() != null && spec.getStyleOptions().hasWindowRatio();
 
-        // 墙体策略
         BuildStrategy wallStrategy = BuildStrategy.WINDOWED_WALL;
         if (profile != null) {
             wallStrategy = profile.resolve("WALL", java.util.Collections.emptySet());
         }
-        if (hasWindows && wallStrategy == BuildStrategy.SOLID_WALL) {
+        if (hasWindows && !explicitRatio && wallStrategy == BuildStrategy.SOLID_WALL) {
             windowRatio = Math.min(windowRatio, 0.22);
         }
 
         // 计算楼层高度
         int floorHeight = calculateFloorHeight(height, floors, profile);
+        if (floors > 1 && spec.getFeatures() != null && spec.getFeatures().hasStairs()) {
+            floorHeight = Math.min(floorHeight, Math.min(width, depth) - 2);
+        }
 
         // 获取调色板ID
         String paletteId = HouseStyleOptionsResolver.resolvePaletteId(spec, profile, style);
@@ -194,7 +211,7 @@ public class HouseGenerator implements StructureGenerator {
      */
     private int calculateFloorHeight(int height, int floors, StyleProfile profile) {
         int baseFloorHeight = Math.max(3, height / floors);
-        int maxFloorHeight = (floors > 1) ? Math.max(3, (height - 1) / (floors - 1)) : Math.max(3, height);
+        int maxFloorHeight = (floors > 1) ? Math.max(3, (height - 3) / (floors - 1)) : Math.max(3, height);
         int floorHeight = Math.min(baseFloorHeight, maxFloorHeight);
         if (profile != null && profile.rules() != null && profile.rules().floorHeight > 0) {
             int pref = profile.rules().floorHeight;
@@ -213,7 +230,7 @@ public class HouseGenerator implements StructureGenerator {
         BlockState roofSlab = materials.roofSlab();
         
         if (paletteId != null && !paletteId.isBlank()) {
-            String roofIdFromSpec = spec.getMaterials() != null ? spec.getMaterials().getRoof() : null;
+            String roofIdFromSpec = spec.getMaterials() != null && spec.getMaterials().hasRoof() ? spec.getMaterials().getRoof() : null;
             if (roofIdFromSpec == null || roofIdFromSpec.isBlank()) {
                 if (!materials.roofStairsConfigured()) {
                     roofStairs = PaletteResolver.pick(world, paletteId, "ROOF_SLOPE", origin, 0xA501001L, roofStairs);
@@ -233,10 +250,13 @@ public class HouseGenerator implements StructureGenerator {
      * 清空内部空间
      */
     private void clearInteriorSpace(List<PlannedBlock> blocks, HouseGenerationContext ctx) {
-        for (int x = -1; x <= ctx.width() + 1; x++) {
-            for (int z = -1; z <= ctx.depth() + 1; z++) {
+        // Wall coordinates end at width-1/depth-1. Keep the same one-cell buffer on all sides.
+        for (int x = -1; x <= ctx.width(); x++) {
+            for (int z = -1; z <= ctx.depth(); z++) {
                 for (int y = 0; y <= ctx.height() + 6; y++) {
-                    blocks.add(new PlannedBlock(ctx.origin().add(x, y, z), Blocks.AIR.getDefaultState()));
+                    var pos = ctx.origin().add(x, y, z);
+                    if (BuildConstraintContext.allow(pos))
+                        blocks.add(new PlannedBlock(pos, Blocks.AIR.getDefaultState()));
                 }
             }
         }
@@ -246,7 +266,7 @@ public class HouseGenerator implements StructureGenerator {
      * 地坪平整（确保单体建筑的每层地板都是平的）
      */
     private BlockPos flattenTerrain(List<PlannedBlock> blocks, HouseGenerationContext ctx) {
-        ctx.origin().getY();
+        if (ctx.world() == null) return ctx.origin();
         int baseY;
         java.util.Map<String, Object> extra = ctx.spec().getExtra() != null ? ctx.spec().getExtra() : java.util.Collections.emptyMap();
         TerrainPolicy terrainPolicy = TerrainPolicyResolver.resolve(extra);
@@ -295,7 +315,7 @@ public class HouseGenerator implements StructureGenerator {
                 for (int z = 0; z < ctx.depth(); z++) {
                     for (int y = clearFromY; y <= clearToY; y++) {
                         BlockPos clearPos = adjustedOrigin.add(x, y, z);
-                        if (!com.formacraft.server.build.BuildConstraintContext.allow(clearPos)) continue;
+                        if (!BuildConstraintContext.allow(clearPos)) continue;
                         net.minecraft.block.BlockState current = ctx.world().getBlockState(clearPos);
                         // 清理所有非空气方块（包括地形方块）
                         if (!current.isAir()) {
@@ -313,12 +333,12 @@ public class HouseGenerator implements StructureGenerator {
     }
 
     /**
-     * 生成地基和转角柱
+     * 生成外围地基
      */
-    private void generateFoundationAndPillars(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx) {
+    private void generateFoundation(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx) {
         BlockState foundation = ctx.materials().foundation();
-        BlockState pillar = ctx.materials().pillar();
-        String paletteId = ctx.paletteId();
+        String paletteId = ctx.spec().getMaterials() != null && ctx.spec().getMaterials().hasFoundation()
+                ? null : ctx.paletteId();
         ServerWorld world = ctx.world();
         
         // 地基（y=0 一圈）
@@ -334,7 +354,7 @@ public class HouseGenerator implements StructureGenerator {
             blocks.add(new PlannedBlock(p1, f1));
             blocks.add(new PlannedBlock(p2, f2));
         }
-        for (int z = 0; z < ctx.depth(); z++) {
+        for (int z = 1; z < ctx.depth() - 1; z++) {
             BlockPos p1 = origin.add(0, 0, z);
             BlockPos p2 = origin.add(ctx.width() - 1, 0, z);
             BlockState f1 = foundation;
@@ -346,23 +366,20 @@ public class HouseGenerator implements StructureGenerator {
             blocks.add(new PlannedBlock(p1, f1));
             blocks.add(new PlannedBlock(p2, f2));
         }
-
-        // 转角柱（四角贯穿到檐口）
-        for (int y = 0; y < ctx.height(); y++) {
-            blocks.add(new PlannedBlock(origin.add(0, y, 0), pillar));
-            blocks.add(new PlannedBlock(origin.add(ctx.width() - 1, y, 0), pillar));
-            blocks.add(new PlannedBlock(origin.add(0, y, ctx.depth() - 1), pillar));
-            blocks.add(new PlannedBlock(origin.add(ctx.width() - 1, y, ctx.depth() - 1), pillar));
-        }
     }
 
     /**
-     * 生成墙体（包含门、窗、腰线等）
+     * 生成墙体（包含转角柱、门窗和腰线）
      */
-    private void generateWalls(List<PlannedBlock> blocks, Set<BlockPos> fenceFramePositions, 
+    private Set<BlockPos> generateWalls(List<PlannedBlock> blocks, Set<BlockPos> fenceFramePositions,
                                BlockPos origin, HouseGenerationContext ctx) {
-        for (int y = 0; y < ctx.height(); y++) {
-            boolean isBandY = (y > 0 && (y % ctx.floorHeight() == 0)) || (y == ctx.height() - 1);
+        Set<BlockPos> supports = new HashSet<>();
+        BitSet widthPosts = timberPosts(ctx, true);
+        BitSet depthPosts = timberPosts(ctx, false);
+        // The foundation owns y=0, including thresholds and ground-floor sills.
+        for (int y = 1; y < ctx.height(); y++) {
+            boolean isBandY = y == ctx.height() - 1
+                    || (y % ctx.floorHeight() == 0 && y / ctx.floorHeight() < ctx.floors());
             for (int x = 0; x < ctx.width(); x++) {
                 for (int z = 0; z < ctx.depth(); z++) {
                     boolean isEdgeX = (x == 0 || x == ctx.width() - 1);
@@ -376,23 +393,34 @@ public class HouseGenerator implements StructureGenerator {
                             continue;
                         }
 
-                        // 处理窗户
-                        if (ctx.hasWindows() && processWindow(blocks, fenceFramePositions, pos, x, y, z, origin, ctx)) {
-                            continue;
-                        }
-
                         // 腰线/檐口
                         if (isBandY) {
                             blocks.add(new PlannedBlock(pos, ctx.materials().trim()));
                             continue;
                         }
 
+                        if (isEdgeX && isEdgeZ) {
+                            blocks.add(new PlannedBlock(pos, ctx.materials().pillar()));
+                            continue;
+                        }
+
+                        // 处理窗户
+                        if (ctx.hasWindows() && processWindow(blocks, fenceFramePositions, pos, x, y, z, origin, ctx)) {
+                            continue;
+                        }
+
                         // 普通墙体
-                        processWallCell(blocks, pos, x, y, z, origin, ctx);
+                        boolean timber = isEdgeZ ? widthPosts.get(x) : depthPosts.get(z);
+                        processWallCell(blocks, pos, x, y, z, timber, ctx);
+                        if (y == ctx.height()-2 && (timber || HouseGeneratorUtils.isRhythmPilasterExteriorCell(
+                                ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), x, y, z, ctx.width(), ctx.depth()))) {
+                            supports.add(pos);
+                        }
                     }
                 }
             }
         }
+        return supports;
     }
 
     /**
@@ -406,30 +434,27 @@ public class HouseGenerator implements StructureGenerator {
 
         boolean onNorthSouth = (ctx.doorSide() == Direction.NORTH || ctx.doorSide() == Direction.SOUTH);
         int center = onNorthSouth ? (ctx.width() / 2) : (ctx.depth() / 2);
-        boolean doorAxis = (ctx.doorStyle().equalsIgnoreCase("double") || ctx.doorStyle().equalsIgnoreCase("arched"))
-                ? ((onNorthSouth ? x : z) == center || (onNorthSouth ? x : z) == center - 1)
-                : ((onNorthSouth ? x : z) == center);
-        
-        if (!doorAxis) {
+        int offset = (onNorthSouth ? x : z) - center;
+        if (offset > 0 || offset <= -ctx.doorWidth()) {
             return false;
         }
 
         boolean leftSide = ((onNorthSouth ? x : z) < center);
-        if (y == 0) {
+        if (y == 1) {
             blocks.add(new PlannedBlock(pos, HouseGeneratorUtils.withDoorState(
                     ctx.materials().door(), DoubleBlockHalf.LOWER, leftSide, ctx.doorSide())));
             return true;
         }
-        if (y == 1) {
+        if (y == 2) {
             blocks.add(new PlannedBlock(pos, HouseGeneratorUtils.withDoorState(
                     ctx.materials().door(), DoubleBlockHalf.UPPER, leftSide, ctx.doorSide())));
             return true;
         }
-        if (ctx.doorStyle().equalsIgnoreCase("arched") && y == 2) {
+        if (ctx.doorStyle().equalsIgnoreCase("arched") && y == 3 && ctx.floorHeight() > 3) {
             blocks.add(new PlannedBlock(pos, Blocks.AIR.getDefaultState()));
             return true;
         }
-        if (ctx.doorStyle().equalsIgnoreCase("arched") && y == 3) {
+        if (ctx.doorStyle().equalsIgnoreCase("arched") && y == 4 && ctx.floorHeight() > 3) {
             blocks.add(new PlannedBlock(pos, ctx.materials().trim()));
             return true;
         }
@@ -443,24 +468,24 @@ public class HouseGenerator implements StructureGenerator {
     private boolean processWindow(List<PlannedBlock> blocks, Set<BlockPos> fenceFramePositions, 
                                   BlockPos pos, int x, int y, int z, BlockPos origin, HouseGenerationContext ctx) {
         int localY = y % ctx.floorHeight();
+        // Do not repeat a phantom floor in the taller space under the roof.
+        if (localY == 0 || y / ctx.floorHeight() >= ctx.floors()) return false;
         boolean inWindowBand = (localY == 1 || localY == 2);
         if (ctx.wallStrategy() == BuildStrategy.SOLID_WALL) {
             inWindowBand = (localY == 1);
         }
-        if (ctx.wallStrategy() != BuildStrategy.SOLID_WALL && !inWindowBand && ctx.height() >= 9 && y == ctx.height() - 3) {
-            inWindowBand = true;
-        }
-
         if (!inWindowBand) {
             return false;
         }
 
+        // Only the actual doorway interrupts the facade rhythm.
+        Direction entrance = ctx.hasDoor() && y < ctx.floorHeight() ? ctx.doorSide() : null;
         boolean preferSymmetry = (ctx.profile() != null && ctx.profile().rules() != null && ctx.profile().rules().preferSymmetry);
         boolean shouldPlaceWindow = HouseGeneratorUtils.isShouldPlaceWindow(
                 ctx.wallStrategy(), ctx.windowRatio(), preferSymmetry,
-                ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), ctx.doorSide(),
+                ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), entrance,
                 x, z, ctx.width(), ctx.depth());
-        boolean nearDoor = HouseGeneratorUtils.isNearDoor(ctx.doorSide(), x, z, ctx.width(), ctx.depth());
+        boolean nearDoor = entrance != null && HouseGeneratorUtils.isNearDoor(entrance, x, z, ctx.width(), ctx.depth());
         
         if (!shouldPlaceWindow || nearDoor) {
             return false;
@@ -470,26 +495,18 @@ public class HouseGenerator implements StructureGenerator {
 
         // Gothic mullions
         if (ctx.profile() != null && ctx.profile().details() != null && ctx.profile().details().mullions) {
-            HouseDecorator.addMullionBehindWindow(blocks, origin, x, y, z, ctx.width(), ctx.depth(), ctx.doorSide());
+            HouseDecorator.addMullionBehindWindow(blocks, origin, x, y, z, ctx.width(), ctx.depth(), entrance);
         }
 
         // 窗套/窗框
-        int localYForBand = y % ctx.floorHeight();
-        boolean isExtraHighBand = (ctx.wallStrategy() != BuildStrategy.SOLID_WALL) && ctx.height() >= 9 && y == ctx.height() - 3;
-        boolean isTwoHighBand = (ctx.wallStrategy() != BuildStrategy.SOLID_WALL)
-                && !isExtraHighBand
-                && (localYForBand == 1 || localYForBand == 2);
-        boolean isBottomOfBand = !isTwoHighBand || (localYForBand == 1);
-        boolean isTopOfBand = !isTwoHighBand || (localYForBand == 2);
+        // Upper sills already share the floor band.
+        boolean isTopOfBand = ctx.wallStrategy() == BuildStrategy.SOLID_WALL || localY == 2;
 
-        if (isBottomOfBand && y > 0) {
-            blocks.add(new PlannedBlock(origin.add(x, y - 1, z), ctx.materials().trim()));
-        }
         if (isTopOfBand && y + 1 < ctx.height()) {
             boolean pointed = (ctx.profile() != null && ctx.profile().details() != null && ctx.profile().details().pointedArches);
             if (pointed && HouseGeneratorUtils.isPointedArchWindowSafe(
                     ctx.wallStrategy(), ctx.windowRatio(), preferSymmetry,
-                    ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), ctx.doorSide(),
+                    ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), entrance,
                     x, z, ctx.width(), ctx.depth())) {
                 HouseDecorator.addPointedWindowFrame(blocks, origin, x, y + 1, z, ctx.width(), ctx.depth(), 
                         ctx.materials().trim(), ctx.materials().roofStairs());
@@ -503,17 +520,17 @@ public class HouseGenerator implements StructureGenerator {
             boolean isEdgeZ = (z == 0 || z == ctx.depth() - 1);
             if (isEdgeZ) {
                 HouseGeneratorUtils.tryCollectFenceFrame(fenceFramePositions, origin, ctx.wallStrategy(),
-                        ctx.windowRatio(), preferSymmetry, ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), ctx.doorSide(),
+                        ctx.windowRatio(), preferSymmetry, ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), entrance,
                         x - 1, y, z, ctx.width(), ctx.depth());
                 HouseGeneratorUtils.tryCollectFenceFrame(fenceFramePositions, origin, ctx.wallStrategy(),
-                        ctx.windowRatio(), preferSymmetry, ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), ctx.doorSide(),
+                        ctx.windowRatio(), preferSymmetry, ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), entrance,
                         x + 1, y, z, ctx.width(), ctx.depth());
             } else {
                 HouseGeneratorUtils.tryCollectFenceFrame(fenceFramePositions, origin, ctx.wallStrategy(),
-                        ctx.windowRatio(), preferSymmetry, ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), ctx.doorSide(),
+                        ctx.windowRatio(), preferSymmetry, ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), entrance,
                         x, y, z - 1, ctx.width(), ctx.depth());
                 HouseGeneratorUtils.tryCollectFenceFrame(fenceFramePositions, origin, ctx.wallStrategy(),
-                        ctx.windowRatio(), preferSymmetry, ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), ctx.doorSide(),
+                        ctx.windowRatio(), preferSymmetry, ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(), entrance,
                         x, y, z + 1, ctx.width(), ctx.depth());
             }
         }
@@ -525,20 +542,21 @@ public class HouseGenerator implements StructureGenerator {
      * 处理墙体单元格
      */
     private void processWallCell(List<PlannedBlock> blocks, BlockPos pos, int x, int y, int z, 
-                                 BlockPos origin, HouseGenerationContext ctx) {
+                                 boolean timberPost, HouseGenerationContext ctx) {
         BlockState wallToUse = HouseGeneratorUtils.applyWallPattern(
                 ctx.materials().wall(), ctx.materials().trim(), ctx.materials().foundation(), 
                 ctx.wallPattern(), y, ctx.height());
 
         // Palette override
-        if (ctx.paletteId() != null && !ctx.paletteId().isBlank() && wallToUse == ctx.materials().wall()) {
+        boolean customWall = ctx.spec().getMaterials() != null && ctx.spec().getMaterials().hasWall();
+        if (!customWall && ctx.paletteId() != null && !ctx.paletteId().isBlank() && wallToUse == ctx.materials().wall()) {
             long salt = (x * 1315423911L) ^ (z * 2654435761L) ^ (y * 97531L);
             wallToUse = PaletteResolver.pick(ctx.world(), ctx.paletteId(), "WALL_BASE", pos, salt, wallToUse);
         }
 
         // Style-profile wall variants (A1): deterministic per-cell material variety when the style
         // supplies wallVariants and no pattern/palette override already changed this cell.
-        if (wallToUse == ctx.materials().wall()
+        if (!customWall && wallToUse == ctx.materials().wall()
                 && ctx.profile() != null && ctx.profile().palette() != null
                 && ctx.profile().palette().wallVariants != null
                 && !ctx.profile().palette().wallVariants.isEmpty()) {
@@ -573,7 +591,48 @@ public class HouseGenerator implements StructureGenerator {
                 ctx.rhythmWidthPlan(), ctx.rhythmDepthPlan(),
                 x, y, z, ctx.width(), ctx.depth());
 
+        if (timberPost) wallToUse = ctx.materials().pillar();
         blocks.add(new PlannedBlock(pos, wallToUse));
+    }
+
+    private static BitSet timberPosts(HouseGenerationContext ctx, boolean alongX) {
+        BitSet posts = new BitSet();
+        if (!"timber_frame".equalsIgnoreCase(ctx.wallPattern())) return posts;
+        int span = (alongX ? ctx.width() : ctx.depth()) - 1;
+        var plan = alongX ? ctx.rhythmWidthPlan() : ctx.rhythmDepthPlan();
+        posts.set(0);
+        posts.set(span);
+        if (plan.active() && plan.axisMax() == span + 1) {
+            for (int i = 1; i < span; i++) {
+                if (plan.isPilasterAxis(i) && (!ctx.hasWindows() || !plan.isWindowAxis(i))) posts.set(i);
+            }
+            return posts;
+        }
+
+        BitSet windows = new BitSet();
+        boolean symmetric = ctx.profile() != null && ctx.profile().rules() != null
+                && ctx.profile().rules().preferSymmetry;
+        if (ctx.hasWindows()) {
+            for (int i = 1; i < span; i++) {
+                if (HouseGeneratorUtils.isShouldPlaceWindow(ctx.wallStrategy(), ctx.windowRatio(), symmetric,
+                        alongX ? i : 0, alongX ? 0 : i, ctx.width(), ctx.depth())) windows.set(i);
+            }
+        }
+        int bays = Math.max(1, Math.round(span / 4f));
+        // A single center post needs an actual center block.
+        if (span % 2 != 0 && bays % 2 == 0) bays += span > bays * 4 ? 1 : -1;
+        for (int bay = 1; bay * 2 <= bays; bay++) {
+            int target = Math.round((float) bay * span / bays);
+            for (int delta : new int[]{0, -1, 1}) {
+                int i = target + delta;
+                if (i < 2 || i * 2 > span || windows.get(i) || windows.get(span-i)) continue;
+                if (posts.get(i-1) || posts.get(i)) continue;
+                posts.set(i);
+                posts.set(span-i);
+                break;
+            }
+        }
+        return posts;
     }
 
     /**
@@ -592,19 +651,19 @@ public class HouseGenerator implements StructureGenerator {
      * 生成地板和天花
      */
     private void generateFloorsAndCeilings(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx) {
-        int baseY = origin.getY();
         HouseLayoutGenerator.LayoutCourtyard courtyard = ctx.layoutInfo().courtyard();
 
         for (int f = 0; f < ctx.floors(); f++) {
-            int floorY = baseY + f * ctx.floorHeight();
+            int floorY = f * ctx.floorHeight();
 
             // 地板
             for (int x = 1; x < ctx.width() - 1; x++) {
                 for (int z = 1; z < ctx.depth() - 1; z++) {
                     if (courtyard.enabled() && courtyard.containsInterior(x, z)) continue;
-                    BlockPos fp = new BlockPos(origin.getX() + x, floorY, origin.getZ() + z);
+                    BlockPos fp = origin.add(x, floorY, z);
                     BlockState fl = ctx.materials().floor();
-                    if (ctx.paletteId() != null && !ctx.paletteId().isBlank()) {
+                    if (ctx.paletteId() != null && !ctx.paletteId().isBlank()
+                            && (ctx.spec().getMaterials() == null || !ctx.spec().getMaterials().hasFloor())) {
                         long salt = (x * 31L) ^ (z * 17L) ^ (floorY * 13L);
                         fl = PaletteResolver.pick(ctx.world(), ctx.paletteId(), "FLOORING", fp, salt, fl);
                     }
@@ -632,16 +691,88 @@ public class HouseGenerator implements StructureGenerator {
     /**
      * 生成内部分区
      */
+    private void generateStairs(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx) {
+        // Run parallel to the divider. Side landings also work in a four-cell interior.
+        Direction front = ctx.doorSide();
+        boolean rear = "front_back".equals(ctx.layoutInfo().plan()) && !ctx.layoutInfo().courtyard().enabled();
+        Direction side = rear ? front.getOpposite() : front.rotateYClockwise();
+        Direction run = rear ? front.rotateYClockwise() : front;
+        int rise = ctx.floorHeight();
+        int x = side == Direction.WEST ? 1 : side == Direction.EAST ? ctx.width()-2 : (ctx.width()-rise)/2;
+        int z = side == Direction.NORTH ? 1 : side == Direction.SOUTH ? ctx.depth()-2 : (ctx.depth()-rise)/2;
+        if (run == Direction.WEST) x += rise-1;
+        if (run == Direction.NORTH) z += rise-1;
+        var axis = origin.add(x,0,z);
+        var stair = Blocks.OAK_STAIRS.getDefaultState()
+                .with(net.minecraft.state.property.Properties.HORIZONTAL_FACING, run.getOpposite());
+        for (int floor=1; floor<ctx.floors(); floor++) {
+            for (int j=0; j<rise; j++) {
+                var opening = axis.up(floor*rise).offset(run,j);
+                if (j>0) blocks.add(new PlannedBlock(opening, Blocks.AIR.getDefaultState()));
+                blocks.add(new PlannedBlock(opening.down(j), stair));
+            }
+        }
+    }
+
     private void generatePartitions(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx) {
         HouseLayoutGenerator.generatePartitions(blocks, origin, ctx.width(), ctx.depth(), ctx.height(), 
                 ctx.floors(), ctx.floorHeight(), ctx.materials().wall(), ctx.materials().trim(), 
                 ctx.doorSide(), ctx.layoutInfo());
     }
 
+    private HouseRoofFrame addTieBeams(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx,
+                             Set<BlockPos> supports, String roofType) {
+        boolean traditional = ctx.style() == BuildingStyle.ASIAN || (ctx.profile() != null
+                && ctx.profile().details() != null && ctx.profile().details().emphasizeEaves);
+        if (!traditional || supports.isEmpty()) return null;
+        boolean xieShan = "xie_shan".equalsIgnoreCase(roofType);
+        if (!xieShan && !"hipped".equalsIgnoreCase(roofType) && !"pyramid".equalsIgnoreCase(roofType)) return null;
+        int upperFloor = (ctx.floors()-1)*ctx.floorHeight();
+        if (ctx.height()-1-upperFloor < 3) return null; // Keep two clear cells above the floor.
+
+        boolean alongX = xieShan
+                ? HouseRoofGenerator.ridgeAlongX(ctx.width(),ctx.depth(),ctx.doorSide(),ctx.spec())
+                : ctx.width() >= ctx.depth();
+        var run = alongX ? Direction.SOUTH : Direction.EAST;
+        int span = alongX ? ctx.depth() : ctx.width();
+        var beam = HouseRoofGenerator.horizontalMember(ctx.materials().pillar(),run.getAxis());
+        var court = ctx.layoutInfo().courtyard();
+        int length = alongX ? ctx.width() : ctx.depth();
+        var ties = new BitSet(length);
+        var occupied = new HashSet<BlockPos>();
+        for (var change : blocks) {
+            var pos = change.getPos();
+            if (pos.getY() != origin.getY() + ctx.height() - 1) continue;
+            if (change.getTargetState().isAir()) occupied.remove(pos);
+            else occupied.add(pos);
+        }
+        for (int i=1; i<length-1; i++) {
+            var post = origin.add(alongX ? i : 0, ctx.height()-2, alongX ? 0 : i);
+            var opposite = post.offset(run,span-1);
+            if (!supports.contains(post) || !supports.contains(opposite)) continue;
+            if (!BuildConstraintContext.allow(post) || !BuildConstraintContext.allow(opposite)
+                    || !BuildConstraintContext.allow(post.up()) || !BuildConstraintContext.allow(opposite.up())) continue;
+            if (court.enabled() && (alongX ? i>=court.x0() && i<=court.x1() : i>=court.z0() && i<=court.z1())) continue;
+
+            // Accept the whole span or none of it. Clipping would leave hanging beam ends.
+            var pending = new ArrayList<PlannedBlock>(span-2);
+            for (int j=1; j<span-1; j++) {
+                var pos = post.up().offset(run,j);
+                if (!BuildConstraintContext.allow(pos) || occupied.contains(pos)) break;
+                pending.add(new PlannedBlock(pos,beam));
+            }
+            if (pending.size()==span-2) {
+                blocks.addAll(pending);
+                ties.set(i);
+            }
+        }
+        return ties.cardinality() < 2 ? null : new HouseRoofFrame(origin.up(ctx.height()), alongX, span, length, ties);
+    }
+
     /**
      * 生成屋顶
      */
-    private void generateRoof(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx) {
+    private void generateRoof(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx, Set<BlockPos> supports) {
         if (!ctx.hasRoof()) {
             return;
         }
@@ -649,10 +780,13 @@ public class HouseGenerator implements StructureGenerator {
         String actualRoofType = resolveActualRoofType(ctx);
         BlockState[] roofMaterials = applyPaletteToRoof(ctx.world(), origin, ctx.materials(), ctx.paletteId(), ctx.spec());
         
+        var frame = addTieBeams(blocks, origin, ctx, supports, actualRoofType);
+        int shellStart = blocks.size();
+
         // 使用 HouseRoofGenerator 生成屋顶
         HouseRoofGenerator.generateRoof(blocks, origin, ctx.width(), ctx.depth(), ctx.height(), actualRoofType,
                 ctx.materials().roof(), roofMaterials[0], roofMaterials[1], ctx.materials().roofTrim(),
-                ctx.style(), ctx.profile(), ctx.doorSide(), ctx.spec(), ctx.paletteId());
+                ctx.style(), ctx.profile(), ctx.doorSide(), ctx.spec(), ctx.paletteId(), ctx.materials().wall(), supports);
         
         // 徽派马头墙
         BuildStrategy roofStrategy = (ctx.profile() != null) 
@@ -662,7 +796,7 @@ public class HouseGenerator implements StructureGenerator {
         if (HorseHeadWallGenerator.isHuizhouStyle(ctx.spec(), ctx.paletteId()) 
                 && ("gable".equalsIgnoreCase(actualRoofType) || roofStrategy == BuildStrategy.ROOF_SLOPE
                 || ctx.style() == BuildingStyle.MEDIEVAL || ctx.style() == BuildingStyle.RUSTIC)) {
-            int roofHeight = Math.min(ctx.width() / 2 + 1, 7);
+            int roofHeight = Math.min((ctx.width() - 1) / 2 + 1, 7);
             HorseHeadWallGenerator.generate(blocks, origin, ctx.width(), ctx.depth(), ctx.height(), roofHeight, 
                     ctx.materials().wall(), ctx.materials().trim(), roofMaterials[1], ctx.doorSide());
         }
@@ -679,6 +813,7 @@ public class HouseGenerator implements StructureGenerator {
                 }
             }
         }
+        if (frame != null) frame.complete(blocks, shellStart, ctx);
     }
 
     /**
@@ -686,30 +821,6 @@ public class HouseGenerator implements StructureGenerator {
      */
     private String resolveActualRoofType(HouseGenerationContext ctx) {
         String actualRoofType = ctx.roofType();
-        BuildStrategy roofStrategy = (ctx.profile() != null) 
-                ? ctx.profile().resolve("ROOF", java.util.Collections.emptySet())
-                : ("flat".equalsIgnoreCase(actualRoofType)) ? BuildStrategy.ROOF_FLAT : BuildStrategy.ROOF_SLOPE;
-
-        boolean roofExplicit = (ctx.spec().getStyleOptions() != null && ctx.spec().getStyleOptions().getRoofType() != null);
-        boolean roofFromExtra = false;
-        if (actualRoofType == null || actualRoofType.isEmpty()) {
-            if (ctx.spec().getExtra() != null && ctx.spec().getExtra().containsKey("roofType")) {
-                actualRoofType = String.valueOf(ctx.spec().getExtra().get("roofType"));
-                roofFromExtra = true;
-            } else {
-                if (roofStrategy == BuildStrategy.ROOF_FLAT) {
-                    actualRoofType = "flat";
-                } else {
-                    if (ctx.profile() != null && ctx.profile().rules() != null 
-                            && ctx.profile().rules().roofTypeHint != null && !ctx.profile().rules().roofTypeHint.isBlank()) {
-                        actualRoofType = ctx.profile().rules().roofTypeHint;
-                    } else {
-                        actualRoofType = (ctx.style() == BuildingStyle.ASIAN) ? "hipped" : "gable";
-                    }
-                }
-            }
-        }
-
         // normalize aliases
         if ("hip".equalsIgnoreCase(actualRoofType)) actualRoofType = "hipped";
         if (actualRoofType != null) {
@@ -719,21 +830,13 @@ public class HouseGenerator implements StructureGenerator {
             }
         }
 
-        if (!roofExplicit && !roofFromExtra) {
-            if (roofStrategy == BuildStrategy.ROOF_FLAT) {
-                actualRoofType = "flat";
-            } else if (roofStrategy == BuildStrategy.ROOF_SLOPE && "flat".equalsIgnoreCase(actualRoofType)) {
-                actualRoofType = (ctx.style() == BuildingStyle.ASIAN) ? "hipped" : "gable";
-            }
-        }
-
         return actualRoofType;
     }
 
     /**
      * 生成门口照明
      */
-    private void generateLighting(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx) {
+    private void generateLighting(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx, int balconyRadius) {
         if (!ctx.hasDoor()) {
             return;
         }
@@ -771,7 +874,7 @@ public class HouseGenerator implements StructureGenerator {
 
         HouseDecorator.generateLighting(blocks, origin, ctx.width(), ctx.depth(), ctx.materials().foundation(), 
                 ctx.doorSide(), lightingMode, lightingType, lightingSpacing, banner ? bannerColor : null, 
-                ctx.paletteId(), ctx.world());
+                ctx.paletteId(), ctx.world(), balconyRadius);
     }
 
     /**
@@ -780,7 +883,7 @@ public class HouseGenerator implements StructureGenerator {
     private void generateDecorations(List<PlannedBlock> blocks, BlockPos origin, HouseGenerationContext ctx) {
         try {
             if (ctx.profile() != null && ctx.profile().details() != null) {
-                HouseDecorator.decorate(blocks, origin, ctx.world(), ctx.spec(), ctx.width(), ctx.depth(), ctx.height(),
+                HouseDecorator.decorate(blocks, origin, ctx.world(), ctx, ctx.width(), ctx.depth(), ctx.height(),
                         ctx.materials().wall(), ctx.materials().trim(), ctx.materials().foundation(), ctx.materials().pillar(),
                         ctx.materials().roof(), ctx.materials().roofStairs(), ctx.materials().roofSlab(), 
                         ctx.materials().windowBlock(), ctx.paletteId(), ctx.profile().details(), ctx.layoutInfo());
