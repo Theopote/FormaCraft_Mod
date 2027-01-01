@@ -1293,6 +1293,11 @@
       "routingPolicy": "typology_first",
       "defaultParams": {"facing": "SOUTH"},
       "paramSchema": {
+        "unitWidths": {"desc": "逐户面宽数组，优先于 unitWidth。按局部 X 递增，长度等于 units，每户为 5 至 15 的奇数，family 最少 9 格。总面宽取各户之和"},
+        "floorsByUnit": {"desc": "逐户层数数组，优先于 floors。长度等于 units，每户 1 至 4 层，场地总高按最高层数乘层高加六格"},
+        "bedroomsByUnit": {"desc": "family 逐户卧室数数组，按局部 X 递增，长度等于 units，与 bedrooms 互斥"},
+        "endWindows": {"desc": "family 两端外墙侧窗，默认关闭，仅适用于两端侧墙外无遮挡的场地"},
+        "frontGarden": {"desc": "在四格入口范围内铺设草坪、矮篱及临街铺地，默认关闭"},
         "bedrooms": {"min": 1, "max": 6, "desc": "仅 family，每户单层一个开放睡眠区，多层默认每个上层一卧，进深至少 11 格时每个上层可设两卧"},
         "interiorLayout": {"desc": "默认 empty。family 需要每户面宽和进深均至少 9 格，含卫生间、厨房、起居和睡眠空间"},
         "units": {"min": 2, "ideal": 5, "max": 12, "desc": "户数，默认南向五户需要 35×13×14 格"},

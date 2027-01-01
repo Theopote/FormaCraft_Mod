@@ -126,4 +126,135 @@ class RowhousePlanTest {
         assertEquals("E_ROWHOUSE_LAYOUT",assertThrows(TypologyGenerationException.class,
                 () -> route(row(35,13,14,Map.of("bedrooms",1)))).code());
     }
+
+    private Map<String,Object> mixedHomes() {
+        return new HashMap<>(Map.of("units",3,"unitWidth",9,"depth",11,"interiorLayout","family",
+                "bedroomsByUnit",List.of(1,2,1),"endWindows",true,"frontGarden",true));
+    }
+
+    @Test void mixedFrontageKeepsPartyWallsAndWalkwaysClear() {
+        for (var front : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            var options = mixedHomes();
+            options.put("facing",front.name());
+            var grid = compileLocal(options,front,27,14);
+            for (int x : new int[]{0,26}) {
+                assertTrue(grid.get(new BlockPos(x,9,3)).contains("glass"));
+                assertTrue(grid.get(new BlockPos(x,1,11)).contains("azalea_leaves"));
+            }
+            for (int x=0;x<27;x++) {
+                assertTrue(grid.containsKey(new BlockPos(x,0,14)));
+                assertFalse(grid.containsKey(new BlockPos(x,1,14)));
+            }
+            assertFalse(grid.get(new BlockPos(0,5,3)).contains("glass"));
+            for (int x : new int[]{9,18}) for (int z=0;z<=10;z++) {
+                assertFalse(grid.get(new BlockPos(x,9,z)).contains("glass"));
+            }
+            for (int left : new int[]{0,9,18}) {
+                assertEquals(left!=9,grid.get(new BlockPos(left+3,9,10)).contains("glass"));
+                assertEquals(left==9 ? 4 : 2,grid.entrySet().stream().filter(e -> e.getKey().getX()>=left
+                        && e.getKey().getX()<left+9 && e.getValue().contains("white_bed")).count());
+                assertTrue(grid.get(new BlockPos(left+1,1,13)).contains("azalea_leaves"));
+                for (int x=left+3;x<=left+4;x++) for (int run=1;run<=4;run++) {
+                    var pos = new BlockPos(x,4-run,10+run);
+                    assertTrue(grid.containsKey(pos));
+                    assertFalse(grid.containsKey(pos.up()));
+                    assertFalse(grid.containsKey(pos.up(2)));
+                }
+            }
+        }
+    }
+
+    @Test void mixedHomesRejectAmbiguousOrImpossibleCounts() {
+        var options = mixedHomes();
+        for (var counts : List.of(List.of(1,2),List.of(1,3,1),List.of(1,1.5,1))) {
+            options.put("bedroomsByUnit",counts);
+            assertEquals("E_ROWHOUSE_LAYOUT",assertThrows(TypologyGenerationException.class,
+                    () -> route(row(27,15,14,options))).code());
+        }
+        options.put("bedroomsByUnit",List.of(1,2,1));
+        options.put("bedrooms",1);
+        assertThrows(TypologyGenerationException.class,() -> route(row(27,15,14,options)));
+        var defaults = new HashMap<>(mixedHomes());
+        defaults.remove("endWindows");
+        defaults.remove("frontGarden");
+        var patches = route(row(27,15,14,defaults));
+        assertFalse(patches.stream().anyMatch(p -> p.dx()==0 && (p.dz()>10 || p.targetBlock().contains("glass"))));
+    }
+
+    private Map<BlockPos,String> compileLocal(Map<String,Object> options, net.minecraft.util.math.Direction front,
+                                               int width, int height) {
+        var side = front.rotateYCounterclockwise();
+        boolean swap = front.getOffsetX()!=0;
+        int w = swap ? 15 : width, d = swap ? width : 15;
+        var c = row(w,d,height,options);
+        var patches = ComponentPlanCompiler.compile(OfficeBlockPlanTest.plan(new Vec3i(0,0,0),c),
+                BlockPos.ORIGIN,null,null,false);
+        assertFalse(AssemblyCompileDiagnostics.hasGap(), () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        var grid = new HashMap<BlockPos,String>();
+        for (var p : patches) {
+            assertTrue(p.dx()>=0 && p.dx()<w && p.dz()>=0 && p.dz()<d && p.dy()>=0 && p.dy()<height,p::toString);
+            int x = p.dx()*side.getOffsetX()+p.dz()*side.getOffsetZ();
+            int z = p.dx()*front.getOffsetX()+p.dz()*front.getOffsetZ();
+            if (side.getOffsetX()+side.getOffsetZ()<0) x+=width-1;
+            if (front.getOffsetX()+front.getOffsetZ()<0) z+=14;
+            if (!BlockPatch.REMOVE.equals(p.action())) grid.put(new BlockPos(x,p.dy(),z),p.targetBlock());
+        }
+        return grid;
+    }
+
+    private Map<String,Object> steppedHomes() {
+        var options = mixedHomes();
+        options.remove("unitWidth");
+        options.put("unitWidths",List.of(9,13,11));
+        options.put("floorsByUnit",List.of(1,3,2));
+        options.put("bedroomsByUnit",List.of(1,3,2));
+        return options;
+    }
+
+    @Test void staggeredHomesSealBothHeightTransitions() {
+        for (var front : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            var options = steppedHomes();
+            options.put("facing",front.name());
+            var grid = compileLocal(options,front,33,18);
+            for (int x : new int[]{9,22}) for (int z=0;z<=10;z++) for (int y=3;y<=17;y++) {
+                var pos = new BlockPos(x,y,z);
+                assertTrue(grid.containsKey(pos),pos::toString);
+                assertFalse(grid.get(pos).contains("glass"),pos::toString);
+            }
+            int[] centers = {4,15,27}, roofs = {8,16,12};
+            for (int i=0;i<3;i++) {
+                int x=centers[i], roof=roofs[i];
+                assertTrue(grid.containsKey(new BlockPos(x,roof,5)));
+                assertTrue(grid.containsKey(new BlockPos(x,roof+1,10)));
+                assertFalse(grid.containsKey(new BlockPos(x,roof+1,5)));
+                for (int lane=x-1;lane<=x;lane++) {
+                    assertFalse(grid.containsKey(new BlockPos(lane,4,10)));
+                    assertTrue(grid.get(new BlockPos(lane,3,11)).contains("stairs"));
+                }
+            }
+            assertEquals(12,grid.values().stream().filter(v -> v.contains("white_bed")).count());
+        }
+        for (var p : route(row(33,15,18,steppedHomes()))) {
+            if (p.dx()<9) assertTrue(p.dy()<10,p::toString);
+            if (p.dx()>22) assertTrue(p.dy()<14,p::toString);
+        }
+    }
+
+    @Test void steppedHomesValidateEveryUnitAndTotalEnvelope() {
+        assertEquals("E_ROWHOUSE_SIZE",assertThrows(TypologyGenerationException.class,
+                () -> route(row(32,15,18,steppedHomes()))).code());
+        assertEquals("E_ROWHOUSE_SIZE",assertThrows(TypologyGenerationException.class,
+                () -> route(row(33,15,17,steppedHomes()))).code());
+        for (var widths : List.of(List.of(9,11),List.of(9,12,11),List.of(9,7,11))) {
+            var options = steppedHomes();
+            options.put("unitWidths",widths);
+            assertEquals("E_ROWHOUSE_LAYOUT",assertThrows(TypologyGenerationException.class,
+                    () -> route(row(33,15,18,options))).code());
+        }
+        var options = steppedHomes();
+        options.put("floorsByUnit",List.of(1,2,2));
+        assertThrows(TypologyGenerationException.class,() -> route(row(33,15,18,options)));
+        options.put("floorsByUnit",List.of(1,3.5,2));
+        assertThrows(TypologyGenerationException.class,() -> route(row(33,15,18,options)));
+    }
 }

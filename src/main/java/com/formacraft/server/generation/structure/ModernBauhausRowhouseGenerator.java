@@ -63,32 +63,44 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         Direction entrance = resolveEntranceFacing(spec);
 
         int units = clamp(getIntExtra(spec, "units", 5), 2, 12);
-        int unitW = clampOdd(getIntExtra(spec, "unitWidth", 7), 5, 15);
+        int defaultWidth = clampOdd(getIntExtra(spec, "unitWidth", 7), 5, 15);
         int depth = clampOdd(getIntExtra(spec, "depth", 9), 7, 19);
-        int floors = clamp(getIntExtra(spec, "floors", 2), 1, 4);
+        int defaultFloors = clamp(getIntExtra(spec, "floors", 2), 1, 4);
         int floorH = clamp(getIntExtra(spec, "floorHeight", 4), 3, 6);
-        int height = floors * floorH;
-        String layout = getStringExtra(spec, "interiorLayout", "empty");
-        boolean family = "family".equalsIgnoreCase(layout);
-        if (plan && (!family && !"empty".equalsIgnoreCase(layout) || family && (unitW < 9 || depth < 9))) {
-            String reason = family ? "家庭布局每户至少需要 9×9 格楼体" : "联排住宅 interiorLayout 仅支持 empty 或 family";
-            throw new com.formacraft.common.typology.TypologyGenerationException(
-                    "modern_bauhaus_rowhouse", "E_ROWHOUSE_LAYOUT", reason, List.of(reason));
+        var extra = spec == null ? null : spec.getExtra();
+        int[] widths = unitValues(extra, "unitWidths", units, defaultWidth, 5, 15, true);
+        int[] levels = unitValues(extra, "floorsByUnit", units, defaultFloors, 1, 4, false);
+        int[] starts = new int[units + 1];
+        int maxFloors = 0;
+        boolean family = "family".equalsIgnoreCase(getStringExtra(spec, "interiorLayout", "empty"));
+        boolean furnished = family && depth >= 9;
+        for (int i = 0; i < units; i++) {
+            starts[i + 1] = starts[i] + widths[i];
+            maxFloors = Math.max(maxFloors, levels[i]);
+            furnished &= widths[i] >= 9;
         }
-
-        int minimum = Math.max(1, floors - 1);
-        int capacity = floors > 1 && depth >= 11 ? 2 * minimum : minimum;
-        int bedrooms = getIntExtra(spec, "bedrooms", minimum);
-        if (plan && spec.getExtra().containsKey("bedrooms")
-                && (!family || bedrooms < minimum || bedrooms > capacity)) {
-            String reason = !family ? "指定卧室数需要 interiorLayout=family"
-                    : "当前户型每户可布置 " + minimum + " 至 " + capacity + " 个睡眠空间，分设前后卧室需进深至少 11 格";
-            throw new com.formacraft.common.typology.TypologyGenerationException(
-                    "modern_bauhaus_rowhouse", "E_ROWHOUSE_LAYOUT", reason, List.of(reason));
+        if (plan && family && !furnished) throw layoutError("家庭布局每户至少需要 9×9 格楼体");
+        if (plan && !family && !"empty".equalsIgnoreCase(getStringExtra(spec, "interiorLayout", "empty"))) {
+            throw layoutError("联排住宅 interiorLayout 仅支持 empty 或 family");
         }
-        int splitLevels = clamp(bedrooms, minimum, capacity) - minimum;
-
-        int totalW = units * unitW;
+        boolean endWindows = StructureSpecParsers.extraBool(spec, "endWindows", false);
+        boolean frontGarden = StructureSpecParsers.extraBool(spec, "frontGarden", false);
+        if (plan && endWindows && !furnished) throw layoutError("端户侧窗需要 family 户型");
+        boolean individual = extra != null && extra.containsKey("bedroomsByUnit");
+        boolean common = extra != null && extra.containsKey("bedrooms");
+        if (individual && (!furnished || common)) throw layoutError("bedroomsByUnit 需要 family 户型且不能同时指定 bedrooms");
+        int[] splitByUnit = unitValues(extra, "bedroomsByUnit", units, 0, 1, 6, false);
+        for (int i = 0; i < units; i++) {
+            int minimum = Math.max(1, levels[i] - 1);
+            int capacity = levels[i] > 1 && depth >= 11 ? 2 * minimum : minimum;
+            int bedrooms = individual ? splitByUnit[i] : getIntExtra(spec, "bedrooms", minimum);
+            if ((individual || (plan && common)) && (!furnished || bedrooms < minimum || bedrooms > capacity)) {
+                throw layoutError("第 " + (i + 1) + " 户需使用 family 布局，卧室数为 " + minimum + " 至 " + capacity);
+            }
+            splitByUnit[i] = clamp(bedrooms, minimum, capacity) - minimum;
+        }
+        int height = maxFloors * floorH;
+        int totalW = starts[units];
         int x0All = 0;
         int x1All = totalW - 1;
         int z0 = 0;
@@ -132,8 +144,10 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
 
         // clear (best-effort)
         int pad = plan ? 0 : 4;
-        int clearTop = height + (plan ? 5 : 10);
+        int unit = 0;
         for (int x = x0All - pad; x <= x1All + pad; x++) {
+            if (unit + 1 < units && x == starts[unit + 1]) unit++;
+            int clearTop = plan ? levels[unit] * floorH + 5 : height + 10;
             for (int z = z0 - pad; z <= z1 + pad; z++) {
                 for (int y = 0; y <= clearTop; y++) {
                     blocks.add(new PlannedBlock(local(origin, entrance, x, y, z), Blocks.AIR.getDefaultState()));
@@ -145,63 +159,43 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         fillRect(blocks, origin, entrance, x0All, 0, z0, x1All, 1, z1, foundation);
         fillRect(blocks, origin, entrance, x0All, 2, z0, x1All, 2, z1, floor);
 
-        // Shared partitions are added after the glazing and interior cuts.
         int y0 = 3;
-        int y1 = y0 + height;
-        for (int y = y0; y <= y1; y++) {
-            ringRect(blocks, origin, entrance, x0All, y, z0, x1All, y, z1, wall);
-            // vertical frames rhythm
-            for (int x = x0All; x <= x1All; x += 4) {
-                put(blocks, origin, entrance, x, y, z0, frame);
-                put(blocks, origin, entrance, x, y, z1, frame);
-            }
-        }
-
-        // floors + interior air + internal lights
-        for (int f = 0; f < floors; f++) {
-            int fy = y0 + f * floorH;
-            // floor slab
-            fillRect(blocks, origin, entrance, x0All + 1, fy, z0 + 1, x1All - 1, fy, z1 - 1, floor);
-            // hollow volume above
-            fillRect(blocks, origin, entrance, x0All + 1, fy + 1, z0 + 1, x1All - 1, Math.min(y1, fy + floorH - 1), z1 - 1, Blocks.AIR.getDefaultState());
-        }
-
-        // Recess lights in the slab, keeping both headroom cells free at minimum height.
         if (!net.minecraft.block.Block.isShapeFullCube(internal.getCollisionShape(
                 net.minecraft.world.EmptyBlockView.INSTANCE, BlockPos.ORIGIN)))
             internal = Blocks.SEA_LANTERN.getDefaultState();
-        for (int i = 0; i < units; i++) {
-            int center = i * unitW + unitW / 2;
-            for (int f = 1; f <= floors; f++)
-                put(blocks, origin, entrance, center, y0 + f * floorH, depth / 2, internal);
-        }
-
-        boolean furnished = family && unitW >= 9 && depth >= 9;
-        if (!furnished) {
-            // Preserve uninterrupted ribbons on open-plan homes.
-            for (int f = 0; f < floors; f++) {
-                int wy = y0 + f * floorH + 2;
-                for (int x = x0All + 1; x <= x1All - 1; x++) {
-                    put(blocks, origin, entrance, x, wy, z0, glass);
-                    put(blocks, origin, entrance, x, wy, z1, glass);
-                }
-            }
-        }
-
-        // entrances: one per unit on front facade (local SOUTH => z=z1)
         int doorH = Math.min(4, floorH - 1);
         var stair = Blocks.SMOOTH_QUARTZ_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH);
-        // Each stacked flight needs a landing at both ends and three free cells above the approach.
         boolean straight = floorH >= 4 && depth >= floorH + 4;
         for (int i = 0; i < units; i++) {
-            int ux0 = i * unitW;
+            int ux0 = starts[i], ux1 = starts[i + 1] - 1;
+            int unitW = widths[i], floors = levels[i];
             int mx = ux0 + unitW / 2;
+            int y1 = y0 + floors * floorH;
+            // The next home's first column owns the shared wall.
+            int insideEnd = i == units - 1 ? ux1 - 1 : ux1;
+            fillRect(blocks, origin, entrance, ux0, y0, z0, ux1, y1, z0, wall);
+            fillRect(blocks, origin, entrance, ux0, y0, z1, ux1, y1, z1, wall);
+            for (int x = ux0; x <= ux1; x++) {
+                if (x % 4 != 0) continue;
+                fillRect(blocks, origin, entrance, x, y0, z0, x, y1, z0, frame);
+                fillRect(blocks, origin, entrance, x, y0, z1, x, y1, z1, frame);
+            }
+            fillRect(blocks, origin, entrance, ux0, y0, z0, ux0, y1, z1, wall);
+            if (i == units - 1) fillRect(blocks, origin, entrance, ux1, y0, z0, ux1, y1, z1, wall);
+            for (int f = 0; f < floors; f++) {
+                int fy = y0 + f * floorH;
+                fillRect(blocks, origin, entrance, ux0 + 1, fy, 1, insideEnd, fy, z1 - 1, floor);
+                if (f > 0) put(blocks, origin, entrance, mx, fy, depth / 2, internal);
+                if (!furnished) {
+                    fillRect(blocks, origin, entrance, ux0 + 1, fy + 2, z0, insideEnd, fy + 2, z0, glass);
+                    fillRect(blocks, origin, entrance, ux0 + 1, fy + 2, z1, insideEnd, fy + 2, z1, glass);
+                }
+            }
             for (int dy = 1; dy <= doorH; dy++) {
                 put(blocks, origin, entrance, mx, y0 + dy, z1, Blocks.AIR.getDefaultState());
                 put(blocks, origin, entrance, mx - 1, y0 + dy, z1, Blocks.AIR.getDefaultState());
             }
-            if (i > 0)
-                fillRect(blocks, origin, entrance, ux0, y0 + 1, z0, ux0, y1, z1, wall);
+            put(blocks, origin, entrance, mx, y1, depth / 2, internal);
 
             // Two lanes descend to grade inside the existing four-block front apron.
             for (int run = 1; run <= y0 + 1; run++) {
@@ -232,22 +226,77 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
                 fillRect(blocks, origin, entrance, sx, y0 + 1, 2, sx, top, 2, ladder);
             }
             if (furnished) {
-                furnishHome(blocks, origin, entrance, ux0, mx, z1, y0, floors, floorH, splitLevels, straight, glass);
+                furnishHome(blocks, origin, entrance, ux0, mx, z1, y0, floors, floorH, splitByUnit[i], straight, glass);
+                if (endWindows && (i == 0 || i == units - 1)) {
+                    sideWindows(blocks, origin, entrance, i == 0 ? x0All : x1All, i == 0,
+                            z1, y0, floors, floorH, glass);
+                }
             }
+            if (frontGarden) garden(blocks, origin, entrance, ux0, unitW, z1, i == units - 1);
             int canopyDepth = furnished && depth >= 13 ? 2 : 1;
             int canopyY = y0 + doorH + 1;
             fillRect(blocks, origin, entrance, mx - 1, canopyY, z1 + 1, mx, canopyY, z1 + canopyDepth, roof);
+            int roofY = y1 + 1;
+            fillRect(blocks, origin, entrance, ux0, roofY, z0, ux1, roofY, z1, roof);
+            fillRect(blocks, origin, entrance, ux0, roofY + 1, z0, ux1, roofY + 1, z0, frame);
+            fillRect(blocks, origin, entrance, ux0, roofY + 1, z1, ux1, roofY + 1, z1, frame);
+            if (i == units - 1) fillRect(blocks, origin, entrance, ux1, roofY + 1, z0, ux1, roofY + 1, z1, frame);
+            if (i == 0 || levels[i - 1] != floors) {
+                int high = i == 0 ? y1 : y0 + Math.max(floors, levels[i - 1]) * floorH;
+                if (high > y1) {
+                    fillRect(blocks, origin, entrance, ux0, y1 + 1, z0, ux0, high, z1, wall);
+                    fillRect(blocks, origin, entrance, ux0, high + 1, z0, ux0, high + 1, z1, roof);
+                }
+                fillRect(blocks, origin, entrance, ux0, high + 2, z0, ux0, high + 2, z1, frame);
+            }
         }
 
-        // flat roof + parapet
-        int roofY = y1 + 1;
-        fillRect(blocks, origin, entrance, x0All, roofY, z0, x1All, roofY, z1, roof);
-        ringRect(blocks, origin, entrance, x0All, roofY + 1, z0, x1All, roofY + 1, z1, frame);
-
-        String desc = "Modern Bauhaus Rowhouse v1 · " + units + " 户 / " + floors + " 层"
-                + (floors == 1 ? "" : straight ? " · 户内直跑楼梯" : " · 紧凑户型爬梯");
+        String desc = "Modern Bauhaus Rowhouse v1 · " + units + " 户 / 最高 " + maxFloors + " 层"
+                + (maxFloors == 1 ? "" : straight ? " · 户内直跑楼梯" : " · 紧凑户型爬梯");
         return new GeneratedStructure(null, origin, desc,
                 furnished ? ConnectedBlockStateResolver.apply(blocks) : blocks);
+    }
+
+    private static com.formacraft.common.typology.TypologyGenerationException layoutError(String reason) {
+        return new com.formacraft.common.typology.TypologyGenerationException(
+                "modern_bauhaus_rowhouse", "E_ROWHOUSE_LAYOUT", reason, List.of(reason));
+    }
+
+    private static void sideWindows(List<PlannedBlock> blocks, BlockPos origin, Direction front,
+                                    int x, boolean kitchenSide, int facade, int base,
+                                    int floors, int floorH, BlockState glass) {
+        for (int level = 0; level < floors; level++) {
+            int y = base + level * floorH + 2;
+            int divider = roomDivider(level, facade);
+            // Keep the washroom blind and leave the bedroom headboard and partition solid.
+            if (level > 0 || !kitchenSide) {
+                fillRect(blocks, origin, front, x, y, 3, x, y, divider - 1, glass);
+            }
+            fillRect(blocks, origin, front, x, y, divider + 1, x, y, facade - 3, glass);
+        }
+    }
+
+    private static int roomDivider(int level, int facade) {
+        return level == 0 ? Math.min(6, 2 + facade / 4) : facade / 2;
+    }
+
+    private static void garden(List<PlannedBlock> blocks, BlockPos origin, Direction front,
+                               int left, int width, int facade, boolean lastUnit) {
+        int center = left + width / 2;
+        var hedge = Blocks.AZALEA_LEAVES.getDefaultState().with(Properties.PERSISTENT, true);
+        var lawn = Blocks.GRASS_BLOCK.getDefaultState();
+        // The two stair lanes continue straight to the street. Keep the boundary at grade.
+        for (int x = left; x < left + width; x++) {
+            if (x == center - 1 || x == center) continue;
+            boolean boundary = x == left || (lastUnit && x == left + width - 1);
+            for (int run = 1; run <= 4; run++) {
+                boolean border = run == 3 || (run < 3 && boundary);
+                var surface = run == 4 ? Blocks.SMOOTH_STONE.getDefaultState()
+                        : border ? Blocks.DIRT.getDefaultState() : lawn;
+                put(blocks, origin, front, x, 0, facade + run, surface);
+                if (border) put(blocks, origin, front, x, 1, facade + run, hedge);
+            }
+        }
     }
 
     // Keep the center aisle and the adjacent stair/ladder lane free on every floor.
@@ -261,7 +310,7 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
             int y = base + level * floorH + 1;
             int top = y + floorH - 2;
             boolean split = level > 0 && level <= splitLevels;
-            int divider = level == 0 ? Math.min(6, 2 + facade / 4) : facade / 2;
+            int divider = roomDivider(level, facade);
             int rearDoor = divider / 2;
             boolean ladderBacking = !straight && level < floors - 1;
             familyWindows(blocks, origin, front, left, center, facade, y + 1, floorH >= 4,
@@ -346,11 +395,24 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = y0; y <= y1; y++) put(blocks, origin, entrance, x, y, z, s);
     }
 
-    private static void ringRect(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
-                                 int x0, int y, int z0, int x1, int y1, int z1, BlockState s) {
-        int yy = y;
-        for (int x = x0; x <= x1; x++) { put(blocks, origin, entrance, x, yy, z0, s); put(blocks, origin, entrance, x, yy, z1, s); }
-        for (int z = z0; z <= z1; z++) { put(blocks, origin, entrance, x0, yy, z, s); put(blocks, origin, entrance, x1, yy, z, s); }
+    private static int[] unitValues(Map<String, Object> extra, String key, int units,
+                                    int fallback, int min, int max, boolean odd) {
+        int[] values = new int[units];
+        if (extra == null || !extra.containsKey(key)) {
+            java.util.Arrays.fill(values, fallback);
+            return values;
+        }
+        if (!(extra.get(key) instanceof List<?> raw) || raw.size() != units) {
+            throw layoutError(key + " 需按户序填写 " + units + " 个数值");
+        }
+        for (int i = 0; i < units; i++) {
+            if (!(raw.get(i) instanceof Number n) || n.doubleValue() != n.intValue()
+                    || n.intValue() < min || n.intValue() > max || (odd && n.intValue() % 2 == 0)) {
+                throw layoutError("第 " + (i + 1) + " 户 " + key + " 需为 " + min + " 至 " + max + (odd ? " 的奇数" : " 的整数"));
+            }
+            values[i] = n.intValue();
+        }
+        return values;
     }
 
     private static void put(List<PlannedBlock> blocks, BlockPos origin, Direction entrance, int x, int y, int z, BlockState s) {
