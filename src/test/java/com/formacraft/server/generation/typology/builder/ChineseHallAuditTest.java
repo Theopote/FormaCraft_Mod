@@ -20,6 +20,29 @@ class ChineseHallAuditTest {
     private static final Map<String,Object> PARAMS=Map.of("anchorMode","corner","width",25,"depth",15,
             "baysX",5,"baySpansX","3,5,8,5,3","includeSubEaves",false,"roofRise",9,"roofType","wu_dian");
 
+    @Test void threeWideEntranceUsesEveryClearLaneAcrossRotatedCourts() {
+        for (var side : List.of(Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST)) {
+            boolean eastWest = side.getAxis()==Direction.Axis.X;
+            var params = Map.<String,Object>of("width",eastWest?96:56,"depth",eastWest?56:96,
+                    "courtyardCount",3,"includeGallery",true,"paveCourtyard",true,"facing",side.asString());
+            var plan = CourtyardCompoundBuilder.generate(params,ORIGIN,null,null);
+            var cells = new ArrayList<>(plan.getBlocks());
+            var centre = ORIGIN.offset(side,side.getDirection()==Direction.AxisDirection.POSITIVE?46:47).up();
+            var across = side.rotateYClockwise();
+            cells.add(new PlannedBlock(centre,Blocks.STONE.getDefaultState()));
+            for (int sign : new int[]{-1,1}) {
+                var edge = centre.offset(across,sign);
+                cells.add(new PlannedBlock(edge,Blocks.STONE.getDefaultState()));
+                var feedback = HallGeometryAudit.preview(cells);
+                assertTrue(feedback.summary().contains("已铺通 10/10"),side+" "+feedback.summary());
+                cells.add(new PlannedBlock(edge,Blocks.AIR.getDefaultState()));
+            }
+            for (int sign : new int[]{-1,1})
+                cells.add(new PlannedBlock(centre.offset(across,sign).up(),Blocks.STONE.getDefaultState()));
+            assertTrue(HallGeometryAudit.preview(cells).summary().contains("受阻 10"),side.toString());
+        }
+    }
+
     @Test void intactCourtyardMatrixKeepsRoutesAndFrameAcrossRotations() {
         var failures=new ArrayList<String>();
         for(boolean gallery:List.of(true,false))
@@ -626,6 +649,40 @@ class ChineseHallAuditTest {
             cells.add(new PlannedBlock(pos,Blocks.STONE.getDefaultState()));
         }
         assertFalse(HallGeometryAudit.preview(cells).notes().stream().anyMatch(n->n.text().contains("回廊支承")));
+    }
+
+    @Test void courtyardRouteFollowsFlushSurfacesAndDirectedStairs() {
+        var routes = new CourtyardCirculation(7,1);
+        routes.destination("正房",new CourtyardCirculation.Point(2,1,0),new CourtyardCirculation.Point(3,1,0));
+        var cells = new ArrayList<PlannedBlock>();
+        for (int x=-3;x<=3;x++)
+            cells.add(new PlannedBlock(ORIGIN.add(x,x<0?0:1,0),Blocks.STONE.getDefaultState()));
+        var stair = Blocks.OAK_STAIRS.getDefaultState().with(
+                net.minecraft.state.property.Properties.HORIZONTAL_FACING,Direction.EAST);
+        cells.add(new PlannedBlock(ORIGIN.up(),stair));
+        CourtyardPreview.attach(routes,cells,ORIGIN,new BlockPos(-3,0,0));
+        assertTrue(HallGeometryAudit.preview(cells).notes().isEmpty());
+        var lower = Blocks.STONE_SLAB.getDefaultState();
+        var upper = lower.with(net.minecraft.state.property.Properties.SLAB_TYPE,net.minecraft.block.enums.SlabType.TOP);
+        for (var pos : List.of(ORIGIN.west(),ORIGIN.east().up())) {
+            cells.add(new PlannedBlock(pos,lower));
+            var feedback = HallGeometryAudit.preview(cells);
+            assertTrue(feedback.summary().contains("受阻 1"));
+            assertEquals(List.of(pos),feedback.notes().getFirst().points());
+            cells.add(new PlannedBlock(pos,Blocks.AIR.getDefaultState()));
+            assertEquals(List.of(pos),HallGeometryAudit.preview(cells).notes().getFirst().points());
+            cells.add(new PlannedBlock(pos,upper));
+            assertTrue(HallGeometryAudit.preview(cells).notes().isEmpty(),"flush slab at "+pos);
+        }
+        for (var invalid : List.of(upper,stair.rotate(net.minecraft.util.BlockRotation.CLOCKWISE_180))) {
+            cells.add(new PlannedBlock(ORIGIN.up(),invalid));
+            assertTrue(HallGeometryAudit.preview(cells).summary().contains("受阻 1"));
+        }
+        cells.add(new PlannedBlock(ORIGIN.up(),stair));
+        cells.add(new PlannedBlock(ORIGIN.west().up(3),Blocks.OAK_LOG.getDefaultState()));
+        assertTrue(HallGeometryAudit.preview(cells).summary().contains("受阻 1"));
+        cells.add(new PlannedBlock(ORIGIN.west().up(3),Blocks.AIR.getDefaultState()));
+        assertTrue(HallGeometryAudit.preview(cells).notes().isEmpty());
     }
 
     @Test void courtyardMarkerFollowsPreviewShiftAndDisappearsWhenCleared() {

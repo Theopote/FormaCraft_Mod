@@ -523,7 +523,7 @@ public final class HallGeometryAudit {
 
     // The hall flood models a single finished floor elevation, not jump or step traversal.
     // A top slab can carry a level route, while structural column bases still require full cells.
-    private static boolean levelFloor(BlockState state) {
+    static boolean levelFloor(BlockState state) {
         return state != null && state.isSideSolidFullSquare(
                 net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN,Direction.UP);
     }

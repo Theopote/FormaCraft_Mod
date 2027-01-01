@@ -11,11 +11,19 @@ final class CourtyardCirculation {
     private static final Surface FLAT=new Surface(0,0);
     private static final int[][] MOVES={{1,0},{-1,0},{0,1},{0,-1}};
     private final int width,depth;
+    private final List<Point> sideEntries;
     private final Set<Point> solids=new HashSet<>(), clearedGround=new HashSet<>();
+    // Distinguish a removed landing from open air alongside a raised walkway.
+    private final Set<Point> removedLandings=new HashSet<>();
     private final Map<Point,Surface> floors=new HashMap<>();
     private final Map<String,List<Point>> destinations=new LinkedHashMap<>();
 
     CourtyardCirculation(int width,int depth) {
+        this(width,depth,List.of());
+    }
+
+    CourtyardCirculation(int width,int depth,List<Point> sideEntries) {
+        this.sideEntries=List.copyOf(sideEntries);
         this.width=width;
         this.depth=depth;
     }
@@ -33,22 +41,27 @@ final class CourtyardCirculation {
             else clearedGround.remove(p);
         }
         if(p.y>2) return;
-        if(!air && supports) floors.put(p,uphillX==0 && uphillZ==0?FLAT:new Surface(uphillX,uphillZ));
-        else floors.remove(p);
+        if(!air && supports) {
+            removedLandings.remove(p);
+            floors.put(p,uphillX==0 && uphillZ==0?FLAT:new Surface(uphillX,uphillZ));
+        } else {
+            var prior=floors.remove(p);
+            if(p.y>0 && FLAT.equals(prior)) removedLandings.add(p);
+        }
     }
 
     record Marker(Point position,String advice,List<String> rooms) {}
     record Inspection(String summary,int paved,int total,List<String> blocked,List<Marker> markers) {}
-    record Layout(int width,int depth,Map<String,List<Point>> targets) {
+    record Layout(int width,int depth,List<Point> sideEntries,Map<String,List<Point>> targets) {
         CourtyardCirculation fresh() {
-            var routes=new CourtyardCirculation(width,depth);
+            var routes=new CourtyardCirculation(width,depth,sideEntries);
             routes.destinations.putAll(targets);
             return routes;
         }
     }
 
     Layout layout() {
-        return new Layout(width,depth,Collections.unmodifiableMap(new LinkedHashMap<>(destinations)));
+        return new Layout(width,depth,sideEntries,Collections.unmodifiableMap(new LinkedHashMap<>(destinations)));
     }
 
     private enum Fault { FLOOR, FOOT, HEAD, STAIR }
@@ -88,7 +101,8 @@ final class CourtyardCirculation {
         if(!inBounds(p)) return false;
         boolean site=allowGround && p.y==0 && !occupied(p,trial) && !clearedGround.contains(p);
         boolean supported=site || surface(p,trial)!=null;
-        if(!supported && (candidates==null || p.y!=0)) return false;
+        if(!supported && (candidates==null || (p.y!=0 && !occupied(p,trial)
+                && !removedLandings.contains(p)))) return false;
         var foot=p.move(0,1,0);
         var head=p.move(0,2,0);
         boolean low=occupied(foot,trial),high=occupied(head,trial);
@@ -103,10 +117,15 @@ final class CourtyardCirculation {
 
     private Set<Point> flood(Point start,boolean allowGround,Trial trial,Set<Trial> candidates) {
         Set<Point> seen=new HashSet<>();
-        if(!canStand(start,allowGround,trial,candidates)) return seen;
         var queue=new ArrayDeque<Point>();
-        queue.add(start);
-        seen.add(start);
+        // Each lane inside the actual gate is an independent entrance, not a bypass
+        // around the checks for floor support and head clearance.
+        if(canStand(start,allowGround,trial,candidates)) {
+            queue.add(start);
+            seen.add(start);
+        }
+        for(var lane:sideEntries)
+            if(canStand(lane,allowGround,trial,candidates) && seen.add(lane)) queue.add(lane);
         while(!queue.isEmpty()) {
             Point p=queue.remove();
             for(int[] step:MOVES) for(int dy=-1;dy<=1;dy++) {

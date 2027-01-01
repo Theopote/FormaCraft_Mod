@@ -465,9 +465,10 @@ final class CourtyardPreview {
                 var uphill=state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING);
                 routes.write(p,false,true,uphill.getOffsetX(),uphill.getOffsetZ());
             } else {
-                boolean floor=y<=2 && !state.isAir() && solidFloors.computeIfAbsent(state,
-                        st->net.minecraft.block.Block.isShapeFullCube(st.getCollisionShape(
-                                net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN)));
+                // Flat landings need a complete walking surface, not a full cube.
+                // Only upright steps above may connect different elevations.
+                boolean floor = y <= 2 && !state.isAir()
+                        && solidFloors.computeIfAbsent(state,HallGeometryAudit::levelFloor);
                 routes.write(p,state.isAir(),floor,0,0);
             }
         }

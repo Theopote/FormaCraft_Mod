@@ -5,6 +5,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CourtyardCirculationTest {
+    @Test void upperLandingMarkerRequiresEvidenceAndRestoredAccess() {
+        var routes = new CourtyardCirculation(7,1);
+        var start = new Point(-3,0,0);
+        var gap = new Point(0,2,0);
+        var goal = new Point(3,2,0);
+        routes.destination("正房",goal,goal);
+        routes.write(start,false,true,0,0);
+        routes.write(new Point(-2,1,0),false,true,1,0);
+        routes.write(new Point(-1,2,0),false,true,1,0);
+        for (int x=1;x<=3;x++) routes.write(new Point(x,2,0),false,true,0,0);
+        assertTrue(routes.inspect(start,p->"").markers().isEmpty(),"do not propose a bridge over open air");
+        routes.write(gap,false,true,0,0);
+        assertEquals(1,routes.inspect(start,p->"").paved());
+        routes.write(gap,true,false,0,0);
+        assertEquals(gap,routes.inspect(start,p->"").markers().getFirst().position());
+        routes.write(new Point(1,2,0),true,false,0,0);
+        assertTrue(routes.inspect(start,p->"").markers().isEmpty(),"one repair cannot close two gaps");
+    }
+
     @Test void sharedBlockageProducesOneRelativeMarkerAndClearsOnRecheck() {
         var routes=new CourtyardCirculation(7,1);
         var start=new Point(-3,0,0);

@@ -137,7 +137,15 @@ public final class CourtyardCompoundBuilder {
         int components = 0, scale = 100;
         int mainY=0;
         var proportions=new CourtyardProportions();
-        var routes=new CourtyardCirculation(w,d);
+        var entryCentre=insideGatePoint(gateSide,w,d);
+        var sideEntries=new java.util.ArrayList<CourtyardCirculation.Point>();
+        for(int offset=1;offset<=gateWidth/2;offset++) {
+            for(int sign:new int[]{-1,1}) {
+                var lane=entryCentre.offset(gateSide.rotateYClockwise(),sign*offset);
+                sideEntries.add(new CourtyardCirculation.Point(lane.getX(),0,lane.getZ()));
+            }
+        }
+        var routes=new CourtyardCirculation(w,d,sideEntries);
         var targets=new LinkedHashMap<BlockPos,CourtyardPreview.Part>();
         var designOrigin=origin;
         var openings=new java.util.ArrayList<String>();
@@ -487,7 +495,7 @@ public final class CourtyardCompoundBuilder {
                 +"；入口至正房中轴脊高（格）="+axialRidges;
         if (screen) desc+=" 门楼内侧至影壁净距 "+screenLanding+" 格，影壁两侧各留 2 格绕行，净高 3 格。";
         desc+=" 垂花门="+hangingGate+" 影壁="+screen+" 进数="+courts+" 全铺="+paved+" 实体回廊="+includeGallery+(includeGallery?" 净宽="+galleryWidth:"")+" 分房="+roomOptions;
-        desc+=CourtyardPreview.attach(routes,blocks,origin,insideGatePoint(gateSide,w,d),new CourtyardPreview.Coverage(targets,blocks,origin));
+        desc+=CourtyardPreview.attach(routes,blocks,origin,entryCentre,new CourtyardPreview.Coverage(targets,blocks,origin));
         int secondaryY=proportions.highestSecondary();
         desc+=proportions.summary(mainY);
         desc+=" 正房檐口基准高 "+mainEave+" 格，附属建筑最高檐口基准高 "+secondaryEave+" 格。";
