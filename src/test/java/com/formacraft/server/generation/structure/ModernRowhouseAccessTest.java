@@ -84,4 +84,46 @@ class ModernRowhouseAccessTest {
         assertInstanceOf(net.minecraft.block.StairsBlock.class,grid.get(pos).getBlock(),pos.toString());
         assertEquals(front.getOpposite(),grid.get(pos).get(Properties.HORIZONTAL_FACING));
     }
+
+    @Test void familyRoomsKeepAislesLandingsAndBedPairsAcrossRotations() {
+        for (var front : Direction.Type.HORIZONTAL) for (int floors : new int[]{1,2,4})
+                for (int h : new int[]{3,4,6}) {
+            var spec = new BuildingSpec();
+            spec.setExtra(Map.of("units",2,"unitWidth",9,"depth",9,"floors",floors,"floorHeight",h,
+                    "interiorLayout","family","layout",Map.of("entranceFacing",front.name())));
+            var grid = new HashMap<BlockPos,BlockState>();
+            new ModernBauhausRowhouseGenerator().generate(spec,START,null).getBlocks()
+                    .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+            var right = front.rotateYCounterclockwise();
+            for (int unit=0; unit<2; unit++) for (int level=0; level<floors; level++) {
+                var base = START.offset(right,unit*9).up(3+level*h);
+                for (int z=1; z<=7; z++) clear(grid,base.offset(right,4).offset(front,z),2);
+                var door = base.offset(right,3).offset(front,2).up();
+                for (var pos : new BlockPos[]{door,door.up()}) {
+                    assertTrue(grid.get(pos).isOf(Blocks.BIRCH_DOOR));
+                    assertEquals(right.getOpposite(),grid.get(pos).get(Properties.HORIZONTAL_FACING));
+                }
+                clear(grid,door.down().offset(right.getOpposite()),2);
+                if (level==0) {
+                    for (int z=5; z<=7; z++) clear(grid,base.offset(right,2).offset(front,z),2);
+                    clear(grid,base.offset(right,3).offset(front,7),2);
+                }
+                if (level>0 || floors==1) {
+                    var foot = base.offset(right,level>0 ? 1 : 6).offset(front,2).up();
+                    var head = foot.offset(front.getOpposite());
+                    assertTrue(grid.get(foot).isOf(Blocks.WHITE_BED));
+                    assertTrue(grid.get(head).isOf(Blocks.WHITE_BED));
+                    assertEquals(front.getOpposite(),grid.get(foot).get(Properties.HORIZONTAL_FACING));
+                    assertNotEquals(grid.get(foot).get(Properties.BED_PART),grid.get(head).get(Properties.BED_PART));
+                }
+                if (level+1<floors) {
+                    var lane = base.offset(right,5);
+                    if (h==4) {
+                        clear(grid,lane.offset(front,6),3);
+                        clear(grid,lane.offset(front).up(h),2);
+                    } else assertTrue(grid.get(lane.offset(front,2).up()).isOf(Blocks.LADDER));
+                }
+            }
+        }
+    }
 }

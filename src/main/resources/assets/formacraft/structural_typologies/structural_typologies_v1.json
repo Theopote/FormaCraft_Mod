@@ -1293,6 +1293,7 @@
       "routingPolicy": "typology_first",
       "defaultParams": {"facing": "SOUTH"},
       "paramSchema": {
+        "interiorLayout": {"desc": "默认 empty。family 需要每户面宽和进深均至少 9 格，含卫生间、厨房、起居和睡眠空间"},
         "units": {"min": 2, "ideal": 5, "max": 12, "desc": "户数，默认南向五户需要 35×13×14 格"},
         "unitWidth": {"min": 5, "ideal": 7, "max": 15, "desc": "每户奇数面宽"},
         "depth": {"min": 7, "ideal": 9, "max": 19, "desc": "楼体奇数进深，场地需另留四格入户台阶"},

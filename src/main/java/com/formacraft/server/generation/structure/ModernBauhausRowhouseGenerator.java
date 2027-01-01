@@ -12,6 +12,8 @@ import com.formacraft.common.build.PlannedBlock;
 import com.formacraft.server.material.PaletteResolver;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.enums.BedPart;
+import net.minecraft.block.enums.DoubleBlockHalf;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
@@ -65,6 +67,13 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         int floors = clamp(getIntExtra(spec, "floors", 2), 1, 4);
         int floorH = clamp(getIntExtra(spec, "floorHeight", 4), 3, 6);
         int height = floors * floorH;
+        String layout = getStringExtra(spec, "interiorLayout", "empty");
+        boolean family = "family".equalsIgnoreCase(layout);
+        if (plan && (!family && !"empty".equalsIgnoreCase(layout) || family && (unitW < 9 || depth < 9))) {
+            String reason = family ? "家庭布局每户至少需要 9×9 格楼体" : "联排住宅 interiorLayout 仅支持 empty 或 family";
+            throw new com.formacraft.common.typology.TypologyGenerationException(
+                    "modern_bauhaus_rowhouse", "E_ROWHOUSE_LAYOUT", reason, List.of(reason));
+        }
 
         int totalW = units * unitW;
         int x0All = 0;
@@ -206,6 +215,9 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
                 fillRect(blocks, origin, entrance, sx, y0 + 1, 1, sx, top, 1, Blocks.SMOOTH_QUARTZ.getDefaultState());
                 fillRect(blocks, origin, entrance, sx, y0 + 1, 2, sx, top, 2, ladder);
             }
+            if (family && unitW >= 9 && depth >= 9) {
+                furnishHome(blocks, origin, entrance, ux0, mx, z1, y0, floors, floorH);
+            }
             // small canopy hint
             put(blocks, origin, entrance, mx, y0 + doorH + 1, z1 + 1, roof);
             put(blocks, origin, entrance, mx - 1, y0 + doorH + 1, z1 + 1, roof);
@@ -219,6 +231,41 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
         String desc = "Modern Bauhaus Rowhouse v1 · " + units + " 户 / " + floors + " 层"
                 + (floors == 1 ? "" : straight ? " · 户内直跑楼梯" : " · 紧凑户型爬梯");
         return new GeneratedStructure(null, origin, desc, blocks);
+    }
+
+    // Keep the center aisle and the adjacent stair/ladder lane free on every floor.
+    private static void furnishHome(List<PlannedBlock> blocks, BlockPos origin, Direction front,
+                                    int left, int center, int facade, int base, int floors, int floorH) {
+        int wall = center - 1;
+        var partition = Blocks.WHITE_CONCRETE.getDefaultState();
+        var door = Blocks.BIRCH_DOOR.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.WEST);
+        for (int level = 0; level < floors; level++) {
+            int y = base + level * floorH + 1;
+            int top = y + floorH - 2;
+            // Back room opens onto the central aisle. Its door swings into the room.
+            fillRect(blocks, origin, front, wall, y, 1, wall, top, 4, partition);
+            fillRect(blocks, origin, front, left + 1, y, 4, wall - 1, top, 4, partition);
+            put(blocks, origin, front, wall, y, 2, door.with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER));
+            put(blocks, origin, front, wall, y + 1, 2, door.with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+            if (level == 0) {
+                // Opaque infill behind the washroom. Keep the door and its landing clear.
+                fillRect(blocks, origin, front, left + 1, y + 1, 0, wall, y + 1, 0, partition);
+                put(blocks, origin, front, left + 1, y, 1, Blocks.CAULDRON.getDefaultState());
+                put(blocks, origin, front, left + 1, y, 3, Blocks.QUARTZ_STAIRS.getDefaultState()
+                        .with(Properties.HORIZONTAL_FACING, Direction.SOUTH));
+                put(blocks, origin, front, left + 1, y, 5, Blocks.FURNACE.getDefaultState()
+                        .with(Properties.HORIZONTAL_FACING, Direction.EAST));
+                put(blocks, origin, front, left + 1, y, 6, Blocks.CRAFTING_TABLE.getDefaultState());
+                fillRect(blocks, origin, front, center + 2, y, facade - 1, center + 3, y, facade - 1,
+                        Blocks.OAK_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.SOUTH));
+            }
+            if (level > 0 || floors == 1) {
+                int x = level > 0 ? left + 1 : center + 2;
+                var bed = Blocks.WHITE_BED.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH);
+                put(blocks, origin, front, x, y, 1, bed.with(Properties.BED_PART, BedPart.HEAD));
+                put(blocks, origin, front, x, y, 2, bed.with(Properties.BED_PART, BedPart.FOOT));
+            }
+        }
     }
 
     // ---- helpers ----

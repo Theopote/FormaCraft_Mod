@@ -77,4 +77,20 @@ class RowhousePlanTest {
         assertEquals("E_ROWHOUSE_PARAM",assertThrows(TypologyGenerationException.class,
                 () -> route(row(35,13,14,Map.of("unitWidth",6)))).code());
     }
+
+    @Test void familyLayoutCompilesAndRejectsNarrowHomes() {
+        var c = row(18,13,14,Map.of("units",2,"unitWidth",9,"interiorLayout","family"));
+        var patches = ComponentPlanCompiler.compile(OfficeBlockPlanTest.plan(new Vec3i(0,0,0),c),
+                BlockPos.ORIGIN,null,null,false);
+        assertFalse(AssemblyCompileDiagnostics.hasGap(), () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        for (String block : List.of("cauldron","crafting_table","furnace")) {
+            assertEquals(2,patches.stream().filter(p -> p.targetBlock().contains(block)).count(),block);
+        }
+        assertEquals(8,patches.stream().filter(p -> p.targetBlock().contains("birch_door")).count());
+        assertEquals(4,patches.stream().filter(p -> p.targetBlock().contains("white_bed")).count());
+        assertEquals("E_ROWHOUSE_LAYOUT", assertThrows(TypologyGenerationException.class,
+                () -> route(row(35,13,14,Map.of("interiorLayout","family")))).code());
+        assertTrue(route(row(18,13,14,Map.of("units",2,"unitWidth",9))).stream()
+                .noneMatch(p -> p.targetBlock().contains("birch_door")));
+    }
 }
