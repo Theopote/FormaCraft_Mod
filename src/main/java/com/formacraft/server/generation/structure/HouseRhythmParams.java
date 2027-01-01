@@ -41,7 +41,7 @@ public final class HouseRhythmParams {
                 params.put("rhythm", rhythm);
             }
         }
-        if (RepeatingPatternParser.parse(params) == null && !hasRhythmPreset(params)) {
+        if (RepeatingPatternParser.parse(params) == null && !ComponentFacadeRhythmPlanner.hasPresetHint(params)) {
             java.util.Map<String, Object> hintLike = new java.util.HashMap<>();
             if (spec != null && spec.getExtra() != null) {
                 Object typology = spec.getExtra().get("typology");
@@ -54,6 +54,11 @@ public final class HouseRhythmParams {
             }
             RepeatingPattern suggested = RepeatingPatternDefaults.suggestFromHints(hintLike, null);
             if (suggested == null) {
+                // Leave the plan inactive so both axes use the requested window spacing.
+                // A zero ratio disables windows separately and keeps the default timber grid.
+                if (spec != null && spec.getStyleOptions() != null
+                        && spec.getStyleOptions().hasWindowRatio()
+                        && spec.getStyleOptions().getWindowRatio() > 0) return params;
                 if (span >= 6) params.put("center_default_bays", true);
                 suggested = RepeatingPattern.classicalPilasterBay();
             }
@@ -99,11 +104,6 @@ public final class HouseRhythmParams {
             entrance.set(first, end);
         }
         return new ComponentFacadeRhythmPlanner.RhythmPlan(span, windows, posts, entrance, plan.presetId());
-    }
-
-    private static boolean hasRhythmPreset(Map<String, Object> params) {
-        Object v = first(params, "rhythm_preset", "rhythmPreset", "facade_rhythm_preset");
-        return v != null && !String.valueOf(v).isBlank();
     }
 
     private static String rhythmFromSpecGenome(BuildingSpec spec) {

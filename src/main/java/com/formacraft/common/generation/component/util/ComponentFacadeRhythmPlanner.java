@@ -262,6 +262,12 @@ public final class ComponentFacadeRhythmPlanner {
         return axes;
     }
 
+    /** Check style hints before a caller inserts a fallback repeating pattern. */
+    public static boolean hasPresetHint(Map<String, Object> params) {
+        String id = resolvePresetId(null, params);
+        return id != null && !id.isBlank();
+    }
+
     static String resolvePresetId(SemanticComponent semantic, Map<String, Object> params) {
         String explicit = getParamString(params, "rhythm_preset", "rhythmPreset", "facade_rhythm_preset");
         if (explicit != null && !explicit.isBlank()) {

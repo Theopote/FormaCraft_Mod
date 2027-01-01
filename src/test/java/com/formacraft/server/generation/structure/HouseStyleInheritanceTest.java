@@ -180,6 +180,60 @@ class HouseStyleInheritanceTest {
         }
     }
 
+    @Test void explicitDensityChangesBothFacadesUnlessPatternIsAuthored() {
+        var spec = house(BuildingStyle.DEFAULT);
+        var materials = new Materials();
+        materials.setWindow("minecraft:magenta_stained_glass");
+        spec.setMaterials(materials);
+        var pattern = HouseRhythmParams.build(spec,StyleProfileRegistry.resolve(spec),
+                StyleGenomeRegistry.forStyle(spec.getStyle())).get("repeating_pattern");
+        spec.getStyleOptions().setWindowRatio(0.2);
+        var sparse = build(spec);
+        spec.getStyleOptions().setWindowRatio(0.8);
+        var dense = build(spec);
+        for (boolean rear : List.of(true,false)) {
+            java.util.function.Predicate<Map.Entry<BlockPos,BlockState>> window = e ->
+                    e.getValue().isOf(Blocks.MAGENTA_STAINED_GLASS)
+                    && (rear ? e.getKey().getZ()==12 : e.getKey().getX()==16);
+            long low = sparse.entrySet().stream().filter(window).count();
+            long high = dense.entrySet().stream().filter(window).count();
+            assertTrue(high > low && low > 0, "rear="+rear+" low="+low+" high="+high);
+        }
+        spec.getExtra().put("repeating_pattern",pattern);
+        var authored = build(spec);
+        spec.getStyleOptions().setWindowRatio(0.2);
+        assertTrue(authored.equals(build(spec)));
+    }
+
+    @Test void facadeHintsDriveFinalWindowsWithoutOverridingExplicitPatterns() {
+        var spec = house(BuildingStyle.DEFAULT);
+        var materials = new Materials();
+        materials.setWindow("minecraft:magenta_stained_glass");
+        spec.setMaterials(materials);
+        var profile = StyleProfileRegistry.resolve(spec);
+        var genome = StyleGenomeRegistry.forStyle(spec.getStyle());
+        var pattern = HouseRhythmParams.build(spec,profile,genome).get("repeating_pattern");
+        var extra = spec.getExtra();
+        extra.put("facadeProfile","curtain_wall");
+        var curtain = build(spec);
+        extra.put("rhythm_preset","INDUSTRIAL_GRID");
+        assertTrue(curtain.equals(build(spec)), "curtain profile should match explicit industrial grid");
+        extra.remove("rhythm_preset");
+        extra.put("facadeProfile","classical");
+        var classical = build(spec);
+        assertTrue(curtain.entrySet().stream().anyMatch(e ->
+                e.getValue().isOf(Blocks.MAGENTA_STAINED_GLASS) !=
+                classical.getOrDefault(e.getKey(),Blocks.AIR.getDefaultState()).isOf(Blocks.MAGENTA_STAINED_GLASS)));
+        extra.put("facadeProfile","curtain_wall");
+        extra.put("genome",Map.of("form",Map.of("rhythm","vertical_bay")));
+        assertTrue(classical.equals(build(spec)));
+        extra.put("repeating_pattern",pattern);
+        var custom = build(spec);
+        extra.remove("facadeProfile");
+        extra.remove("genome");
+        assertTrue(custom.equals(build(spec)));
+    }
+
     @Test void defaultBaysMirrorButExplicitPatternsKeepTheirOriginalPhase() {
         var spec = house(BuildingStyle.DEFAULT);
         var profile = StyleProfileRegistry.resolve(spec);
