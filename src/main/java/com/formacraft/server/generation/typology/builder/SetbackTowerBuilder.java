@@ -133,12 +133,13 @@ public final class SetbackTowerBuilder {
         // stack volumes (setbacks)
         int x0 = 0, z0 = 0, x1 = w - 1, z1 = d - 1;
         int y = 2;
-        int deckInset = 0;
+        int deckX = 0, deckZ = 0;
         for (int f = 0; f < floors; f++) {
             // A setback deck also closes the entire floor beneath the terrace.
-            fillRect(blocks, origin, entrance, deckInset, y, deckInset,
-                    w - 1 - deckInset, y, d - 1 - deckInset, floor);
-            deckInset = x0;
+            fillRect(blocks, origin, entrance, deckX, y, deckZ,
+                    w - 1 - deckX, y, d - 1 - deckZ, floor);
+            deckX = x0;
+            deckZ = z0;
             if (fpc != null) {
                 BspFloorPlanGenerator.applyTowerFloor(interior, center, x1 - x0 + 1, z1 - z0 + 1,
                         fpc, partitions, f * floorH, floorH, f + 1 < floors, stairs);
@@ -201,12 +202,17 @@ public final class SetbackTowerBuilder {
 
             // Never shrink the roof independently or truncate the requested storey count.
             if (f + 1 < floors && (f + 1) % setbackEvery == 0) {
-                int available = (Math.min(x1 - x0 + 1, z1 - z0 + 1) - coreMin) / 2;
-                int step = Math.min(setbackStep, Math.max(0, available));
-                x0 += step;
-                z0 += step;
-                x1 -= step;
-                z1 -= step;
+                int roomX = Math.max(0, (x1 - x0 + 1 - coreMin) / 2);
+                int roomZ = Math.max(0, (z1 - z0 + 1 - coreMin) / 2);
+                // Prefer the original four-sided tiers. Once the short axis reaches the
+                // core, continue only if the other axis can take a full authored step.
+                int common = Math.min(setbackStep, Math.min(roomX, roomZ));
+                int stepX = common == 0 && roomX >= setbackStep ? setbackStep : common;
+                int stepZ = common == 0 && roomZ >= setbackStep ? setbackStep : common;
+                x0 += stepX;
+                z0 += stepZ;
+                x1 -= stepX;
+                z1 -= stepZ;
             }
         }
 
