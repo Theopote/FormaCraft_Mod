@@ -46,6 +46,66 @@ class ModernOfficeCampusTest {
         assertEquals(net.minecraft.block.enums.SlabType.DOUBLE,grid.get(START.add(7,15,0)).get(Properties.SLAB_TYPE));
     }
 
+    private static void roofWalk(Map<BlockPos,BlockState> grid, BlockPos floor) {
+        var air = Blocks.AIR.getDefaultState();
+        assertFalse(grid.getOrDefault(floor,air).isAir(),floor.toString());
+        assertTrue(grid.getOrDefault(floor.up(),air).isAir(),floor.toString());
+        assertTrue(grid.getOrDefault(floor.up(2),air).isAir(),floor.toString());
+    }
+
+    @Test void incompatibleRoofServiceLeavesOriginalBuildingIntact() {
+        for (var mode : java.util.List.of("noStairs","small","atrium")) {
+            var spec = new BuildingSpec();
+            int size = mode.equals("small") ? 9 : 17;
+            spec.setHeight(17);
+            spec.setFootprint(new com.formacraft.common.model.build.Footprint(size,size));
+            var features = new com.formacraft.common.model.build.Features();
+            features.setHasStairs(!mode.equals("noStairs"));
+            spec.setFeatures(features);
+            spec.setExtra(new HashMap<>(Map.of("layout",Map.of("courtyard",mode.equals("atrium"),
+                    "courtyardRatio",0.8))));
+            var generator = new OfficeBlockGenerator();
+            var before = new HashMap<BlockPos,BlockState>();
+            generator.generate(spec,START,null).getBlocks().forEach(c -> before.put(c.getPos(),c.getTargetState()));
+            spec.getExtra().put("roofService",true);
+            var plan = generator.generate(spec,START,null);
+            assertTrue(plan.getDescription().contains("未布置屋顶检修区"),mode);
+            var after = new HashMap<BlockPos,BlockState>();
+            plan.getBlocks().forEach(c -> after.put(c.getPos(),c.getTargetState()));
+            assertTrue(before.equals(after),mode);
+        }
+    }
+
+    @Test void optionalRoofServiceConnectsAllTopStoreyHeights() {
+        for (var front : Direction.Type.HORIZONTAL) for (int h=14;h<=17;h++) {
+            var spec = new BuildingSpec();
+            spec.setHeight(h);
+            spec.setFootprint(new com.formacraft.common.model.build.Footprint(17,17));
+            spec.setExtra(Map.of("roofService",true,"layout",Map.of("entranceFacing",front.name())));
+            var grid = new HashMap<BlockPos,BlockState>();
+            var plan = new OfficeBlockGenerator().generate(spec,START,null);
+            plan.getBlocks().forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+            assertTrue(plan.getDescription().contains("通风机组"),plan.getDescription());
+            int rise = h+1-12;
+            var side = front.rotateYCounterclockwise();
+            var start = START.up(12).offset(side,-1).offset(front,-2);
+            for (int j=0;j<=rise+1;j++) {
+                var tread = start.offset(front,j).up(Math.min(j,rise));
+                roofWalk(grid,tread);
+                if (j>0 && j<=rise) {
+                    assertEquals(front,grid.get(tread).get(Properties.HORIZONTAL_FACING));
+                    assertFalse(grid.get(tread.down()).isAir());
+                }
+            }
+            var door = start.up(rise+1).offset(front,rise+1).offset(side);
+            assertTrue(grid.get(door).isOf(Blocks.OAK_DOOR));
+            assertEquals(side,grid.get(door).get(Properties.HORIZONTAL_FACING));
+            for (int j=2;j<=rise+1;j++)
+                roofWalk(grid,start.up(rise).offset(front,j).offset(side,2));
+            assertTrue(grid.get(start.up(rise+1).offset(side,2)).isOf(Blocks.IRON_BLOCK));
+        }
+    }
+
     @Test void curtainPanesFollowBothFacadeAxesBeforeConversion() {
         var spec = new BuildingSpec();
         spec.setFootprint(new com.formacraft.common.model.build.Footprint(15,11));

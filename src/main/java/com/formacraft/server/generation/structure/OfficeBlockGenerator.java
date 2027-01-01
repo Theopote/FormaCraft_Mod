@@ -538,6 +538,11 @@ public class OfficeBlockGenerator implements StructureGenerator {
         }
 
         String desc = String.format("OfficeBlock (w=%d,d=%d,h=%d)", w, d, h);
+        if (spec != null && spec.getExtra() != null && Boolean.TRUE.equals(spec.getExtra().get("roofService"))) {
+            desc += spec.getFeatures() != null && !spec.getFeatures().hasStairs()
+                    ? " · 未布置屋顶检修区（楼梯已关闭）"
+                    : OfficeRoofService.append(blocks,origin,halfW,halfD,h,floor,roof);
+        }
         return new GeneratedStructure(null, origin, desc, blocks);
     }
 
