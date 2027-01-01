@@ -10,6 +10,7 @@ import com.formacraft.common.style.profile.StyleProfileRegistry;
 import com.formacraft.common.build.GeneratedStructure;
 import com.formacraft.common.build.PlannedBlock;
 import com.formacraft.server.material.PaletteResolver;
+import com.formacraft.common.patch.ConnectedBlockStateResolver;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.enums.BedPart;
@@ -175,12 +176,15 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
                 put(blocks, origin, entrance, center, y0 + f * floorH, depth / 2, internal);
         }
 
-        // ribbon windows: a long band on front/back at mid height of each floor
-        for (int f = 0; f < floors; f++) {
-            int wy = y0 + f * floorH + 2;
-            for (int x = x0All + 1; x <= x1All - 1; x++) {
-                put(blocks, origin, entrance, x, wy, z0, glass);
-                put(blocks, origin, entrance, x, wy, z1, glass);
+        boolean furnished = family && unitW >= 9 && depth >= 9;
+        if (!furnished) {
+            // Preserve uninterrupted ribbons on open-plan homes.
+            for (int f = 0; f < floors; f++) {
+                int wy = y0 + f * floorH + 2;
+                for (int x = x0All + 1; x <= x1All - 1; x++) {
+                    put(blocks, origin, entrance, x, wy, z0, glass);
+                    put(blocks, origin, entrance, x, wy, z1, glass);
+                }
             }
         }
 
@@ -227,12 +231,12 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
                 fillRect(blocks, origin, entrance, sx, y0 + 1, 1, sx, top, 1, Blocks.SMOOTH_QUARTZ.getDefaultState());
                 fillRect(blocks, origin, entrance, sx, y0 + 1, 2, sx, top, 2, ladder);
             }
-            if (family && unitW >= 9 && depth >= 9) {
-                furnishHome(blocks, origin, entrance, ux0, mx, z1, y0, floors, floorH, splitLevels);
+            if (furnished) {
+                furnishHome(blocks, origin, entrance, ux0, mx, z1, y0, floors, floorH, splitLevels, straight, glass);
             }
-            // small canopy hint
-            put(blocks, origin, entrance, mx, y0 + doorH + 1, z1 + 1, roof);
-            put(blocks, origin, entrance, mx - 1, y0 + doorH + 1, z1 + 1, roof);
+            int canopyDepth = furnished && depth >= 13 ? 2 : 1;
+            int canopyY = y0 + doorH + 1;
+            fillRect(blocks, origin, entrance, mx - 1, canopyY, z1 + 1, mx, canopyY, z1 + canopyDepth, roof);
         }
 
         // flat roof + parapet
@@ -242,12 +246,14 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
 
         String desc = "Modern Bauhaus Rowhouse v1 · " + units + " 户 / " + floors + " 层"
                 + (floors == 1 ? "" : straight ? " · 户内直跑楼梯" : " · 紧凑户型爬梯");
-        return new GeneratedStructure(null, origin, desc, blocks);
+        return new GeneratedStructure(null, origin, desc,
+                furnished ? ConnectedBlockStateResolver.apply(blocks) : blocks);
     }
 
     // Keep the center aisle and the adjacent stair/ladder lane free on every floor.
     private static void furnishHome(List<PlannedBlock> blocks, BlockPos origin, Direction front,
-                                    int left, int center, int facade, int base, int floors, int floorH, int splitLevels) {
+                                    int left, int center, int facade, int base, int floors, int floorH, int splitLevels,
+                                    boolean straight, BlockState glass) {
         int wall = center - 1;
         var partition = Blocks.WHITE_CONCRETE.getDefaultState();
         var door = Blocks.BIRCH_DOOR.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.WEST);
@@ -257,17 +263,17 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
             boolean split = level > 0 && level <= splitLevels;
             int divider = level == 0 ? Math.min(6, 2 + facade / 4) : facade / 2;
             int rearDoor = divider / 2;
+            boolean ladderBacking = !straight && level < floors - 1;
+            familyWindows(blocks, origin, front, left, center, facade, y + 1, floorH >= 4,
+                    level == 0, split, ladderBacking, glass);
             fillRect(blocks, origin, front, wall, y, 1, wall, top, split ? facade - 1 : divider, partition);
             fillRect(blocks, origin, front, left + 1, y, divider, wall - 1, top, divider, partition);
             roomDoor(blocks, origin, front, wall, y, rearDoor, door);
             if (split) {
                 roomDoor(blocks, origin, front, wall, y, facade - rearDoor, door);
-                put(blocks, origin, front, wall, y + 1, facade, partition);
                 bed(blocks, origin, front, left + 1, y, facade - 1, Direction.SOUTH);
             }
             if (level == 0) {
-                // Opaque infill behind the washroom. Keep the door and its landing clear.
-                fillRect(blocks, origin, front, left + 1, y + 1, 0, wall, y + 1, 0, partition);
                 put(blocks, origin, front, left + 1, y, 1, Blocks.CAULDRON.getDefaultState());
                 put(blocks, origin, front, left + 1, y, divider - 1, Blocks.QUARTZ_STAIRS.getDefaultState()
                         .with(Properties.HORIZONTAL_FACING, Direction.SOUTH));
@@ -292,6 +298,31 @@ public class ModernBauhausRowhouseGenerator implements StructureGenerator {
                 int x = level > 0 ? left + 1 : center + 2;
                 bed(blocks, origin, front, x, y, 1, Direction.NORTH);
             }
+        }
+    }
+
+    private static void familyWindows(List<PlannedBlock> blocks, BlockPos origin, Direction front,
+                                      int left, int center, int facade, int sill, boolean tall,
+                                      boolean ground, boolean split, boolean ladderBacking, BlockState glass) {
+        int right = center + (center - left) - 1;
+        // Leave masonry at the rear partition and behind the ladder.
+        if (!ground || tall) {
+            int y = ground ? sill + 1 : sill;
+            fillRect(blocks, origin, front, left + 1, y, 0, center - 2, y, 0, glass);
+        }
+        for (int x = center; x <= right; x++) {
+            if (x != center + 1 || !ladderBacking) put(blocks, origin, front, x, sill, 0, glass);
+        }
+        int top = tall ? sill + 1 : sill;
+        if (ground) {
+            // Solid jambs separate the entrance from the kitchen and living room.
+            fillRect(blocks, origin, front, left + 1, sill, facade, center - 3, sill, facade, glass);
+            fillRect(blocks, origin, front, center + 2, sill, facade, right, top, facade, glass);
+        } else {
+            if (split) {
+                fillRect(blocks, origin, front, left + 1, sill, facade, center - 2, sill, facade, glass);
+            }
+            fillRect(blocks, origin, front, split ? center : left + 1, sill, facade, right, top, facade, glass);
         }
     }
 

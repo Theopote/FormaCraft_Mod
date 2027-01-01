@@ -44,6 +44,13 @@ class RowhousePlanTest {
             if (z>=9) assertTrue(x%7==2 || x%7==3, p::toString);
             grid.put(new BlockPos(x,p.dy()-1,z),p);
         }
+        // The empty template keeps its uninterrupted upper ribbon between party walls.
+        for (int x=1; x<34; x++) {
+            for (int z : new int[]{0,8}) {
+                var state = grid.get(new BlockPos(x,9,z)).targetBlock();
+                assertEquals(x%7!=0,state.contains("glass"),state);
+            }
+        }
         for (int x=3; x<35; x+=7) {
             for (int lane=x-1; lane<=x; lane++) {
                 assertEquals(BlockPatch.REMOVE, grid.get(new BlockPos(lane,4,8)).action());
@@ -100,6 +107,16 @@ class RowhousePlanTest {
         var patches = ComponentPlanCompiler.compile(OfficeBlockPlanTest.plan(new Vec3i(0,0,0),c),
                 BlockPos.ORIGIN,null,null,false);
         assertFalse(AssemblyCompileDiagnostics.hasGap(), () -> String.valueOf(AssemblyCompileDiagnostics.get()));
+        var grid = new HashMap<BlockPos,BlockPatch>();
+        for (var p : patches) grid.put(new BlockPos(p.dx(),p.dy(),p.dz()),p);
+        for (int left : new int[]{0,11}) {
+            assertFalse(grid.get(new BlockPos(left+1,5,0)).targetBlock().contains("glass"));
+            assertTrue(grid.get(new BlockPos(left+1,6,0)).targetBlock().contains("glass"));
+            assertFalse(grid.get(new BlockPos(left+4,9,12)).targetBlock().contains("glass"));
+            assertTrue(grid.get(new BlockPos(left+4,13,12)).targetBlock().contains("glass"));
+            assertEquals(BlockPatch.PLACE,grid.get(new BlockPos(left+5,7,14)).action());
+            assertFalse(grid.containsKey(new BlockPos(left+3,7,14)));
+        }
         var beds = patches.stream().filter(p -> p.targetBlock().contains("white_bed")).toList();
         assertEquals(8,beds.stream().filter(p -> p.dy()==8).count());
         assertEquals(4,beds.stream().filter(p -> p.dy()==12).count());

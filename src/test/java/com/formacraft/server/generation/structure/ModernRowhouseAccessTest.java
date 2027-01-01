@@ -166,4 +166,40 @@ class ModernRowhouseAccessTest {
             }
         }
     }
+
+    @Test void roomWindowsAndCanopiesFollowTheRotatedPlan() {
+        for (var front : Direction.Type.HORIZONTAL) for (int height : new int[]{3,4})
+                for (int depth : new int[]{11,13}) {
+            var spec = new BuildingSpec();
+            spec.setExtra(Map.of("units",2,"unitWidth",9,"depth",depth,"floors",3,"floorHeight",height,
+                    "interiorLayout","family","bedrooms",3,"layout",Map.of("entranceFacing",front.name())));
+            var grid = new HashMap<BlockPos,BlockState>();
+            new ModernBauhausRowhouseGenerator().generate(spec,START,null).getBlocks()
+                    .forEach(c -> grid.put(c.getPos(),c.getTargetState()));
+            var right = front.rotateYCounterclockwise();
+            for (int unit=0;unit<2;unit++) {
+                var rear = START.offset(right,unit*9).up(5);
+                var face = rear.offset(front,depth-1);
+                var pane = grid.get(face.offset(right,6));
+                assertTrue(pane.getBlock() instanceof net.minecraft.block.PaneBlock,pane::toString);
+                boolean alongX = right.getAxis()==Direction.Axis.X;
+                assertTrue(pane.get(alongX ? Properties.EAST : Properties.SOUTH));
+                assertTrue(pane.get(alongX ? Properties.WEST : Properties.NORTH));
+                assertNotEquals(pane.getBlock(),grid.get(rear.offset(right)).getBlock());
+                if (height==4) {
+                    assertTrue(grid.get(rear.offset(right).up()).isOf(pane.getBlock()));
+                    assertTrue(grid.get(face.offset(right,6).up()).isOf(pane.getBlock()));
+                }
+                assertEquals(height==4,grid.get(rear.offset(right,5)).isOf(pane.getBlock()));
+                assertTrue(grid.get(rear.offset(right,5).up(2*height)).isOf(pane.getBlock()));
+                assertFalse(grid.get(rear.offset(right,3).up(height)).isOf(pane.getBlock()));
+                assertFalse(grid.get(face.offset(right,3).up(height)).isOf(pane.getBlock()));
+                assertTrue(grid.get(face.offset(right,3).up(2*height)).isOf(pane.getBlock()));
+                var canopy = face.offset(right,4).offset(front).up(height-2);
+                assertFalse(grid.get(canopy).isAir());
+                assertEquals(depth==11,grid.get(canopy.offset(front)).isAir());
+                clear(grid,face.offset(right,4).offset(front,2).down(3),3);
+            }
+        }
+    }
 }
