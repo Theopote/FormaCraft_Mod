@@ -701,6 +701,61 @@ class ChineseHallAuditTest {
         }
     }
 
+    @Test void unevenEvenBayFacadeKeepsDoorAndColumnLinesClear() {
+        for (boolean entrance : List.of(true,false)) {
+            var params = new HashMap<>(PARAMS);
+            params.put("baysX",4);
+            params.put("baySpansX","3,9,6,6");
+            params.put("includeEntrance",entrance);
+            params.put("window_mullion_block","minecraft:birch_planks");
+            params.put("facing","WEST");
+            var cells = TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks();
+            var l = cells.stream().filter(c -> c.getSource()!=null)
+                    .map(c -> c.getSource().previewData()).filter(HallGeometryAudit.Reference.class::isInstance)
+                    .map(HallGeometryAudit.Reference.class::cast).findFirst().orElseThrow().layout();
+            var states = new HashMap<BlockPos,BlockState>();
+            for (var cell : cells) states.put(cell.getPos(),cell.getTargetState());
+            var front = l.zs()[l.zs().length-1];
+            for (int x = 0; x <= 24; x++) {
+                var state = states.getOrDefault(l.at(x,l.floor()+3,front),Blocks.AIR.getDefaultState());
+                if (Set.of(0,3,12,18,24).contains(x)) {
+                    assertFalse(state.isAir() || state.isOf(Blocks.IRON_BARS) || state.isOf(Blocks.BIRCH_PLANKS));
+                } else if (entrance && x>12 && x<18) {
+                    assertTrue(state.isAir(),"blocked entry at " + x);
+                } else {
+                    assertTrue(state.isOf(Set.of(6,9,15,21).contains(x) ? Blocks.BIRCH_PLANKS : Blocks.IRON_BARS),
+                            "incorrect facade cell at " + x);
+                }
+            }
+        }
+    }
+
+    @Test void latticeConnectionsFollowBothWallsAfterRotation() {
+        for (var facing : List.of("SOUTH","WEST","NORTH","EAST")) {
+            for (var material : List.of("minecraft:iron_bars","minecraft:oak_fence","minecraft:glass_pane")) {
+                var params = new HashMap<>(PARAMS);
+                params.put("facing",facing);
+                params.put("window_block",material);
+                var cells = new ArrayList<>(TailiangTimberHallBuilder.generate(params,ORIGIN,null,null).getBlocks());
+                var layout = cells.stream().filter(c -> c.getSource()!=null)
+                        .map(c -> c.getSource().previewData()).filter(HallGeometryAudit.Reference.class::isInstance)
+                        .map(HallGeometryAudit.Reference.class::cast).findFirst().orElseThrow().layout();
+                assertTrue(HallGeometryAudit.inspect(cells,layout).issues().isEmpty(),facing + material);
+                var rear = layout.at(1,layout.floor()+3,0);
+                var side = layout.at(0,layout.floor()+3,1);
+                for (var pos : List.of(rear,side)) {
+                    var state = cells.stream().filter(c -> c.getPos().equals(pos)).reduce((a,b)->b)
+                            .orElseThrow().getTargetState();
+                    cells.add(new PlannedBlock(pos,state.rotate(net.minecraft.util.BlockRotation.CLOCKWISE_90)));
+                }
+                var trial = HallRepairReview.prepare(cells).orElseThrow().trials().stream()
+                        .filter(t -> t.code().equals("HALL_WINDOW")).findFirst().orElseThrow();
+                assertEquals(2,trial.changed());
+                assertEquals(0,trial.remaining());
+            }
+        }
+    }
+
     @Test void tallWindowAuditChecksUpperRowsAndExcludesDoorway() {
         var params=new HashMap<>(PARAMS);
         params.put("hallHeight",12);

@@ -226,7 +226,7 @@ public final class HallGeometryAudit {
         SUPPORT("内柱或柱头断开，请检查梁底与柱顶"),
         STEPS("入口踏步、栏杆缺失或方向异常，请检查台阶及其上方两格净空"),
         GATE("入口三格净空受阻，请检查门洞和副阶"),
-        WINDOW("窗格缺失或被覆盖，请检查窗材和梁枋"),
+        WINDOW("窗格缺失、材质不符或连接方向错误，请检查窗格与墙面对位"),
         FLOOR("室内地面缺失，请检查铺地"),
         OBSTRUCTION("非柱位净高不足两格，请检查低梁和隔挡"),
         ACCESS("室内净空无法从入口到达，请检查通路"),
@@ -326,7 +326,7 @@ public final class HallGeometryAudit {
         }
         visitWindows(l,(p,expected)->{
             var actual=cells.get(p);
-            if(actual==null || !actual.isOf(expected.getBlock())) flag(Problem.WINDOW,p);
+            if (!HallWindowGrid.matches(actual,expected)) flag(Problem.WINDOW,p);
         });
         int clear=walk.size(), reachable=-1;
         if(l.entrance) {
@@ -372,16 +372,19 @@ public final class HallGeometryAudit {
         boolean[] colX=new boolean[w+1], colZ=new boolean[d+1];
         for(int x:l.xs) colX[x]=true;
         for(int z:l.zs) colZ[z]=true;
+        boolean across = l.facing == null || l.facing.getAxis() == Direction.Axis.Z;
+        var frontWindow = HallWindowGrid.alongWall(l.window,across);
+        var sideWindow = HallWindowGrid.alongWall(l.window,!across);
         var divX=HallWindowGrid.divisions(l.xs);
         var divZ=HallWindowGrid.divisions(l.zs);
         for(int row=0;row<l.windowRows;row++) {
             for(int x=1;x<w;x++) if(!colX[x]) {
-                var expected=l.mullion!=null && divX[x]?l.mullion:l.window;
+                var expected=l.mullion!=null && divX[x]?l.mullion:frontWindow;
                 visit.accept(l.at(x,feet+2+row,0),expected);
                 if(!l.entrance || x<left || x>right) visit.accept(l.at(x,feet+2+row,d),expected);
             }
             for(int z=1;z<d;z++) if(!colZ[z]) {
-                var expected=l.mullion!=null && divZ[z]?l.mullion:l.window;
+                var expected=l.mullion!=null && divZ[z]?l.mullion:sideWindow;
                 visit.accept(l.at(0,feet+2+row,z),expected);
                 visit.accept(l.at(w,feet+2+row,z),expected);
             }

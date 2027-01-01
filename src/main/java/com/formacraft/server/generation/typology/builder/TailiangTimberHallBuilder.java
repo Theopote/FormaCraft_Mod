@@ -303,7 +303,7 @@ public final class TailiangTimberHallBuilder {
             BlockState transom=windows?explicitMaterial(p,"transom_block",null):null;
             boolean folded=facadeDetails && p.boolVal("includeFoldedScreens",false);
             BlockState skirt=folded?solidDetailMaterial(p,"door_panel_block",trim):null;
-            BlockState screen=folded && windows?latticeAlongWall(lattice,true):skirt;
+            BlockState screen=folded && windows?HallWindowGrid.alongWall(lattice,true):skirt;
             if (threshold!=null || lintel!=null || transom!=null || folded) {
                 int wallZ=oz+d-1;
                 HallEntranceLayout.emit(doorMin,doorMax,yCol1-platformH,windows,folded,
@@ -311,7 +311,7 @@ public final class TailiangTimberHallBuilder {
                     BlockState state=switch (part) {
                         case THRESHOLD -> threshold;
                         case LINTEL -> lintel==null?null:along(lintel,Direction.Axis.X);
-                        case TRANSOM -> transom==null?null:latticeAlongWall(transom,true);
+                        case TRANSOM -> transom==null?null:HallWindowGrid.alongWall(transom,true);
                         case PANEL -> skirt;
                         case LATTICE -> screen;
                     };
@@ -995,21 +995,13 @@ public final class TailiangTimberHallBuilder {
         return Math.min(yTop-1,y0+2+(yTop-y0+1)/4);
     }
 
-    private static BlockState latticeAlongWall(BlockState state,boolean across) {
-        if (!(state.getBlock() instanceof net.minecraft.block.PaneBlock)
-                && !(state.getBlock() instanceof net.minecraft.block.FenceBlock)) return state;
-        // Local axes only. put() rotates both the position and the connections.
-        return state.with(Properties.WEST,across).with(Properties.EAST,across)
-                .with(Properties.NORTH,!across).with(Properties.SOUTH,!across);
-    }
-
     private static void addLatticeWindows(List<PlannedBlock> blocks, BlockPos origin, Direction entrance,
                                           int x0, int z0, int[] xs, int[] zs, int y0, int yTop,
                                           BlockState frame, BlockState infill, BlockState mullion, BlockState panel, boolean doorway) {
         var divX=HallWindowGrid.divisions(xs);
         var divZ=HallWindowGrid.divisions(zs);
         int bottom=y0+1, top=windowHead(y0,yTop);
-        BlockState across=latticeAlongWall(infill,true), along=latticeAlongWall(infill,false);
+        BlockState across=HallWindowGrid.alongWall(infill,true), along=HallWindowGrid.alongWall(infill,false);
         BlockState frontFrame=along(frame,Direction.Axis.X), sideFrame=along(frame,Direction.Axis.Z);
         int entry=doorway ? (xs.length-1)/2 : -1;
         for (int i=0;i<xs.length-1;i++) {
